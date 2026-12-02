@@ -20,6 +20,8 @@ export const config = {
     maxSpread: 10n * MICRO_PER_CENT,
     maxSlippage: 5n * MICRO_PER_CENT,
     contractScale: 1_000_000n,
+    // Jupiter floors executed sizes to 0.01 contracts (prediction.md, Fractional Contracts).
+    contractIncrementMicro: 10_000n,
     payoutPerContract: MICRO_PER_USD,
     dateTimeZone: "America/New_York",
   },
@@ -30,20 +32,29 @@ export const config = {
     months: { min: 30 * day, max: 190 * day, label: "a few months" },
     unspecified: { min: 7 * day, max: 45 * day, label: "" },
   },
+  // An event belief usually names its own date, so an unspecified horizon accepts any market closing within 190 days.
+  claimUnspecified: { min: 2 * hour, max: 190 * day },
+  retrieval: {
+    candidates: 12,
+    perEvent: 4,
+    stopwords: [
+      "a", "an", "the", "of", "in", "on", "at", "by", "to", "for", "from", "with", "and", "or", "is", "are", "be",
+      "will", "would", "it", "its", "this", "that", "what", "which", "who", "how", "than", "as", "do", "does",
+    ],
+  },
   dailyCap: 3,
   dailyWindowMs: day,
   offerLifetimeMs: day,
   maxCatalogAgeMs: 60_000,
 } as const;
 
+// Curated nicknames on top of Phoenix's own symbols and names.
 export const assets = {
-  BTC: { aliases: ["bitcoin", "btc"], jupiterNames: ["Bitcoin"] },
-  ETH: { aliases: ["ethereum", "eth", "ether"], jupiterNames: ["Ethereum"] },
-  SOL: { aliases: ["solana", "sol"], jupiterNames: ["Solana"] },
-  NVDA: { aliases: ["nvidia", "nvda"], jupiterNames: ["NVIDIA (NVDA)", "Nvidia (NVDA)"] },
-  TSLA: { aliases: ["tesla", "tsla"], jupiterNames: ["Tesla, Inc. (TSLA)"] },
-  AAPL: { aliases: ["apple", "aapl"], jupiterNames: ["Apple (AAPL)"] },
-  GOLD: { aliases: ["gold", "xau"], jupiterNames: ["Gold"] },
+  BTC: { aliases: ["bitcoin", "btc"] },
+  ETH: { aliases: ["ethereum", "eth", "ether"] },
+  SOL: { aliases: ["solana", "sol"] },
+  NVDA: { aliases: ["nvidia", "nvda"] },
+  TSLA: { aliases: ["tesla", "tsla"] },
+  AAPL: { aliases: ["apple", "aapl"] },
+  GOLD: { aliases: ["gold", "xau"] },
 } as const;
-
-export type AssetSymbol = keyof typeof assets;

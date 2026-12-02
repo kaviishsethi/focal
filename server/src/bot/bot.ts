@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
-import { decideOffer } from "../basket/index.ts";
+import { decideOffer, eventBlock, retrieveMarkets } from "../basket/index.ts";
 import type { Belief } from "../basket/index.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { Cadence } from "./cadence.ts";
-import type { CatalogProvider } from "./catalog.ts";
+import type { CatalogProvider, PreparedOffer, ReadMarkets } from "./catalog.ts";
 import { botConfig } from "./config.ts";
 import { Pacing } from "./pacing.ts";
 import type { TelegramSignal } from "./pacing.ts";
@@ -17,11 +17,14 @@ interface BotDeps {
   storage: BotStorage;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
+  readMarkets: ReadMarkets;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
 }
 
-export function createBot(token: string, { storage, catalog, readBeliefs, logger, random = Math.random }: BotDeps) {
+export function createBot(
+  token: string, { storage, catalog, readBeliefs, readMarkets, logger, random = Math.random }: BotDeps,
+) {
   const bot = new Bot(token);
   // A retry after an ambiguous send failure could post the same message twice.
   bot.api.config.use(
@@ -39,25 +42,60 @@ export function createBot(token: string, { storage, catalog, readBeliefs, logger
 
     const beliefs = await readBeliefs(window, readAt);
     const now = Date.now();
-    const newBeliefs = beliefs.filter((belief) => storage.addBelief(belief, now));
+    // Re-reads are judged against beliefs stored by earlier reads, so two takes in this read can share a topic.
+    const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
+    const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
     if (pacing.stopped || newBeliefs.length === 0) return;
     const positions = new Map(window.messages.map((message, index) => [message.messageId, index]));
-    const currentCatalog = catalog.forTime(now);
-    const candidates = newBeliefs.flatMap((belief) => {
+    const sources = new Map(newBeliefs.flatMap((belief) => {
       const index = positions.get(belief.messageIds[0] ?? "");
       const source = index === undefined ? undefined : window.messages[index];
-      if (source === undefined || index === undefined) return [];
+      return source === undefined || index === undefined ? [] : [[belief.id, { index, source }] as const];
+    }));
+    const currentCatalog = catalog.forTime(now);
+    const member = (belief: Belief) => ({ id: belief.memberId, name: sources.get(belief.id)?.source.memberName ?? "" });
 
-      const member = { id: belief.memberId, name: source.memberName };
-      const decision = decideOffer(belief, member, storage.history(member.id), currentCatalog, now);
+    const prepared = new Map<string, PreparedOffer>();
+    for (const belief of newBeliefs) {
+      if (!sources.has(belief.id)) continue;
+      if (belief.kind === "event"
+        && eventBlock(belief, member(belief), storage.history(belief.memberId), currentCatalog, now)) continue;
+      try {
+        if (catalog.prepareBelief) {
+          prepared.set(belief.id, await catalog.prepareBelief(belief, readMarkets));
+        } else if (belief.kind === "event") {
+          const markets = retrieveMarkets(belief, currentCatalog.events, now);
+          if (markets.length) {
+            const relations = await readMarkets(belief, markets, now);
+            prepared.set(belief.id, (member, history) =>
+              decideOffer(belief, member, history, currentCatalog, now, relations));
+          }
+        }
+      } catch {
+        logger.warn("market read failed", { groupId, beliefId: belief.id });
+      }
+      if (pacing.stopped) return;
+    }
+
+    // No awaits from here to the reservation, so history can't change between deciding and reserving.
+    const decisionAt = catalog.prepareBelief ? Date.now() : now;
+    const candidates = newBeliefs.flatMap((belief) => {
+      const located = sources.get(belief.id);
+      if (!located) return [];
+      const decide = prepared.get(belief.id);
+      if (catalog.prepareBelief && !decide) return [];
+      const history = storage.history(belief.memberId);
+      const decision = decide
+        ? decide(member(belief), history, decisionAt)
+        : decideOffer(belief, member(belief), history, currentCatalog, now);
       if (decision.kind !== "offer") return [];
 
-      const card = offerCard(decision.text);
+      const card = offerCard(decision.text, !catalog.prepareBelief);
       if (card === undefined) {
         logger.warn("offer card too long", { groupId, beliefId: belief.id });
         return [];
       }
-      return [{ index, source, decision, card }];
+      return [{ ...located, decision, card }];
     });
     candidates.sort((a, b) => b.index - a.index);
 
@@ -147,7 +185,7 @@ export function createBot(token: string, { storage, catalog, readBeliefs, logger
       logger.warn("storage sweep failed");
     }
   }, botConfig.sweepMs);
-  logger.info(botConfig.recordedPricesLog);
+  if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
 
   return {
     bot,

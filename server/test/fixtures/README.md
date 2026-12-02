@@ -1,6 +1,30 @@
 # Basket fixtures
 
-- `phoenix-markets.json` keeps the seven curated rows and the uncurated PUMP row with negative lot decimals from the recorded Phoenix exchange market list. `phoenix-marks.json` collects the six recorded marks. Phoenix did not record an ETH mark. `phoenix-ob_NVDA.json` and `phoenix-cal_us_equities_extended.json` are the recorded NVDA book and equity-hours calendar for reference. They do not gate 1x perp quotes.
-- `jupiter-events.json` uses the documented `/events?includeMarkets=true` envelope. Nested markets inherit the parent event ID and include market close times in seconds and buy and sell YES prices in micro-USD from the 2 December crawl in `samples/research-outputs.txt`. The crawl prints market close times to the minute. Unreported per-market volumes use zero. Re-check the Jupiter shapes against live responses before integration.
-- `jupiter-thin-book.json` reconstructs the documented book shape from the recorded decimal bid levels and quantities for `POLY-7405315`.
-- `jupiter-demo-books.constructed.json` supplies constructed depth at recorded quoted prices for the demo and tests. The recordings did not include these books. A market missing a book cannot receive an event leg.
+## Recorded
+
+- `phoenix-markets.json` holds all 115 rows of the recorded Phoenix exchange market list (2 Dec 2026, about 00:58 UTC),
+  trimmed to the fields the parser reads: symbol, marketStatus, baseLotsDecimals, tickSize, takerFee, isolatedOnly,
+  and `metadata.name` and `metadata.assetClass`. PUMP, kBONK, kSHIB and kPEPE have negative lot decimals, so they are
+  instruments without a usable perp spec.
+- `phoenix-marks.json` collects the six recorded marks (BTC, GOLD, SOL, NVDA, TSLA, AAPL). Every other market,
+  ETH included, is unpriced and gets no perp leg.
+- `phoenix-ob_NVDA.json` and `phoenix-cal_us_equities_extended.json` are the recorded NVDA book and equity-hours
+  calendar, kept for reference. They do not gate 1x perp quotes.
+- `jupiter-catalog.json` uses the documented `/events?includeMarkets=true` envelope, built from the 2 December crawl in
+  `jupiter/samples/research-outputs.txt`: 404 events, of which 20 have the 247 market rows the crawl printed. Events
+  without rows have `markets: []` and are untradable. Market close times are in seconds, to the minute the crawl
+  printed. buyYes, sellYes and buyNo prices are recorded. Nested markets carry no `eventId`, and per-market volume was
+  not printed, so it defaults to zero. Event `category` is recorded. The crawl did not print the markets'
+  settlement rules (`rulesPrimary`, `rulesSecondary`), so every market's rules are null.
+- `jupiter-thin-book.json` reconstructs the documented book shape from the recorded levels for `POLY-7405315`.
+
+## Constructed
+
+- `sellNoPriceUsd` in `jupiter-catalog.json` is $1 minus `buyYesPriceUsd`, which is how a binary market prices it; the
+  crawl did not print it. A zero-priced row gets zero.
+- `jupiter-demo-books.constructed.json` supplies YES depth at recorded quoted prices for six markets. Tests load it
+  through `loadCatalog("explicit")`; a market without a book cannot receive an event leg there.
+- `loadCatalog("quoted")`, which the bot and the conversion CLI use, gives every market without a recorded book 100
+  contracts of depth at its quoted buy prices on both sides. This is demo depth only; real fills need live books.
+
+Re-check the Jupiter shapes against live responses before integration.

@@ -27,14 +27,13 @@ function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export function offerCard(text: OfferText): string | undefined {
+export function offerCard(text: OfferText, recorded = true): string | undefined {
   const [quote = "", ...lines] = text.card.lines;
   const label = botConfig.recordedPricesLabel;
-  if ([quote, ...lines, "", label].join("\n").length > botConfig.send.maxTextLength) return undefined;
+  if ([quote, ...lines, ...(recorded ? ["", label] : [])].join("\n").length > botConfig.send.maxTextLength) return undefined;
   return [
     `<blockquote>${escapeHtml(quote)}</blockquote>`,
     ...lines.map(escapeHtml),
-    "",
-    `<b>${escapeHtml(label)}</b>`,
+    ...(recorded ? ["", `<b>${escapeHtml(label)}</b>`] : []),
   ].join("\n");
 }

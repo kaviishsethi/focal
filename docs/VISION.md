@@ -1,29 +1,45 @@
 # Bluff: vision and path
 
 Written on 1 Dec 2026 from the concept the founder developed on a call with Grok Bot that day (Notion: Bluff HQ →
-Bluff). This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in
-Notion (Bluff HQ → Decisions); when one is settled, update this file to match.
+Bluff). Updated on 2 Dec 2026 with the founder's decisions:
+- iMessage first
+- Bluff is only a chat account
+- members set up once; after that, the amount a member calls is the limit for that basket
+- bill splitting
+- Privy pays network fees
+- on-chain receipts
+
+This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
+(Bluff HQ → Decisions); when one is settled, update this file to match.
 
 ## 1. What Bluff is
 
 **Put your money where your mouth is.**
 
-A silent bot in your Telegram group chat picks up what you actually believe from normal conversation, offers a basket of
-real Solana positions that backs it, and keeps the group posted on how it's doing.
+Bluff is a chat account you add to your group chat, iMessage first. It picks up what you actually believe from normal
+conversation, offers a basket of real Solana positions that backs it, and keeps the group posted on how it's doing. When
+you eat out, it splits the bill.
+
+There is no app. Everything happens in the chat, apart from one setup link the first time.
 
 ### The goal
 
 Place in the main track of the Solana Foundation's Perps and Prediction Markets hackathon (submissions close Tue 8 Dec
-2026, 4:00 PM ET) with something judges believe people would really use. Judges ask one question: *could this be a real
-product that people will actually use?* They look for a real user and problem, a working end-to-end demo, a reason it
-belongs on Solana, and quality of execution.
+2026, 4:00 PM ET) with something judges believe people would really use. Bluff fits the brief's **Consumer** category:
+"social and copy trading, markets inside the apps people already use".
+
+Judges ask one question: *could this be a real product that people will actually use?* They look for:
+- a real user and problem
+- a working end-to-end demo
+- a reason it belongs on Solana
+- quality of execution
 
 ### The insight
 
-- **Crypto lives in Telegram group chats.** That's where people hold strong views and say them all day.
+- **Friends live in group chats.** That's where people hold strong views and say them all day.
 - **Saying a view costs nothing.** Nobody puts money behind the take.
-- **So Bluff closes that gap.** It hears the view, offers a basket that backs it in one tap, and keeps the basket in the
-  conversation as it moves.
+- **So Bluff closes that gap.** It hears the view, offers a basket that backs it, and the member calls it with one reply.
+  The basket then stays in the conversation as it moves.
 
 ### Why this shape
 
@@ -33,95 +49,115 @@ liquidity only.
 
 ## 2. The core loop
 
-This is everything Bluff does: read the chat, offer a basket, the member buys and holds it, Bluff tracks it in the chat.
+This is everything Bluff does with takes: read the chat, offer a basket, the member calls it and holds it, and Bluff
+tracks it in the chat.
 
-1. **Silent reader.** The bot sits in the group and reads every message without being tagged (privacy mode off in
-   BotFather, or the bot made a group admin).
-2. **Infers beliefs.** It reads whole threads, not single messages, and turns them into a structured belief: subject,
-   direction, time horizon and confidence. "lol Jensen's cooking again, I'm not selling" means bullish on NVDA, medium
-   confidence, over a few weeks.
-3. **Builds a basket.** It matches the belief against live markets: a small long NVDA perp on Phoenix, plus a matching
-   Jupiter event market if one exists. Size scales with confidence and is capped by a per-user maximum loss. Every leg
-   shows why it's there, and the user can drop any leg.
-4. **One-tap confirm.** The basket arrives as one card with one button. The position is pinned to the message it came
-   from.
-5. **Account funding.** Each member gets an embedded, non-custodial Solana wallet on Privy, funded with USDC by card, Solana Pay
-   or a direct transfer.
-6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing in
-   the chat and pushes updates. What triggers an update, and how often, is decided later.
-7. **Offer cap.** A few offers per person per day at most. If no market matches, the bot makes no offer.
+1. **Silent reader.** Bluff is a member of the group and reads every message without being tagged. In iMessage that's
+   through Linq; the Telegram bot works the same way.
+2. **Infers beliefs.** It reads whole threads, not single messages, and turns them into a structured belief.
+   - **A price view** has a subject, direction, time horizon and confidence. "lol Jensen's cooking again, I'm not
+     selling" means bullish on NVDA, medium confidence, over a few weeks.
+   - **An event view** is "the Fed cuts in December" or "no way OpenAI IPOs before 2027".
+3. **Builds a basket.** It matches the belief against live markets: a perp on any Phoenix market, plus a Jupiter event
+   market (YES or NO) when one matches exactly.
+   - The card suggests an amount, sized by confidence.
+   - Every leg shows why it's there, and the member can drop any leg.
+4. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
+   replying "call" or giving the card a 👍 for the suggested amount, or "call 20" for their own amount.
+   - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
+   - For a 1x perp or an event deposit, it's also the most the member can lose.
+5. **One-time setup.** The first time, Bluff sends a setup link. The member signs in with their phone number (Privy),
+   which creates their non-custodial Solana wallet, and lets Bluff act for them on their calls. They add money with
+   Apple Pay or a USDC transfer. After that, everything happens in the chat.
+6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
+   posts updates in the chat. What triggers an update, and how often, is decided later.
+7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
 
-## 3. Later: the social game
+## 3. Money in the group
+
+Bluff also splits bills, because the group's money already lives in the chat.
+
+1. **Someone posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt.
+2. **Bluff reads it back in its own words, with every number from code.** For example: "$184 at the thai place. sam
+   paid. 4 of you. $46 each." The payer confirms that readback.
+3. **Each member pays their share.** A member confirms their own line, and Bluff pays exactly that share in USDC from
+   their wallet. Members without a Bluff wallet get a Solana Pay link instead.
+
+Itemised receipts work the same way: members claim what they had ("i had the tacos"), and tax and tip are shared in
+proportion. Any change to a split resets it to a new readback and new confirmations.
+
+**Later: loser pays.** A bill can be tied to a market ("if btc's above 65k friday, maya buys dinner"). When the market
+resolves, Bluff sends the bill to whoever lost.
+
+## 4. Later: the social game
 
 Not in the first build.
 
 - **Leaderboard:** members ranked by profit on the baskets they traded plus their hit rate across every logged belief.
 - **All talk board:** for people who are right but never put money down.
-- **Blunt accountability:** every belief is logged with a timestamp, traded or not, and checked against what actually
-  happened. Wrong: "you said NVDA rips. it's down 8%. you fucked up." (with the loss, if they traded it). Right: "fine.
-  you called it."
+- **Blunt accountability:** every belief is logged with a timestamp and checked against what actually happened, traded
+  or not. Each belief is also stamped on Solana as a receipt anyone can verify.
+  - Wrong: "you said NVDA rips. it's down 8%. you fucked up." (with the loss, if they traded it).
+  - Right: "fine. you called it."
 - **Shareable cards:** every resolved belief becomes a card quoting the original message.
 
 The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is the product.
 
-## 4. Success criterion
+## 5. Success criterion
 
 A new friend goes from being added to the group to holding a live basket in under sixty seconds.
 
-- **Join:** one link adds the bot to the group, with no setup screens.
-- **Fund:** the wallet is created on the first tap, and depositing takes one step without leaving Telegram.
-- **Trade:** one card, one confirm, no wallet pop-ups or venue screens in between.
-
-How: the card's **Call** button is a direct link (`t.me/<bot>/<app>?startapp=<basket>`) that opens Bluff's Telegram
-Mini App over the chat. Privy signs the member in with their Telegram account automatically and creates their wallet.
-The first time, the Mini App asks them to add funds (card, Apple Pay or a USDC transfer). Then they tap **Call** and sign
-in the Mini App. Next time it's two taps. The same app works as a website.
+- **Join:** someone adds Bluff's contact to the group. There are no setup screens for the group.
+- **Set up:** one link. The member signs in with their phone number and adds money with Apple Pay.
+- **Call:** they reply "call" (or "call 20") or 👍 the card. There are no wallet pop-ups or venue screens.
 - **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
 
-## 5. Venues
+## 6. Venues
 
-- **Phoenix perps** (Ellipsis Labs): a fully on-chain order book with about 110 markets covering crypto, US stocks, gold
-  and FX. REST API, WebSocket feeds and the Rise SDK.
-- **Jupiter Prediction API** (beta): event markets with order books, aggregated from Polymarket and Kalshi. It mostly
-  lists sports, politics and crypto events, so most stock takes will become perp-only baskets.
+- **Phoenix perps** (Ellipsis Labs): a fully on-chain order book with 115 markets covering crypto, US stocks, ETFs,
+  commodities and FX. REST API, WebSocket feeds and the Rise SDK.
+- **Jupiter Prediction API** (beta): event markets with order books, currently sourced from Polymarket. It lists
+  sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
+  perp-only baskets.
 
-**Why Solana:** both venues are on Solana, and fees and confirmation are fast and cheap enough that a $5 dare taken
-mid-conversation is worth doing.
+**Why Solana:** both venues are on Solana, USDC moves between friends in seconds for a fraction of a cent, and fees
+and confirmation are fast and cheap enough that a $5 dare taken mid-conversation is worth doing.
 
-## 6. Principles
+## 7. Principles
 
 - **Go where the chat already is.** Nobody moves their group chat to a new app (Fora and Toaster, both past winners, ran
-  into this). Bluff is a bot that joins the chats crypto groups already use.
-- **The model reads; code decides.** The model turns banter into a belief. Sizes, caps, market matches, orders and
-  outcomes come from deterministic code.
-- **Always show the quote.** Every offer carries the exact message it came from, because reading
-  beliefs from banter will sometimes misfire.
-- **Members own their baskets.** A member buys into a basket of perps and prediction markets and holds it in their
-  own wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
+  into this). Bluff is a contact that joins the chats groups already use.
+- **The model reads; code decides.**
+  - The model turns banter into a belief and reads what a market's question means.
+  - Sizes, caps, market matches, sides, orders, splits and outcomes come from deterministic code.
+  - When anything is ambiguous, there's no offer.
+- **Always show the quote.** Every offer carries the exact message it came from, because reading beliefs from banter
+  will sometimes misfire.
+- **Members own their baskets.** A member buys into a basket of perps and prediction markets and holds it in their own
+  wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
+- **Bluff acts only on a confirmation, for the amount confirmed.**
+  - Each member authorises Bluff once, at setup. After that, Bluff moves their money only when they confirm in the chat
+    ("call", "call 20", "pay", or a 👍), and only for the amount that confirmation covers.
+  - Privy's policies restrict which programs Bluff can touch at all.
+  - Members can pause Bluff or revoke it at any time.
+- **Fees and receipts.** Privy pays members' network fees. Bluff's own small key signs only the on-chain receipts of
+  beliefs, never anyone's money.
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
-- **Small and capped.** Any amount down to one lot on each venue. Size follows confidence and never passes the per-user maximum loss.
+- **The amount is the limit.** There are no fixed spending limits. Bluff suggests an amount from confidence, the
+  member's call sets it (any amount down to one lot on each venue), and Bluff never spends past it.
 - **Rare offers.** A few a day at most, none without a real market.
-- **Members sign every trade.** Bluff never trades for anyone, not even with permission. No server-side signing.
-- **Human feel, never a human claim.** The bot feels like a person in the chat but never says it is one if asked.
-  Telegram labels bots anyway.
+- **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 
-## 7. One-week path
+## 8. The demo
 
-| Days | Due | Work |
-| --- | --- | --- |
-| 1–2 | 3 Dec | Telegram bot that reads the whole group; LLM belief extraction; the persona bible |
-| 3 | 4 Dec | Belief-to-market matching against 5–10 Phoenix markets and Jupiter's live events |
-| 4 | 5 Dec | The 60-second path: add by link, wallet on first tap, one-step deposit, one-tap confirm |
-| 5 | 6 Dec | In-character offers; execution on mainnet at tiny sizes; reply delays and the typing indicator |
-| 6 | 7 Dec | Basket tracking: each basket's performance in the chat, with updates pushed as it moves |
-| 7 | 8 Dec | Recorded demo, then submit before 4:00 PM ET |
+Bluff reads a take in the group chat and offers a basket. A new friend gets added, sets up with one link, and calls it
+within 60 seconds. Later the group splits dinner through Bluff, and Bluff posts an update on how the basket is doing.
 
-The demo: Bluff reads a take in the chat and offers a basket. A new friend gets added, deposits and buys it within 60
-seconds. Then Bluff posts an update on how the basket is doing.
+## 9. Open risks
 
-## 8. Open risks
-
-- **Distribution** (the biggest): answered by living in Telegram.
-- **Inference misfires:** answered by showing the exact quote with every offer.
-- **Market coverage:** check Jupiter's live markets early; the basket is only as good as the markets it can match.
+- **Distribution** (the biggest): answered by living in the group chats people already use.
+- **Trust:** answered by a confirmation for every money movement, never past the amount confirmed, plus Privy policies
+  and showing the exact quote and every number.
+- **Inference misfires:** answered by showing the exact quote with every offer and failing closed on ambiguity.
+- **Market coverage:** the basket is only as good as the markets it can match, so check Jupiter's live markets early.
