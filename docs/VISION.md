@@ -149,9 +149,10 @@ and confirmation are fast and cheap enough that a $5 dare taken mid-conversation
     ("call", "call 20", "pay", or a 👍), and only for the amount that confirmation covers.
   - Privy's policies restrict which programs Bluff can touch at all.
   - Members can pause Bluff or revoke it at any time.
-- **Fees and receipts.** Privy pays members' network fees where it can. Jupiter's event orders need a little SOL of
-  the member's own, so before their first event leg Bluff swaps about $0.50 of their USDC into SOL. Bluff's own small
-  key signs only the on-chain receipts of beliefs, never anyone's money.
+- **Fees and receipts.** Privy pays members' network fees where it can. Phoenix's account setup and Jupiter's event
+  orders need a little SOL of the member's own. So a member's first trade starts by swapping about $1.10 of their
+  USDC into SOL, inside the amount they called; the SOL stays theirs. Bluff's own small key signs only the on-chain
+  receipts of beliefs, never anyone's money.
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
 - **The amount is the limit.** There are no fixed spending limits. Bluff suggests an amount from confidence, the
