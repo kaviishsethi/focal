@@ -24,6 +24,13 @@ export interface BasketCall {
   amountMicros: bigint;
   /** The member's recorded confirmation (WalletStorage.recordConfirmation) that covers this amount. */
   confirmationId: number;
+  /**
+   * True when the process stopped after this call was confirmed and before its outcome was recorded,
+   * so this confirmation may already have been acted on. A live executor must reconcile first: look up
+   * what it already did under `confirmationId` (its reservation, any signature) and report that, and
+   * only act if nothing was started.
+   */
+  resumed: boolean;
 }
 
 export interface SharePayment {
@@ -33,6 +40,8 @@ export interface SharePayment {
   handle: string;
   amountMicros: bigint;
   confirmationId: number;
+  /** As BasketCall's: a payment a stop interrupted, to be reconciled under `confirmationId` before acting. */
+  resumed: boolean;
 }
 
 export interface Executor {
@@ -60,6 +69,7 @@ export class PaperExecutor implements Executor {
     `);
   }
 
+  // Records are keyed by confirmation, so a resumed call simply finishes.
   async callBasket({ groupId, offerId, handle, amountMicros, confirmationId }: BasketCall): Promise<ExecutorOutcome> {
     this.record(confirmationId, "basket", groupId, offerId, handle, amountMicros);
     return { kind: "done" };

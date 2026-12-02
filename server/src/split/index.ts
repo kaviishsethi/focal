@@ -12,7 +12,7 @@ export { confirms, readbackWords, shareWords } from "./confirm.ts";
 // Requests open only through SplitStorage.openShares, after the payer confirmed the readback.
 export type { PaymentRequest } from "./pay.ts";
 export { SplitStorage } from "./storage.ts";
-export type { ApplyResult, StoredRequest, StoredSplit } from "./storage.ts";
+export type { ApplyResult, PaymentOutcome, ShareClaim, StoredRequest, StoredSplit } from "./storage.ts";
 export {
   askText, otherPayerText, readbackText, receiptTotalText, requestText, splitClosedText, summaryText, tipKeptText, unreadableText,
   whichAmountText, whichItemText,

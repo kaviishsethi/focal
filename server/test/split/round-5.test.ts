@@ -13,6 +13,7 @@ import { SplitStorage } from "../../src/split/storage.ts";
 import { readbackText, requestText, summaryText } from "../../src/split/text.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import type { ChatReaction, MemberRecord, ModelIntent, Split, SplitIntent } from "../../src/split/types.ts";
+import { scope } from "./scope.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const samWallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -159,13 +160,13 @@ describe("round-5 blockers 1 and 4, minor 2: only this build's schema opens", ()
   it("opens its own schema again, rows and all", () => {
     withDatabase((db) => {
       const storage = new SplitStorage(db);
-      storage.create(hundred(), 1);
+      storage.create(hundred(), "imessage", 1);
       storage.postReadback("s", 1, "rb-1", 2);
     }, (file) => {
       const db = new DatabaseSync(file);
       const storage = new SplitStorage(db);
       expect(storage.get("s")).toMatchObject({ status: "draft", readbackMessageId: "rb-1", split: { revision: 1, total: usd(100) } });
-      storage.confirmReadback(like("sam", "rb-1"), 3);
+      storage.confirmReadback(scope, like("sam", "rb-1"), 3);
       expect(storage.openShares("s", 1, new Map([["sam", samWallet], ["maya", mayaWallet]]), 4).map((request) => request.amount))
         .toEqual([usd(50)]);
       db.close();
@@ -206,9 +207,9 @@ describe("round-5 blocker 5: openShares takes data, and re-checks before writing
   const confirmed = () => {
     const db = new DatabaseSync(":memory:");
     const storage = new SplitStorage(db);
-    storage.create(hundred(), 1);
+    storage.create(hundred(), "imessage", 1);
     storage.postReadback("s", 1, "rb-1", 2);
-    storage.confirmReadback(like("sam", "rb-1"), 3);
+    storage.confirmReadback(scope, like("sam", "rb-1"), 3);
     return { db, storage };
   };
   const requestRows = (db: DatabaseSync) => db.prepare("SELECT COUNT(*) AS n FROM payment_requests").get();

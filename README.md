@@ -22,10 +22,10 @@ Planning lives in Notion under **Bluff HQ**.
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. Size comes from confidence, capped by maximum loss | `server/src/basket/` |
-| **Telegram bot** | Reads the group, waits and types like a person, and posts offers in voice | `server/src/bot/` |
-| **iMessage via Linq** | HTTP server, verified webhooks and the Linq API client | `server/src/http/`, `server/src/imessage/` |
+| **Chat loop** | One loop on iMessage (Linq) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call", "call 20" or a 👍) from anyone in the group | `server/src/bot/` |
+| **iMessage via Linq** | HTTP server, verified webhooks, a durable inbox and the Linq API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
-| **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
+| **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments; the chat flow is in progress | `server/src/split/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
 | **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
@@ -36,6 +36,11 @@ Two rules hold everywhere:
   amount they confirmed.
 
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
+
+Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
+`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Until real orders land, every call is in paper mode.
+`npm run linq:replay -w server <fixture-dir>` plays recorded iMessage webhooks through the whole loop, with no Linq
+account.
 
 ## Success criterion
 

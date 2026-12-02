@@ -1,10 +1,12 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
-// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin.
+// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. The only
+// private message Bluff reads is "/start <token>" from its setup deep link.
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
 import { botConfig } from "./config.ts";
-import { ChatSendError } from "./transport.ts";
+import { fetchCapped, MediaFetchError } from "./media.ts";
+import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent } from "./transport.ts";
 
 type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
@@ -22,6 +24,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
   );
 
   const transport: ChatTransport = {
+    app: "telegram",
     cardFormat: "html",
     limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
     async send(groupId, text, { replyTo, topicId, html }, signal) {
@@ -47,15 +50,47 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     async typing(groupId, topicId, signal) {
       await bot.api.sendChatAction(groupId, "typing", { message_thread_id: topicId }, telegramSignal(signal));
     },
+    // A photo's URL is its file ID. The file URL carries the token, so it's never logged or thrown.
+    async download(media, limits) {
+      let path: string | undefined;
+      try {
+        const file = await bot.api.getFile(media.url, telegramSignal(AbortSignal.timeout(limits.timeoutMs)));
+        if ((file.file_size ?? 0) <= limits.maxBytes) path = file.file_path;
+      } catch {
+        // Below.
+      }
+      if (path === undefined) throw new MediaFetchError();
+      return fetchCapped(`https://api.telegram.org/file/bot${token}/${path}`, limits);
+    },
+    // A private chat's ID is its user's ID, and the bot can only write there once the user has started it.
+    async direct(handle, text) {
+      try {
+        await bot.api.sendMessage(handle, text, {}, telegramSignal(AbortSignal.timeout(botConfig.telegramFallbackTimeoutMs)));
+      } catch (error) {
+        throw new ChatSendError(!(error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500));
+      }
+    },
+    startLink: (start) => `https://t.me/${bot.botInfo.username}?start=${start}`,
   };
 
   /** Hands the group's messages and reactions to the loop. */
   function listen(receive: (event: InboundEvent) => Promise<void>): void {
     bot.on("message", (ctx) => {
       const { chat, from, message } = ctx;
+      if (chat.type === "private") {
+        // Only the deep link's own "/start <token>", typed by its user. Anything else in private is ignored.
+        const start = /^\/start ([A-Za-z0-9_-]{1,64})$/.exec(message.text ?? "");
+        if (!start || !from || from.is_bot || from.id !== chat.id || message.forward_origin !== undefined) return;
+        return receive({
+          kind: "start", eventId: `telegram:private:${chat.id}:${message.message_id}`, handle: String(from.id),
+          token: start[1]!, at: message.date * 1_000,
+        });
+      }
       if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
         || from.id === ctx.me.id || message.sender_chat) return;
-      const text = message.text ?? message.caption;
+      // A photo's largest size within the receipt cap. Telegram sends photos as JPEG.
+      const photo = message.photo?.filter((size) => (size.file_size ?? 0) <= botConfig.receipt.maxBytes).at(-1);
+      const text = message.text ?? message.caption ?? (photo ? "" : undefined);
       if (text === undefined) return;
       const mention = new RegExp(`(?<![\\w@])@${ctx.me.username}(?!\\w)`, "gi");
       const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text);
@@ -65,9 +100,12 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         groupId: String(chat.id),
         messageId: String(message.message_id),
         handle: String(from.id),
-        fallbackName: [from.first_name, from.last_name].filter(Boolean).join(" "),
+        // Never the profile name: a member's name comes from Bluff's own record.
+        fallbackName: handleFallback(String(from.id)),
         text,
-        media: [],
+        media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
+        // A caption comes with media, and a forward is someone else's words.
+        original: message.text !== undefined && message.forward_origin === undefined && !message.is_automatic_forward,
         at: message.date * 1_000,
         replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
         topicId: message.is_topic_message ? message.message_thread_id : undefined,
@@ -84,7 +122,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const added = emojis(after).filter((emoji) => !had.has(emoji));
       const base = {
         kind: "reaction" as const, groupId: String(chat.id), messageId: String(messageId), handle: String(user.id),
-        fallbackName: [user.first_name, user.last_name].filter(Boolean).join(" "), added: true, at: date * 1_000,
+        fallbackName: handleFallback(String(user.id)), added: true, at: date * 1_000,
       };
       return added.reduce((done, emoji, index) => done.then(() => receive({
         ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,

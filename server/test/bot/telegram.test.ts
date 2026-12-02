@@ -8,8 +8,11 @@ import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
+import { MediaFetchError } from "../../src/bot/media.ts";
+import type { SplitContext, SplitHandler } from "../../src/bot/splits.ts";
 import { createTelegram } from "../../src/bot/telegram.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const me = { id: 99, first_name: "Bluff", username: "BluffBot", is_bot: true };
@@ -43,10 +46,11 @@ function belief(window: ChatWindow, subject = "NVIDIA", position = 0): Belief {
   };
 }
 
-async function harness() {
+async function harness(splits?: SplitHandler) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
+  const identities = new ChatIdentities(db);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const readBeliefs = vi.fn<(window: ChatWindow, now: number) => Promise<Belief[]>>().mockResolvedValue([]);
   const readMarkets = vi.fn<(belief: EventBelief, candidates: readonly EventMarket[], now: number) =>
@@ -54,9 +58,10 @@ async function harness() {
   const telegram = createTelegram("99:offline-test-token", logger);
   const { bot, listen } = telegram;
   const loop = createChatLoop({
-    transport: telegram.transport, storage, members: new ChatMembers(db, wallets), wallets, executor: new PaperExecutor(db),
+    transport: telegram.transport, storage, members: new ChatMembers(db, wallets), identities, wallets,
+    executor: new PaperExecutor(db),
     catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
-    setupUrl: "https://bluff.example/setup",
+    setupUrl: "https://bluff.example/setup", splits,
   });
   listen((event) => loop.receive(event));
   const service = { bot, stop: () => loop.stop() };
@@ -64,6 +69,10 @@ async function harness() {
   let reactionAllowed = true;
   let sendFailure: string | undefined;
   let nextCardId = 200;
+  const files: Record<string, { file_unique_id: string; file_size: number; file_path: string }> = {
+    mid: { file_unique_id: "m", file_size: 2_000, file_path: "photos/mid.jpg" },
+    grown: { file_unique_id: "g", file_size: 20 * 1024 * 1024, file_path: "photos/grown.jpg" },
+  };
   const transport: Transformer = async (_prev, method, payload) => {
     calls.push({ method, payload, at: Date.now() - start });
     let result: unknown;
@@ -81,6 +90,9 @@ async function harness() {
         break;
       case "sendChatAction":
         result = true;
+        break;
+      case "getFile":
+        result = { ...files[(payload as { file_id: string }).file_id], file_id: (payload as { file_id: string }).file_id };
         break;
 
       default:
@@ -113,7 +125,7 @@ async function harness() {
   }
 
   return {
-    ...service, db, wallets, logger, readBeliefs, readMarkets, message, react, calls,
+    ...service, db, wallets, identities, logger, readBeliefs, readMarkets, message, react, calls,
     rejectReactions: () => { reactionAllowed = false; },
     rejectSends: (description: string) => { sendFailure = description; },
     sends: () => calls.filter(({ method }) => method === "sendMessage").map(({ payload }) => payload),
@@ -135,6 +147,30 @@ beforeEach(async () => {
 afterEach(async () => {
   await testBot.close();
   vi.useRealTimers();
+});
+
+describe("photos", () => {
+  it("hands a photo to the split flow as its largest size within the cap, fetched through getFile", async () => {
+    await testBot.close();
+    const seen: SplitContext[] = [];
+    testBot = await harness({ handle: async (context) => { seen.push(context); return false; } });
+    const size = (file_id: string, file_size: number) => ({ file_id, file_unique_id: file_id, width: 90, height: 90, file_size });
+    await testBot.message("", { text: undefined, photo: [size("small", 1_000), size("mid", 2_000), size("huge", 20 * 1024 * 1024)] });
+    const [context] = seen;
+    expect(context?.event).toMatchObject({ kind: "message", text: "", media: [{ url: "mid", mimeType: "image/jpeg" }] });
+    expect(context?.fresh).toBe(true);
+
+    const fetched = vi.fn(async () => new Response(new Uint8Array([1, 2])));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      expect(await context!.download({ url: "mid", mimeType: "image/jpeg" })).toEqual(Buffer.from([1, 2]));
+      expect(fetched).toHaveBeenCalledExactlyOnceWith("https://api.telegram.org/file/bot99:offline-test-token/photos/mid.jpg", expect.anything());
+      await expect(context!.download({ url: "grown", mimeType: "image/jpeg" })).rejects.toThrow(MediaFetchError);
+      expect(fetched).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("group reading", () => {
@@ -178,6 +214,15 @@ describe("group reading", () => {
     finishRead([]);
     await vi.advanceTimersByTimeAsync(0);
     expect(testBot.readBeliefs.mock.calls.map(([window]) => window.groupId)).toEqual(["-123", "-456", "-123"]);
+  });
+
+  it("names members by the end of their ID until they give a name, never by their Telegram profile", async () => {
+    await testBot.message("first");
+    await testBot.react(1, "❤️", maya);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(testBot.readBeliefs.mock.calls[0]?.[0].messages).toEqual([expect.objectContaining({ memberName: "…7" })]);
+    expect(testBot.db.prepare("SELECT handle, fallback FROM chat_members ORDER BY handle").all())
+      .toEqual([{ handle: "7", fallback: "…7" }, { handle: "8", fallback: "…8" }]);
   });
 
   it("ignores private messages, edits, bots, its own ID, and service updates, and accepts captions", async () => {
@@ -443,44 +488,114 @@ describe("calls in the chat", () => {
     return testBot.db.prepare("SELECT id, messageId FROM offers").get()!;
   }
 
-  function fund(handle: string) {
-    testBot.wallets.saveMember({ handle, privyUserId: `privy-${handle}`, walletId: `wallet-${handle}`, address: "addr" }, start);
-    testBot.wallets.setSigner(handle, "active", start);
-  }
+  const phone = "+14155550007";
+  const fund = () => {
+    testBot.wallets.saveMember({ handle: phone, privyUserId: "privy-sam", walletId: "wallet-sam", address: "addr" }, start);
+    testBot.wallets.setSigner(phone, "active", start);
+  };
+  const confirmations = () => testBot.db.prepare("SELECT handle, ref, kind, event_id FROM money_confirmations ORDER BY id").all();
+  /** The start token in the last deep link Bluff posted in the group. */
+  const lastStart = () => {
+    const links = (testBot.sends() as { text: string }[]).filter(({ text }) => text.startsWith("https://t.me/"));
+    return new URL(links.at(-1)!.text).searchParams.get("start")!;
+  };
+  const privateChat = (user: typeof sam) => ({ id: user.id, type: "private", first_name: user.first_name }) as const;
+  /** The user opens the deep link: Telegram sends "/start <token>" in their private chat with the bot. */
+  const openLink = (user: typeof sam, token: string) => testBot.message(`/start ${token}`, { chat: privateChat(user), from: user });
+  /** The web token in the last private message Bluff sent this user. */
+  const privateToken = (user: typeof sam) => {
+    const sent = (testBot.sends() as { chat_id: unknown; text: string }[]).filter(({ chat_id }) => String(chat_id) === String(user.id));
+    return sent.length ? new URL(sent.at(-1)!.text).searchParams.get("t")! : undefined;
+  };
 
-  it("takes a reply to the card and a 👍 from another member, each from their own wallet", async () => {
+  it("takes calls from a member who set up through the token link, by reply and by 👍, under their phone", async () => {
     const card = await offer();
-    fund(String(sam.id));
-    fund(String(maya.id));
     const cardMessage = {
       message_id: Number(card.messageId), date: Math.floor(start / 1_000), chat: group, from: me, text: "card",
       reply_to_message: undefined,
     };
     await testBot.message("call", { reply_to_message: cardMessage });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(confirmations()).toEqual([]);
+    // sam opens the deep link; Bluff answers in private with the web link, which the setup page uses
+    // after sam signs in with their phone and confirms.
+    const samStart = lastStart();
+    await openLink(sam, samStart);
+    const samToken = privateToken(sam)!;
+    expect(testBot.identities.link(samToken, phone, Date.now())).toBe(true);
+    fund();
+
+    await testBot.message("call", { reply_to_message: cardMessage });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(confirmations()).toEqual([{ handle: phone, ref: card.id, kind: "basket", event_id: "telegram:-123:4" }]);
+    expect(testBot.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: phone }]);
+    expect(testBot.calls.filter(({ method }) => method === "setMessageReaction").map(({ payload }) => payload)).toEqual([
+      expect.objectContaining({ message_id: 4, reaction: [{ type: "emoji", emoji: "👀" }] }),
+    ]);
+    expect(testBot.sends().at(-1)).toMatchObject({
+      text: "paper mode. no real money moves.", reply_parameters: { message_id: 4, allow_sending_without_reply: true },
+    });
+
+    // Maya's 👍 gets her own link; until it's used her 👍 is not a call.
     await testBot.react(Number(card.messageId), "👍", maya);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(testBot.db.prepare("SELECT handle, ref, kind, event_id FROM money_confirmations ORDER BY id").all()).toEqual([
-      { handle: "7", ref: card.id, kind: "basket", event_id: "telegram:-123:2" },
-      { handle: "8", ref: card.id, kind: "basket", event_id: expect.stringMatching(/^telegram:-123:reaction:\d+:0$/) },
-    ]);
-    expect(testBot.calls.filter(({ method }) => method === "setMessageReaction").map(({ payload }) => payload)).toEqual([
-      expect.objectContaining({ message_id: 2, reaction: [{ type: "emoji", emoji: "👀" }] }),
-      expect.objectContaining({ message_id: Number(card.messageId), reaction: [{ type: "emoji", emoji: "👀" }] }),
-    ]);
-    expect(testBot.sends().slice(3)).toEqual([
-      expect.objectContaining({ text: "paper mode. no real money moves.", reply_parameters: { message_id: 2, allow_sending_without_reply: true } }),
-      expect.objectContaining({ text: "paper mode. no real money moves." }),
-    ]);
+    expect(lastStart()).not.toBe(samStart);
+    expect(confirmations()).toHaveLength(1);
+    expect(testBot.identities.member("telegram", String(maya.id))).toBeUndefined();
+  });
+
+  it("treats a forwarded call or a photo captioned call as chatter for the reader", async () => {
+    const card = await offer();
+    expect(testBot.identities.link(testBot.identities.issue("telegram", String(sam.id), Date.now(), "web"), phone, Date.now())).toBe(true);
+    fund();
+    testBot.readBeliefs.mockClear();
+    await testBot.message("call", {
+      forward_origin: { type: "user", date: Math.floor(start / 1_000), sender_user: maya },
+      reply_to_message: { message_id: Number(card.messageId), date: Math.floor(start / 1_000), chat: group, from: me, text: "card", reply_to_message: undefined },
+    });
+    await testBot.message("call 5", { text: undefined, caption: "call 5", photo: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(confirmations()).toEqual([]);
+    expect(testBot.readBeliefs.mock.calls.at(-1)![0].messages.map(({ text }) => text)).toEqual([demoQuote, "call", "call 5"]);
   });
 
   it("sends the setup line, then the link on its own with its preview, to a member without a wallet", async () => {
     await offer();
-    await testBot.message("call", { from: maya });
+    await testBot.message("call", { from: maya, message_id: 1_000 });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(testBot.sends().slice(3)).toEqual([
-      expect.objectContaining({ text: "one link, once. then it's all in here.", reply_parameters: { message_id: 2, allow_sending_without_reply: true } }),
-      { chat_id: String(group.id), text: "https://bluff.example/setup" },
+      expect.objectContaining({
+        text: "one link, once. then it's all in here.\npaper mode. no real money moves.",
+        reply_parameters: { message_id: 1_000, allow_sending_without_reply: true },
+      }),
+      { chat_id: String(group.id), text: expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/) },
     ]);
     expect(testBot.db.prepare("SELECT count(*) AS count FROM money_confirmations").get()).toEqual({ count: 0 });
+  });
+
+  it("answers a deep link's /start only from the user it was made for, privately, and only once", async () => {
+    await offer();
+    await testBot.message("call", { from: maya, message_id: 1_000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const mayaStart = lastStart();
+    const before = testBot.sends().length;
+    // sam opens maya's link: no reply, and maya's link still works.
+    await openLink(sam, mayaStart);
+    // A forwarded or edited /start, or one in a group, is ignored too.
+    await testBot.message(`/start ${mayaStart}`, {
+      chat: privateChat(maya), from: maya, forward_origin: { type: "user", date: Math.floor(start / 1_000), sender_user: maya },
+    });
+    await testBot.message(`/start ${mayaStart}`, { from: maya });
+    expect(testBot.sends().slice(before).filter((sent) => String((sent as { chat_id: unknown }).chat_id) !== String(group.id)))
+      .toEqual([]);
+    expect(privateToken(sam)).toBeUndefined();
+
+    await openLink(maya, mayaStart);
+    const token = privateToken(maya);
+    expect(token).toMatch(/^[\w-]{22}$/);
+    expect(testBot.sends().at(-1)).toEqual({ chat_id: String(maya.id), text: `https://bluff.example/setup?t=${token}` });
+    expect(testBot.identities.describe(token!, Date.now())).toEqual({ app: "telegram", handle: String(maya.id) });
+    await openLink(maya, mayaStart);
+    expect(privateToken(maya)).toBe(token);
   });
 });

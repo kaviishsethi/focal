@@ -57,7 +57,7 @@ function executor(override: Partial<LiveDeps> = {}) {
 
 function call(amountMicros = paired.maxLoss, eventId = `evt-${Math.random()}`) {
   const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "offer-1", amountMicros, eventId, at: clock });
-  return { groupId: "g", offerId: "offer-1", handle: HANDLE, amountMicros, confirmationId: id };
+  return { groupId: "g", offerId: "offer-1", handle: HANDLE, amountMicros, confirmationId: id, resumed: false };
 }
 
 /** A member who has traded before: SOL to spare, a Phoenix account and a PhUsd account. */
@@ -235,7 +235,7 @@ describe("payShare", () => {
       ...override,
     };
     const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "share", ref: `${reference}#2`, amountMicros: 46_000_000n, eventId: `e${Math.random()}`, at: clock });
-    return { shares, payment: { groupId: "g", reference, revision: 2, handle: HANDLE, amountMicros: 46_000_000n, confirmationId: id } };
+    return { shares, payment: { groupId: "g", reference, revision: 2, handle: HANDLE, amountMicros: 46_000_000n, confirmationId: id, resumed: false } };
   }
 
   it("pays exactly the share to the split payer's USDC account and marks it paid", async () => {
@@ -316,7 +316,7 @@ describe("one run per confirmation, and one Phoenix plan per wallet", () => {
     const live = executor({ basket: (offerId) => (offerId === "long" ? perpOnly : short) });
     const confirm = (ref: string, basket: typeof short) => {
       const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: basket.maxLoss, eventId: `evt-${ref}`, at: clock });
-      return { groupId: ref, offerId: ref, handle: HANDLE, amountMicros: basket.maxLoss, confirmationId: id };
+      return { groupId: ref, offerId: ref, handle: HANDLE, amountMicros: basket.maxLoss, confirmationId: id, resumed: false };
     };
     const outcomes = await Promise.all([live.callBasket(confirm("long", perpOnly)), live.callBasket(confirm("short", short))]);
     expect(outcomes.map((o) => o.kind)).toEqual(["done", "done"]);
@@ -334,7 +334,7 @@ describe("one run per confirmation, and one Phoenix plan per wallet", () => {
     const live = executor({ basket: () => perpOnly });
     const confirm = (ref: string) => {
       const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: perpOnly.maxLoss, eventId: `evt-${ref}`, at: clock });
-      return { groupId: "g", offerId: ref, handle: HANDLE, amountMicros: perpOnly.maxLoss, confirmationId: id };
+      return { groupId: "g", offerId: ref, handle: HANDLE, amountMicros: perpOnly.maxLoss, confirmationId: id, resumed: false };
     };
     expect((await live.callBasket(confirm("a"))).kind).toBe("ambiguous");
     expect(execution.unresolvedChildren(HANDLE)).toEqual(new Set([1]));

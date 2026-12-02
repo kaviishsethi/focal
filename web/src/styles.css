@@ -576,3 +576,46 @@ main > .text-link {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* Linked: a short confirmation card over the page (PiyoLog's Google Link Success, Appllama onb_nja2s) */
+
+.alert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+  background: rgba(27, 27, 31, 0.32);
+}
+
+.alert {
+  width: 100%;
+  max-width: 300px;
+  border-radius: 14px;
+  background: var(--paper);
+  text-align: center;
+  overflow: hidden;
+}
+
+.alert h2 {
+  margin: 20px 16px 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.alert p {
+  margin: 6px 16px 18px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.alert-ok {
+  width: 100%;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--chip);
+}

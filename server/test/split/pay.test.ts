@@ -11,6 +11,7 @@ import {
   whichAmountText, whichItemText,
 } from "../../src/split/text.ts";
 import type { ChatReaction, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
+import { scope, confirmLine } from "./scope.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -25,7 +26,7 @@ const names = members([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["
 function even(total: number, memberIds: string[], fields: Partial<Split> = {}): Split {
   const split = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: "1", payerId: "sam", memberIds, names: [], count: null,
     total: usd(total), tip: null },
-    { id: "split-1", groupId: "group-1" });
+    { id: "split-1", groupId: "g" });
   if (!split) throw new Error("no split");
   return { ...split, ...fields };
 }
@@ -125,7 +126,7 @@ describe("the confirmation gate", () => {
   const setup = () => {
     const storage = new SplitStorage(new DatabaseSync(":memory:"));
     const split = even(90, ["maya", "dev"], { merchant: "Thai Place" });
-    storage.create(split, 1);
+    storage.create(split, "imessage", 1);
     return { storage, split };
   };
 
@@ -155,10 +156,10 @@ describe("the confirmation gate", () => {
     // maya can't confirm sam's readback; sam's 👍 on another message, "yes but" and "sure" confirm nothing.
     for (const reaction of [like("maya", "rb-1"), like("sam", "other"), reply("sam", "rb-1", "yes but"), reply("sam", "rb-1", "sure"),
       { kind: "tapback", memberId: "sam", messageId: "rb-1", reaction: "love" } as const]) {
-      expect(storage.confirmReadback(reaction, 3)).toBeUndefined();
+      expect(storage.confirmReadback(scope, reaction, 3)).toBeUndefined();
     }
     expect(storage.get(split.id)?.status).toBe("draft");
-    expect(storage.confirmReadback(reply("sam", "rb-1", " Right. "), 3)?.status).toBe("confirmed");
+    expect(storage.confirmReadback(scope, reply("sam", "rb-1", " Right. "), 3)?.status).toBe("confirmed");
 
     const requests = storage.openShares(split.id, 1, lookup, 4);
     expect(requests.map((request) => [request.memberId, request.amount, request.inChat])).toEqual([["maya", usd(30), true], ["dev", usd(30), false]]);
@@ -166,15 +167,15 @@ describe("the confirmation gate", () => {
     expect(storage.get(split.id)?.status).toBe("settling");
     // dev has no Bluff wallet: his line carries the Solana Pay link, and can't be confirmed in the chat.
     expect(requests[1]?.url).toMatch(/^solana:/);
-    expect(() => storage.postShareLine(requests[1]!.reference, "line-dev")).toThrow(StaleSplit);
-    storage.postShareLine(requests[0]!.reference, "line-maya");
+    expect(() => storage.postShareLine(requests[1]!.reference, "line-dev", 4)).toThrow(StaleSplit);
+    storage.postShareLine(requests[0]!.reference, "line-maya", 4);
 
     // Only maya confirms maya's line.
-    expect(storage.confirmShare(like("sam", "line-maya"), 5)).toBeUndefined();
-    expect(storage.confirmShare(reply("maya", "line-maya", "yes"), 5)).toBeUndefined();
+    expect(confirmLine(storage, like("sam", "line-maya"), 5)).toBeUndefined();
+    expect(confirmLine(storage, reply("maya", "line-maya", "yes"), 5)).toBeUndefined();
     expect(storage.confirmations(split.id)).toEqual([]);
-    expect(storage.confirmShare(reply("maya", "line-maya", "pay"), 5)).toEqual({ memberId: "maya", splitId: split.id, revision: 1, amount: usd(30) });
-    expect(storage.confirmShare(like("maya", "line-maya"), 6)).toBeUndefined();
+    expect(confirmLine(storage, reply("maya", "line-maya", "pay"), 5)).toEqual({ memberId: "maya", splitId: split.id, revision: 1, amount: usd(30) });
+    expect(confirmLine(storage, like("maya", "line-maya"), 6)).toBeUndefined();
     expect(storage.confirmations(split.id)).toEqual([{ memberId: "maya", splitId: split.id, revision: 1, amount: usd(30) }]);
 
     storage.markPaid(requests[0]!.reference, 7);
@@ -195,38 +196,45 @@ describe("the confirmation gate", () => {
   it("voids every confirmation on any change: back to draft, a new readback, new confirmations", () => {
     const { storage, split } = setup();
     storage.postReadback(split.id, 1, "rb-1", 2);
-    storage.confirmReadback(like("sam", "rb-1"), 3);
+    storage.confirmReadback(scope, like("sam", "rb-1"), 3);
     const [maya] = storage.openShares(split.id, 1, everyone, 4);
-    storage.postShareLine(maya!.reference, "line-maya");
-    storage.confirmShare(like("maya", "line-maya"), 5);
+    storage.postShareLine(maya!.reference, "line-maya", 4);
+    confirmLine(storage, like("maya", "line-maya"), 5);
+    // Her payment is claimed: nothing changes until it's resolved. A proven failure frees the split.
+    expect(storage.apply(split.id, correction(1, { remove: ["dev"] }), 6)).toEqual({ rejection: "split_closed" });
+    const { confirmationId } = storage.request(maya!.reference)!;
+    storage.settlePayment(maya!.reference, confirmationId!, "failed", 6);
+    confirmLine(storage, like("maya", "line-maya"), 6);
 
     const changed = storage.apply(split.id, correction(1, { remove: ["dev"] }), 6);
-    expect(changed).toMatchObject({ changed: true, split: { revision: 2 } });
+    expect(changed).toEqual({ rejection: "split_closed" });
+    storage.settlePayment(maya!.reference, storage.request(maya!.reference)!.confirmationId!, "failed", 6);
+    expect(storage.apply(split.id, correction(1, { remove: ["dev"] }), 6)).toMatchObject({ changed: true, split: { revision: 2 } });
     expect(storage.get(split.id)).toMatchObject({ status: "draft", readbackMessageId: null });
     expect(storage.openRequests(split.id)).toEqual([]);
-    expect(storage.request(maya!.reference)).toMatchObject({ voidedAt: 6, confirmedAt: 5 });
+    expect(storage.request(maya!.reference)).toMatchObject({ voidedAt: 6, confirmedAt: null, confirmationId: null });
     expect(storage.confirmations(split.id)).toEqual([]);
     // The old readback and the old line confirm nothing now.
-    expect(storage.confirmReadback(like("sam", "rb-1"), 7)).toBeUndefined();
-    expect(storage.confirmShare(like("maya", "line-maya"), 7)).toBeUndefined();
+    expect(storage.confirmReadback(scope, like("sam", "rb-1"), 7)).toBeUndefined();
+    expect(confirmLine(storage, like("maya", "line-maya"), 7)).toBeUndefined();
     // A readback of the old revision is refused; the new one goes through the same steps.
     expect(() => storage.postReadback(split.id, 1, "rb-old", 7)).toThrow(StaleSplit);
     storage.postReadback(split.id, 2, "rb-2", 7);
-    storage.confirmReadback(like("sam", "rb-2"), 8);
+    storage.confirmReadback(scope, like("sam", "rb-2"), 8);
     expect(storage.openShares(split.id, 2, everyone, 9).map((request) => [request.memberId, request.amount, request.revision])).toEqual([["maya", usd(45), 2]]);
   });
 
   it("applies an intent only to the stored revision: the delayed revision-1 correction can't bring back $100 (the reviewer's case)", () => {
     const storage = new SplitStorage(new DatabaseSync(":memory:"));
     const split = even(100, ["maya"]);
-    storage.create(split, 1);
+    storage.create(split, "imessage", 1);
     expect(storage.apply(split.id, correction(1, { total: usd(60) }), 2)).toMatchObject({ changed: true, split: { revision: 2, total: usd(60) } });
     const delayed = correction(1, { add: ["maya"], total: usd(100) });
     expect(storage.apply(split.id, delayed, 3)).toEqual({ rejection: "stale_split" });
     expect(storage.get(split.id)?.split).toMatchObject({ revision: 2, total: usd(60) });
     // Restating the same bill and re-adding maya at the current revision changes nothing and keeps the confirmation.
     storage.postReadback(split.id, 2, "rb-2", 4);
-    storage.confirmReadback(like("sam", "rb-2"), 5);
+    storage.confirmReadback(scope, like("sam", "rb-2"), 5);
     expect(storage.apply(split.id, correction(2, { add: ["maya"], total: usd(60) }), 6)).toMatchObject({ changed: false, split: { revision: 2 } });
     expect(storage.get(split.id)?.status).toBe("confirmed");
     expect(storage.openShares(split.id, 2, lookup, 7).map((request) => request.amount)).toEqual([usd(30)]);
@@ -236,13 +244,13 @@ describe("the confirmation gate", () => {
   it("won't read back a split with open seats, and won't change one with a paid share", () => {
     const { storage, split } = setup();
     const open = { ...even(184, [], { openSeats: 3 }), id: "open" };
-    storage.create(open, 1);
+    storage.create(open, "imessage", 1);
     expect(() => storage.postReadback(open.id, 1, "rb-open", 2)).toThrow("open seats");
     storage.postReadback(split.id, 1, "rb-1", 2);
-    storage.confirmReadback(like("sam", "rb-1"), 3);
+    storage.confirmReadback(scope, like("sam", "rb-1"), 3);
     const [first] = storage.openShares(split.id, 1, everyone, 4);
-    storage.postShareLine(first!.reference, "line-maya");
-    storage.confirmShare(like("maya", "line-maya"), 5);
+    storage.postShareLine(first!.reference, "line-maya", 4);
+    confirmLine(storage, like("maya", "line-maya"), 5);
     storage.markPaid(first!.reference, 5);
     expect(storage.apply(split.id, correction(1, { remove: ["dev"] }), 6)).toEqual({ rejection: "split_closed" });
   });

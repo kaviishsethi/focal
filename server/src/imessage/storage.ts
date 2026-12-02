@@ -4,6 +4,11 @@ import type { ChatEvent, ParsedEvent } from "./events.ts";
 const minute = 60_000;
 const day = 24 * 60 * minute;
 const pairLimit = 30;
+/**
+ * Sends a minute from the line across every chat. Linq limits each pair to 30 a minute, and with no
+ * participant list a chat's recipients may be incomplete, so the line as a whole stays under one pair's limit.
+ */
+const lineSendLimit = 30;
 const lineLimit = 7_000;
 /** Linq retries a delivery for up to 30 minutes; dedupe rows are kept 30 minutes past that. */
 const dedupeRetentionMs = 60 * minute;
@@ -63,6 +68,8 @@ export class IMessageStorage {
         "INSERT INTO linq_webhook_events (event_id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
       ).run(eventId, now);
       if (changes === 0) return false;
+      // An event ID still in the inbox (kept a week) is a late repeat: it was counted the first time.
+      if (this.db.prepare("SELECT 1 FROM linq_inbox WHERE event_id = ?").get(eventId)) return false;
       if (!parsed) return true;
       const { event, memberHandle, receivingLine, fromMe } = parsed;
       if (memberHandle !== undefined) {
@@ -75,7 +82,6 @@ export class IMessageStorage {
         if (at > now - day) this.addLineMessage(receivingLine, at);
       }
       if (fromMe) return true;
-      // An event ID still in the inbox (kept a week) is a repeat too.
       return this.db.prepare(`
         INSERT INTO linq_inbox (event_id, chat_id, event, received_at, state, attempts, next_at)
         VALUES (?, ?, ?, ?, 'pending', 0, ?) ON CONFLICT DO NOTHING
@@ -124,6 +130,11 @@ export class IMessageStorage {
         SELECT at FROM linq_line_messages WHERE line = ? ORDER BY at DESC LIMIT 1 OFFSET ?
       `).get(line, lineLimit - 1);
       let retryAt = lineWindow ? Number(lineWindow.at) + day : now;
+      // Each send has a pair row per recipient (at least one), so distinct IDs are the line's sends.
+      const lineSends = this.db.prepare(`
+        SELECT at FROM (SELECT DISTINCT id, at FROM linq_pair_messages WHERE line = ?) ORDER BY at DESC LIMIT 1 OFFSET ?
+      `).get(line, lineSendLimit - 1);
+      if (lineSends) retryAt = Math.max(retryAt, Number(lineSends.at) + minute);
 
       const pairWindow = this.db.prepare(`
         SELECT at FROM linq_pair_messages WHERE line = ? AND recipient = ? ORDER BY at DESC LIMIT 1 OFFSET ?

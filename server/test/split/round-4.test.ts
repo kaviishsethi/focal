@@ -8,6 +8,7 @@ import { SplitStorage } from "../../src/split/storage.ts";
 import { readbackText } from "../../src/split/text.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import type { ChatReaction, ModelIntent, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
+import { scope, confirmLine } from "./scope.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const samWallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -27,9 +28,9 @@ function hundred(id = "s"): Split {
 // sam confirms the $100 readback, and the shares open.
 function opened(wallets: ReadonlyMap<string, string | null>, storage = new SplitStorage(new DatabaseSync(":memory:"))) {
   const split = hundred();
-  storage.create(split, 1);
+  storage.create(split, "imessage", 1);
   storage.postReadback(split.id, 1, "rb-1", 2);
-  storage.confirmReadback(like("sam", "rb-1"), 3);
+  storage.confirmReadback(scope, like("sam", "rb-1"), 3);
   const requests = storage.openShares(split.id, 1, wallets, 4);
   return { storage, split, requests };
 }
@@ -44,8 +45,8 @@ describe("round-4 blockers", () => {
     expect(() => storage.markPaid(maya!.reference, 5)).toThrow(StaleSplit);
     expect(storage.request(maya!.reference)?.paidAt).toBeNull();
     expect(storage.get(split.id)?.status).toBe("settling");
-    storage.postShareLine(maya!.reference, "line-maya");
-    storage.confirmShare(like("maya", "line-maya"), 6);
+    storage.postShareLine(maya!.reference, "line-maya", 4);
+    confirmLine(storage, like("maya", "line-maya"), 6);
     storage.markPaid(maya!.reference, 7);
     expect(storage.get(split.id)?.status).toBe("settled");
     storage.markPaid(maya!.reference, 8);
@@ -54,9 +55,9 @@ describe("round-4 blockers", () => {
 
   it("2. binds a posted message to one revision or share forever: old reactions can't confirm a corrected split", () => {
     const { storage, split, requests: [maya] } = opened(bothWallets);
-    storage.postShareLine(maya!.reference, "line-maya");
+    storage.postShareLine(maya!.reference, "line-maya", 4);
     // An identical registration may be retried.
-    storage.postShareLine(maya!.reference, "line-maya");
+    storage.postShareLine(maya!.reference, "line-maya", 4);
     expect(storage.apply(split.id, correction(1, { total: usd(60) }), 5)).toMatchObject({ changed: true, split: { revision: 2 } });
     // The same message ids registered for revision 2 are refused.
     expect(() => storage.postReadback(split.id, 2, "rb-1", 6)).toThrow();
@@ -64,17 +65,17 @@ describe("round-4 blockers", () => {
     storage.postReadback(split.id, 2, "rb-2", 6);
     storage.postReadback(split.id, 2, "rb-2", 6);
     // Replaying the old reactions confirms nothing.
-    expect(storage.confirmReadback(like("sam", "rb-1"), 7)).toBeUndefined();
+    expect(storage.confirmReadback(scope, like("sam", "rb-1"), 7)).toBeUndefined();
     expect(storage.get(split.id)?.status).toBe("draft");
-    storage.confirmReadback(like("sam", "rb-2"), 8);
+    storage.confirmReadback(scope, like("sam", "rb-2"), 8);
     const [maya2] = storage.openShares(split.id, 2, bothWallets, 9);
     expect(maya2?.amount).toBe(usd(30));
-    expect(() => storage.postShareLine(maya2!.reference, "line-maya")).toThrow();
-    expect(() => storage.postShareLine(maya2!.reference, "rb-2")).toThrow();
-    expect(storage.confirmShare(like("maya", "line-maya"), 10)).toBeUndefined();
+    expect(() => storage.postShareLine(maya2!.reference, "line-maya", 4)).toThrow();
+    expect(() => storage.postShareLine(maya2!.reference, "rb-2", 4)).toThrow();
+    expect(confirmLine(storage, like("maya", "line-maya"), 10)).toBeUndefined();
     expect(storage.confirmations(split.id)).toEqual([]);
-    storage.postShareLine(maya2!.reference, "line-maya-2");
-    expect(storage.confirmShare(like("maya", "line-maya-2"), 11)).toMatchObject({ revision: 2, amount: usd(30) });
+    storage.postShareLine(maya2!.reference, "line-maya-2", 4);
+    expect(confirmLine(storage, like("maya", "line-maya-2"), 11)).toMatchObject({ revision: 2, amount: usd(30) });
   });
 
   it("3. freezes a split once a Solana Pay link is out: the $50 link can't be replaced by a $30 one", () => {
@@ -246,8 +247,8 @@ describe("ready for the transfer step", () => {
   it("checks a share is current inside the caller's BEGIN IMMEDIATE, and records the payment there", () => {
     const db = new DatabaseSync(":memory:");
     const { storage, split, requests: [maya] } = opened(bothWallets, new SplitStorage(db));
-    storage.postShareLine(maya!.reference, "line-maya");
-    storage.confirmShare(like("maya", "line-maya"), 5);
+    storage.postShareLine(maya!.reference, "line-maya", 4);
+    confirmLine(storage, like("maya", "line-maya"), 5);
     db.exec("BEGIN IMMEDIATE");
     expect(storage.isCurrentShare(maya!.reference, 1)).toBe(true);
     expect(storage.isCurrentShare(maya!.reference, 2)).toBe(false);

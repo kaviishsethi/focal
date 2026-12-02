@@ -55,6 +55,8 @@ export function textCard(text: OfferText, labels: readonly string[]): string | u
 export const lines = {
   alreadyIn: "you're already in.",
   setup: "one link, once. then it's all in here.",
+  /** To an iMessage email: its setup link went to them in a 1:1 message, never the group. */
+  sentLink: "sent you the link.",
   paused: "you paused me. /access to turn me back on.",
   gone: "that one's gone.",
   tooBig: "say it again with the amount.",

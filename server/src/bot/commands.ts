@@ -9,9 +9,16 @@ export type Call =
   /** Over the typo guard. Not a spending limit. */
   | { kind: "too_big" };
 
-/** "call", "call 20", "call $20" or "call 7.50", case aside. "call 20%", "call -5", "call 1e3" and "call it" aren't. */
+/** A command is one line: text split across lines (or message parts) is chat. */
+const lineBreak = /[\n\r\v\f\u0085\u2028\u2029]/;
+
+/**
+ * "call", "call 20", "call $20" or "call 7.50", case aside, on one line with only spaces between.
+ * "call 20%", "call -5", "call 1e3", "call it" and "call\n20" aren't.
+ */
 export function parseCall(text: string): Call | undefined {
-  const match = /^call(?:\s+\$?(\d{1,12})(?:\.(\d{1,2}))?)?$/i.exec(text.trim());
+  if (lineBreak.test(text)) return;
+  const match = /^call(?:[\p{Zs}\t]+\$?(\d{1,12})(?:\.(\d{1,2}))?)?$/iu.exec(text.trim());
   if (!match) return;
   const [, whole, cents = ""] = match;
   if (whole === undefined) return { kind: "card" };
@@ -22,6 +29,7 @@ export function parseCall(text: string): Call | undefined {
 
 /** "call me sam", exactly that form, with a name the setup page would accept. */
 export function parseCallMe(text: string): string | undefined {
+  if (lineBreak.test(text)) return;
   const name = /^call me (.+)$/i.exec(text.trim())?.[1];
   return name === undefined ? undefined : displayName(name) ?? undefined;
 }

@@ -12,6 +12,8 @@ import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
 import { ChatMembers } from "./bot/members.ts";
+import { createSplitHandler, splitReads } from "./bot/split-chat.ts";
+import type { SplitReads } from "./bot/split-chat.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
@@ -25,10 +27,12 @@ import { createLinqTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
+import { SplitStorage } from "./split/index.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
 import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
+import { ChatIdentities } from "./wallets/identities.ts";
 import { createPrivy, loadAuthorizationKey, signerIdsAtStartup } from "./wallets/privy.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
@@ -47,9 +51,11 @@ async function run(): Promise<void> {
     const imessage = new IMessageStorage(db);
     const storage = new BotStorage(db);
     const members = new ChatMembers(db, wallets);
+    const identities = new ChatIdentities(db);
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
+    const splitStorage = new SplitStorage(db);
 
     const privy = createPrivy();
     const ids = signerIdsAtStartup();
@@ -75,8 +81,10 @@ async function run(): Promise<void> {
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
+    let reads: SplitReads | undefined;
     if (env.OPENAI_API_KEY) {
       const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
+      reads = splitReads(client);
       reader = {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
@@ -85,8 +93,9 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
+    const splits = createSplitHandler({ splits: splitStorage, messages: storage, reads, logger: console });
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
-      transport, storage, members, wallets, executor, catalog, ...reader,
+      transport, storage, members, identities, wallets, executor, splits, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
     });
 
@@ -114,7 +123,7 @@ async function run(): Promise<void> {
       storage: imessage,
       webhookKey: inbox && key,
       onAccepted: () => inbox?.kick(),
-      setupApi: createSetupApi({ storage: wallets, privy, ids }),
+      setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       webRoot: httpConfig.webRoot,
     });
 

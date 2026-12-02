@@ -13,6 +13,7 @@ import { BotStorage } from "../../src/bot/storage.ts";
 import { ChatSendError, handleFallback } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage, InboundReaction } from "../../src/bot/transport.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const start = Date.parse("2026-12-02T01:00:00Z");
@@ -22,34 +23,41 @@ const maya = "+14155550002";
 const dev = "+14155550003";
 const quote = "lol jensen's cooking again, i'm not selling";
 const day = 24 * 3_600_000;
+const paper = "paper mode. no real money moves.";
+/** A reply about a call: the line, then the paper label. */
+const labelled = (line: string) => `${line}\n${paper}`;
 
-function belief(window: ChatWindow): Belief {
-  const source = window.messages.find((message) => message.text === quote)!;
-  return {
+/** A belief for every message that is the quote, so each member's take can make its own card. */
+function beliefs(window: ChatWindow): Belief[] {
+  return window.messages.filter((message) => message.text === quote).map((source) => ({
     kind: "price", id: `belief-${source.messageId}`, groupId: window.groupId, memberId: source.memberId,
     messageIds: [source.messageId], quote: source.text, subject: "NVIDIA", ticker: null, assetClass: "equity",
     direction: "up", horizon: "weeks", confidence: "medium", tell: null, at: source.at,
-  };
+  }) satisfies Belief);
 }
 
 type Posted = { kind: "send"; text: string; replyTo?: string; link?: boolean; id: string }
   | { kind: "react"; messageId: string; emoji: string };
 
-function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: SplitHandler } = {}) {
+function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: SplitHandler; app?: "imessage" | "telegram" } = {}) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
   const members = new ChatMembers(db, wallets);
+  const identities = new ChatIdentities(db);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const readBeliefs = vi.fn<(window: ChatWindow, now: number) => Promise<Belief[]>>()
-    .mockImplementation(async (window) => window.messages.some((m) => m.text === quote) ? [belief(window)] : []);
+    .mockImplementation(async (window) => beliefs(window));
   const readMarkets = vi.fn<(belief: EventBelief, candidates: readonly EventMarket[], now: number) =>
     Promise<MarketRelation[]>>().mockResolvedValue([]);
   const posted: Posted[] = [];
+  /** Private messages: a 1:1 iMessage, or a Telegram user's own chat with the bot. */
+  const directs: { handle: string; text: string }[] = [];
   const typing: number[] = [];
   let nextId = 1;
   let failSend: { error: ChatSendError; when: (text: string) => boolean } | undefined;
   const transport: ChatTransport = {
+    app: options.app ?? "imessage",
     cardFormat: "text",
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
     send: vi.fn(async (_group, text, { replyTo, link }) => {
@@ -60,20 +68,22 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     }),
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
+    download: async () => new Uint8Array(),
+    direct: async (handle, text) => { directs.push({ handle, text }); },
+    ...options.app === "telegram" && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
   };
-  const executor = options.executor?.(db) ?? new PaperExecutor(db);
-  const startLoop = (executor: Executor) => createChatLoop({
-    transport, storage, members, wallets, executor, splits: options.splits, catalog: recordedCatalog(),
+  const boot = (executor: Executor) => createChatLoop({
+    transport, storage, members, identities, wallets, executor, splits: options.splits, catalog: recordedCatalog(),
     readBeliefs, readMarkets, setupUrl: "https://bluff.example/setup", logger, random: () => 0,
   });
-  const loop = startLoop(executor);
+  let loop = boot(options.executor?.(db) ?? new PaperExecutor(db));
   let event = 0;
 
   const message = async (handle: string, text: string, extra: Partial<InboundMessage> = {}) => {
     const id = extra.messageId ?? `msg-${++event}`;
     const inbound: InboundMessage = {
       kind: "message", eventId: `event-${id}`, groupId, messageId: id, handle, fallbackName: handleFallback(handle),
-      text, media: [], at: Date.now(), directed: false, directedText: text, ...extra,
+      text, media: [], original: true, at: Date.now(), directed: false, directedText: text, ...extra,
     };
     await loop.receive(inbound);
     return inbound;
@@ -92,19 +102,25 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     if (name) wallets.setDisplayName(handle, name, start);
   };
   /** Posts the take, lets Bluff read it, and returns the card. */
-  const offer = async () => {
-    await message(sam, quote);
+  const offer = async (handle = sam) => {
+    const take = await message(handle, quote);
     await vi.advanceTimersByTimeAsync(60_000);
-    const row = db.prepare("SELECT id, messageId FROM offers").get()!;
-    return { offerId: String(row.id), cardId: String(row.messageId) };
+    const row = db.prepare("SELECT id, messageId, postedAt FROM offers WHERE memberId = ?").get(handle)!;
+    return { offerId: String(row.id), cardId: String(row.messageId), postedAt: Number(row.postedAt), takeId: take.messageId };
   };
   const confirmations = () => db.prepare("SELECT handle, kind, ref, amount_micros, event_id FROM money_confirmations ORDER BY id").all();
   const sends = () => posted.filter((item) => item.kind === "send").map((item) => item.kind === "send" ? item.text : "");
   return {
-    db, wallets, storage, members, loop, logger, readBeliefs, transport, posted, typing, message, react, fund, offer,
+    db, wallets, storage, identities, logger, readBeliefs, transport, posted, directs, typing, message, react, fund, offer,
     confirmations, sends,
-    /** A new process on the same database and chat: a fresh loop with its own executor. */
-    restart: (executor: Executor) => startLoop(executor),
+    get loop() {
+      return loop;
+    },
+    /** The process stops and starts again on the same database. */
+    async restart(executor: Executor = new PaperExecutor(db)) {
+      await loop.stop();
+      loop = boot(executor);
+    },
     failSends: (error: ChatSendError, when: (text: string) => boolean) => { failSend = { error, when }; },
   };
 }
@@ -134,13 +150,16 @@ describe("what counts as a call", () => {
     ["call 7.5", { kind: "amount", amountMicros: 7_500_000n }],
     ["call 10000", { kind: "amount", amountMicros: 10_000_000_000n }],
     ["call 10000.01", { kind: "too_big" }],
+    ["call\t20", { kind: "amount", amountMicros: 20_000_000n }],
+    ["call\u00a020", { kind: "amount", amountMicros: 20_000_000n }],
     ["call 25000", { kind: "too_big" }],
   ])("%s is a call", (text, call) => {
     expect(parseCall(text)).toEqual(call);
   });
 
   it.each(["call me sam", "call it", "call 20%", "call -5", "call 1e3", "call 0", "call 7.505", "call!", "call 20 now",
-    "i'd call that", "calls", "call $", "call 20$", "call 1,000"])("%j isn't", (text) => {
+    "i'd call that", "calls", "call $", "call 20$", "call 1,000", "call\n20", "call\r\n20", "call 20\n", "\ncall",
+    "call\u2028"])("%j isn't", (text) => {
     expect(parseCall(text)).toBeUndefined();
   });
 
@@ -150,6 +169,7 @@ describe("what counts as a call", () => {
     expect(parseCallMe("call me 123")).toBeUndefined();
     expect(parseCallMe("you can call me sam")).toBeUndefined();
     expect(parseCallMe("call me")).toBeUndefined();
+    expect(parseCallMe("call me sam\n")).toBeUndefined();
   });
 
   it("takes 👍 in any skin tone and nothing else", () => {
@@ -230,12 +250,51 @@ describe("calls", () => {
     expect(h.posted).toContainEqual({ kind: "react", messageId: cardId, emoji: "👀" });
   });
 
-  it("takes a reply on the take the card was threaded under as a call on that card", async () => {
+  it("takes a reply on the take as a call only when the take has one card, posted before the call", async () => {
     h = harness();
-    const { offerId } = await h.offer();
+    const { offerId, takeId, postedAt } = await h.offer();
     h.fund(maya);
-    await h.message(maya, "call 5", { replyTo: "msg-1" });
+    h.fund(dev);
+    // Sent before the card was posted: the member can't have meant it.
+    await h.message(dev, "call 5", { replyTo: takeId, at: postedAt - 1 });
+    expect(h.confirmations()).toEqual([]);
+    await h.message(maya, "call 5", { replyTo: takeId });
     expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId })]);
+
+    // A second card from the same take: a reply to the take no longer says which.
+    h.db.prepare(`
+      INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId, postedAt)
+        SELECT 'second', beliefId, groupId, memberId, offeredAt, status, basket, 'bluff-second', postedAt FROM offers
+    `).run();
+    await h.message(dev, "call 5", { replyTo: takeId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toHaveLength(1);
+    await h.message(dev, "call 5", { replyTo: "bluff-second" });
+    expect(h.confirmations().at(-1)).toMatchObject({ handle: dev, ref: "second" });
+  });
+
+  it("takes an unthreaded call on the newest card posted before it was sent, and none before the first", async () => {
+    h = harness();
+    const first = await h.offer(sam);
+    const second = await h.offer(maya);
+    expect(second.postedAt).toBeGreaterThan(first.postedAt);
+    h.fund(dev);
+    h.fund(sam);
+    h.fund(maya, "maya");
+    const early = await h.message(dev, "call", { at: first.postedAt });
+    const between = await h.message(sam, "call 5", { at: second.postedAt - 1 });
+    const late = await h.message(maya, "call 6");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.confirmations()).toEqual([
+      expect.objectContaining({ handle: sam, ref: first.offerId, event_id: between.eventId }),
+      expect.objectContaining({ handle: maya, ref: second.offerId, event_id: late.eventId }),
+    ]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls WHERE event_id = ?").get(early.eventId)).toEqual({ count: 0 });
+
+    // Posted at the same moment, the one stored last wins.
+    h.db.prepare("UPDATE offers SET postedAt = ?").run(first.postedAt);
+    await h.message(dev, "call 7");
+    expect(h.confirmations().at(-1)).toMatchObject({ handle: dev, ref: second.offerId });
   });
 
   it("ignores a 👍 or a call reply on anything that isn't a card, and a removed 👍", async () => {
@@ -263,7 +322,7 @@ describe("calls", () => {
     await h.react(maya, cardId);
     await h.message(maya, "call 5", { replyTo: cardId });
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().slice(-2)).toEqual(["that one's gone.", "that one's gone."]);
+    expect(h.sends().slice(-2)).toEqual([labelled("that one's gone."), labelled("that one's gone.")]);
     expect(h.confirmations()).toEqual([]);
   });
 
@@ -274,13 +333,128 @@ describe("calls", () => {
     const first = await h.message(maya, "call");
     await h.message(dev, "call");
     await vi.advanceTimersByTimeAsync(10_000);
+    // An iMessage phone handle is its own member, so its link carries no token.
     expect(h.posted.slice(-4)).toEqual([
-      expect.objectContaining({ text: "one link, once. then it's all in here.", replyTo: first.messageId }),
+      expect.objectContaining({ text: labelled("one link, once. then it's all in here."), replyTo: first.messageId }),
       expect.objectContaining({ text: "https://bluff.example/setup", link: true, replyTo: undefined }),
-      expect.objectContaining({ text: "one link, once. then it's all in here." }),
+      expect.objectContaining({ text: labelled("one link, once. then it's all in here.") }),
       expect.objectContaining({ text: "https://bluff.example/setup", link: true }),
     ]);
     expect(h.confirmations()).toEqual([]);
+  });
+
+  it("sends an iMessage email its tokened link only in a 1:1 message, then confirms under the member's phone", async () => {
+    h = harness();
+    const { offerId } = await h.offer();
+    const email = "maya.lee@example.com";
+    const first = await h.message(email, "call 5");
+    await vi.advanceTimersByTimeAsync(5_000);
+    // The group hears that the link went privately, and never sees it.
+    expect(h.posted.at(-1)).toMatchObject({ kind: "send", text: labelled("sent you the link."), replyTo: first.messageId });
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    // The setup page sends the token once the member signs in with their phone and confirms.
+    const token = new URL(h.directs[0]!.text).searchParams.get("t")!;
+    expect(h.identities.link(token, maya, Date.now())).toBe(true);
+    h.fund(maya);
+    const second = await h.message(email, "call 5");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toEqual([
+      { handle: maya, kind: "basket", ref: offerId, amount_micros: 5_000_000, event_id: second.eventId },
+    ]);
+    expect(h.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: maya }]);
+  });
+
+  it("never issues a token for an iMessage phone handle", async () => {
+    h = harness();
+    await h.offer();
+    await h.message(maya, "call");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.sends().at(-1)).toBe("https://bluff.example/setup");
+    expect(h.directs).toEqual([]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_link_tokens").get()).toEqual({ count: 0 });
+    expect(() => h!.identities.issue("imessage", maya, Date.now(), "web")).toThrow("needs no token");
+  });
+
+  it("gives a Telegram user a deep link in the group, and the web link only on their own /start", async () => {
+    h = harness({ app: "telegram" });
+    const { cardId } = await h.offer();
+    await h.message("7", "call", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const deep = h.sends().at(-1)!;
+    expect(deep).toMatch(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/);
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    const startToken = new URL(deep).searchParams.get("start")!;
+    // It can't be used on the web, and someone else opening it gets nothing.
+    expect(h.identities.link(startToken, sam, Date.now())).toBe(false);
+    await h.loop.receive({ kind: "start", eventId: "start-1", handle: "8", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([]);
+
+    await h.loop.receive({ kind: "start", eventId: "start-2", handle: "7", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    const webToken = new URL(h.directs[0]!.text).searchParams.get("t")!;
+    expect(h.identities.describe(webToken, Date.now())).toEqual({ app: "telegram", handle: "7" });
+    // Spent: a second /start gets nothing.
+    await h.loop.receive({ kind: "start", eventId: "start-3", handle: "7", token: startToken, at: Date.now() });
+    expect(h.directs).toHaveLength(1);
+    expect(h.identities.link(webToken, sam, Date.now())).toBe(true);
+    expect(h.identities.member("telegram", "7")).toBe(sam);
+  });
+
+  it("treats a call with media, or forwarded, as chatter for the reader", async () => {
+    h = harness();
+    await h.offer();
+    h.fund(maya);
+    await h.message(maya, "call", { original: false, media: [{ url: "https://cdn.example/p.jpg", mimeType: "image/jpeg" }] });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toEqual([]);
+    expect(h.sends().at(-1)).toMatch(/call\?$/);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs.mock.calls.at(-1)![0].messages.map(({ text }) => text)).toEqual([quote, "call"]);
+  });
+
+  it("puts the paper label on every reply about a call, and the setup link alone", async () => {
+    const outcome: { current: ExecutorOutcome } = { current: { kind: "failed" } };
+    h = harness({ executor: (db) => {
+      const paperExecutor = new PaperExecutor(db);
+      return { label: paperExecutor.label, payShare: vi.fn(), callBasket: async (call) =>
+        outcome.current.kind === "done" ? paperExecutor.callBasket(call) : outcome.current };
+    } });
+    const { cardId } = await h.offer();
+    h.fund(maya);
+    h.fund(dev);
+    await h.message(sam, "call");
+    await h.message(maya, "call 99999");
+    await h.message(maya, "call 0.01");
+    await h.message(maya, "call");
+    outcome.current = { kind: "done" };
+    await h.message(maya, "call");
+    await h.message(maya, "call");
+    h.wallets.setPaused(dev, true, start);
+    await h.message(dev, "call");
+    vi.setSystemTime(Date.now() + day);
+    await h.message(dev, "call", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(30_000);
+    const replies = h.posted.flatMap((item) => item.kind === "send" && item.replyTo?.startsWith("msg-") && item.replyTo !== "msg-1" ? [item] : []);
+    expect(replies.map(({ text }) => text.split("\n")[0])).toEqual([
+      "one link, once. then it's all in here.", "say it again with the amount.", expect.stringMatching(/under the minimum/),
+      "didn't go through. nothing moved.", paper, "you're already in.", "you paused me. /access to turn me back on.",
+      "that one's gone.",
+    ]);
+    expect(replies.every(({ text }) => text.endsWith(paper))).toBe(true);
+    expect(h.posted).toContainEqual(expect.objectContaining({ text: "https://bluff.example/setup", link: true }));
+  });
+
+  it("says a card is gone before saying the member is already in", async () => {
+    h = harness();
+    const { cardId } = await h.offer();
+    h.fund(maya);
+    await h.message(maya, "call", { replyTo: cardId });
+    vi.setSystemTime(Date.now() + day);
+    const late = await h.message(maya, "call", { replyTo: cardId });
+    await h.loop.receive(late);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.sends().slice(-2)).toEqual([paper, labelled("that one's gone.")]);
   });
 
   it("tells a paused member how to turn Bluff back on", async () => {
@@ -290,7 +464,7 @@ describe("calls", () => {
     h.wallets.setPaused(maya, true, start);
     await h.message(maya, "call");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().at(-1)).toBe("you paused me. /access to turn me back on.");
+    expect(h.sends().at(-1)).toBe(labelled("you paused me. /access to turn me back on."));
     expect(h.confirmations()).toEqual([]);
   });
 
@@ -305,8 +479,8 @@ describe("calls", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     const dollars = (sized.minimumMicros + 999_999n) / 1_000_000n;
     expect(h.sends().slice(-2)).toEqual([
-      `$0.01 is under the minimum for this one. call ${dollars} or more.`,
-      "say it again with the amount.",
+      labelled(`$0.01 is under the minimum for this one. call ${dollars} or more.`),
+      labelled("say it again with the amount."),
     ]);
     expect(h.confirmations()).toEqual([]);
     await h.message(maya, "call 20");
@@ -324,7 +498,7 @@ describe("calls", () => {
     expect(h.db.prepare("SELECT count(*) AS count FROM paper_executions").get()).toEqual({ count: 1 });
     await h.message(maya, "call 20");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().filter((text) => text === "you're already in.")).toHaveLength(1);
+    expect(h.sends().filter((text) => text === labelled("you're already in."))).toHaveLength(1);
     expect(h.confirmations()).toEqual([expect.objectContaining({ amount_micros: 10_000_000, ref: offerId })]);
   });
 
@@ -335,16 +509,16 @@ describe("calls", () => {
     ["not sure that went through. checking.", { kind: "ambiguous" }, false],
   ])("answers %j, and lets the member go again only when nothing moved", async (line, outcome, again) => {
     const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => outcome);
-    h = harness({ executor: () => ({ callBasket, payShare: vi.fn() }) });
+    h = harness({ executor: () => ({ label: paper, callBasket, payShare: vi.fn() }) });
     await h.offer();
     h.fund(maya);
     await h.message(maya, "call 3");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().at(-1)).toBe(line);
+    expect(h.sends().at(-1)).toBe(labelled(line));
     await h.message(maya, "call 3");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(callBasket).toHaveBeenCalledTimes(again ? 2 : 1);
-    if (!again) expect(h.sends().at(-1)).toBe("you're already in.");
+    if (!again) expect(h.sends().at(-1)).toBe(labelled("you're already in."));
   });
 
   it("frees the member to call again when a call fails before its confirmation is recorded", async () => {
@@ -354,10 +528,76 @@ describe("calls", () => {
     const stored = String(h.db.prepare("SELECT basket FROM offers").get()!.basket);
     h.db.prepare("UPDATE offers SET basket = json_set(basket, '$.legs', json('[]'))").run();
     await expect(h.message(maya, "call")).rejects.toThrow();
-    expect(h.db.prepare("SELECT outcome FROM chat_calls").get()).toEqual({ outcome: "failed" });
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
     h.db.prepare("UPDATE offers SET basket = ?").run(stored);
     await h.message(maya, "call");
     expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId })]);
+  });
+
+  describe("a crash, then the event again", () => {
+    const hang = () => new Promise<never>(() => {});
+    it.each<[string, boolean | undefined, (h: ReturnType<typeof harness>) => Executor | undefined]>([
+      ["before the claim and confirmation commit", false, (h) => {
+        vi.spyOn(h.wallets, "recordConfirmation").mockImplementationOnce(() => { throw new Error("crash"); });
+        return undefined;
+      }],
+      ["after the claim, before the executor ran", true, () => ({ label: paper, payShare: vi.fn(), callBasket: hang })],
+      ["after the executor ran, before its outcome was recorded", true, (h) => {
+        const paperExecutor = new PaperExecutor(h.db);
+        return { label: paper, payShare: vi.fn(), callBasket: async (call) => { await paperExecutor.callBasket(call); return hang(); } };
+      }],
+      ["after the outcome was recorded", undefined, () => undefined],
+    ])("%s gives one confirmation and one outcome", async (_boundary, resumes, crash) => {
+      h = harness();
+      const { offerId } = await h.offer();
+      h.fund(maya);
+      const crashing = crash(h);
+      if (crashing) await h.restart(crashing);
+      const call: InboundMessage = {
+        kind: "message", eventId: "event-the-call", groupId, messageId: "the-call", handle: maya, fallbackName: "…0002",
+        text: "call 5", media: [], original: true, at: Date.now(), directed: false, directedText: "call 5",
+      };
+      // The first delivery fails or never finishes: the process dies with it.
+      void h.loop.receive(call).catch(() => {});
+      await vi.advanceTimersByTimeAsync(5_000);
+      const paperExecutor = new PaperExecutor(h.db);
+      const resumed = vi.fn((basket: Parameters<Executor["callBasket"]>[0]) => paperExecutor.callBasket(basket));
+      await h.restart({ label: paper, payShare: vi.fn(), callBasket: resumed });
+      await h.loop.receive(call);
+      await h.loop.receive(call);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId, event_id: "event-the-call" })]);
+      expect(h.db.prepare("SELECT kind, handle FROM paper_executions").all()).toEqual([{ kind: "basket", handle: maya }]);
+      expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
+      expect(h.sends().filter((text) => text.includes("already in"))).toEqual([]);
+      expect(h.sends().at(-1)).toBe(paper);
+      if (resumes === undefined) expect(resumed).not.toHaveBeenCalled();
+      else expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resumed: resumes, amountMicros: 5_000_000n }));
+    });
+  });
+
+  it("finishes a redelivered call under its stored claim even after its card expired and was swept", async () => {
+    h = harness();
+    const { offerId } = await h.offer();
+    h.fund(maya);
+    await h.restart({ label: paper, payShare: vi.fn(), callBasket: () => new Promise<never>(() => {}) });
+    const call: InboundMessage = {
+      kind: "message", eventId: "event-late-call", groupId, messageId: "late-call", handle: maya, fallbackName: "…0002",
+      text: "call", media: [], original: true, at: Date.now(), directed: false, directedText: "call",
+    };
+    void h.loop.receive(call);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.setSystemTime(Date.now() + day);
+    const paperExecutor = new PaperExecutor(h.db);
+    const resumed = vi.fn((basket: Parameters<Executor["callBasket"]>[0]) => paperExecutor.callBasket(basket));
+    // The restart sweeps the expired card as ignored, so no card lookup would find it.
+    await h.restart({ label: paper, payShare: vi.fn(), callBasket: resumed });
+    expect(h.storage.newestCard("imessage", groupId, call)).toBeUndefined();
+    await h.loop.receive(call);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId, resumed: true }));
+    expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
+    expect(h.sends().at(-1)).toBe(paper);
   });
 
   it("refuses events once stopped, so an inbox keeps them for the next start", async () => {
@@ -391,7 +631,7 @@ describe("calls", () => {
     h.fund(maya);
     const call: InboundMessage = {
       kind: "message", eventId: "event-call", groupId, messageId: "call", handle: maya, fallbackName: handleFallback(maya),
-      text: "call", media: [], at: Date.now(), directed: false, directedText: "call", replyTo: cardId,
+      text: "call", media: [], original: true, at: Date.now(), directed: false, directedText: "call", replyTo: cardId,
     };
     void h.loop.receive(call);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -402,43 +642,79 @@ describe("calls", () => {
 
     const lines = ["long nvda $4.92 went in."];
     const resumed = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done", lines }));
-    const next = h.restart({ callBasket: resumed, payShare: vi.fn() });
-    await next.receive(call);
+    await h.restart({ callBasket: resumed, payShare: vi.fn() });
+    await h.loop.receive(call);
     await vi.advanceTimersByTimeAsync(5_000);
     const [confirmation] = h.confirmations();
-    expect(resumed).toHaveBeenCalledWith({
-      groupId, offerId, handle: maya, amountMicros: BigInt(confirmation!.amount_micros as number), confirmationId: 1,
+    expect(resumed).toHaveBeenCalledExactlyOnceWith({
+      groupId, offerId, handle: maya, amountMicros: BigInt(confirmation!.amount_micros as number), confirmationId: 1, resumed: true,
     });
     expect(h.posted.some((p) => p.kind === "react" && p.messageId === "call" && p.emoji === "👀")).toBe(true);
     expect(h.sends().at(-1)).toBe(lines[0]);
     expect(h.db.prepare("SELECT outcome FROM chat_calls WHERE event_id = 'event-call'").get()).toEqual({ outcome: "done" });
     // Finished: a later redelivery is only a redelivery.
-    await next.receive(call);
+    await h.loop.receive(call);
     expect(resumed).toHaveBeenCalledTimes(1);
-    await next.stop();
-  });
-
-  it("frees a call the stop caught before its confirmation was recorded, without running it", async () => {
-    const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done" }));
-    h = harness({ executor: () => ({ callBasket, payShare: vi.fn() }) });
-    const { offerId } = await h.offer();
-    h.fund(maya);
-    h.members.beginCall("event-msg-cut", offerId, maya, Date.now());
-    await h.message(maya, "call", { messageId: "msg-cut" });
-    expect(callBasket).not.toHaveBeenCalled();
-    expect(h.db.prepare("SELECT outcome FROM chat_calls WHERE event_id = 'event-msg-cut'").get()).toEqual({ outcome: "failed" });
-    await h.message(maya, "call");
-    expect(callBasket).toHaveBeenCalledTimes(1);
   });
 
   it("treats an executor that throws as ambiguous", async () => {
-    h = harness({ executor: () => ({ callBasket: async () => { throw new Error("boom"); }, payShare: vi.fn() }) });
+    h = harness({ executor: () => ({ label: paper, callBasket: async () => { throw new Error("boom"); }, payShare: vi.fn() }) });
     await h.offer();
     h.fund(maya);
     await h.message(maya, "call");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().at(-1)).toBe("not sure that went through. checking.");
+    expect(h.sends().at(-1)).toBe(labelled("not sure that went through. checking."));
     expect(h.db.prepare("SELECT outcome FROM chat_calls").get()).toEqual({ outcome: "ambiguous" });
+  });
+});
+
+describe("reads after a restart", () => {
+  it("reads a group whose take came in before the read was due, and only that app's groups", async () => {
+    h = harness();
+    await h.message(sam, quote);
+    h.storage.addMessage("-100", { messageId: "1", memberId: "7", memberName: "…7", text: quote, at: Date.now() }, "telegram");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await h.restart();
+    expect(h.readBeliefs).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs.mock.calls.map(([window]) => window.groupId)).toEqual([groupId]);
+    expect(h.sends().at(-1)).toMatch(/call\?$/);
+    // Read, so a second restart reads nothing.
+    await h.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledOnce();
+  });
+});
+
+describe("startup reads", () => {
+  it("reads again after a restart a message stored after the last read, even with an older timestamp", async () => {
+    h = harness({ app: "telegram" });
+    await h.message("7", "hello", { messageId: "1" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledOnce();
+    // Stored after that read, but sent before it.
+    expect(h.storage.addMessage(groupId, { messageId: "2", memberId: "8", memberName: "…8", text: "late one", at: start + 1_000 }, "telegram"))
+      .toBe(true);
+    await h.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledTimes(2);
+    expect(h.readBeliefs.mock.calls[1]![0].messages.map(({ text }) => text)).toEqual(["hello", "late one"]);
+    await h.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks the group for a read in the same transaction as the message, and only for a new one", () => {
+    h = harness();
+    const message = { messageId: "m", memberId: sam, memberName: "sam", text: "hi", at: Date.now() };
+    expect(h.storage.addMessage("other", message, "imessage")).toBe(true);
+    expect(h.db.prepare("SELECT groupId, readThrough FROM reads").all()).toEqual([{ groupId: "other", readThrough: null }]);
+    h.db.exec("DELETE FROM reads");
+    expect(h.storage.addMessage("other", message, "imessage")).toBe(false);
+    expect(h.db.prepare("SELECT count(*) AS count FROM reads").get()).toEqual({ count: 0 });
+    // A failed insert leaves no mark.
+    expect(() => h!.storage.addMessage("other", { ...message, messageId: "n", text: null as unknown as string }, "imessage")).toThrow();
+    expect(h.db.prepare("SELECT count(*) AS count FROM reads").get()).toEqual({ count: 0 });
   });
 });
 
@@ -488,6 +764,37 @@ describe("the split seam", () => {
     expect([...seen.at(-1)!.wallets.keys()]).toEqual([sam]);
   });
 
+  it("finds a Telegram member's wallet through their binding, and confirms shares under their phone", async () => {
+    const payShare = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done" }));
+    const outcomes: ExecutorOutcome[] = [];
+    const seen: SplitContext[] = [];
+    h = harness({
+      app: "telegram",
+      executor: () => ({ callBasket: vi.fn(), payShare }),
+      splits: {
+        handle: async (context) => {
+          seen.push(context);
+          if (context.event.kind !== "message" || context.event.text !== "pay") return false;
+          const share = { reference: "split-1", revision: 1, amountMicros: 5_000_000n };
+          const confirmationId = context.recordShare(share);
+          outcomes.push(confirmationId === undefined
+            ? { kind: "failed" }
+            : await context.payShare({ ...share, confirmationId, resumed: false }));
+          return true;
+        },
+      },
+    });
+    h.fund(sam);
+    await h.message("7", "pay");
+    expect(seen.at(-1)!.wallets.size).toBe(0);
+    h.identities.link(h.identities.issue("telegram", "7", Date.now(), "web"), sam, Date.now());
+    await h.message("7", "pay");
+    expect(outcomes).toEqual([{ kind: "failed" }, { kind: "done" }]);
+    expect([...seen.at(-1)!.wallets.keys()]).toEqual(["7"]);
+    expect(h.confirmations()).toEqual([expect.objectContaining({ handle: sam, kind: "share", ref: "split-1#1" })]);
+    expect(payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handle: sam }));
+  });
+
   it("lets a consuming handler reply and confirm the sender's own share through the executor", async () => {
     const payShare = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done" }));
     const replies: Promise<string>[] = [];
@@ -498,7 +805,8 @@ describe("the split seam", () => {
         handle: async (context) => {
           if (context.event.kind !== "message" || context.event.text !== "pay") return false;
           replies.push(context.reply(context.event.messageId, "maya, you're $46. 👍 to pay."));
-          outcomes.push(await context.confirmShare({ reference: "split-1", revision: 2, amountMicros: 46_000_000n }));
+          const share = { reference: "split-1", revision: 2, amountMicros: 46_000_000n };
+          outcomes.push(await context.payShare({ ...share, confirmationId: context.recordShare(share)!, resumed: false }));
           return true;
         },
       },
@@ -514,6 +822,7 @@ describe("the split seam", () => {
     ]);
     expect(payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       groupId, reference: "split-1", revision: 2, handle: maya, amountMicros: 46_000_000n, confirmationId: expect.any(Number),
+      resumed: false,
     }));
   });
 });

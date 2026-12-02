@@ -1,5 +1,12 @@
 // What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through Linq
 // (imessage/transport.ts) each provide one.
+import type { ChatApp } from "../wallets/identities.ts";
+
+/** A photo or file on a message. `url` is where the transport fetches it: a URL on Linq, a file ID on Telegram. */
+export interface InboundMedia {
+  url: string;
+  mimeType: string;
+}
 
 export interface InboundMessage {
   kind: "message";
@@ -12,7 +19,13 @@ export interface InboundMessage {
   /** What the transport knows to call the member until Bluff's record has a name. */
   fallbackName: string;
   text: string;
-  media: readonly { url: string; mimeType: string }[];
+  media: readonly InboundMedia[];
+  /**
+   * The member's own typed words: not forwarded, no media, and (on iMessage) with Linq's sent time.
+   * Only an original message can be a command; anything else is chatter.
+   */
+  original: boolean;
+  /** When the member sent it, by the chat app's clock. */
   at: number;
   replyTo?: string;
   topicId?: number;
@@ -44,7 +57,17 @@ export interface InboundMembership {
   at: number;
 }
 
-export type InboundEvent = InboundMessage | InboundReaction | InboundMembership;
+/** A Telegram user opened Bluff's deep link: "/start <token>" in their own private chat with the bot. */
+export interface InboundStart {
+  kind: "start";
+  eventId: string;
+  /** The Telegram user who sent it, which is also their private chat with the bot. */
+  handle: string;
+  token: string;
+  at: number;
+}
+
+export type InboundEvent = InboundMessage | InboundReaction | InboundMembership | InboundStart;
 
 export interface SendOptions {
   /** Posts as a reply to (a thread reply on iMessage) this message. */
@@ -57,6 +80,8 @@ export interface SendOptions {
 }
 
 export interface ChatTransport {
+  /** Which chat app this is: a chat identity (handle) is only unique within one. */
+  readonly app: ChatApp;
   /** The card is HTML on Telegram and plain text on iMessage. */
   readonly cardFormat: "html" | "text";
   readonly limits: {
@@ -72,6 +97,39 @@ export interface ChatTransport {
   react(groupId: string, messageId: string, emoji: string): Promise<void>;
   /** Best effort. */
   typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
+  /** Fetches a message's media within the cap and timeout. Throws an error that carries no URL. */
+  download(media: InboundMedia, limits: MediaLimits): Promise<Uint8Array>;
+  /**
+   * One private message to a chat identity, never in a group: a 1:1 iMessage (Linq's create-chat), or
+   * the private chat a Telegram user opened with the bot. Throws ChatSendError.
+   */
+  direct?(handle: string, text: string): Promise<void>;
+  /** Telegram's deep link that opens a private chat with the bot, carrying `token` as its start parameter. */
+  startLink?(token: string): string;
+}
+
+/**
+ * Whether an event came after Bluff posted a message, by the chat's own order. On Telegram that is
+ * the message ID, which only grows within a chat (its timestamps are whole seconds). On iMessage it is
+ * Linq's sent time against when Bluff's send returned. Undefined when the order can't be told; then
+ * nothing is matched.
+ */
+export function sentAfter(
+  app: ChatApp, posted: { messageId: string; postedAt: number }, event: { messageId: string; at: number },
+): boolean | undefined {
+  if (app === "telegram") {
+    const number = /^[1-9]\d{0,17}$/;
+    if (!number.test(posted.messageId) || !number.test(event.messageId)) return undefined;
+    const [card, call] = [BigInt(posted.messageId), BigInt(event.messageId)];
+    return call === card ? undefined : call > card;
+  }
+  if (!Number.isFinite(posted.postedAt) || !Number.isFinite(event.at)) return undefined;
+  return event.at === posted.postedAt ? undefined : event.at > posted.postedAt;
+}
+
+export interface MediaLimits {
+  maxBytes: number;
+  timeoutMs: number;
 }
 
 /** A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept. */

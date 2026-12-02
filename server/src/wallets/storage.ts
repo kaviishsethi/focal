@@ -212,6 +212,23 @@ export class WalletStorage {
     return this.member(wallet.handle)!;
   }
 
+  /**
+   * The Privy user's verified phone is now `handle`. Every other row of that user (an old number,
+   * which may be reassigned to someone else) loses Bluff's signer, and `retired`, which joins this
+   * transaction, drops what pointed at those handles. Returns the retired handles.
+   */
+  retireOtherHandles(privyUserId: string, handle: string, at: number, retired: (handles: string[]) => void): string[] {
+    return this.transaction(() => {
+      const old = this.db.prepare("SELECT handle FROM member_wallets WHERE privy_user_id = ? AND handle <> ?")
+        .all(privyUserId, handle).map((row) => String(row.handle));
+      if (old.length === 0) return old;
+      const none = this.db.prepare("UPDATE member_wallets SET signer = 'none', updated_at = ? WHERE handle = ?");
+      for (const stale of old) none.run(at, stale);
+      retired(old);
+      return old;
+    });
+  }
+
   setSigner(handle: string, signer: SignerState, at: number): void {
     this.db.prepare("UPDATE member_wallets SET signer = ?, updated_at = ? WHERE handle = ?").run(signer, at, handle);
   }
@@ -253,14 +270,6 @@ export class WalletStorage {
       }
       return stored;
     });
-  }
-
-  /** The confirmation a chat event recorded, if it got that far. */
-  confirmationForEvent(eventId: string): Confirmation | undefined {
-    const select = this.db.prepare("SELECT * FROM money_confirmations WHERE event_id = ?");
-    select.setReadBigInts(true);
-    const row = select.get(eventId);
-    return row ? confirmation(row) : undefined;
   }
 
   /**

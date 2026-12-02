@@ -69,12 +69,23 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | "what should i buy?" | "i don't do picks. say what you think and i'll back it." |
 | "what do you think of tsla?" | "i don't have takes. you do." |
 | First call, no wallet yet | "one link, once. then it's all in here." |
+| First call from an iMessage email account | "sent you the link." (the link goes in a private message) |
+| First call on Telegram | "one link, once. then it's all in here." with a link that opens a private chat with Bluff |
 | Bill posted (a reply to the bill's own message) | "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right." / from a receipt: "$184 at harbor grill. sam paid. …" |
 | Share owed (a reply to the bill's own message) | "maya, you're $46 to sam. 👍 to pay." |
 | Share owed, two mayas in the group | "jo, you're $30 to maya …5678. 👍 to pay." |
 | Someone else said to have paid | "sam, if you paid, say the amount and i'll split it." / "whoever paid, say the amount and i'll split it." |
 | Share paid | a 👀 reaction |
 | Call for more than they have | "that's more than you've got. add money or call less." |
+| Call on a card they already called | "you're already in." |
+| Call on an expired card | "that one's gone." |
+| Call under the basket's minimum | "$3 is under the minimum for this one. call 5 or more." |
+| An amount that looks like a typo | "say it again with the amount." |
+| Call while paused | "you paused me. /access to turn me back on." |
+| A trade or payment failed | "didn't go through. nothing moved." |
+| Unsure whether it went through | "not sure that went through. checking." |
+| "call me sam" | a 👍 reaction |
+| Any card or reply before real orders exist | "paper mode. no real money moves." |
 
 What triggers an update, and how often, is decided later.
 

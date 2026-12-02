@@ -24,6 +24,12 @@ export type SetupState =
 
 export type ReadyState = Extract<SetupState, { status: "ready" }>;
 
+/** Whose chat identity a setup link's token is for, before anything is linked: "…1234" on telegram. */
+export interface LinkPreview {
+  app: "telegram" | "imessage";
+  label: string;
+}
+
 /**
  * The server's name rule (server/src/wallets/api.ts displayName), so the page can enable continue:
  * 1-20 letters, spaces or hyphens with at least one letter, trimmed and lowercased.

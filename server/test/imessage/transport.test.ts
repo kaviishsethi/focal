@@ -12,6 +12,7 @@ import { envelope, parseEvent } from "../../src/imessage/events.ts";
 import { LinqClient } from "../../src/imessage/linq.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
 import { createLinqTransport } from "../../src/imessage/transport.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const start = Date.parse("2026-12-02T01:00:00Z");
@@ -43,6 +44,7 @@ function harness() {
     if (path.endsWith("/typing")) return new Response(null, { status: 204 });
     if (path.endsWith("/reactions")) return Response.json({ status: "accepted" }, { status: 202 });
     if (failMessage?.(body)) throw new TypeError("socket hang up");
+    if (path === "/chats") return Response.json({ chat: { id: "9f392755-6865-4b18-880a-227f9d8b4590", message: { id: sentId(next++) } } }, { status: 201 });
     return Response.json({ chat_id: chatId, message: { id: sentId(next++) } }, { status: 202 });
   });
   const linq = createLinqTransport(new LinqClient(imessage, fetchMock), line, (group) => members.handles(group));
@@ -55,7 +57,7 @@ function harness() {
     }] : [];
   });
   const loop = createChatLoop({
-    transport: linq.transport, storage, members, wallets, executor: new PaperExecutor(db), catalog: recordedCatalog(),
+    transport: linq.transport, storage, members, identities: new ChatIdentities(db), wallets, executor: new PaperExecutor(db), catalog: recordedCatalog(),
     readBeliefs, readMarkets: async () => [], logger: { info: () => {}, warn: () => {} }, random: () => 0,
   });
   stop = () => loop.stop();
@@ -104,7 +106,18 @@ describe("iMessage through Linq", () => {
     const card = messageSends()[2]!.body as { message: { parts: { type: string; value: string }[]; reply_to: unknown } };
     expect(card.message.reply_to).toEqual({ message_id: takeId });
     expect(card.message.parts).toEqual([{ type: "text", value: expect.stringMatching(/^lol jensen's cooking again, i'm not selling\n[\s\S]+\ncall\?$/) }]);
-    expect(h.storage.newestCard(chatId)).toMatchObject({ messageId: sentId(3) });
+    expect(h.storage.newestCard("imessage", chatId, { messageId: "call", at: Date.now() + 1 })).toMatchObject({ messageId: sentId(3) });
+  });
+
+  it("sends a private message to a handle in a new 1:1 chat from Bluff's line, never in the group", async () => {
+    const h = harness();
+    await h.linq.transport.direct!("maya.lee@example.com", "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA");
+    expect(requests).toEqual([{
+      method: "POST", path: "/chats", at: 0,
+      body: { from: line, to: ["maya.lee@example.com"], message: { parts: [{ type: "text", value: "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA" }] } },
+    }]);
+    failMessage = () => true;
+    await expect(h.linq.transport.direct!("maya.lee@example.com", "x")).rejects.toMatchObject({ name: "ChatSendError", ambiguous: true });
   });
 
   it("never retries an ambiguous card send, and keeps its offer", async () => {
@@ -127,6 +140,18 @@ describe("iMessage through Linq", () => {
 
     const direct = fixture("message.received");
     expect(h.linq.inbound(parseEvent(direct)!.event, "event-2")).toBeUndefined();
+
+    // Only a text-only message with Linq's sent time can be a command; the rest is chatter.
+    const received = fixture("message.received");
+    const message = (data: object) => h.linq.inbound(parseEvent({
+      ...received, data: { ...received.data, chat: { id: chatId, is_group: true }, ...data },
+    })!.event, "event-4");
+    const photo = { type: "media", id: "f1", url: "https://cdn.example/p.jpg", filename: "p.jpg", mime_type: "image/jpeg", size_bytes: 1 };
+    expect(message({ parts: [{ type: "text", value: "call" }] })).toMatchObject({ text: "call", original: true });
+    expect(message({ parts: [{ type: "text", value: "call" }, photo] })).toMatchObject({ text: "call", original: false });
+    expect(message({ parts: [{ type: "text", value: "call" }, { type: "text", value: "20" }] }))
+      .toMatchObject({ text: "call\n20", original: true });
+    expect(message({ parts: [{ type: "text", value: "call" }], sent_at: null })).toMatchObject({ original: false });
 
     const added = fixture("participant.added");
     expect(h.linq.inbound(parseEvent(added)!.event, "event-3")).toMatchObject({ kind: "membership", joined: true });

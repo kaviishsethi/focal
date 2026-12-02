@@ -1,5 +1,6 @@
 // iMessage through Linq: the chat loop's transport, and the mapping from stored webhook events to
 // the loop's inbound events. Linq gives no display names, so the fallback name is "…1234".
+import { fetchCapped } from "../bot/media.ts";
 import { ChatSendError, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
 import type { ChatEvent } from "./events.ts";
@@ -14,15 +15,18 @@ export const tapbacks: Record<string, string> = {
 };
 
 export function createLinqTransport(
-  client: Pick<LinqClient, "sendText" | "sendLink" | "addReaction" | "startTyping">,
+  client: Pick<LinqClient, "sendText" | "sendLink" | "addReaction" | "startTyping" | "createChat">,
   /** Bluff's own number (LINQ_LINE). */
   line: string,
   /** The group's known members: who a send goes to, for Linq's per-pair limit. */
   recipients: (groupId: string) => readonly string[],
+  /** Fetches media from Linq's URLs. */
+  request: typeof fetch = fetch,
 ) {
   const sent = new Set<string>();
 
   const transport: ChatTransport = {
+    app: "imessage",
     cardFormat: "text",
     // Linq allows 30 messages a minute per pair; a typing indicator lasts about 85 seconds.
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
@@ -50,6 +54,15 @@ export function createLinqTransport(
     async typing(groupId) {
       await client.startTyping(groupId);
     },
+    download: (media, limits) => fetchCapped(media.url, limits, request),
+    // A new 1:1 chat from Bluff's line to this handle: what reaches an iMessage email privately.
+    async direct(handle, text) {
+      try {
+        await client.createChat(line, [handle], text);
+      } catch (error) {
+        throw new ChatSendError(error instanceof LinqError && error.ambiguous);
+      }
+    },
   };
 
   /** The loop's view of a stored Linq event. Group chats only. */
@@ -62,6 +75,9 @@ export function createLinqTransport(
           kind: "message", eventId, groupId: event.chatId, messageId: event.messageId, handle: event.senderHandle,
           fallbackName: handleFallback(event.senderHandle), text: event.text,
           media: event.media.map(({ url, mimeType }) => ({ url, mimeType })),
+          // Without Linq's sent time a call can't be matched to the cards posted before it. An event
+          // stored before textOnly existed has none, so it's chatter too.
+          original: event.textOnly === true && event.sentAt !== null,
           at: event.sentAt ?? now, replyTo: event.replyTo, directed, directedText: event.text,
         };
       }

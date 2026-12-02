@@ -3,9 +3,11 @@ import { Access } from "./screens/Access.tsx";
 import { Setup } from "./screens/Setup.tsx";
 import { Header } from "./ui.tsx";
 
-export function App({ path = window.location.pathname }: { path?: string }) {
-  const route = path.replace(/\/+$/, "");
-  if (route === "/setup") return <Setup />;
+export function App({ path = window.location.pathname + window.location.search }: { path?: string }) {
+  const url = new URL(path, "https://bluff.invalid");
+  const route = url.pathname.replace(/\/+$/, "");
+  // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
+  if (route === "/setup") return <Setup linkToken={url.searchParams.get("t")} />;
   if (route === "/access") return <Access />;
   return (
     <main className="page">

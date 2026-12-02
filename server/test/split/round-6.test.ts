@@ -12,6 +12,7 @@ import { otherPayerText, readbackText, requestText, whichAmountText } from "../.
 import { modelIntent } from "../../src/split/types.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import type { ChatReaction, MemberRecord, ModelIntent, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
+import { scope } from "./scope.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const samWallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -237,32 +238,37 @@ describe("storage hardening", () => {
   // This build's tables and indexes, written with other whitespace.
   const ours = `
     CREATE TABLE splits (
-      id TEXT PRIMARY KEY,   groupId TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
+      id TEXT PRIMARY KEY,   app TEXT NOT NULL, groupId TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
       readbackMessageId TEXT, data TEXT NOT NULL, updatedAt INTEGER NOT NULL
     ) STRICT;
     CREATE TABLE payment_requests (
       reference TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, groupId TEXT NOT NULL,
       memberId TEXT NOT NULL, inChat INTEGER NOT NULL, recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL,
-      createdAt INTEGER NOT NULL, voidedAt INTEGER, messageId TEXT, confirmedAt INTEGER, paidAt INTEGER
+      createdAt INTEGER NOT NULL, voidedAt INTEGER, messageId TEXT, postedAt INTEGER, confirmedAt INTEGER,
+      confirmEventId TEXT,  confirmationId INTEGER, ambiguousAt INTEGER, paidAt INTEGER
     ) STRICT;
-    CREATE TABLE posted_messages (messageId TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, reference TEXT) STRICT;
-    CREATE UNIQUE INDEX splits_readback ON splits (readbackMessageId);
+    CREATE TABLE posted_messages (app TEXT NOT NULL, groupId TEXT NOT NULL, messageId TEXT NOT NULL,
+      splitId TEXT NOT NULL, revision INTEGER NOT NULL, reference TEXT, PRIMARY KEY (app, groupId, messageId)) STRICT;
+    CREATE TABLE share_events (app TEXT NOT NULL, eventId TEXT NOT NULL, reference TEXT, decidedAt INTEGER NOT NULL,
+      PRIMARY KEY (app, eventId)) STRICT;
+    CREATE UNIQUE INDEX splits_readback ON splits (app, groupId, readbackMessageId);
+    CREATE INDEX splits_group ON splits (app,  groupId);
     CREATE INDEX payment_requests_split ON payment_requests (splitId);
-    CREATE INDEX payment_requests_message ON payment_requests  (messageId);
+    CREATE INDEX payment_requests_member ON payment_requests  (groupId, memberId);
   `;
 
   it("opens this build's schema written with other whitespace, and writes no DDL", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(ours);
     const before = objects(db);
-    new SplitStorage(db).create(hundred(), 1);
+    new SplitStorage(db).create(hundred(), "imessage", 1);
     expect(objects(db)).toEqual(before);
   });
 
   it("refuses a splits table with an extra CHECK, writing nothing: no index recreated (round-5 blocker 5)", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(ours.replace("updatedAt INTEGER NOT NULL\n    ) STRICT", "updatedAt INTEGER NOT NULL, CHECK(revision = 1)\n    ) STRICT")
-      .replace("CREATE UNIQUE INDEX splits_readback ON splits (readbackMessageId);", ""));
+      .replace("CREATE UNIQUE INDEX splits_readback ON splits (app, groupId, readbackMessageId);", ""));
     expect(String(objects(db).find((row) => row.name === "splits")?.sql)).toContain("CHECK(revision = 1)");
     const before = objects(db);
     expect(() => new SplitStorage(db)).toThrow("unknown split schema; this build only opens its own");
@@ -271,7 +277,7 @@ describe("storage hardening", () => {
   });
 
   it("refuses an extra index or trigger on a split table, writing nothing", () => {
-    for (const extra of ["CREATE INDEX splits_group ON splits (groupId)",
+    for (const extra of ["CREATE INDEX splits_member ON splits (groupId)",
       "CREATE TRIGGER splits_keep BEFORE UPDATE ON splits BEGIN SELECT RAISE(ABORT, 'no'); END"]) {
       const db = new DatabaseSync(":memory:");
       new SplitStorage(db);
@@ -284,7 +290,7 @@ describe("storage hardening", () => {
 
   it("confirms nothing when the reaction's getter changes the split mid-check (round-5 blocker 6)", () => {
     const storage = new SplitStorage(new DatabaseSync(":memory:"));
-    storage.create(hundred(), 1);
+    storage.create(hundred(), "imessage", 1);
     storage.postReadback("s", 1, "rb-1", 2);
     let reads = 0;
     const sneaky = {
@@ -295,17 +301,17 @@ describe("storage hardening", () => {
         return "sam";
       },
     } as ChatReaction;
-    expect(storage.confirmReadback(sneaky, 4)).toBeUndefined();
+    expect(storage.confirmReadback(scope, sneaky, 4)).toBeUndefined();
     expect(reads).toBe(1);
     expect(storage.get("s")).toMatchObject({ status: "draft", readbackMessageId: null, split: { revision: 2, total: usd(60) } });
     // The current readback still confirms as usual.
     storage.postReadback("s", 2, "rb-2", 5);
-    expect(storage.confirmReadback(like("sam", "rb-2"), 6)).toHaveProperty("status", "confirmed");
+    expect(storage.confirmReadback(scope, like("sam", "rb-2"), 6)).toHaveProperty("status", "confirmed");
   });
 
   it("copies a change before reading the split: a getter that answers differently later changes nothing", () => {
     const storage = new SplitStorage(new DatabaseSync(":memory:"));
-    storage.create(hundred(), 1);
+    storage.create(hundred(), "imessage", 1);
     let reads = 0;
     const shifty = { ...correction(1, {}), get total() {
       reads += 1;
@@ -319,9 +325,9 @@ describe("storage hardening", () => {
     const db = new DatabaseSync(":memory:");
     const storage = new SplitStorage(db);
     const split = { ...hundred(), memberIds: ["sam", "maya", "dev"] };
-    storage.create(split, 1);
+    storage.create(split, "imessage", 1);
     storage.postReadback("s", 1, "rb-1", 2);
-    storage.confirmReadback(like("sam", "rb-1"), 3);
+    storage.confirmReadback(scope, like("sam", "rb-1"), 3);
     db.exec(`CREATE TEMP TRIGGER fail_second BEFORE INSERT ON payment_requests
       WHEN (SELECT COUNT(*) FROM payment_requests) >= 1 BEGIN SELECT RAISE(ABORT, 'forced'); END`);
     db.exec("BEGIN IMMEDIATE");
