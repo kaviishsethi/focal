@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { config, parseJupiterMarkets, retrieveMarkets } from "../../src/basket/index.ts";
+import { config, retrieveMarkets } from "../../src/basket/index.ts";
 import type { Belief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
+import { matchEvent } from "../../src/basket/event.ts";
 import { LiveCatalogProvider } from "../../src/venues/catalog.ts";
 import { JupiterClient, jupiterCategories, jupiterCrawlIntervalMs } from "../../src/venues/jupiter.ts";
 import { PhoenixClient } from "../../src/venues/phoenix.ts";
@@ -240,7 +241,7 @@ it("walks offsets and preserves the last complete category after a failed page a
   }
 });
 
-it("refreshes exactly the event retrieval and price template markets before the decision", async () => {
+it("preserves fixture offers while refreshing only the exact event market and three price templates", async () => {
   const clock = makeClock();
   const db = new DatabaseSync(":memory:");
   const calls: string[] = [];
@@ -267,20 +268,137 @@ it("refreshes exactly the event retrieval and price template markets before the 
   try {
     provider.start();
     await vi.waitFor(() => expect(provider.forTime(clock.now()).perps.length).toBeGreaterThan(0));
-    const eventIds = retrieveMarkets(eventBelief, provider.forTime(clock.now()).events, clock.now()).map(({ marketId }) => marketId);
+    const retrieved = retrieveMarkets(eventBelief, provider.forTime(clock.now()).events, clock.now());
+    expect(retrieved.length).toBeGreaterThan(1);
     const decideEvent = await provider.prepareBelief(eventBelief, read);
-    expect(calls).toEqual(roundTrips(eventIds));
-    expect(decideEvent(member, [], clock.now()).kind).toBe("offer");
+    expect(read).toHaveBeenCalledWith(eventBelief, retrieved, expect.any(Number));
+    expect(calls).toEqual(roundTrips(["POLY-6937481"]));
+    expect(decideEvent(member, [], clock.now())).toMatchObject({
+      kind: "offer", basket: { legs: [{ kind: "event", marketId: "POLY-6937481", outcome: "yes" }] },
+    });
     expect(decideEvent(member, [], clock.now() + config.maxCatalogAgeMs + 1)).toEqual({ kind: "none", reason: "no_market" });
 
     calls.length = 0;
-    await provider.prepareBelief(priceBelief, read);
-    const templates = fixtureEvents.find(({ eventId }) => eventId === "POLY-1473863")!;
-    const priceIds = parseJupiterMarkets({ data: [templates] }, new Map())
-      .filter(({ status, closesAt }) => status === "open" && closesAt > clock.now()).map(({ marketId }) => marketId);
-    expect(priceIds.length).toBeGreaterThan(0);
-    expect(calls).toEqual(roundTrips(priceIds));
+    const decidePrice = await provider.prepareBelief(priceBelief, read);
+    expect(calls).toEqual(roundTrips(["POLY-7425153", "POLY-7425151", "POLY-7425155"]));
+    expect(decidePrice(member, [], clock.now())).toMatchObject({
+      kind: "offer", basket: { legs: [{ kind: "perp", symbol: "BTC" }] },
+    });
     expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    await provider.stop();
+    db.close();
+  }
+});
+
+it("caps a complete event reading at four markets and skips conflicting events", async () => {
+  const clock = makeClock();
+  const db = new DatabaseSync(":memory:");
+  const calls: string[] = [];
+  const rows = ([
+    ["conflict-a", "conflict", 500_000], ["conflict-b", "conflict", 500_000],
+    ["partial", "partial", 500_000], ["fifth", "fifth", 550_000], ["fourth", "fourth", 540_000],
+    ["third", "third", 530_000], ["second", "second", 520_000], ["first", "first", 510_000],
+  ] as const).map(([marketId, eventId, price]) => ({
+    marketId, eventId, title: marketId, status: "open",
+    closeTime: now / 1_000 + 86_400,
+    pricing: { buyYesPriceUsd: price, buyNoPriceUsd: price, sellNoPriceUsd: 500_000 },
+  }));
+  const events = [...new Set(rows.map(({ eventId }) => eventId))].map((eventId) => ({
+    eventId, metadata: { title: "Inflation forecast" }, markets: rows.filter((row) => row.eventId === eventId),
+  }));
+  const opts = { ...clock, fetch: async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/events")) return page(url.searchParams.get("category") === "economics" ? events : []);
+    const id = url.pathname.split("/").at(-1);
+    if (url.pathname.includes("/orderbook/")) return Response.json({ yes_dollars: [["0.49", 100]] });
+    const market = rows.find(({ marketId }) => marketId === id);
+    if (!market) return new Response(null, { status: 404 });
+    calls.push(market.marketId);
+    return Response.json(market);
+  } };
+  const belief: Belief = {
+    ...base, messageIds: ["1"], kind: "event", claim: "Inflation forecast", topics: ["inflation"], stance: "yes",
+  };
+  try {
+    await new JupiterClient(db, opts).crawl();
+    const live = new LiveCatalogProvider(db, opts);
+    try {
+      const decide = await live.prepareBelief(belief, async (_belief, candidates) => {
+        expect(candidates).toHaveLength(rows.length);
+        return candidates.map(({ marketId }) => ({
+          marketId, relation: marketId === "partial" ? "partial" : marketId === "first" ? "no_if_true" : "yes_if_true",
+        }));
+      });
+      expect(calls).toEqual(["first", "second", "third", "fourth"]);
+      expect(decide(member, [], clock.now())).toMatchObject({
+        kind: "offer", basket: { legs: [{ marketId: "first", outcome: "no" }] },
+      });
+
+      calls.length = 0;
+      const incomplete = await live.prepareBelief(belief, async () => [{ marketId: "first", relation: "no_if_true" }]);
+      expect(calls).toEqual([]);
+      expect(incomplete(member, [], clock.now())).toEqual({ kind: "none", reason: "no_market" });
+    } finally {
+      await live.stop();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+it("orders price refreshes by cached price, close, volume and market ID", async () => {
+  const clock = makeClock();
+  const db = new DatabaseSync(":memory:");
+  const calls: string[] = [];
+  const eventId = "btc-strikes";
+  const rows = [
+    { marketId: "charlie", price: 490_000, days: 3, volume: 20 },
+    { marketId: "high-volume-earlier", price: 510_000, days: 2, volume: 100 },
+    { marketId: "low-volume", price: 510_000, days: 3, volume: 10 },
+    { marketId: "far-from-target", price: 550_000, days: 5, volume: 100 },
+    { marketId: "bravo", price: 510_000, days: 3, volume: 20 },
+    { marketId: "closest", price: 500_000, days: 1, volume: 1 },
+  ].map(({ marketId, price, days, volume }, i) => ({
+    marketId, eventId, title: String(60_000 + i), status: "open", closeTime: now / 1_000 + days * 86_400,
+    pricing: { buyYesPriceUsd: price, sellYesPriceUsd: price - 10_000, volume },
+  }));
+  const event = {
+    eventId, metadata: { title: "Will Bitcoin close above ___ end of December?" }, markets: rows,
+  };
+  const opts = { ...clock, fetch: async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "api.jup.ag") return phoenixBody(url.pathname, clock.now());
+    if (url.pathname.endsWith("/events")) return page(url.searchParams.get("category") === "crypto" ? [event] : []);
+    if (url.pathname.includes("/orderbook/")) return Response.json({ no_dollars: [["0.5", 100]] });
+    const market = rows.find(({ marketId }) => url.pathname.endsWith(`/${marketId}`));
+    if (!market) return new Response(null, { status: 404 });
+    calls.push(market.marketId);
+    return Response.json(market);
+  } };
+  const provider = new LiveCatalogProvider(db, opts);
+  try {
+    provider.start();
+    await vi.waitFor(() => {
+      const snapshot = provider.forTime(clock.now());
+      expect(snapshot.perps.length).toBeGreaterThan(0);
+      expect(snapshot.events).toHaveLength(rows.length);
+    });
+    const read = vi.fn(async () => []);
+    const belief: Belief = { ...base, messageIds: ["1"], ...btc };
+    const decide = await provider.prepareBelief(belief, read);
+    expect(calls).toEqual(["closest", "bravo", "charlie"]);
+    expect(read).not.toHaveBeenCalled();
+    const snapshot = provider.forTime(clock.now());
+    const instrument = snapshot.instruments.find(({ symbol }) => symbol === "BTC")!;
+    let fillable = snapshot.events.map((market) => ({ ...market, yesAsks: [{ price: 500_000n, contractsMicro: 100_000_000n }] }));
+    for (const marketId of calls) {
+      expect(matchEvent(fillable, instrument, belief.direction, belief.horizon, clock.now())?.marketId).toBe(marketId);
+      fillable = fillable.filter((market) => market.marketId !== marketId);
+    }
+    expect(decide({ ...member, maxLossMicro: 20_000_000n }, [], clock.now())).toMatchObject({
+      kind: "offer", basket: { legs: [{ kind: "perp" }, { marketId: "closest" }] },
+    });
   } finally {
     await provider.stop();
     db.close();

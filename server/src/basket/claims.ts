@@ -47,13 +47,10 @@ export function claimWindow(belief: EventBelief): { min: number; max: number } {
   return belief.horizon === "unspecified" ? config.claimUnspecified : config.horizons[belief.horizon];
 }
 
-// Code turns the model's relations into one leg: exact relations only, inside the window, passing every check.
-// A missing, extra or repeated relation means the read failed, so there is no leg.
-export function matchClaim(
-  belief: EventBelief, events: readonly EventMarket[], relations: readonly MarketRelation[], now: number,
-): EventLeg | null {
-  const candidates = retrieveMarkets(belief, events, now);
-  if (candidates.length === 0 || !isCompleteReading(candidates, relations)) return null;
+export function rankClaimMarkets(
+  belief: EventBelief, candidates: readonly EventMarket[], relations: readonly MarketRelation[], now: number,
+): { market: EventMarket; outcome: Outcome; price: bigint | null }[] {
+  if (!isCompleteReading(candidates, relations)) return [];
   const byId = new Map(candidates.map((market) => [market.marketId, market]));
   const exact = relations.flatMap(({ marketId, relation }) => {
     const market = byId.get(marketId);
@@ -64,14 +61,19 @@ export function matchClaim(
   for (const { market } of exact) perEvent.set(market.eventId, (perEvent.get(market.eventId) ?? 0) + 1);
 
   const window = claimWindow(belief);
-  const options = exact.flatMap(({ market, relation }) => {
+  return exact.flatMap(({ market, relation }) => {
     const outcome: Outcome = (relation === "yes_if_true") === (belief.stance === "yes") ? "yes" : "no";
-    const price = sidePrice(market, outcome);
-    return perEvent.get(market.eventId) === 1 && price !== null && inWindow(market, window, now)
-      ? [{ market, outcome, price }] : [];
+    return perEvent.get(market.eventId) === 1 && inWindow(market, window, now)
+      ? [{ market, outcome, price: sidePrice(market, outcome) }] : [];
   }).sort(bySidePrice);
+}
 
-  for (const { market, outcome } of options) {
+// A missing, extra or repeated relation means the read failed, so there is no leg.
+export function matchClaim(
+  belief: EventBelief, events: readonly EventMarket[], relations: readonly MarketRelation[], now: number,
+): EventLeg | null {
+  const candidates = retrieveMarkets(belief, events, now);
+  for (const { market, outcome } of rankClaimMarkets(belief, candidates, relations, now)) {
     const leg = quoteClaim(market, outcome);
     if (leg) return leg;
   }

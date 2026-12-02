@@ -1,9 +1,20 @@
+import type { EventMarket, PriceBelief } from "../basket/index.ts";
+import { LiveCatalogProvider } from "./catalog.ts";
 import { jupiterCategories, JupiterClient } from "./jupiter.ts";
 import { PhoenixClient } from "./phoenix.ts";
-import type { EventMarket } from "../basket/index.ts";
+
+// Use the sampled crypto page as the cache and keep all Jupiter reads on one limiter.
+class SmokeJupiter extends JupiterClient {
+  crypto: readonly EventMarket[] = [];
+
+  override events(): readonly EventMarket[] {
+    return this.refused ? [] : this.crypto;
+  }
+}
 
 const phoenix = new PhoenixClient();
-const jupiter = new JupiterClient();
+const jupiter = new SmokeJupiter();
+const provider = new LiveCatalogProvider(undefined, {}, { phoenix, jupiter });
 
 const phoenixSmoke = async () => {
   await phoenix.refreshMarkets();
@@ -23,6 +34,7 @@ const jupiterSmoke = async () => {
   let candidate: EventMarket | undefined;
   for (const category of jupiterCategories) {
     const page = await jupiter.page(category);
+    if (category === "crypto" && page) jupiter.crypto = page.markets;
     console.log(page ? `Jupiter ${category}: ${page.eventCount} events, ${page.markets.length} parsed markets`
       : `Jupiter ${category}: unavailable`);
     candidate ??= page?.markets.find((market) => market.status === "open" && market.closesAt > Date.now());
@@ -36,11 +48,28 @@ const jupiterSmoke = async () => {
   }
 };
 
+const prepareSmoke = async () => {
+  // Refresh just the marks after the paced Jupiter sampling.
+  await phoenix.refreshMarks();
+  const belief: PriceBelief = {
+    id: "smoke", memberId: "smoke", groupId: "smoke", messageIds: ["smoke"],
+    quote: "BTC is going up over the next few weeks", at: Date.now(),
+    kind: "price", subject: "bitcoin", ticker: "BTC", assetClass: "crypto", direction: "up",
+    horizon: "weeks", confidence: "high", tell: null,
+  };
+  const start = performance.now();
+  const decide = await provider.prepareBelief(belief, async () => []);
+  const elapsed = Math.round(performance.now() - start);
+  const decision = decide({ id: "smoke", name: "Smoke" }, [], Date.now());
+  const result = decision.kind === "offer" ? decision.basket.legs.map(({ kind }) => kind).join(" + ") : decision.reason;
+  console.log(`prepareBelief (BTC up, a few weeks): ${elapsed} ms (${result})`);
+};
+
 try {
   await phoenixSmoke();
   await jupiterSmoke();
+  await prepareSmoke();
   console.log(`Refusals: Phoenix=${phoenix.refused}, Jupiter=${jupiter.refused}`);
 } finally {
-  phoenix.stop();
-  jupiter.stop();
+  await provider.stop();
 }

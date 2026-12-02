@@ -198,26 +198,36 @@ export function inWindow(market: EventMarket, window: { min: number; max: number
   return isOpenEvent(market, now) && untilClose > window.min && untilClose <= window.max;
 }
 
-export function bySidePrice<T extends { market: EventMarket; price: bigint }>(a: T, b: T): number {
+export function bySidePrice(
+  a: { market: EventMarket; price: bigint | null }, b: { market: EventMarket; price: bigint | null },
+): number {
   const target = config.event.targetPrice;
-  const distanceA = abs(a.price - target);
-  const distanceB = abs(b.price - target);
-  if (distanceA !== distanceB) return distanceA < distanceB ? -1 : 1;
+  if (a.price !== null && b.price !== null) {
+    const distanceA = abs(a.price - target);
+    const distanceB = abs(b.price - target);
+    if (distanceA !== distanceB) return distanceA < distanceB ? -1 : 1;
+  } else if (a.price !== b.price) {
+    return a.price === null ? 1 : -1;
+  }
   if (a.market.closesAt !== b.market.closesAt) return a.market.closesAt > b.market.closesAt ? -1 : 1;
   if (a.market.volume !== b.market.volume) return a.market.volume > b.market.volume ? -1 : 1;
   return a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0;
 }
 
-export function matchEvent(
+export function rankPriceMarkets(
   events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
-): EventLeg | null {
-  const candidates = events.flatMap((market) => {
+): EventMarket[] {
+  return events.flatMap((market) => {
     const price = market.buyYesPriceUsd;
     return inWindow(market, config.horizons[horizon], now) && price !== null
       && parseEvent(market, instrument)?.direction === direction ? [{ market, price }] : [];
-  }).sort(bySidePrice);
+  }).sort(bySidePrice).map(({ market }) => market);
+}
 
-  for (const { market } of candidates) {
+export function matchEvent(
+  events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
+): EventLeg | null {
+  for (const market of rankPriceMarkets(events, instrument, direction, horizon, now)) {
     const leg = quoteEvent(market, instrument);
     if (leg) return leg;
   }

@@ -1,12 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { config, decideOffer, resolveInstrument, retrieveMarkets } from "../basket/index.ts";
 import type { Belief, Catalog, EventMarket } from "../basket/index.ts";
-import { words } from "../basket/claims.ts";
-import { inWindow, parseEvent } from "../basket/event.ts";
+import { rankClaimMarkets, words } from "../basket/claims.ts";
+import { rankPriceMarkets } from "../basket/event.ts";
 import type { CatalogProvider, PreparedOffer, ReadMarkets } from "../bot/catalog.ts";
 import type { VenueOptions } from "./http.ts";
 import { JupiterClient } from "./jupiter.ts";
 import { PhoenixClient, phoenixMarketIntervalMs, phoenixMarkIntervalMs } from "./phoenix.ts";
+
+const maxMarketRefreshes = 4;
+const maxPriceTemplates = 3;
 
 export class LiveCatalogProvider implements CatalogProvider {
   private readonly phoenix: PhoenixClient;
@@ -16,9 +19,11 @@ export class LiveCatalogProvider implements CatalogProvider {
   private readonly timers: ReturnType<typeof setInterval>[] = [];
   private readonly pending = new Set<Promise<void>>();
 
-  constructor(db: DatabaseSync, options: VenueOptions = {}) {
-    this.phoenix = new PhoenixClient(options);
-    this.jupiter = new JupiterClient(db, options);
+  constructor(db: DatabaseSync | undefined, options: VenueOptions = {},
+    clients = { phoenix: new PhoenixClient(options), jupiter: new JupiterClient(db, options) },
+  ) {
+    this.phoenix = clients.phoenix;
+    this.jupiter = clients.jupiter;
     this.now = options.now ?? Date.now;
     this.warn = options.warn ?? console.warn;
   }
@@ -74,14 +79,13 @@ export class LiveCatalogProvider implements CatalogProvider {
     const instrument = belief.kind === "price" ? resolveInstrument(belief, cached.instruments) : null;
     const events = belief.kind === "event" ? await this.withSports(belief, cached.events) : cached.events;
     const now = this.now();
-    let candidates: readonly EventMarket[] = [];
-    if (belief.kind === "event") {
-      candidates = retrieveMarkets(belief, events, now);
-    } else if (instrument) {
-      candidates = events.filter((market) => inWindow(market, config.horizons[belief.horizon], now)
-        && parseEvent(market, instrument)?.direction === belief.direction);
-    }
-    const relations = belief.kind === "event" && candidates.length ? await readMarkets(belief, candidates, now) : [];
+    const retrieved = belief.kind === "event" ? retrieveMarkets(belief, events, now) : [];
+    const relations = belief.kind === "event" && retrieved.length ? await readMarkets(belief, retrieved, now) : [];
+    const ranked = belief.kind === "event"
+      ? rankClaimMarkets(belief, retrieved, relations, this.now()).map(({ market }) => market)
+      : instrument ? rankPriceMarkets(events, instrument, belief.direction, belief.horizon, now)
+        .slice(0, maxPriceTemplates) : [];
+    const candidates = ranked.slice(0, maxMarketRefreshes);
     const quotes = await this.refreshMarkets(candidates.map(({ marketId }) => marketId), candidates);
 
     return (member, history, at) => {
