@@ -2,7 +2,7 @@
 // web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
 // A missing setting turns its part off with a note naming the setting. Values are never logged.
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import debug from "debug";
 import OpenAI from "openai";
@@ -25,6 +25,7 @@ import { webhookKey } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
 import { createLinqTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
+import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
 import { SplitStorage } from "./split/index.ts";
@@ -42,8 +43,16 @@ async function run(): Promise<void> {
   // grammY polling debug output can include a failed request URL.
   debug.disable();
   const env = process.env;
-  mkdirSync(dirname(botConfig.databasePath), { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(botConfig.databasePath);
+  const dataDir = dirname(botConfig.databasePath);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const release = lockDatabase(join(dataDir, "bluff.lock"));
+  let db: DatabaseSync;
+  try {
+    db = new DatabaseSync(botConfig.databasePath);
+  } catch (error) {
+    release();
+    throw error;
+  }
   const stops: (() => Promise<unknown>)[] = [];
   try {
     db.exec("PRAGMA busy_timeout = 1000");
@@ -174,12 +183,13 @@ async function run(): Promise<void> {
     }
   } finally {
     db.close();
+    release();
   }
 }
 
 try {
   await run();
 } catch (error) {
-  console.error(error instanceof UnknownBotSchemaError ? error.message : "Bluff stopped after a startup failure");
+  console.error(error instanceof UnknownBotSchemaError || error instanceof LockHeld ? error.message : "Bluff stopped after a startup failure");
   process.exitCode = 1;
 }

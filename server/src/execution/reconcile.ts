@@ -45,7 +45,7 @@ export interface Shares {
 export interface ReconcileDeps {
   wallets: WalletStorage;
   execution: ExecutionStorage;
-  shares: Pick<Shares, "markPaid" | "request" | "settlePayment">;
+  shares: Pick<Shares, "markPaid" | "settlePayment">;
   chain: Chain;
   jupiter: JupiterTrading;
   /** Privy's record of a send under a reference ID (wallets/privy.ts findSent). */
@@ -138,13 +138,14 @@ export function landedEffects(deps: Pick<ReconcileDeps, "execution" | "shares" |
 }
 
 /**
- * What a share's proven non-landing means, inside the caller's transaction: a payment the chat
- * left as unknown (ambiguous, so the split stays frozen) is settled as failed, so the member can
- * confirm it again. One the chat hasn't recorded yet is left to the chat's own resume.
+ * What a share's proven non-landing means, inside the caller's transaction: nothing moved, so its
+ * claimed payment is settled as failed and the member can confirm it again. That holds whether the
+ * chat recorded the payment as unknown or a stop kept it from recording anything; settlePayment
+ * changes nothing unless the share is still unpaid under this step's confirmation.
  */
 function notLandedEffects(deps: Pick<ReconcileDeps, "shares" | "now" | "logger">, step: ExecutionStep): void {
   const { reference } = step.detail;
-  if (step.kind !== "share" || !reference || !deps.shares.request(reference)?.ambiguous) return;
+  if (step.kind !== "share" || !reference) return;
   try {
     deps.shares.settlePayment(reference, step.confirmationId, "failed", (deps.now ?? Date.now)());
   } catch {

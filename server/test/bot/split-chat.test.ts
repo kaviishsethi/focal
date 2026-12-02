@@ -18,6 +18,7 @@ import { SplitStorage, startSplit, toIntent, toReceipt } from "../../src/split/i
 import type { ModelIntent, ModelReceipt, Split } from "../../src/split/index.ts";
 import { base58 } from "../../src/split/pay.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
+import type { SentRecord } from "../../src/wallets/privy.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import type { EventLeg } from "../../src/basket/index.ts";
 import { splitShares } from "../../src/execution/live.ts";
@@ -26,7 +27,7 @@ import { LiveExecutor } from "../../src/execution/run.ts";
 import { ExecutionStorage } from "../../src/execution/storage.ts";
 import { TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 import { associatedTokenAccount, createSigner } from "../../src/wallets/sign.ts";
-import { fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, landedAs } from "../execution/fakes.ts";
+import { FAILED_FINAL, fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, landedAs } from "../execution/fakes.ts";
 import { fakePrivy, httpError } from "../wallets/helpers.ts";
 
 const start = Date.parse("2026-12-02T01:00:00Z");
@@ -556,11 +557,13 @@ describe("chat round 3: confirmations", () => {
         quotes: fakeQuotes, findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })),
         logger: h.logger,
       });
+      /** Privy's record of a send, as reconciling reads it: none by default. */
+      const findSent = vi.fn<(referenceId: string) => Promise<SentRecord | null>>(async () => null);
       const settle = () => reconcile({
         wallets: h.wallets, execution, shares, chain: chain.chain, jupiter: fakeJupiter(address(maya), () => ({}) as EventLeg).jupiter,
-        findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })), logger: h.logger,
+        findSent, actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })), logger: h.logger,
       });
-      return { privy, chain, execution, executor, send, settle };
+      return { privy, chain, execution, executor, send, settle, findSent };
     }
 
     /**
@@ -662,6 +665,34 @@ describe("chat round 3: confirmations", () => {
       await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
       expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(first + 1);
       expect([...chain.state.transactions.keys()]).toHaveLength(1);
+    });
+
+    it("frees a share a stop left unrecorded once reconciling proves it failed, then pays a new confirmation once", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, chain, executor, send, settle, findSent } = live(h);
+      await h.restart(executor());
+      // Privy took it and it failed at finalized, but the process stops before Privy's answer comes back.
+      privy.signAndSendTransaction.mockImplementationOnce(send((hash) => {
+        chain.state.statuses.set(hash, FAILED_FINAL);
+        return new Promise(() => {});
+      }));
+      void h.loop.receive(said(maya, "pay", { replyTo: mayaLine.id }));
+      await until(() => privy.signAndSendTransaction.mock.calls.length === 1);
+      const claimed = mayaShare(h);
+      expect(claimed).toMatchObject({ ambiguous: 0, paid: 0 });
+      expect(claimed.confirmationId).not.toBeNull();
+
+      await h.restart(executor());
+      findSent.mockResolvedValue({ hash: "share-sig-1", status: "execution_reverted" });
+      expect(await settle()).toMatchObject({ settled: 1 });
+      expect(mayaShare(h)).toMatchObject({ confirmationId: null, paid: 0 });
+
+      await h.react(maya, mayaLine.id);
+      expect(mayaShare(h)).toMatchObject({ paid: 1 });
+      expect(mayaShare(h).confirmationId).not.toBe(claimed.confirmationId);
+      await h.react(maya, mayaLine.id);
+      await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+      expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(2);
     });
 
     it("refuses a correction while maya's payment is in flight", async () => {

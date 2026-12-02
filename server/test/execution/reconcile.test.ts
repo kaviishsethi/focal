@@ -77,7 +77,7 @@ beforeEach(() => {
   deps = {
     wallets, execution, chain: chain.chain,
     jupiter: fakeJupiter(TAKER, () => ({}) as EventLeg).jupiter,
-    shares: { markPaid: vi.fn(), request: vi.fn(() => undefined), settlePayment: vi.fn() },
+    shares: { markPaid: vi.fn(), settlePayment: vi.fn() },
     findSent: vi.fn(async (reference: string) => records.get(reference) ?? null),
     actionReceipt: vi.fn(async (_wallet: string, actionId: string) => receipts.get(actionId) ?? { status: "pending", signatures: [] }),
     now: () => at + 1,
@@ -124,19 +124,16 @@ describe("reconcile", () => {
   });
 
   it.each([
-    ["reopens it when the chat left the payment unknown", true],
-    ["leaves it to the chat's own resume when the chat recorded nothing yet", false],
-  ])("on proof a share never landed, %s", async (_name, ambiguous) => {
-    const share = left("share", "ambiguous", { detail: shareDetail });
+    ["the chat left the payment unknown", "ambiguous"],
+    ["a stop kept the chat from recording anything", "signing"],
+  ] as const)("frees a share proven never to have landed for a new confirmation when %s", async (_name, state) => {
+    const share = left("share", state, { detail: shareDetail });
     records.set(wallets.reservation(share)!.idempotencyKey, { hash: "failed-sig", status: "execution_reverted" });
     chain.state.statuses.set("failed-sig", FAILED_FINAL);
-    const request = { member: HANDLE, recipient: "payer", amount: SHARE, revision: 1, inChat: true, ambiguous };
-    deps.shares.request = vi.fn(() => request);
     await reconcile(deps);
     expect(wallets.reservation(share)?.state).toBe("rejected");
     const { confirmationId } = execution.step(share)!;
-    if (ambiguous) expect(deps.shares.settlePayment).toHaveBeenCalledExactlyOnceWith(REFERENCE, confirmationId, "failed", at + 1);
-    else expect(deps.shares.settlePayment).not.toHaveBeenCalled();
+    expect(deps.shares.settlePayment).toHaveBeenCalledExactlyOnceWith(REFERENCE, confirmationId, "failed", at + 1);
     expect(deps.shares.markPaid).not.toHaveBeenCalled();
   });
 
