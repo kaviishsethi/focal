@@ -46,7 +46,7 @@ export interface Member {
 
 export type OfferKey =
   | { kind: "price"; symbol: string; direction: Direction }
-  | { kind: "event"; eventId: string; stance: Stance };
+  | { kind: "event"; eventId: string; outcome: Outcome };
 
 // The history passed to decideOffer is scoped to the Member across groups.
 export type PastOffer = OfferKey & {
@@ -78,8 +78,12 @@ export interface Ask {
 export interface EventMarket {
   marketId: string;
   eventId: string;
+  // The venue's event category, e.g. "crypto" or "economics"; null when the venue gave none.
+  category: string | null;
   eventTitle: string;
   title: string;
+  // The venue's settlement rules (rulesPrimary, then rulesSecondary); null when it gave none.
+  rules: string | null;
   status: string;
   closesAt: number;
   buyYesPriceUsd: bigint | null;
@@ -165,4 +169,7 @@ export type OfferDecision =
 
 export type RequoteDecision =
   | { kind: "basket"; basket: Basket }
-  | { kind: "none"; reason: "expired" | "stale_prices" | "market_closed" | "price_moved" | "too_small" };
+  | {
+    kind: "none";
+    reason: "expired" | "stale_prices" | "market_closed" | "market_changed" | "price_moved" | "too_small";
+  };

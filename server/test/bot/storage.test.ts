@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import { config, decideOffer } from "../../src/basket/index.ts";
+import { config, decideOffer, retrieveMarkets } from "../../src/basket/index.ts";
 import type { Belief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { botConfig } from "../../src/bot/config.ts";
@@ -78,7 +78,7 @@ it("reads only the latest thirty messages in the last two hours, in chronologica
   }
 });
 
-it("keeps an event belief and its NO basket losslessly, keyed on event and stance", () => {
+it("keeps an event belief and its NO basket losslessly, keyed on event and outcome", () => {
   const db = new DatabaseSync(":memory:");
   try {
     const storage = new BotStorage(db);
@@ -88,16 +88,18 @@ it("keeps an event belief and its NO basket losslessly, keyed on event and stanc
       horizon: "week", confidence: "high", tell: null, at: now,
     };
     expect(storage.addBelief(belief, now)).toBe(true);
-    const decision = decideOffer(belief, { id: "7", name: "Sam" }, [], recordedCatalog().forTime(now), now,
-      [{ marketId: "POLY-6937485", relation: "yes_if_true" }]);
+    const catalog = recordedCatalog().forTime(now);
+    // A complete reading: the 4.2% market is exact and every other candidate is partial.
+    const relations = retrieveMarkets(belief, catalog.events, now).map(({ marketId }) =>
+      ({ marketId, relation: marketId === "POLY-6937485" ? "yes_if_true" as const : "partial" as const }));
+    const decision = decideOffer(belief, { id: "7", name: "Sam" }, [], catalog, now, relations);
     if (decision.kind !== "offer") throw new Error(decision.reason);
     storage.reserveOffer("offer", decision.basket);
     expect(storage.basket("offer")).toEqual(decision.basket);
     expect(storage.history("7")).toEqual([
-      { kind: "event", eventId: "POLY-1357780", stance: "no", status: "open", offeredAt: now },
+      { kind: "event", eventId: "POLY-1357780", outcome: "no", status: "open", offeredAt: now },
     ]);
-    const again = decideOffer(belief, { id: "7", name: "Sam" }, storage.history("7"), recordedCatalog().forTime(now), now,
-      [{ marketId: "POLY-6937485", relation: "yes_if_true" }]);
+    const again = decideOffer(belief, { id: "7", name: "Sam" }, storage.history("7"), catalog, now, relations);
     expect(again).toEqual({ kind: "none", reason: "repeat" });
   } finally {
     db.close();

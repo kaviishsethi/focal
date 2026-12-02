@@ -88,13 +88,14 @@ export class BotStorage {
     `).all(memberId) as unknown as { kind: string; key: string; side: string; offeredAt: number; status: PastOffer["status"] }[];
     return rows.map(({ kind, key, side, offeredAt, status }) => kind === "price"
       ? { kind, symbol: key, direction: side === "down" ? "down" : "up", offeredAt, status }
-      : { kind: "event", eventId: key, stance: side === "no" ? "no" : "yes", offeredAt, status });
+      : { kind: "event", eventId: key, outcome: side === "no" ? "no" : "yes", offeredAt, status });
   }
 
   reserveOffer(id: string, basket: Basket): void {
     const { belief, offeredAt } = basket;
     const offer = offerKey(basket);
-    const [key, side] = offer.kind === "price" ? [offer.symbol, offer.direction] : [offer.eventId, offer.stance];
+    // An event offer's side is its leg's outcome, so repeats follow the position rather than the stance.
+    const [key, side] = offer.kind === "price" ? [offer.symbol, offer.direction] : [offer.eventId, offer.outcome];
     this.db.prepare(`
       INSERT INTO offers (id, beliefId, groupId, memberId, kind, key, side, offeredAt, status, basket)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)

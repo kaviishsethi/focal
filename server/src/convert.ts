@@ -87,9 +87,14 @@ async function explainEvent(belief: EventBelief): Promise<MarketRelation[]> {
     console.log("  retrieval: no open market shares a word with the claim, so no model call");
     return [];
   }
-  const read = await readMarkets(belief, candidates, now);
+  let read: Awaited<ReturnType<typeof readMarkets>>;
+  try {
+    read = await readMarkets(belief, candidates, now);
+  } catch (error) {
+    console.log(`  market read failed (${error instanceof Error ? error.message : "error"}), so no leg`);
+    return [];
+  }
   usd += usdOf(readerConfig.model, read.usage);
-  if (read.dropped) console.log(`  market read: dropped ${read.dropped} relations for markets that weren't candidates`);
   const window = claimWindow(belief);
   console.log(`  retrieval: ${candidates.length} candidates; window ${days(window.min)} to ${days(window.max)}`);
   for (const market of candidates) {

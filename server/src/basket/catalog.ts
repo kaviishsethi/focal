@@ -59,12 +59,16 @@ const price = z.int().nonnegative();
 const jupiterEvents = z.object({
   data: z.array(z.object({
     eventId: z.string(),
+    category: z.string().nullish(),
     metadata: z.object({ title: z.string() }),
     markets: z.array(z.object({
       marketId: z.string(),
       eventId: z.string().optional(),
       title: z.string(),
       status: z.string(),
+      // Market fields are flat (prediction_events-and-markets.md, Get Market Details).
+      rulesPrimary: z.string().nullish(),
+      rulesSecondary: z.string().nullish(),
       closeTime: z.int().nonnegative().max(8_640_000_000_000).nullish(),
       pricing: z.object({
         buyYesPriceUsd: price.nullable(),
@@ -94,17 +98,28 @@ export function parseJupiterAsks(book: unknown): { yes: Ask[]; no: Ask[] } {
   return { yes: asks(parsed.no_dollars), no: asks(parsed.yes_dollars) };
 }
 
+// A marketId listed twice is ambiguous, so every row with it is dropped.
 export function parseJupiterMarkets(events: unknown, books: ReadonlyMap<string, unknown>): EventMarket[] {
   const toPrice = (value: number | null | undefined) => value == null ? null : BigInt(value);
-  return jupiterEvents.parse(events).data.flatMap((event) =>
+  const parsed = jupiterEvents.parse(events).data;
+  const seen = new Map<string, number>();
+  for (const { marketId } of parsed.flatMap((event) => event.markets)) seen.set(marketId, (seen.get(marketId) ?? 0) + 1);
+  for (const [marketId, count] of seen) {
+    if (count > 1) console.warn("jupiter market dropped: duplicate marketId", { marketId });
+  }
+  return parsed.flatMap((event) =>
     event.markets.flatMap((market) => {
-      if (market.closeTime == null || (market.eventId !== undefined && market.eventId !== event.eventId)) return [];
+      if (market.closeTime == null || seen.get(market.marketId) !== 1
+        || (market.eventId !== undefined && market.eventId !== event.eventId)) return [];
       const asks = books.has(market.marketId) ? parseJupiterAsks(books.get(market.marketId)) : { yes: [], no: [] };
+      const rules = [market.rulesPrimary, market.rulesSecondary].map((text) => text?.trim()).filter(Boolean).join("\n");
       return [{
         marketId: market.marketId,
         eventId: market.eventId ?? event.eventId,
+        category: event.category ?? null,
         eventTitle: event.metadata.title,
         title: market.title,
+        rules: rules || null,
         status: market.status,
         closesAt: market.closeTime * 1_000,
         buyYesPriceUsd: toPrice(market.pricing.buyYesPriceUsd),

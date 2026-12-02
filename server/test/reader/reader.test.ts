@@ -122,7 +122,7 @@ describe("validation", () => {
     const { beliefs, drops } = validate({ ...eventRead, subject: "Solana", direction: "up" });
     expect(drops).toEqual([]);
     expect(beliefs).toEqual([{
-      id: beliefId("group-1", "12", "event", "yes"),
+      id: beliefId("group-1", "12", "event:solana", "yes"),
       groupId: "group-1", memberId: "sam", messageIds: ["12"], quote: "lowkey think sol pumps this week",
       kind: "event", claim: "Solana's network upgrade ships this week", stance: "yes", topics: ["Solana", "upgrade"],
       horizon: "weeks", confidence: "medium", tell: null, at: now,
@@ -142,7 +142,21 @@ describe("validation", () => {
   it("keeps a price view and an event view from the same message", () => {
     const both = validate(read, { ...eventRead, quoteMessageId: "10", quote: "jensen's cooking again" });
     expect(both.beliefs.map((belief) => belief.kind)).toEqual(["price", "event"]);
-    expect(reasons(eventRead, { ...eventRead, claim: "Something else happens" })).toEqual(["duplicate"]);
+    expect(reasons(eventRead, { ...eventRead, claim: "Something else happens", topics: ["SOLANA!", "other"] }))
+      .toEqual(["duplicate"]);
+  });
+
+  it("keeps distinct event takes in one message apart, keyed on their first topic", () => {
+    const text = "OpenAI IPOs and the Fed cuts in December";
+    const take = { ...eventRead, quoteMessageId: "20", quote: text, horizon: "weeks" };
+    const { beliefs, drops } = toBeliefs({ beliefs: [
+      { ...take, claim: "OpenAI IPOs in December", topics: ["OpenAI", "IPO", "December"] },
+      { ...take, claim: "The Fed cuts rates in December", topics: ["Fed", "rate cut", "December"] },
+    ] }, { groupId: "group-1", messages: [{ messageId: "20", memberId: "sam", memberName: "sam", text, at: now }] });
+    expect(drops).toEqual([]);
+    expect(beliefs.map((belief) => belief.id)).toEqual([
+      beliefId("group-1", "20", "event:openai", "yes"), beliefId("group-1", "20", "event:fed", "yes"),
+    ]);
   });
 
   it("drops invalid enums and missing fields but keeps the valid beliefs beside them", () => {

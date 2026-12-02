@@ -876,6 +876,26 @@
         { "from": "rin", "text": "boomer take", "replyTo": 1 }
       ],
       "beliefs": []
+    },
+    {
+      "id": "reason-scheduled-tsla", "split": "train", "covers": "a stated reason and a scheduled fact are not event beliefs",
+      "messages": [
+        { "from": "dev", "text": "cpi drops wednesday" },
+        { "from": "maya", "text": "tsla's going lower next week, the delivery numbers come out tuesday" }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 2, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "reason-h-upgrade", "split": "heldout", "covers": "a stated reason and a scheduled fact are not event beliefs",
+      "messages": [
+        { "from": "jo", "text": "fed meeting is next week" },
+        { "from": "kai", "text": "eth runs this week, the pectra upgrade goes live friday" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 2, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
     }
   ]
 }

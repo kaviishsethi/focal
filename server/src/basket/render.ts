@@ -65,10 +65,9 @@ export function renderEventDescription(symbol: string, kind: EventKind, strike: 
   return `${symbol} ${phrases[kind]} ${renderDate(closesAt)}`;
 }
 
-// The venue's own words, without the market title when it only repeats the event title.
+// The venue's own words. The market title is left out only when it is exactly the event title, so no condition hides.
 export function renderClaimDescription(eventTitle: string, marketTitle: string): string {
-  const plain = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  return plain(eventTitle) === plain(marketTitle) ? eventTitle : `${eventTitle} — ${marketTitle}`;
+  return eventTitle.trim() === marketTitle.trim() ? eventTitle : `${eventTitle} — ${marketTitle}`;
 }
 
 export function renderUpdate(

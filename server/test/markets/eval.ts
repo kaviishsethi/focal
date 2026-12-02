@@ -51,7 +51,6 @@ await Promise.all(Array.from({ length: concurrency }, async () => {
         spent.usd += usdOf(readerConfig.model, reading.usage);
         spent.calls += 1;
         relations = reading.relations;
-        if (reading.dropped) note += `, ${reading.dropped} relations dropped`;
       } catch (error) {
         note = `read failed: ${error instanceof Error ? error.message : "error"}`;
       }

@@ -32,7 +32,6 @@ async function run(): Promise<void> {
       readBeliefs: (window, now) => readBeliefs(window, now, { client }),
       readMarkets: async (belief, candidates, now) => {
         const reading = await readMarkets(belief, candidates, now, { client });
-        if (reading.dropped) console.warn("market relations dropped", { beliefId: belief.id, count: reading.dropped });
         return reading.relations;
       },
       logger: console,

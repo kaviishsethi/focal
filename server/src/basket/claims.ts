@@ -12,17 +12,34 @@ export function words(text: string): Set<string> {
   }));
 }
 
+// The best-scoring open markets, at most a few per event so one big event can't crowd out the rest.
 export function retrieveMarkets(belief: EventBelief, events: readonly EventMarket[], now: number): EventMarket[] {
   const query = words([belief.claim, ...belief.topics].join(" "));
-  return events.flatMap((market) => {
+  const scored = events.flatMap((market) => {
     if (!isOpenEvent(market, now)) return [];
     const text = words(`${market.eventTitle} ${market.title}`);
     const score = [...query].filter((word) => text.has(word)).length;
     return score > 0 ? [{ market, score }] : [];
   }).sort((a, b) => b.score - a.score
-    || (a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0))
-    .slice(0, config.retrieval.candidates)
-    .map(({ market }) => market);
+    || (a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0));
+  const perEvent = new Map<string, number>();
+  const candidates: EventMarket[] = [];
+  for (const { market } of scored) {
+    if (candidates.length === config.retrieval.candidates) break;
+    const taken = perEvent.get(market.eventId) ?? 0;
+    if (taken === config.retrieval.perEvent) continue;
+    perEvent.set(market.eventId, taken + 1);
+    candidates.push(market);
+  }
+  return candidates;
+}
+
+// A complete reading gives exactly one relation for every candidate and nothing else.
+export function isCompleteReading(candidates: readonly EventMarket[], relations: readonly MarketRelation[]): boolean {
+  const ids = new Set(candidates.map((market) => market.marketId));
+  const read = new Set(relations.map((relation) => relation.marketId));
+  return ids.size === candidates.length && relations.length === candidates.length && read.size === relations.length
+    && [...read].every((marketId) => ids.has(marketId));
 }
 
 export function claimWindow(belief: EventBelief): { min: number; max: number } {
@@ -30,22 +47,18 @@ export function claimWindow(belief: EventBelief): { min: number; max: number } {
 }
 
 // Code turns the model's relations into one leg: exact relations only, inside the window, passing every check.
+// A missing, extra or repeated relation means the read failed, so there is no leg.
 export function matchClaim(
   belief: EventBelief, events: readonly EventMarket[], relations: readonly MarketRelation[], now: number,
 ): EventLeg | null {
-  const candidates = new Map(retrieveMarkets(belief, events, now).map((market) => [market.marketId, market]));
-  const readings = new Map<string, MarketRelation["relation"][]>();
-  for (const { marketId, relation } of relations) {
-    if (candidates.has(marketId)) readings.set(marketId, [...readings.get(marketId) ?? [], relation]);
-  }
-  const exact = [...readings].flatMap(([marketId, read]) => {
-    const market = candidates.get(marketId);
-    const [relation] = read;
-    // A market read two ways is a market the model was unsure of.
-    if (!market || read.length !== 1 || (relation !== "yes_if_true" && relation !== "no_if_true")) return [];
-    return [{ market, relation }];
+  const candidates = retrieveMarkets(belief, events, now);
+  if (candidates.length === 0 || !isCompleteReading(candidates, relations)) return null;
+  const byId = new Map(candidates.map((market) => [market.marketId, market]));
+  const exact = relations.flatMap(({ marketId, relation }) => {
+    const market = byId.get(marketId);
+    return market && (relation === "yes_if_true" || relation === "no_if_true") ? [{ market, relation }] : [];
   });
-  // Two exact readings inside one event mean mutually exclusive outcomes were both read as the claim.
+  // Two exact readings inside one event mean mutually exclusive outcomes were both read as the claim: drop the event.
   const perEvent = new Map<string, number>();
   for (const { market } of exact) perEvent.set(market.eventId, (perEvent.get(market.eventId) ?? 0) + 1);
 

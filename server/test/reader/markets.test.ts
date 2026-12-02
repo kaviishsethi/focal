@@ -20,18 +20,16 @@ function clientReturning(outputText: string, extra: Record<string, unknown> = {}
 }
 
 describe("market reader", () => {
-  it("sends the claim, horizon and venue words but never the stance or quote, under a strict schema", async () => {
+  it("sends the claim, quote, horizon, venue words and rules but never the stance, under a strict schema", async () => {
     const [first, second] = candidates;
     if (!first || !second) throw new Error("Missing unemployment fixtures");
-    const { client, create } = clientReturning(JSON.stringify({ relations: [
-      { marketId: first.marketId, relation: "yes_if_true" }, { marketId: "invented", relation: "yes_if_true" },
-      { marketId: second.marketId, relation: "partial" },
-    ] }));
-    const reading = await readMarkets(belief, candidates, now, { client });
-    expect(reading.relations).toEqual([
+    const ruled = [first, { ...second, rules: "Resolves YES if the BLS reports 4.2% for November." }];
+    const relations = [
       { marketId: first.marketId, relation: "yes_if_true" }, { marketId: second.marketId, relation: "partial" },
-    ]);
-    expect(reading.dropped).toBe(1);
+    ];
+    const { client, create } = clientReturning(JSON.stringify({ relations }));
+    const reading = await readMarkets(belief, ruled, now, { client });
+    expect(reading.relations).toEqual(relations);
     const [body, options] = create.mock.calls[0] as unknown as [Record<string, unknown>, Record<string, unknown>];
     expect(body).toMatchObject({
       model: readerConfig.model, reasoning: { effort: "low" }, store: false,
@@ -41,17 +39,35 @@ describe("market reader", () => {
     expect(JSON.parse(String(body.input))).toEqual({
       today: "2026-12-01",
       claim: belief.claim,
+      quote: belief.quote,
       horizon: "week",
-      markets: candidates.map((market) => ({
-        marketId: market.marketId, event: "November Unemployment Rate", market: market.title, closes: "dec 4",
+      markets: ruled.map((market) => ({
+        marketId: market.marketId, event: "November Unemployment Rate", market: market.title, rules: market.rules,
+        closes: "dec 4",
       })),
     });
-    expect(renderMarketInput(belief, candidates, now)).not.toMatch(/no way|"stance"/);
+    expect(first.rules).toBeNull();
+    expect(renderMarketInput(belief, candidates, now)).not.toMatch(/"stance"/);
+  });
+
+  it("fails a reading that misses, repeats or adds a market", async () => {
+    const [first, second] = candidates;
+    if (!first || !second) throw new Error("Missing unemployment fixtures");
+    const yes = (marketId: string) => ({ marketId, relation: "yes_if_true" });
+    for (const relations of [
+      [yes(first.marketId)],
+      [yes(first.marketId), yes(second.marketId), yes(second.marketId)],
+      [yes(first.marketId), yes(second.marketId), yes("invented")],
+      [yes(first.marketId), yes("invented")],
+    ]) {
+      await expect(readMarkets(belief, candidates, now, clientReturning(JSON.stringify({ relations }))))
+        .rejects.toThrow("incomplete");
+    }
   });
 
   it("makes no call without candidates and throws on a failed read", async () => {
     const { client, create } = clientReturning("{}");
-    expect(await readMarkets(belief, [], now, { client })).toEqual({ relations: [], dropped: 0, usage: null });
+    expect(await readMarkets(belief, [], now, { client })).toEqual({ relations: [], usage: null });
     expect(create).not.toHaveBeenCalled();
     await expect(readMarkets(belief, candidates, now, clientReturning("{\"relations\": [")))
       .rejects.toThrow("invalid JSON");

@@ -15,15 +15,23 @@ describe("instrument resolution", () => {
   it("matches a ticker to a symbol or a subject to a name, case-insensitively and on the whole string", () => {
     expect(resolve("Palantir", "PLTR", "equity")).toBe("PLTR");
     expect(resolve("palantir", null, "equity")).toBe("PLTR");
-    expect(resolve("whatever", "$pltr", "equity")).toBe("PLTR");
+    expect(resolve("Palantir stock", "$pltr", "equity")).toBe("PLTR");
     expect(resolve("Euro", null, "fx")).toBe("EURUSD");
     expect(resolve("Silver", "XAG", "commodity")).toBe("SILVER");
     expect(resolve("Palantir Technologies", null, "equity")).toBeUndefined();
     expect(resolve("pltr stock", null, "equity")).toBeUndefined();
   });
 
+  it("never substitutes the ticker's asset for a subject that names something else", () => {
+    expect(resolve("Palantir Technologies", "NVDA", "equity")).toBeUndefined();
+    expect(resolve("whatever", "$pltr", "equity")).toBeUndefined();
+    expect(resolve("jensen's company", "NVDA", "equity")).toBeUndefined();
+    expect(resolve("NVDA calls", "NVDA", "equity")).toBe("NVDA");
+    expect(resolve("NVIDIA Corporation", "NVDA", "equity")).toBe("NVDA");
+  });
+
   it("keeps the curated nicknames", () => {
-    expect(resolve("jensen's company", "NVDA", "equity")).toBe("NVDA");
+    expect(resolve("nvidia", "NVDA", "equity")).toBe("NVDA");
     expect(resolve("Ether", null, "crypto")).toBe("ETH");
     expect(resolve("xau", null, "commodity")).toBe("GOLD");
   });
@@ -55,29 +63,68 @@ describe("instrument resolution", () => {
 });
 
 describe("generalised price templates", () => {
-  const spy = catalog.instruments.find(({ symbol }) => symbol === "SPY");
-  const market = catalog.events.find(({ marketId }) => marketId === "POLY-7500987");
-  if (!spy || !market) throw new Error("SPY fixtures are missing");
+  const instrument = (symbol: string) => {
+    const found = catalog.instruments.find((candidate) => candidate.symbol === symbol);
+    if (!found) throw new Error(`Missing instrument ${symbol}`);
+    return found;
+  };
+  const spyMarket = catalog.events.find(({ marketId }) => marketId === "POLY-7500987");
+  const tslaMarket = catalog.events.find(({ eventId }) => eventId === "POLY-1456668");
+  const nvdaMarket = catalog.events.find(({ marketId }) => marketId === "POLY-7335898");
+  const btcMarket = catalog.events.find(({ marketId }) => marketId === "POLY-7425153");
+  if (!spyMarket || !tslaMarket || !nvdaMarket || !btcMarket) throw new Error("Template fixtures are missing");
+  // Constructed: the recorded SPY ladder retitled for Palantir, a non-curated instrument with a Phoenix name.
+  const pltrMarket = { ...spyMarket, eventTitle: "Palantir Technologies Inc. (PLTR) closes above ___ on December 2?" };
 
-  it("read a non-curated Phoenix instrument from its (SYMBOL) in the venue title", () => {
-    expect(spy.name).toBeNull();
-    expect(market.eventTitle).toBe("S&P 500 (SPY) closes above ___ on December 2?");
-    expect(parseEvent(market, spy)).toEqual({ direction: "up", kind: "close_above", strike: "$740" });
-    expect(parseEvent({ ...market, eventTitle: "S&P 500 (SPX) closes above ___ on December 2?" }, spy)).toBeUndefined();
+  it("read a non-curated Phoenix instrument by its name, with the (SYMBOL) and corporate suffixes stripped", () => {
+    expect(parseEvent({ ...pltrMarket, eventTitle: "Palantir (PLTR) closes above ___ on December 2?" }, instrument("PLTR")))
+      .toEqual({ direction: "up", kind: "close_above", strike: "$740" });
+    expect(parseEvent({ ...pltrMarket, eventTitle: "Palantir, Inc. closes above ___ on December 2?" }, instrument("PLTR")))
+      .toEqual({ direction: "up", kind: "close_above", strike: "$740" });
+    // "Technologies" is not a corporate suffix, so the asset part is not Phoenix's "Palantir".
+    expect(parseEvent(pltrMarket, instrument("PLTR"))).toBeUndefined();
+    expect(parseEvent({ ...pltrMarket, eventTitle: "Palantir (PLTX) closes above ___ on December 2?" }, instrument("PLTR")))
+      .toBeUndefined();
+  });
+
+  it("never accept a (SYMBOL) alone, another asset's name or the wrong category", () => {
+    expect(spyMarket.eventTitle).toBe("S&P 500 (SPY) closes above ___ on December 2?");
+    expect(instrument("SPY").name).toBeNull();
+    expect(parseEvent(spyMarket, instrument("SPY"))).toBeUndefined();
+    const bp = { ...nvdaMarket, eventTitle: "What will BP plc (BP) hit in December 2026?" };
+    expect(instrument("BP")).toMatchObject({ name: "Backpack", assetClass: "crypto" });
+    expect(parseEvent(bp, instrument("BP"))).toBeUndefined();
+    expect(parseEvent({ ...bp, category: "crypto" }, instrument("BP"))).toBeUndefined();
+    expect(parseEvent({ ...nvdaMarket, category: "crypto" }, instrument("NVDA"))).toBeUndefined();
+    expect(parseEvent({ ...nvdaMarket, category: null }, instrument("NVDA"))).toBeUndefined();
+    expect(parseEvent({ ...btcMarket, category: "economics" }, instrument("BTC"))).toBeUndefined();
+    expect(parseEvent(btcMarket, instrument("BTC"))).toMatchObject({ kind: "above" });
+  });
+
+  it("still match Tesla, Inc. (TSLA), NVIDIA (NVDA) and Nvidia (NVDA)", () => {
+    expect(tslaMarket.eventTitle).toBe("What will Tesla, Inc. (TSLA) hit in December 2026?");
+    expect(parseEvent(tslaMarket, instrument("TSLA"))).toBeDefined();
+    expect(nvdaMarket.eventTitle).toBe("What will NVIDIA (NVDA) hit in December 2026?");
+    expect(parseEvent(nvdaMarket, instrument("NVDA"))).toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
+    expect(parseEvent({ ...nvdaMarket, eventTitle: "What will Nvidia (NVDA) hit in December 2026?" }, instrument("NVDA")))
+      .toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
   });
 
   it("offer an unpriced non-curated instrument as a YES-only event basket", () => {
-    const book = { ...market, yesAsks: [{ price: 480_000n, contractsMicro: 100_000_000n }] };
+    const book = {
+      ...pltrMarket, eventTitle: "Palantir (PLTR) closes above ___ on December 2?",
+      yesAsks: [{ price: 480_000n, contractsMicro: 100_000_000n }],
+    };
     const decision = decideOffer(
-      { ...belief("S&P 500", "SPY", "equity"), horizon: "today" }, { id: "m", name: "m" }, [],
+      { ...belief("Palantir", "PLTR", "equity"), horizon: "today" }, { id: "m", name: "m" }, [],
       { ...catalog, events: [book] }, now,
     );
     if (decision.kind !== "offer") throw new Error(decision.reason);
     expect(decision.basket.legs).toMatchObject([{
       kind: "event", outcome: "yes", marketId: "POLY-7500987", condition: "close_above",
-      description: "SPY closes above $740 on dec 2",
+      description: "PLTR closes above $740 on dec 2",
     }]);
-    expect(decision.text.chatLines).toEqual(["$5 yes on spy. card's below. call?"]);
-    expect(decision.text.card.lines.slice(1, 3)).toEqual(["bullish SPY · today · high", "yes · SPY closes above $740 on dec 2 · $5"]);
+    expect(decision.text.chatLines).toEqual(["$5 yes on pltr. card's below. call?"]);
+    expect(decision.text.card.lines.slice(1, 3)).toEqual(["bullish PLTR · today · high", "yes · PLTR closes above $740 on dec 2 · $5"]);
   });
 });

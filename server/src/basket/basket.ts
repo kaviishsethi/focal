@@ -1,6 +1,6 @@
 import { BPS, config, MICRO_PER_CENT } from "./config.ts";
-import { matchClaim } from "./claims.ts";
-import { isOpenEvent, matchEvent, quoteClaim, quoteEvent } from "./event.ts";
+import { claimWindow, matchClaim } from "./claims.ts";
+import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent } from "./event.ts";
 import { resolveInstrument } from "./instruments.ts";
 import { isEligiblePerp, sizePerp } from "./perp.ts";
 import { cleanChatText, renderOffer } from "./render.ts";
@@ -31,7 +31,7 @@ export function offerKey(basket: Basket): OfferKey {
   }
   const [leg] = legs;
   if (leg?.kind !== "event") throw new RangeError("An event belief's basket has one event leg");
-  return { kind: "event", eventId: leg.eventId, stance: belief.stance };
+  return { kind: "event", eventId: leg.eventId, outcome: leg.outcome };
 }
 
 /**
@@ -98,8 +98,11 @@ function decideEvent(
   if (blocked) return none(blocked);
   const leg = matchClaim(belief, catalog.events, relations, now);
   if (!leg) return none("no_market");
+  // Keyed on the position, not the stance: "won't be 4.2%" and "different from 4.2%" can both be NO on one market.
+  // Either outcome on the event is a repeat while an earlier offer on it is called or still open.
   if (history.some((offer) => offer.kind === "event" && offer.eventId === leg.eventId
-    && offer.stance === belief.stance)) {
+    && (offer.outcome === leg.outcome || offer.status === "called"
+      || (offer.status === "open" && offer.offeredAt > now - config.offerLifetimeMs)))) {
     return none("repeat");
   }
   const basket = { belief, instrument: null, offeredAt: now, legs: [leg], budget: budgetOf(belief, member), maxLoss: leg.deposit };
@@ -120,16 +123,18 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
   if (now - basket.offeredAt > config.offerLifetimeMs) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
+  const { belief, instrument } = basket;
+  const window = belief.kind === "price" ? config.horizons[belief.horizon] : claimWindow(belief);
   const event = basket.legs.find((leg) => leg.kind === "event");
   const perpBudget = basket.budget - (event?.deposit ?? 0n);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
     if (leg.kind === "perp") {
       const market = freshCatalog.perps.find((market) => market.symbol === leg.symbol);
-      if (!market || !isEligiblePerp(market) || basket.belief.kind !== "price") {
+      if (!market || !isEligiblePerp(market) || belief.kind !== "price") {
         return { kind: "none", reason: "market_closed" };
       }
-      const repriced = sizePerp(market, basket.belief.direction, perpBudget);
+      const repriced = sizePerp(market, belief.direction, perpBudget);
       if (!repriced) return { kind: "none", reason: "too_small" };
       legs.push(repriced);
     } else {
@@ -137,10 +142,17 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
         (market) => market.marketId === leg.marketId && market.eventId === leg.eventId,
       );
       if (!market || !isOpenEvent(market, now)) return { kind: "none", reason: "market_closed" };
-      const repriced = basket.instrument
-        ? quoteEvent(market, basket.instrument)
-        : quoteClaim(market, leg.outcome);
+      // The market must still ask the same question, on the same side, inside the belief's window.
+      const parsed = instrument && parseEvent(market, instrument);
+      const sameTemplate = !instrument || (parsed && belief.kind === "price" && parsed.direction === belief.direction
+        && parsed.kind === leg.condition && parsed.strike === leg.strike);
+      if (market.eventTitle !== leg.eventTitle || market.title !== leg.title || !sameTemplate
+        || !inWindow(market, window, now)) {
+        return { kind: "none", reason: "market_changed" };
+      }
+      const repriced = instrument ? quoteEvent(market, instrument) : quoteClaim(market, leg.outcome);
       if (!repriced) return { kind: "none", reason: "price_moved" };
+      if (repriced.outcome !== leg.outcome) return { kind: "none", reason: "market_changed" };
       legs.push(repriced);
     }
   }

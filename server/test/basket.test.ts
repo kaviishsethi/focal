@@ -123,8 +123,8 @@ describe("offer", () => {
       { kind: "perp", collateral: 4_920_000n },
       {
         kind: "event", condition: "hit_up", marketId: "POLY-7335898", title: "↑ $176", outcome: "yes", deposit: 5_000_000n,
-        averagePrice: 470_000n, estimatedContractsMicro: 10_237_219n, estimatedPayout: 10_237_219n,
-        reason: "pays about $10.23 if nvda hits $176 by dec 31",
+        averagePrice: 470_000n, estimatedContractsMicro: 10_250_000n, estimatedPayout: 10_250_000n,
+        reason: "pays about $10.25 if nvda hits $176 by dec 31",
       },
     ]);
     expect(paired.text.chatLines).toEqual(["$4.92 long nvda and $5 on yes. card's below. call?"]);
@@ -212,7 +212,7 @@ describe("offer", () => {
     const history: PastOffer[] = [
       { kind: "price", symbol: "BTC", direction: "up", status: "open", offeredAt: now - hour },
       { kind: "price", symbol: "SOL", direction: "down", status: "ignored", offeredAt: now - 2 * hour },
-      { kind: "event", eventId: "POLY-1", stance: "yes", status: "called", offeredAt: now - 3 * hour },
+      { kind: "event", eventId: "POLY-1", outcome: "yes", status: "called", offeredAt: now - 3 * hour },
     ];
     expect(decide({}, catalog, history)).toEqual({ kind: "none", reason: "daily_cap" });
     const ageFirst = (hoursAgo: number) => [
@@ -299,7 +299,7 @@ describe("event matching", () => {
     }));
     expect(basket.legs).toMatchObject([{
       kind: "event", condition, title: market.title, eventTitle: market.eventTitle, strike, description,
-      reason: `pays about $10.23 if ${reasonClause}`,
+      reason: `pays about $10.25 if ${reasonClause}`,
     }]);
     expect(text.card.lines[2]).toBe(`yes · ${description} · $5`);
   });
@@ -387,7 +387,7 @@ describe("event matching", () => {
     expect(noAsks).toEqual([{ price: 890_000n, contractsMicro: 50_000_000n }]);
     const leg = eventFor([{ ...weekly, buyYesPriceUsd: 450_000n, yesAsks: [...yesAsks].reverse() }]);
     expect(leg).toMatchObject({
-      averagePrice: 472_934n, estimatedContractsMicro: 10_160_014n, estimatedPayout: 10_160_014n,
+      averagePrice: 472_960n, estimatedContractsMicro: 10_170_000n, estimatedPayout: 10_170_000n,
     });
     expect(quoteEvent({ ...weekly, buyYesPriceUsd: 449_999n, yesAsks }, instrument("BTC"))).toBeNull();
     expect(quoteEvent({ ...weekly, yesAsks: [yesAsks[0]!, { ...yesAsks[1]!, price: 500_001n }] }, instrument("BTC")))
@@ -443,6 +443,16 @@ describe("Call", () => {
         kind: "none", reason: "price_moved",
       });
     }
+    // Same ids, but a different question, template or window: never repriced.
+    for (const changes of [
+      { title: "↑ $180" }, { eventTitle: "What will NVIDIA (NVDA) hit in January 2027?" }, { category: "crypto" },
+      { closesAt: now + 45 * day + 1 },
+    ]) {
+      expect(requote(paired, { ...catalog, events: events(changes) }, now)).toEqual({
+        kind: "none", reason: "market_changed",
+      });
+    }
+    expect(requote(paired, { ...catalog, events: events({ closesAt: now + 45 * day }) }, now).kind).toBe("basket");
     expect(requote(paired, { ...catalog, asOf: now - 60_001 }, now)).toEqual({ kind: "none", reason: "stale_prices" });
     expect(requote(paired, { ...catalog, asOf: now + day }, now + day).kind).toBe("basket");
     expect(requote(paired, catalog, now + day + 1)).toEqual({ kind: "none", reason: "expired" });

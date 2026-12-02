@@ -14,7 +14,8 @@
   `jupiter/samples/research-outputs.txt`: 404 events, of which 20 have the 247 market rows the crawl printed. Events
   without rows have `markets: []` and are untradable. Market close times are in seconds, to the minute the crawl
   printed. buyYes, sellYes and buyNo prices are recorded. Nested markets carry no `eventId`, and per-market volume was
-  not printed, so it defaults to zero.
+  not printed, so it defaults to zero. Event `category` is recorded. The crawl did not print the markets'
+  settlement rules (`rulesPrimary`, `rulesSecondary`), so every market's rules are null.
 - `jupiter-thin-book.json` reconstructs the documented book shape from the recorded levels for `POLY-7405315`.
 
 ## Constructed

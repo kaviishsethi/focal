@@ -20,11 +20,23 @@ const hits = [
   new RegExp(`^What will (.+) hit (?:in ${month} \\d{4}|Week of ${day} \\d{4})\\??$`, "i"),
 ];
 
-// The title's asset part must be the instrument's Phoenix name, or carry its symbol as "(SYMBOL)".
-function namesInstrument(name: string | undefined, instrument: Instrument): boolean {
-  if (name === undefined) return false;
-  return name.toLowerCase() === instrument.name?.toLowerCase()
-    || name.toUpperCase().includes(`(${instrument.symbol.toUpperCase()})`);
+const listedSymbol = /^(.*?)\s*\(([^()]+)\)$/;
+const corporateSuffixes = /(?:,?\s+(?:Inc\.?|plc|Corp\.?|Corporation|Holdings|Ltd\.?))+$/i;
+
+// The title's asset part, without a trailing "(SYMBOL)" and corporate suffixes, must be the instrument's Phoenix name,
+// and the event's category must fit the instrument's class: a symbol alone could name a different asset (BP plc).
+function namesInstrument(assetPart: string | undefined, instrument: Instrument, category: string | null): boolean {
+  if (assetPart === undefined || instrument.name === null || category === null) return false;
+  if ((category.toLowerCase() === "crypto") !== (instrument.assetClass === "crypto")) return false;
+  let name = assetPart.trim();
+  const listed = listedSymbol.exec(name);
+  if (listed) {
+    const symbol = listed[2]?.trim().toUpperCase();
+    const symbols = [instrument.symbol, instrument.symbol.replace(/^k(?=[A-Z])/, "")].map((s) => s.toUpperCase());
+    if (symbol === undefined || !symbols.includes(symbol)) return false;
+    name = listed[1] ?? "";
+  }
+  return name.replace(corporateSuffixes, "").toLowerCase() === instrument.name.toLowerCase();
 }
 
 export function parseEvent(
@@ -34,7 +46,7 @@ export function parseEvent(
   if (thresholdStrike) {
     for (const { template, close } of thresholds) {
       const match = template.exec(market.eventTitle);
-      if (match && namesInstrument(match[1], instrument)) {
+      if (match && namesInstrument(match[1], instrument, market.category)) {
         const threshold = match[2]?.toLowerCase() === "above" ? "above" : "below";
         return {
           direction: threshold === "above" ? "up" : "down",
@@ -47,7 +59,8 @@ export function parseEvent(
 
   const hit = /^([↑↓]) (.+)$/.exec(market.title);
   const hitStrike = hit?.[2] && strikePattern.exec(hit[2])?.[1];
-  if (hitStrike && hits.some((template) => namesInstrument(template.exec(market.eventTitle)?.[1], instrument))) {
+  const hitAsset = hits.map((template) => template.exec(market.eventTitle)?.[1]).find((name) => name !== undefined);
+  if (hitStrike && namesInstrument(hitAsset, instrument, market.category)) {
     const direction = hit[1] === "↑" ? "up" : "down";
     return { direction, kind: `hit_${direction}`, strike: `$${hitStrike}` };
   }
@@ -61,42 +74,62 @@ export function sidePrice(market: EventMarket, outcome: Outcome): bigint | null 
   return outcome === "yes" ? market.buyYesPriceUsd : market.buyNoPriceUsd;
 }
 
+// Jupiter's fee for one fill: ceil_to_cent(0.07 × contracts × p × (1 − p)).
+function fillFee(price: bigint, contractsMicro: bigint): bigint {
+  const { feeBps, feeRounding, contractScale } = config.event;
+  const exact = feeBps * contractsMicro * price * (MICRO_PER_USD - price);
+  return divideUp(exact, BPS * contractScale * MICRO_PER_USD * feeRounding) * feeRounding;
+}
+
 // Band, spread and fill checks on one outcome's quotes and asks, then the estimated fill for the deposit.
+// Each consumed ask level is its own fill: its cost plus its own rounded-up fee must fit what's left of the deposit.
 function fill(market: EventMarket, outcome: Outcome) {
   const {
-    deposit, feeBps, feeRounding, minPrice, maxPrice, maxSpread, maxSlippage, contractScale, payoutPerContract,
+    deposit, minPrice, maxPrice, maxSpread, maxSlippage, contractScale, contractIncrementMicro: increment,
+    payoutPerContract,
   } = config.event;
   const buy = sidePrice(market, outcome);
   const sell = outcome === "yes" ? market.sellYesPriceUsd : market.sellNoPriceUsd;
-  if (buy === null || buy < minPrice || buy > maxPrice || sell === null || buy - sell > maxSpread) return null;
+  if (buy === null || buy < minPrice || buy > maxPrice || sell === null || sell > buy || buy - sell > maxSpread) {
+    return null;
+  }
   const asks = [...outcome === "yes" ? market.yesAsks : market.noAsks]
     .sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0);
   const bestAsk = asks[0]?.price;
   if (bestAsk === undefined || bestAsk < minPrice || bestAsk > maxPrice) return null;
   const maxAsk = (buy < bestAsk ? buy : bestAsk) + maxSlippage;
 
-  // Bound the unrounded fee at the best ask and reserve one cent for rounding the estimate.
-  const feeDenominator = BPS * MICRO_PER_USD;
-  const premium = (deposit - feeRounding) * feeDenominator
-    / (feeDenominator + feeBps * (MICRO_PER_USD - bestAsk));
-  // Price times micro-contracts retains sub-micro-USD precision while walking the book.
-  let remaining = premium * contractScale;
+  // Price times micro-contracts keeps the cost of fractional contracts exact.
+  let remaining = deposit * contractScale;
+  let cost = 0n;
   let estimatedContractsMicro = 0n;
-  for (const ask of asks) {
-    if (ask.price > maxAsk) return null;
-    const cost = ask.price * ask.contractsMicro;
-    if (cost >= remaining) {
-      estimatedContractsMicro += remaining / ask.price;
-      remaining %= ask.price; // Residual smaller than one micro-contract.
-      const spent = premium * contractScale - remaining;
-      const averagePrice = divideUp(spent, estimatedContractsMicro);
+  for (const { price, contractsMicro } of asks) {
+    if (price > maxAsk) return null;
+    const spend = (steps: bigint) =>
+      price * steps * increment + fillFee(price, steps * increment) * contractScale;
+    const available = contractsMicro / increment;
+    let steps = available;
+    if (spend(steps) > remaining) {
+      let high = steps;
+      steps = 0n;
+      while (high - steps > 1n) {
+        const middle = (steps + high) / 2n;
+        if (spend(middle) <= remaining) steps = middle;
+        else high = middle;
+      }
+    }
+    remaining -= spend(steps);
+    cost += price * steps * increment;
+    estimatedContractsMicro += steps * increment;
+    if (steps < available) {
+      if (estimatedContractsMicro === 0n) return null;
+      const averagePrice = divideUp(cost, estimatedContractsMicro);
       if (averagePrice < minPrice || averagePrice > maxPrice) return null;
       const estimatedPayout = estimatedContractsMicro * payoutPerContract / contractScale;
       return { deposit, averagePrice, estimatedContractsMicro, estimatedPayout };
     }
-    remaining -= cost;
-    estimatedContractsMicro += ask.contractsMicro;
   }
+  // The book ran out before the deposit was spent.
   return null;
 }
 

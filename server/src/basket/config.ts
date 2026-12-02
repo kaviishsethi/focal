@@ -20,6 +20,8 @@ export const config = {
     maxSpread: 10n * MICRO_PER_CENT,
     maxSlippage: 5n * MICRO_PER_CENT,
     contractScale: 1_000_000n,
+    // Jupiter floors executed sizes to 0.01 contracts (prediction.md, Fractional Contracts).
+    contractIncrementMicro: 10_000n,
     payoutPerContract: MICRO_PER_USD,
     dateTimeZone: "America/New_York",
   },
@@ -34,6 +36,7 @@ export const config = {
   claimUnspecified: { min: 2 * hour, max: 190 * day },
   retrieval: {
     candidates: 12,
+    perEvent: 4,
     stopwords: [
       "a", "an", "the", "of", "in", "on", "at", "by", "to", "for", "from", "with", "and", "or", "is", "are", "be",
       "will", "would", "it", "its", "this", "that", "what", "which", "who", "how", "than", "as", "do", "does",

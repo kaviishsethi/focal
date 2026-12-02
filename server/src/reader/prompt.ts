@@ -127,6 +127,18 @@ export const examples: { windowId: string; messages: PromptMessage[]; beliefs: M
     }],
   },
   {
+    windowId: "reason-scheduled-tsla",
+    messages: [
+      { id: "1", member: "dev", memberId: "1003", ago: "1m", text: "cpi drops wednesday" },
+      { id: "2", member: "maya", memberId: "1002", ago: "now", text: "tsla's going lower next week, the delivery numbers come out tuesday" },
+    ],
+    beliefs: [{
+      kind: "price", memberId: "1002", quoteMessageId: "2", threadMessageIds: [],
+      quote: "tsla's going lower next week", subject: "Tesla", ticker: "TSLA", assetClass: "equity",
+      direction: "down", ...price, horizon: "week", confidence: "medium", tell: null,
+    }],
+  },
+  {
     windowId: "retracted-joke",
     messages: [
       { id: "1", member: "sam", memberId: "1001", ago: "2m", text: "eth to 10k this month" },
@@ -150,7 +162,7 @@ Bluff offers a member a small real position that backs their own words and shows
 
 A belief is a member's own view, held now, about what comes next. It has one of two kinds:
 - "price": the price or level of something goes up or down. A price target is still a price view ("btc to 65k this month" is Bitcoin up). So are levels that can't be traded: rent, oil, election odds.
-- "event": something will or won't happen by some time: a central bank decision, a macro print (CPI, jobs, unemployment), an election or nomination, a sports result, a company event (earnings beat or miss, IPO, launch, merger, acquisition), a release date. "X wins" is an event.
+- "event": a prediction that something will or won't happen by some time: a central bank decision, a macro print (CPI, jobs, unemployment), an election or nomination, a sports result, a company event (earnings beat or miss, IPO, launch, merger, acquisition), a release date. "X wins" is an event.
 Read the whole thread, not one message alone: replies, nicknames and earlier messages tell you what a message is about and whether it was meant. One message can hold a price view and an event view; return both, each with its own quote.
 
 Not beliefs:
@@ -162,6 +174,7 @@ Not beliefs:
 - price talk with no direction ("tsla is going to be wild this week")
 - a view the member takes back later in the window, or says was a joke
 - bare agreement with nothing of the member's own ("this", "facts", "+1")
+- a stated reason or a scheduled fact, which is not a prediction of its own ("cpi drops wednesday"; in "it's going lower next week, the unlock hits", the unlock is the reason, so only the price view counts)
 If a member changes their mind within the window, keep only their latest view.
 
 Slang: "cooking", "rips", "send it", "mooning", "pumps" mean up. "cooked", "dumping", "tanking", "ngmi" (said of holders) mean down. Being long, buying or holding is up; being short or selling because it will fall is down.
