@@ -228,6 +228,12 @@ export class JupiterClient {
     return this.refused ? new Map() : quotes;
   }
 
+  /** One market's details (GET /markets/{id}), open or not, through the crawl's rate limit. Undefined on any failure. */
+  market(marketId: string): Promise<unknown> {
+    const path = pathSegment(marketId);
+    return path ? this.http.get(`/markets/${path}`) : Promise.resolve(undefined);
+  }
+
   /** A trading call through the same rate limit as the crawl, ahead of it (execution/jupiter.ts). */
   trade(method: "GET" | "POST", path: string, body?: unknown): Promise<SendResult> {
     return this.http.send(method, path, body);

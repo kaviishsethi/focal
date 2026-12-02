@@ -264,6 +264,13 @@ export class ExecutionStorage {
     select.setReadBigInts(true);
     return select.all(handle).map(position);
   }
+
+  /** Every member's filled positions, for tracking. */
+  openPositions(): BasketPosition[] {
+    const select = this.db.prepare("SELECT * FROM execution_positions WHERE state = 'open' ORDER BY id");
+    select.setReadBigInts(true);
+    return select.all().map(position);
+  }
 }
 
 /**

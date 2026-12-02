@@ -430,6 +430,19 @@ export function createChatLoop({
       else await reaction(event);
     },
 
+    /**
+     * Posts a line Bluff starts itself (a tracking update) as a reply to `replyTo`, paced like a card.
+     * Resolves to whether it was posted. A failed or ambiguous send is never retried.
+     */
+    async update(groupId: string, replyTo: string, text: string): Promise<boolean> {
+      let posted = false;
+      await pacing.enqueue(groupId, undefined, [async (signal) => {
+        await transport.send(groupId, text, { replyTo }, signal);
+        posted = true;
+      }], () => {});
+      return posted;
+    },
+
     async stop(): Promise<void> {
       clearInterval(sweepTimer);
       await Promise.all([pacing.stop(), cadence.stop()]);

@@ -32,6 +32,7 @@ const sharedTables = new Set([
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
   "splits", "payment_requests", "posted_messages", "share_events",
+  "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
 ]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId",
@@ -41,6 +42,13 @@ const botColumns = {
   reads: "groupId app readThrough",
 };
 const v3ReadColumns = "groupId app readAt";
+
+/** A card's basket as offered, from the offers table on `db`. */
+export function readBasket(db: DatabaseSync, id: string): Basket | undefined {
+  const row = db.prepare("SELECT basket FROM offers WHERE id = ?").get(id);
+  if (!row) return undefined;
+  return JSON.parse(String(row.basket), (key, value) => basketBigints.has(key) ? BigInt(value) : value);
+}
 
 export class UnknownBotSchemaError extends Error {
   constructor() {
@@ -302,9 +310,7 @@ export class BotStorage {
   }
 
   basket(id: string): Basket | undefined {
-    const row = this.db.prepare("SELECT basket FROM offers WHERE id = ?").get(id);
-    if (!row) return undefined;
-    return JSON.parse(String(row.basket), (key, value) => basketBigints.has(key) ? BigInt(value) : value);
+    return readBasket(this.db, id);
   }
 
   /** Records a card's message once it's posted, at `postedAt` by Bluff's clock after the send returned. */

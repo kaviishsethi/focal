@@ -29,11 +29,13 @@ import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
 import { SplitStorage } from "./split/index.ts";
+import { createTracker, liveQuotes } from "./tracking/tracker.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
 import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
 import { ChatIdentities } from "./wallets/identities.ts";
+import type { ChatApp } from "./wallets/identities.ts";
 import { createPrivy, loadAuthorizationKey, signerIdsAtStartup } from "./wallets/privy.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
@@ -117,6 +119,7 @@ async function run(): Promise<void> {
       off("iMessage", "LINQ_WEBHOOK_SECRET");
     }
     let inbox: LinqInbox | undefined;
+    const loops = new Map<ChatApp, ChatLoop>();
     const line = env.LINQ_LINE?.trim();
     if (!env.LINQ_API_TOKEN?.trim()) off("iMessage", "LINQ_API_TOKEN");
     else if (!line || !phoneHandle.safeParse(line).success) off("iMessage", "LINQ_LINE to Bluff's number in +1… form");
@@ -127,6 +130,7 @@ async function run(): Promise<void> {
         const inbound = linq.inbound(event, eventId);
         if (inbound) await loop.receive(inbound);
       });
+      loops.set("imessage", loop);
       stops.push(() => inbox!.stop(), () => loop.stop());
     }
 
@@ -144,6 +148,7 @@ async function run(): Promise<void> {
       const { bot, transport, listen } = createTelegram(token, console);
       const loop = createChatLoop(loopDeps(transport));
       listen((event) => loop.receive(event));
+      loops.set("telegram", loop);
       const startup = new AbortController();
       stops.push(() => loop.stop(), async () => {
         startup.abort();
@@ -156,9 +161,11 @@ async function run(): Promise<void> {
       });
     }
 
+    const tracker = createTracker({ db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console });
     catalog.start();
     inbox?.start();
-    stops.push(() => catalog.stop(), () => service.close());
+    tracker.start();
+    stops.push(() => tracker.stop(), () => catalog.stop(), () => service.close());
 
     let stopping: Promise<unknown> | undefined;
     const stop = () => {
