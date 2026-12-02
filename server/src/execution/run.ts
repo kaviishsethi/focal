@@ -1,27 +1,35 @@
 // The live executor: a member's confirmed call or share payment, carried out with real money from
 // their own wallet. Every step runs the same way through the amount guard:
-//   reserve (with its step row, in one transaction) → build → sign → land → record
+//   reserve (with its step row, in one transaction) → build → sign → land (with its effects, in one
+//   transaction)
 // and the run stops at the first step that's rejected (nothing moved) or ambiguous (may have).
 // Nothing is ever re-signed: a reservation is signed at most once (sign.ts claims it), a run never
-// goes back to a step, and a confirmation that already has steps is reported, never run again.
+// goes back to a step, and a confirmation's run is claimed once (execution_runs): a second call for
+// it while it runs gets the same outcome; one after it finished gets the outcome it had; and one after
+// a stop resumes it, which settles the steps it left in flight from the chain and reports, but never
+// signs or starts a step.
 //
 // A basket runs in this order: requote, plan, the gas swap if the member's SOL is short, Phoenix
 // onboarding if the member has no Phoenix account, each perp leg (atomic: all or nothing), then
-// each event leg (a Jupiter keeper fills it after it lands).
+// each event leg (a Jupiter keeper fills it after it lands). Each trade is requoted again right
+// before it's built, inside its reservation.
+//
+// Phoenix: one plan per wallet at a time, from reading the children through the open's landing, and
+// a child whose open is unresolved, or which this member holds anything else in, is never chosen.
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { requote } from "../basket/index.ts";
-import type { Basket, Catalog, EventLeg, EventMarket } from "../basket/index.ts";
+import { requote, sizeBasket } from "../basket/index.ts";
+import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg } from "../basket/index.ts";
 import type { BasketCall, Executor, ExecutorOutcome, SharePayment } from "../bot/executor.ts";
 import { basketLines, legName } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
-import type { SplitStorage } from "../split/index.ts";
 import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount, SignError } from "../wallets/sign.ts";
-import type { Signer } from "../wallets/sign.ts";
+import type { Signer, SignStep } from "../wallets/sign.ts";
 import type { MemberWallet, ReserveResult, WalletStorage } from "../wallets/storage.ts";
 import { awaitLanding, compile, computeBudget, toInstruction } from "./chain.ts";
-import type { Chain, Landing } from "./chain.ts";
+import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
 import { buildGasSwap, solQuote, unitsFor } from "./gas.ts";
 import type { SwapApi } from "./gas.ts";
@@ -30,10 +38,12 @@ import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { checkRegister, childFacts, openInstructions, traderAccounts } from "./phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
 import { lamportsNeeded, plan } from "./plan.ts";
-import type { ChainFacts, Step } from "./plan.ts";
+import type { ChainFacts, ChildFact, Plan, Step } from "./plan.ts";
+import { landedEffects, settleSteps } from "./reconcile.ts";
+import type { ReconcileDeps, Shares } from "./reconcile.ts";
 import { buildShare } from "./share.ts";
 import { atomically, ExecutionStorage } from "./storage.ts";
-import type { StepDetail, StepKind } from "./storage.ts";
+import type { ExecutionStep, StepDetail, StepKind } from "./storage.ts";
 
 /** Fresh prices for a requote: the live catalog (venues/catalog.ts). */
 export interface Quotes {
@@ -41,12 +51,12 @@ export interface Quotes {
   refreshMarkets(marketIds: readonly string[], candidates?: readonly EventMarket[]): Promise<Map<string, { market: EventMarket; asOf: number }>>;
 }
 
-export interface LiveDeps {
+export interface LiveDeps extends Pick<ReconcileDeps, "findSent" | "actionReceipt"> {
   /** The one connection every storage below is built on, so a check and a reserve share a transaction. */
   db: DatabaseSync;
   wallets: WalletStorage;
   execution: ExecutionStorage;
-  splits: Pick<SplitStorage, "isCurrentShare" | "markPaid" | "request">;
+  shares: Shares;
   /** The card's basket, as the chat offered it (BotStorage.basket). */
   basket(offerId: string): Basket | undefined;
   signer: Signer;
@@ -55,9 +65,11 @@ export interface LiveDeps {
   jupiter: JupiterTrading;
   swap: SwapApi;
   quotes: Quotes;
+  /** Who runs a confirmation, in execution_runs: this process, unless a test says otherwise. */
+  runOwner?: string;
   now?: () => number;
   sleep?: (ms: number) => Promise<unknown>;
-  logger?: Pick<Console, "warn">;
+  logger?: Pick<Console, "info" | "warn">;
 }
 
 /** Phoenix's keys and markets, read once per call. */
@@ -71,92 +83,169 @@ type StepEnd = "landed" | "not_landed" | "unsure" | "refused";
 
 class StepFailed extends Error {}
 
+type PlannedRun = Extract<Plan, { kind: "plan" }>;
+
 export class LiveExecutor implements Executor {
   private readonly deps: LiveDeps;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<unknown>;
-  private readonly logger: Pick<Console, "warn">;
+  private readonly logger: Pick<Console, "info" | "warn">;
+  private readonly owner: string;
+  /** Runs in flight in this process, by confirmation: a second caller shares the first's outcome. */
+  private readonly running = new Map<number, Promise<ExecutorOutcome>>();
+  /** The tail of each wallet's queue of Phoenix plans. */
+  private readonly wallets = new Map<string, Promise<void>>();
 
   constructor(deps: LiveDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => delay(ms));
     this.logger = deps.logger ?? console;
+    this.owner = deps.runOwner ?? randomUUID();
   }
 
-  async callBasket(call: BasketCall): Promise<ExecutorOutcome> {
+  callBasket(call: BasketCall): Promise<ExecutorOutcome> {
+    return this.once(call.confirmationId, () => this.basketRun(call), () => this.resumeBasket(call.confirmationId));
+  }
+
+  payShare(payment: SharePayment): Promise<ExecutorOutcome> {
+    return this.once(payment.confirmationId, () => this.shareRun(payment), () => this.resumeShare(payment.confirmationId));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
+  /** Runs a confirmation once: claimed in the database, shared in this process, resumed after a stop. */
+  private once(confirmationId: number, fresh: () => Promise<ExecutorOutcome>, resume: () => Promise<ExecutorOutcome>): Promise<ExecutorOutcome> {
+    const inFlight = this.running.get(confirmationId);
+    if (inFlight) return inFlight;
+    const run = (async (): Promise<ExecutorOutcome> => {
+      const claim = this.deps.execution.claimRun(confirmationId, this.owner, this.now());
+      if (typeof claim === "object") return (claim.finished as ExecutorOutcome | null) ?? { kind: "ambiguous" };
+      // Another runner object in this process holds it; it reports, so this one never runs it.
+      if (claim === "running_here") return { kind: "ambiguous" };
+      const outcome = claim === "resume" ? await resume() : await fresh();
+      this.deps.execution.finishRun(confirmationId, outcome, this.now());
+      return outcome;
+    })().finally(() => this.running.delete(confirmationId));
+    this.running.set(confirmationId, run);
+    return run;
+  }
+
+  private async basketRun(call: BasketCall): Promise<ExecutorOutcome> {
     const { wallets, execution } = this.deps;
-    // A confirmation runs once. Seen again (a redelivered event), it's reported, never re-run.
-    if (execution.steps(call.confirmationId).length) return { kind: "ambiguous" };
     const member = wallets.member(call.handle);
     const offered = this.deps.basket(call.offerId);
     if (!member || !offered) return { kind: "failed" };
-
-    let requoted: Basket;
-    let facts: ChainFacts;
-    const venue: Venue = {};
+    const release = offered.legs.some((leg) => leg.kind === "perp") ? await this.lockWallet(member.address) : () => {};
     try {
-      const fresh = await this.freshCatalog(offered);
-      const decision = fresh && requote(offered, fresh, this.now());
-      if (!decision || decision.kind !== "basket") return { kind: "failed" };
-      requoted = decision.basket;
-      facts = await this.facts(member, requoted, venue);
-    } catch {
-      this.logger.warn("live call could not read the venues or the chain", { confirmationId: call.confirmationId });
-      return { kind: "failed" };
-    }
-    const planned = plan(requoted, call.amountMicros, facts);
-    if (planned.kind === "insufficient_funds") return { kind: "insufficient_funds" };
-    if (planned.kind === "too_small") {
-      return planned.minimumMicros === null ? { kind: "failed" } : { kind: "below_minimum", minimumMicros: planned.minimumMicros };
-    }
-    if (planned.kind !== "plan") return { kind: "failed" };
-
-    const results = new Map<number, LegResult>();
-    let stopped: "not_landed" | "unsure" | undefined;
-    for (const step of planned.steps) {
-      const end = await this.basketStep(call, member, step, venue, results);
-      if (end !== "landed") {
-        stopped = end === "unsure" ? "unsure" : "not_landed";
-        if ("legIndex" in step) results.set(step.legIndex, end === "unsure" ? "unsure" : "not_in");
-        break;
+      let requoted: Basket;
+      let facts: ChainFacts;
+      const venue: Venue = {};
+      try {
+        const fresh = await this.freshCatalog(offered);
+        const decision = fresh && requote(offered, fresh, this.now());
+        if (!decision || decision.kind !== "basket") return { kind: "failed" };
+        requoted = decision.basket;
+        facts = await this.facts(member, call.handle, requoted, venue);
+      } catch {
+        this.logger.warn("live call could not read the venues or the chain", { confirmationId: call.confirmationId });
+        return { kind: "failed" };
       }
+      const planned = plan(requoted, call.amountMicros, facts);
+      if (planned.kind === "insufficient_funds") return { kind: "insufficient_funds" };
+      if (planned.kind === "too_small") {
+        return planned.minimumMicros === null ? { kind: "failed" } : { kind: "below_minimum", minimumMicros: planned.minimumMicros };
+      }
+      if (planned.kind !== "plan") return { kind: "failed" };
+      execution.savePlan(call.confirmationId, planned, this.now());
+
+      for (const step of planned.steps) {
+        const end = await this.basketStep(call, member, requoted, step, venue);
+        // The open has landed or never will: the next plan on this wallet can read the children now.
+        if (step.kind === "phoenix_open" && end !== "unsure") release();
+        if (end !== "landed") break;
+      }
+      return this.report(call.confirmationId, planned);
+    } finally {
+      release();
     }
-    const legs = planned.legs.map((leg, index) => ({ name: legName(leg), result: results.get(index) ?? "not_in" as LegResult }));
+  }
+
+  /** After a stop: settle what the run left in flight, start nothing, and say how it ended. */
+  private async resumeBasket(confirmationId: number): Promise<ExecutorOutcome> {
+    await this.settleLeftovers(confirmationId);
+    const planned = this.deps.execution.run(confirmationId)?.plan as PlannedRun | null | undefined;
+    if (!planned) return { kind: "ambiguous" };
+    return this.report(confirmationId, planned);
+  }
+
+  private async resumeShare(confirmationId: number): Promise<ExecutorOutcome> {
+    await this.settleLeftovers(confirmationId);
+    const [step] = this.deps.execution.steps(confirmationId);
+    if (!step) return { kind: "failed" };
+    return { kind: step.landing === "landed" ? "done" : step.landing === "not_landed" ? "failed" : "ambiguous" };
+  }
+
+  /** A reservation still pending was never signed, and won't be now: it goes back. The rest settle from the chain. */
+  private async settleLeftovers(confirmationId: number): Promise<void> {
+    const { execution, wallets } = this.deps;
+    for (const step of execution.steps(confirmationId)) {
+      if (wallets.reservation(step.reservationId)?.state === "pending") this.afterError(step.reservationId);
+    }
+    await settleSteps(this.reconcileDeps(), execution.steps(confirmationId), executionConfig.landingTimeoutMs);
+  }
+
+  private reconcileDeps(): ReconcileDeps {
+    const { wallets, execution, shares, chain, jupiter, findSent, actionReceipt } = this.deps;
+    return { wallets, execution, shares, chain, jupiter, findSent, actionReceipt, now: this.now, logger: this.logger };
+  }
+
+  /** What each leg came to, from its stored step, and the gas swap if it landed. */
+  private report(confirmationId: number, planned: PlannedRun): ExecutorOutcome {
+    const steps = this.deps.execution.steps(confirmationId);
+    const resultOf = (legIndex: number): LegResult => {
+      const step = steps.find((s) => s.legIndex === legIndex && (s.kind === "phoenix_open" || s.kind === "jupiter_order"));
+      if (!step || step.landing === "not_landed") return "not_in";
+      if (step.landing !== "landed") return "unsure";
+      if (step.kind === "phoenix_open") return "in";
+      return step.detail.fill === "filled" ? "in" : step.detail.fill === "failed" ? "unfilled" : "waiting";
+    };
+    const legs = planned.legs.map((leg: Leg, index: number) => ({ name: legName(leg), result: resultOf(index) }));
     const held = legs.some((leg) => leg.result === "in" || leg.result === "waiting");
-    const unsure = stopped === "unsure" || legs.some((leg) => leg.result === "unsure");
+    const unsure = steps.some((s) => s.landing === "unknown" || s.landing === "pending") || legs.some((leg) => leg.result === "unsure");
     // A swap that landed counts even when it left too little SOL to go on.
-    const gasLanded = execution.steps(call.confirmationId).some((step) => step.kind === "gas" && step.landing === "landed");
+    const gasLanded = steps.some((step) => step.kind === "gas" && step.landing === "landed");
     const lines = basketLines(gasLanded ? planned.gasMicros : 0n, legs);
     if (held) return { kind: "done", lines };
     if (unsure) return { kind: "ambiguous", lines: lines.length ? lines : undefined };
     return { kind: "failed", lines: lines.length ? lines : undefined };
   }
 
-  async payShare(payment: SharePayment): Promise<ExecutorOutcome> {
-    const { wallets, execution, splits, chain, signer, db } = this.deps;
-    if (execution.steps(payment.confirmationId).length) return { kind: "ambiguous" };
+  private async shareRun(payment: SharePayment): Promise<ExecutorOutcome> {
+    const { wallets, execution, shares, chain, signer, db } = this.deps;
     const member = wallets.member(payment.handle);
-    const request = splits.request(payment.reference);
+    const request = shares.request(payment.reference);
     if (!member || !request || !request.inChat || request.memberId !== payment.handle || request.amount !== payment.amountMicros
       || request.revision !== payment.revision) {
       return { kind: "failed" };
     }
+    let destination: string;
     try {
       const usdc = await chain.tokenBalance(await associatedTokenAccount(member.address, USDC_MINT));
       if ((usdc ?? 0n) < payment.amountMicros) return { kind: "insufficient_funds" };
+      destination = await associatedTokenAccount(request.recipient, USDC_MINT);
     } catch {
       return { kind: "failed" };
     }
     // The share must still be current when its amount is reserved: one BEGIN IMMEDIATE on the
     // shared connection, so a correction can't land between the check and the reservation.
     const reserved = atomically(db, (): ReserveResult | { ok: false; reason: "stale" } => {
-      if (!splits.isCurrentShare(payment.reference, payment.revision)) return { ok: false, reason: "stale" };
+      if (!shares.isCurrentShare(payment.reference, payment.revision)) return { ok: false, reason: "stale" };
       const result = wallets.reserve(payment.confirmationId, payment.amountMicros, this.now());
       if (result.ok) {
         execution.addStep({
           reservationId: result.reservation.id, confirmationId: payment.confirmationId, kind: "share", legIndex: null,
-          detail: { reference: payment.reference }, at: this.now(),
+          detail: { reference: payment.reference, destination, amountMicros: String(payment.amountMicros) }, at: this.now(),
         });
       }
       return result;
@@ -170,18 +259,31 @@ export class LiveExecutor implements Executor {
       this.afterError(id);
       return { kind: "failed" };
     }
-    const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, { sponsor: true, usdcDestination: built.destination }));
+    const step: SignStep = { kind: "share", destination, reference: payment.reference };
+    const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, { sponsor: true, step }));
     if (sent !== "sent") return { kind: sent === "unsure" ? "ambiguous" : "failed" };
-    const signature = wallets.reservation(id)!.signature!;
-    const landing = await this.land(id, signature, undefined);
-    if (landing === "landed") {
-      this.markPaid(payment.reference);
-      return { kind: "done" };
-    }
-    return { kind: landing === "unsure" ? "ambiguous" : "failed" };
+    const landing = await this.land(id, wallets.reservation(id)!.signature!, undefined);
+    return { kind: landing === "landed" ? "done" : landing === "unsure" ? "ambiguous" : "failed" };
   }
 
   // ---------------------------------------------------------------------------------------------
+
+  /** Waits for this wallet's earlier Phoenix plans, then holds the wallet until released (once). */
+  private async lockWallet(wallet: string): Promise<() => void> {
+    const previous = this.wallets.get(wallet) ?? Promise.resolve();
+    let free!: () => void;
+    const mine = new Promise<void>((resolve) => (free = resolve));
+    const tail = previous.then(() => mine);
+    this.wallets.set(wallet, tail);
+    await previous;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      free();
+      if (this.wallets.get(wallet) === tail) this.wallets.delete(wallet);
+    };
+  }
 
   private async freshCatalog(basket: Basket): Promise<Catalog | null> {
     const { quotes } = this.deps;
@@ -194,17 +296,33 @@ export class LiveExecutor implements Executor {
     return { ...cached, asOf, events: cached.events.map((market) => fresh.get(market.marketId)?.market ?? market) };
   }
 
-  private async facts(member: MemberWallet, basket: Basket, venue: Venue): Promise<ChainFacts> {
+  /** One leg requoted from fresh prices right before it's built, sized inside what's reserved for it. */
+  private async refreshLeg<T extends Leg>(basket: Basket, leg: T, reservedMicros: bigint): Promise<T | null> {
+    const spend = leg.kind === "perp" ? leg.collateral : leg.deposit;
+    const alone: Basket = { ...basket, legs: [leg], budget: reservedMicros, maxLoss: spend };
+    const fresh = await this.freshCatalog(alone);
+    const decision = fresh && requote(alone, fresh, this.now());
+    if (!decision || decision.kind !== "basket") return null;
+    const sized = sizeBasket(decision.basket, reservedMicros);
+    const [repriced] = sized.kind === "sized" ? sized.basket.legs : [];
+    if (!repriced || repriced.kind !== leg.kind) return null;
+    if (repriced.kind === "perp") {
+      return repriced.side === (leg as PerpLeg).side && repriced.collateral <= reservedMicros ? repriced as T : null;
+    }
+    return repriced.outcome === (leg as EventLeg).outcome && repriced.deposit === reservedMicros ? repriced as T : null;
+  }
+
+  private async facts(member: MemberWallet, handle: string, basket: Basket, venue: Venue): Promise<ChainFacts> {
     const { chain, jupiter, phoenix, swap } = this.deps;
     const owner = member.address;
-    const hasPerp = basket.legs.some((leg) => leg.kind === "perp");
+    const perp = basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp");
     const [lamports, usdc, accounts, phusd, positions, markets] = await Promise.all([
       chain.lamports(owner),
       associatedTokenAccount(owner, USDC_MINT).then((account) => chain.tokenBalance(account)),
-      hasPerp ? traderAccounts(owner).then((all) => chain.accounts([all.cross, ...all.children])) : Promise.resolve(null),
-      hasPerp ? associatedTokenAccount(owner, PHUSD_MINT).then((account) => chain.accounts([account])) : Promise.resolve([null]),
+      perp ? traderAccounts(owner).then((all) => chain.accounts([all.cross, ...all.children])) : Promise.resolve(null),
+      perp ? associatedTokenAccount(owner, PHUSD_MINT).then((account) => chain.accounts([account])) : Promise.resolve([null]),
       basket.legs.some((leg) => leg.kind === "event") ? heldPositions(jupiter, owner) : Promise.resolve(new Set<string>()),
-      hasPerp ? phoenix.markets() : Promise.resolve([]),
+      perp ? phoenix.markets() : Promise.resolve([]),
     ]);
     venue.markets = markets;
     const facts: ChainFacts = {
@@ -212,7 +330,7 @@ export class LiveExecutor implements Executor {
       usdcMicros: usdc ?? 0n,
       phoenixCross: accounts ? accounts[0] !== null : true,
       phusdAccount: phusd[0] !== null,
-      children: accounts ? childFacts(accounts.slice(1)) : [],
+      children: accounts ? this.usableChildren(handle, perp, childFacts(accounts.slice(1))) : [],
       eventPositions: positions ?? new Set(),
       solQuote: { usdcMicros: 0n, lamports: 0n },
       assetIds: new Map(markets.map((market) => [market.symbol, market.assetId])),
@@ -220,6 +338,21 @@ export class LiveExecutor implements Executor {
     // Price SOL only when the plan will need to buy some.
     if (facts.lamports < lamportsNeeded(basket, facts)) facts.solQuote = await solQuote(swap, owner);
     return facts;
+  }
+
+  /**
+   * The chain's children, with those this member's own records rule out marked unusable: an open
+   * still unresolved, or a position here in anything but this leg's market and side (which the
+   * chain may not show yet).
+   */
+  private usableChildren(handle: string, perp: PerpLeg | undefined, children: ChildFact[]): ChildFact[] {
+    const { execution } = this.deps;
+    const blocked = execution.unresolvedChildren(handle);
+    for (const held of execution.positions(handle)) {
+      if (held.venue !== "phoenix" || held.state !== "open" || held.childIndex === null) continue;
+      if (!perp || held.market !== perp.symbol || held.side !== perp.side) blocked.add(held.childIndex);
+    }
+    return children.map((child) => (blocked.has(child.index) ? { index: child.index, exists: true, isolated: false, positions: [] } : child));
   }
 
   /** Reserves a step's amount and records the step, in one transaction. */
@@ -268,28 +401,24 @@ export class LiveExecutor implements Executor {
     }
   }
 
-  /** Watches a sent step's signature and records how it landed. */
-  private async land(reservationId: number, signature: string, lastValidBlockHeight: bigint | undefined): Promise<"landed" | "not_landed" | "unsure"> {
-    const landing: Landing = await awaitLanding(this.deps.chain, signature, {
-      lastValidBlockHeight, timeoutMs: executionConfig.landingTimeoutMs, pollMs: executionConfig.pollMs, now: this.now, sleep: this.sleep,
+  /**
+   * Watches a sent step's signature, then records how it landed together with what that means (the
+   * position, the share paid). `ownExpiry` only when the signed blockhash is the step's own.
+   */
+  private async land(reservationId: number, signature: string, ownExpiry: bigint | undefined): Promise<"landed" | "not_landed" | "unsure"> {
+    const { db, execution } = this.deps;
+    const landing = await awaitLanding(this.deps.chain, signature, {
+      lastValidBlockHeight: ownExpiry, timeoutMs: executionConfig.landingTimeoutMs, pollMs: executionConfig.pollMs, now: this.now, sleep: this.sleep,
     });
     const recorded = landing === "landed" ? "landed" : landing === "unknown" ? "unknown" : "not_landed";
-    this.deps.execution.updateStep(reservationId, { signature, landing: recorded }, this.now());
+    atomically(db, () => {
+      execution.updateStep(reservationId, { signature, landing: recorded }, this.now());
+      if (recorded === "landed") landedEffects(this.reconcileDeps(), execution.step(reservationId)!, signature, "pending_fill");
+    });
     return landing === "landed" ? "landed" : landing === "unknown" ? "unsure" : "not_landed";
   }
 
-  private markPaid(reference: string): void {
-    try {
-      this.deps.splits.markPaid(reference, this.now());
-    } catch {
-      // The money moved; a correction since then makes the split say so itself.
-      this.logger.warn("a paid share could not be marked paid", { reference });
-    }
-  }
-
-  private async basketStep(
-    call: BasketCall, member: MemberWallet, step: Step, venue: Venue, results: Map<number, LegResult>,
-  ): Promise<StepEnd> {
+  private async basketStep(call: BasketCall, member: MemberWallet, basket: Basket, step: Step, venue: Venue): Promise<StepEnd> {
     const legIndex = "legIndex" in step ? step.legIndex : null;
     const position: StepDetail["position"] = step.kind === "phoenix_open"
       ? { handle: call.handle, venue: "phoenix", market: step.leg.symbol, side: step.leg.side, childIndex: step.child.index,
@@ -308,16 +437,8 @@ export class LiveExecutor implements Executor {
       switch (step.kind) {
         case "gas": return await this.gas(id, member, step);
         case "phoenix_onboard": return await this.onboard(id, member);
-        case "phoenix_open": {
-          const end = await this.open(id, call, member, step, venue);
-          if (end === "landed") results.set(step.legIndex, "in");
-          return end;
-        }
-        case "jupiter_order": {
-          const end = await this.order(id, call, member, step.leg);
-          if (end.result) results.set(step.legIndex, end.result);
-          return end.end;
-        }
+        case "phoenix_open": return await this.open(id, member, basket, step, venue);
+        case "jupiter_order": return await this.order(id, call, member, basket, step);
       }
     } catch (error) {
       if (!(error instanceof StepFailed)) this.logger.warn("live step failed", { confirmationId: call.confirmationId, step: step.kind });
@@ -326,61 +447,70 @@ export class LiveExecutor implements Executor {
   }
 
   private async gas(id: number, member: MemberWallet, step: Extract<Step, { kind: "gas" }>): Promise<StepEnd> {
-    const { chain, signer, swap } = this.deps;
+    const { chain, signer, swap, execution } = this.deps;
+    let end: StepEnd;
     if (executionConfig.gasVia === "privy_swap") {
+      execution.updateStep(id, { detail: { via: "privy_swap" } }, this.now());
       let actionId = "";
       const sent = await this.signed(id, async () => ({ actionId } = await signer.swapToSol(id, { slippageBps: executionConfig.swapSlippageBps })));
       if (sent !== "sent") return sent;
-      this.deps.execution.updateStep(id, { detail: { actionId } }, this.now());
-      const enough = await this.waitForLamports(member.address, step.needLamports);
-      this.deps.execution.updateStep(id, { landing: enough ? "landed" : "unknown" }, this.now());
-      return enough ? "landed" : "unsure";
+      execution.updateStep(id, { detail: { actionId } }, this.now());
+      end = await this.awaitSwapAction(id);
+    } else {
+      const built = await buildGasSwap({ api: swap, chain, member: member.address, usdcMicros: step.usdcMicros });
+      const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, { sponsor: true, step: { kind: "gas" } }));
+      if (sent !== "sent") return sent;
+      end = await this.land(id, this.deps.wallets.reservation(id)!.signature!, undefined);
     }
-    const built = await buildGasSwap({ api: swap, chain, member: member.address, usdcMicros: step.usdcMicros });
-    this.deps.execution.updateStep(id, { detail: { lastValidBlockHeight: String(built.lastValidBlockHeight) } }, this.now());
-    const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, { sponsor: true }));
-    if (sent !== "sent") return sent;
-    const landed = await this.land(id, this.deps.wallets.reservation(id)!.signature!, undefined);
-    if (landed !== "landed") return landed;
+    if (end !== "landed") return end;
     // Stop unless the swap left enough SOL for what comes next.
     return (await chain.lamports(member.address)) >= step.needLamports ? "landed" : "not_landed";
   }
 
-  private async waitForLamports(owner: string, need: bigint): Promise<boolean> {
+  /** Settles the Swap action from its receipt and the transaction it names, polling until the landing timeout. */
+  private async awaitSwapAction(id: number): Promise<StepEnd> {
     const until = this.now() + executionConfig.landingTimeoutMs;
     for (;;) {
-      if ((await this.deps.chain.lamports(owner).catch(() => 0n)) >= need) return true;
-      if (this.now() >= until) return false;
+      await settleSteps(this.reconcileDeps(), [this.deps.execution.step(id)!]);
+      const landing = this.deps.execution.step(id)!.landing;
+      if (landing === "landed" || landing === "not_landed") return landing;
+      if (this.now() >= until) {
+        this.deps.execution.updateStep(id, { landing: "unknown" }, this.now());
+        return "unsure";
+      }
       await this.sleep(executionConfig.pollMs);
     }
   }
 
   private async onboard(id: number, member: MemberWallet): Promise<StepEnd> {
-    const { chain, phoenix, signer } = this.deps;
+    const { chain, phoenix, signer, execution } = this.deps;
     const built = await phoenix.buildRegister(member.address);
     checkRegister(built.instructions);
     const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
     const transaction = compile({ feePayer: member.address, instructions: built.instructions.map(toInstruction), blockhash, lastValidBlockHeight });
-    this.deps.execution.updateStep(id, { detail: { lastValidBlockHeight: String(lastValidBlockHeight) } }, this.now());
+    // Our own blockhash, from the same response as its height: its expiry is proof.
+    execution.updateStep(id, { detail: { blockhash, lastValidBlockHeight: String(lastValidBlockHeight) } }, this.now());
     let signedTransaction = "";
-    const sent = await this.signed(id, async () => ({ signedTransaction } = await signer.signOnly(id, transaction)));
+    const sent = await this.signed(id, async () => ({ signedTransaction } = await signer.signOnly(id, transaction, { kind: "phoenix_onboard" })));
     if (sent !== "sent") return sent;
     // Phoenix adds its onboarder's signature and broadcasts; the member's signature is the ID.
     const signature = memberSignature(signedTransaction, member.address);
-    this.deps.execution.updateStep(id, { signature }, this.now());
+    execution.updateStep(id, { signature }, this.now());
     await phoenix.sendRegister(member.address, signedTransaction);
     return this.land(id, signature, lastValidBlockHeight);
   }
 
-  private async open(
-    id: number, call: BasketCall, member: MemberWallet, step: Extract<Step, { kind: "phoenix_open" }>, venue: Venue,
-  ): Promise<StepEnd> {
+  private async open(id: number, member: MemberWallet, basket: Basket, step: Extract<Step, { kind: "phoenix_open" }>, venue: Venue): Promise<StepEnd> {
     const { chain, phoenix, signer, execution } = this.deps;
     venue.keys ??= await phoenix.keys();
     venue.markets ??= await phoenix.markets();
     const market = venue.markets.find((m) => m.symbol === step.leg.symbol);
     if (!market) throw new StepFailed();
-    const instructions = await openInstructions({ member: member.address, keys: venue.keys, market, leg: step.leg, child: step.child });
+    const leg = await this.refreshLeg(basket, step.leg, step.usdcMicros);
+    if (!leg) throw new StepFailed();
+    const position = execution.step(id)!.detail.position!;
+    execution.updateStep(id, { detail: { position: { ...position, size: String(leg.numBaseLots), spentMicros: String(leg.collateral) } } }, this.now());
+    const instructions = await openInstructions({ member: member.address, keys: venue.keys, market, leg, child: step.child });
     const table = executionConfig.phoenix.lookupTable;
     const lookupTables = { [table]: await chain.lookupTable(table) };
     const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
@@ -391,48 +521,51 @@ export class LiveExecutor implements Executor {
     });
     const units = await unitsFor(chain, withUnits(executionConfig.maxComputeUnits), executionConfig.phoenix.fallbackComputeUnits);
     // An unfillable book fails Privy's simulation: rejected, and nothing moves.
-    const sent = await this.signed(id, () => signer.signAndSend(id, withUnits(units), { sponsor: true }));
+    const sent = await this.signed(id, () => signer.signAndSend(id, withUnits(units), { sponsor: true, step: { kind: "phoenix_open" } }));
     if (sent !== "sent") return sent;
-    const signature = this.deps.wallets.reservation(id)!.signature!;
-    const landed = await this.land(id, signature, undefined);
-    // Fill or kill: landed means every lot filled.
-    if (landed === "landed") execution.openPosition(id, signature, "open", this.now());
-    return landed;
+    // Fill or kill: landed means every lot filled, and the position is recorded with the landing.
+    return this.land(id, this.deps.wallets.reservation(id)!.signature!, undefined);
   }
 
-  private async order(id: number, call: BasketCall, member: MemberWallet, leg: EventLeg): Promise<{ end: StepEnd; result?: LegResult }> {
-    const { jupiter, signer, execution } = this.deps;
-    const build = await createOrder(jupiter, member.address, leg);
-    if ("refused" in build || checkOrder(build, leg, member.address) !== null) {
-      this.logger.warn("jupiter order refused before signing", {
-        confirmationId: call.confirmationId, reason: "refused" in build ? build.refused : checkOrder(build, leg, member.address),
-      });
+  private async order(id: number, call: BasketCall, member: MemberWallet, basket: Basket, step: Extract<Step, { kind: "jupiter_order" }>): Promise<StepEnd> {
+    const { jupiter, signer, execution, db } = this.deps;
+    const leg = await this.refreshLeg(basket, step.leg, step.usdcMicros);
+    const build = leg ? await createOrder(jupiter, member.address, leg) : { refused: "requote" };
+    const checked = "refused" in build ? { ok: false as const, reason: build.refused } : await checkOrder(build, leg!, member.address);
+    if (!checked.ok || "refused" in build) {
+      this.logger.warn("jupiter order refused before signing", { confirmationId: call.confirmationId, reason: checked.ok ? "refused" : checked.reason });
       throw new StepFailed();
     }
     execution.updateStep(id, {
-      detail: { lastValidBlockHeight: String(build.lastValidBlockHeight), orderPubkey: build.orderPubkey, positionPubkey: build.positionPubkey },
+      detail: {
+        blockhash: build.blockhash, lastValidBlockHeight: String(build.lastValidBlockHeight),
+        orderPubkey: checked.orderPubkey, positionPubkey: checked.positionPubkey,
+        position: { ...execution.step(id)!.detail.position!, size: String(leg!.estimatedContractsMicro) },
+      },
     }, this.now());
     let signedByPrivy = "";
-    const sent = await this.signed(id, async () => ({ signedTransaction: signedByPrivy } = await signer.signOnly(id, build.transaction)));
-    if (sent !== "sent") return { end: sent };
+    const sent = await this.signed(id, async () => ({ signedTransaction: signedByPrivy } = await signer.signOnly(id, build.transaction, { kind: "jupiter_order" })));
+    if (sent !== "sent") return sent;
     let final: string;
     try {
       final = withMemberSignature(build.transaction, signedByPrivy, member.address);
     } catch {
       // Privy signed something other than Jupiter's message, which can never land.
       execution.updateStep(id, { landing: "not_landed" }, this.now());
-      return { end: "not_landed" };
+      return "not_landed";
     }
     const signature = memberSignature(final, member.address);
     execution.updateStep(id, { signature }, this.now());
     await execute(jupiter, final, build.context);
+    // Jupiter's blockhash, checked against the message, so its height is this transaction's own.
     const landed = await this.land(id, signature, build.lastValidBlockHeight);
-    if (landed !== "landed") return { end: landed };
-    const fill = await this.awaitFill(build.orderPubkey);
-    const state = fill === "filled" ? "open" : fill === "failed" ? "not_filled" : "pending_fill";
-    execution.updateStep(id, { detail: { fill: fill === "unknown" ? "pending" : fill } }, this.now());
-    execution.openPosition(id, signature, state, this.now());
-    return { end: "landed", result: fill === "filled" ? "in" : fill === "failed" ? "unfilled" : "waiting" };
+    if (landed !== "landed") return landed;
+    const fill = await this.awaitFill(checked.orderPubkey);
+    atomically(db, () => {
+      execution.updateStep(id, { detail: { fill: fill === "unknown" ? "pending" : fill } }, this.now());
+      execution.openPosition(id, signature, fill === "filled" ? "open" : fill === "failed" ? "not_filled" : "pending_fill", this.now());
+    });
+    return "landed";
   }
 
   private async awaitFill(orderPubkey: string): Promise<FillStatus> {
@@ -445,3 +578,5 @@ export class LiveExecutor implements Executor {
     }
   }
 }
+
+export type { ExecutionStep };

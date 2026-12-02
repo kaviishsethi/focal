@@ -2,20 +2,22 @@
 // time, each the smallest that settles one unknown. Every test but T0 prints what it costs and signs
 // nothing until you type "yes". T0 is build-only: it changes nothing and needs no keys.
 //
-// T1–T8 use the test member set up through the setup page (BLUFF_TEST_HANDLE, signer active), and
-// T1 and T8 a second one (BLUFF_TEST_HANDLE_2). They need Privy's app ID and secret, Bluff's signer
-// from `npm run privy:init`, and SOLANA_RPC_URL. Run T2 right after privy:init.
+// T1 and T3–T8 use the test member set up through the setup page (BLUFF_TEST_HANDLE, signer active),
+// and T1 and T8 a second one (BLUFF_TEST_HANDLE_2). T2, the policy probe, goes past the guard, so it
+// runs only on a wallet kept for it alone (BLUFF_POLICY_PROBE_HANDLE), which its prompt names. They
+// need Privy's app ID and secret, Bluff's signer from `npm run privy:init`, and SOLANA_RPC_URL. Run
+// T2 right after privy:init.
 // Nothing here prints a key, a secret or a transaction body.
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createInterface } from "node:readline/promises";
-import { AccountRole, address, getTransactionDecoder, type Instruction } from "@solana/kit";
+import { getTransactionDecoder } from "@solana/kit";
 import { config as basketConfig } from "../../basket/index.ts";
 import type { EventLeg, PerpLeg } from "../../basket/index.ts";
 import { botConfig } from "../../bot/config.ts";
 import { newReference } from "../../split/pay.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";
-import { ASSOCIATED_TOKEN_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../wallets/policy.ts";
+import { USDC_MINT } from "../../wallets/policy.ts";
 import { createPrivy, findSent, loadAuthorizationKey, loadSignerIds } from "../../wallets/privy.ts";
 import { associatedTokenAccount, createSigner, SignError } from "../../wallets/sign.ts";
 import { WalletStorage } from "../../wallets/storage.ts";
@@ -25,6 +27,7 @@ import { executionConfig } from "../config.ts";
 import { buildGasSwap, jupiterSwapApi, unitsFor } from "../gas.ts";
 import { createOrder, execute, JUPITER_COSIGNER, memberSignature, orderStatus, withMemberSignature } from "../jupiter.ts";
 import { chooseExecutor } from "../live.ts";
+import { policyProbes } from "./probe.ts";
 import { checkRegister, childFacts, closeInstructions, openInstructions, phoenixApi, traderAccounts } from "../phoenix.ts";
 import type { PhoenixMarket } from "../phoenix.ts";
 import { chooseChild } from "../plan.ts";
@@ -193,23 +196,20 @@ async function t1(): Promise<void> {
   const payer = member("BLUFF_TEST_HANDLE");
   const other = member("BLUFF_TEST_HANDLE_2");
   const ata = await associatedTokenAccount(other.address, USDC_MINT);
-  await confirmCost(`at most 1,488,440 lamports of Privy's gas credits (a USDC account for ${other.address})`);
+  const [existing] = await chain.accounts([ata]);
+  if (existing) return console.log(`  ${other.address} already has a USDC account; T1 needs one without it`);
+  // The guard signs a token account for someone else only inside a share, so T1 is the smallest share.
+  const amount = 10_000n;
+  const reference = newReference();
+  await confirmCost(`${usd(amount)} of USDC to ${other.address}, and at most 1,488,440 lamports of Privy's gas credits for their USDC account`);
   const before = await chain.lamports(payer.address);
-  const reservation = reserve(payer, "basket", 1n, 0n);
-  const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
-  const create: Instruction = {
-    programAddress: address(ASSOCIATED_TOKEN_PROGRAM),
-    accounts: [
-      { address: address(payer.address), role: AccountRole.WRITABLE_SIGNER }, { address: address(ata), role: AccountRole.WRITABLE },
-      { address: address(other.address), role: AccountRole.READONLY }, { address: address(USDC_MINT), role: AccountRole.READONLY },
-      { address: address("11111111111111111111111111111111"), role: AccountRole.READONLY }, { address: address(TOKEN_PROGRAM), role: AccountRole.READONLY },
-    ],
-    data: new Uint8Array([1]),
-  };
-  const transaction = compile({ feePayer: payer.address, instructions: [...computeBudget(40_000, 10_000n), create], blockhash, lastValidBlockHeight });
-  const sent = await signed(() => signer.signAndSend(reservation.id, transaction, { sponsor: true }));
+  const reservation = reserve(payer, "share", amount, amount);
+  const built = await buildShare({ chain, member: payer.address, recipient: other.address, amountMicros: amount, reference });
+  const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, {
+    sponsor: true, step: { kind: "share", destination: built.destination, reference },
+  }));
   if (!sent?.signature) return;
-  console.log(`  sent ${sent.signature}: ${await land(sent.signature)}; our blockhash was ${blockhash}`);
+  console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
   await report(sent.signature);
   console.log(`  member lamports ${before} -> ${await chain.lamports(payer.address)}`);
   console.log(`  Privy's record by reference ID: ${JSON.stringify(await findSent(reservation.idempotencyKey).catch((e: Error) => e.message))}`);
@@ -217,22 +217,15 @@ async function t1(): Promise<void> {
 
 async function t2(): Promise<void> {
   const { member, choice } = live();
-  const who = member("BLUFF_TEST_HANDLE");
-  await confirmCost("nothing: a signTransaction Privy's policy should refuse, never broadcast");
-  // Straight to Privy, past the guard, which would refuse a System transfer itself.
-  const transfer: Instruction = {
-    programAddress: address("11111111111111111111111111111111"),
-    accounts: [{ address: address(who.address), role: AccountRole.WRITABLE_SIGNER }, { address: address(who.address), role: AccountRole.WRITABLE }],
-    data: Uint8Array.from([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
-  };
-  const chain = createChain(choice.rpcUrl);
-  const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
-  const transaction = compile({ feePayer: who.address, instructions: [transfer], blockhash, lastValidBlockHeight });
+  const who = member("BLUFF_POLICY_PROBE_HANDLE");
+  const { blockhash, lastValidBlockHeight } = await createChain(choice.rpcUrl).latestBlockhash();
   const auth = { authorization_context: { authorization_private_keys: [choice.authorizationKey] } };
-  for (const withCaip2 of [false, true]) {
-    console.log(`signTransaction of a System transfer${withCaip2 ? ", with caip2" : ""}:`);
+  for (const probe of policyProbes(who.address, blockhash, lastValidBlockHeight)) {
+    await confirmCost(probe.prompt);
+    console.log(`signTransaction of a System transfer${probe.withCaip2 ? ", with caip2" : ""}:`);
     await signed(() => Promise.resolve(choice.privy.wallets().solana().signTransaction(who.walletId, {
-      transaction, idempotency_key: randomUUID(), ...auth, ...withCaip2 ? { caip2: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" } : {},
+      transaction: probe.transaction, idempotency_key: randomUUID(), ...auth,
+      ...probe.withCaip2 ? { caip2: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" } : {},
     } as Parameters<ReturnType<ReturnType<typeof choice.privy.wallets>["solana"]>["signTransaction"]>[1])).then(() => console.log("  signed: the policy let it through")));
   }
 }
@@ -250,7 +243,7 @@ async function t3(usdcMicros: bigint): Promise<void> {
   } else {
     const built = await buildGasSwap({ api: jupiterSwapApi(), chain, member: who.address, usdcMicros });
     console.log(`  quoted ${sol(built.lamportsOut)}`);
-    const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, { sponsor: true }));
+    const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, { sponsor: true, step: { kind: "gas" } }));
     if (!sent?.signature) return;
     console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
     await report(sent.signature);
@@ -273,7 +266,7 @@ async function t4(): Promise<void> {
   await confirmCost(`${usd(deposit)} of USDC into a ${outcome.toUpperCase()} order on ${marketId}, plus about 0.0059 SOL (0.0042 back once it fills)`);
   const before = await chain.lamports(who.address);
   const reservation = reserve(who, "basket", deposit, deposit);
-  const signedOnly = await signed(() => signer.signOnly(reservation.id, build.transaction));
+  const signedOnly = await signed(() => signer.signOnly(reservation.id, build.transaction, { kind: "jupiter_order" }));
   if (!signedOnly) return;
   const cosigned = (transaction: string) => getTransactionDecoder().decode(Buffer.from(transaction, "base64")).signatures[JUPITER_COSIGNER as never];
   const jupiterBefore = cosigned(build.transaction);
@@ -307,7 +300,7 @@ async function t5(): Promise<void> {
   const reservation = reserve(who, "basket", 1n, 0n);
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
   const transaction = compile({ feePayer: who.address, instructions: built.instructions.map(toInstruction), blockhash, lastValidBlockHeight });
-  const signedOnly = await signed(() => signer.signOnly(reservation.id, transaction));
+  const signedOnly = await signed(() => signer.signOnly(reservation.id, transaction, { kind: "phoenix_onboard" }));
   if (!signedOnly) return;
   const signature = memberSignature(signedOnly.signedTransaction, who.address);
   console.log(`  send-register-ixs: ${JSON.stringify(await phoenix.sendRegister(who.address, signedOnly.signedTransaction))}`);
@@ -360,7 +353,7 @@ async function t6(farFromBook: boolean): Promise<void> {
   });
   const units = await unitsFor(chain, withUnits(executionConfig.maxComputeUnits), executionConfig.phoenix.fallbackComputeUnits);
   console.log(`  compute units: ${units}`);
-  const sent = await signed(() => signer.signAndSend(reservation.id, withUnits(units), { sponsor: true }));
+  const sent = await signed(() => signer.signAndSend(reservation.id, withUnits(units), { sponsor: true, step: { kind: "phoenix_open" } }));
   if (!sent?.signature) return;
   console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
   await report(sent.signature);
@@ -385,10 +378,10 @@ async function t7(): Promise<void> {
   const lookupTables = { [executionConfig.phoenix.lookupTable]: await chain.lookupTable(executionConfig.phoenix.lookupTable) };
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
   const transaction = compile({
-    feePayer: who.address, blockhash, lastValidBlockHeight, lookupTables,
+    feePayer: who.address, blockhash, lastValidBlockHeight, lookupTables, keepStatic: [USDC_MINT, keys.canonicalMint],
     instructions: [...computeBudget(executionConfig.phoenix.fallbackComputeUnits, executionConfig.phoenix.computeUnitPriceMicroLamports), ...instructions],
   });
-  const sent = await signed(() => signer.signAndSend(reservation.id, transaction, { sponsor: true }));
+  const sent = await signed(() => signer.signAndSend(reservation.id, transaction, { sponsor: true, step: { kind: "phoenix_close" } }));
   if (!sent?.signature) return;
   console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
   await report(sent.signature);
@@ -403,7 +396,9 @@ async function t8(): Promise<void> {
   await confirmCost(`${usd(amount)} of USDC from the test member to ${recipient.address}, with reference ${reference}`);
   const reservation = reserve(payer, "share", amount, amount);
   const built = await buildShare({ chain, member: payer.address, recipient: recipient.address, amountMicros: amount, reference });
-  const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, { sponsor: true, usdcDestination: built.destination }));
+  const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, {
+    sponsor: true, step: { kind: "share", destination: built.destination, reference },
+  }));
   if (!sent?.signature) return;
   console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
   await report(sent.signature);

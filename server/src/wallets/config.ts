@@ -22,4 +22,9 @@ export const walletConfig = {
    * as fees: at Solana's 1.4M compute unit ceiling this is at most 0.0014 SOL above the base fee.
    */
   maxComputeUnitPriceMicroLamports: 1_000_000n,
+  /**
+   * The size of the member's Phoenix cross account, which onboarding creates from the member's SOL:
+   * Phoenix's documented minimum (1,520 bytes of rent at 32; 128 would cost three times as much).
+   */
+  phoenixCrossMaxPositions: 32n,
 } as const;

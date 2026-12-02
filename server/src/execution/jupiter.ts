@@ -5,12 +5,18 @@
 //
 // Before anything is signed, the build must be exactly the requoted leg: keeper-filled, signed by
 // the member and Jupiter's co-signer only, the leg's side and deposit, and a price and payout no
-// worse than the requote's (the basket review's rule: POST /orders takes no price limit).
+// worse than the requote's (the basket review's rule: POST /orders takes no price limit). The
+// CreateOrder2 inside is decoded and held to the same: the leg's market (by its hash, which also
+// seeds the position account), side, price bound and deposit, the order account its own order ID
+// derives, and the blockhash Jupiter's txMeta names, so that height is this transaction's.
 import {
+  address,
+  getAddressEncoder,
   getBase58Decoder,
   getBase64Decoder,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
+  getProgramDerivedAddress,
   getTransactionDecoder,
   getTransactionEncoder,
   type Address,
@@ -44,6 +50,8 @@ const orderSchema = z.object({
   order: z.object({
     orderPubkey: z.string(),
     positionPubkey: z.string(),
+    marketId: z.string(),
+    marketIdHash: z.string().min(1),
     isYes: z.boolean(),
     isBuy: z.boolean(),
     contractsMicro: micro.optional(),
@@ -55,7 +63,11 @@ const orderSchema = z.object({
 
 export interface OrderBuild {
   transaction: string;
+  /** Jupiter's txMeta: checkOrder holds the transaction's own blockhash to it. */
+  blockhash: string;
   lastValidBlockHeight: bigint;
+  marketId: string;
+  marketIdHash: string;
   context: Record<string, unknown>;
   orderPubkey: string;
   positionPubkey: string;
@@ -85,7 +97,10 @@ export async function createOrder(jupiter: JupiterTrading, member: string, leg: 
   const { transaction, txMeta, requiredSigners, executionModel, execution, order } = parsed.data;
   return {
     transaction,
+    blockhash: txMeta.blockhash,
     lastValidBlockHeight: BigInt(txMeta.lastValidBlockHeight),
+    marketId: order.marketId,
+    marketIdHash: order.marketIdHash,
     context: execution.context,
     orderPubkey: order.orderPubkey,
     positionPubkey: order.positionPubkey,
@@ -102,31 +117,62 @@ export async function createOrder(jupiter: JupiterTrading, member: string, leg: 
 
 const decodeTransaction = (base64: string) => getTransactionDecoder().decode(getBase64Encoder().encode(base64));
 
-/** Why the build can't be signed for this leg, or null when it can. */
-export function checkOrder(build: OrderBuild, leg: EventLeg, member: string): string | null {
-  if (build.executionModel !== null) return "not_keeper_filled";
+const pda = async (seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({
+  programAddress: address(JUPITER_PREDICTION_PROGRAM),
+  seeds: seeds.map((seed) => (typeof seed === "string" ? new TextEncoder().encode(seed) : seed)),
+}))[0] as string;
+
+/** A build checked against its leg: the order account to track its fill by, derived, not taken on trust. */
+export type CheckedOrder = { ok: true; orderPubkey: string; positionPubkey: string } | { ok: false; reason: string };
+
+/** Whether the build is exactly this leg's order, and if so the order account it creates. */
+export async function checkOrder(build: OrderBuild, leg: EventLeg, member: string): Promise<CheckedOrder> {
+  const refuse = (reason: string): CheckedOrder => ({ ok: false, reason });
+  const isYes = leg.outcome === "yes";
+  if (build.executionModel !== null) return refuse("not_keeper_filled");
   const signers = new Set(build.requiredSigners);
-  if (signers.size !== 2 || !signers.has(member) || !signers.has(JUPITER_COSIGNER)) return "signers";
-  if (!build.isBuy || build.isYes !== (leg.outcome === "yes")) return "side";
+  if (signers.size !== 2 || !signers.has(member) || !signers.has(JUPITER_COSIGNER)) return refuse("signers");
+  if (!build.isBuy || build.isYes !== isYes) return refuse("side");
+  if (build.marketId !== leg.marketId) return refuse("market");
   const limit = leg.averagePrice + basketConfig.event.maxSlippage;
-  if (build.maxBuyPriceUsd === null || build.maxBuyPriceUsd > limit) return "price_worse";
-  if (build.payoutUsd * BPS < leg.estimatedPayout * (BPS - executionConfig.jupiter.payoutToleranceBps)) return "payout_worse";
+  if (build.maxBuyPriceUsd === null || build.maxBuyPriceUsd > limit) return refuse("price_worse");
+  if (build.payoutUsd * BPS < leg.estimatedPayout * (BPS - executionConfig.jupiter.payoutToleranceBps)) return refuse("payout_worse");
   let decoded;
+  let message;
   try {
     decoded = decodeTransaction(build.transaction);
+    message = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
   } catch {
-    return "undecodable";
+    return refuse("undecodable");
   }
-  const message = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
-  if (message.version === 1) return "undecodable";
+  if (message.version !== "legacy" && message.version !== 0) return refuse("undecodable");
   if (message.header.numSignerAccounts !== 2 || message.staticAccounts[0] !== member || message.staticAccounts[1] !== JUPITER_COSIGNER) {
-    return "signers";
+    return refuse("signers");
   }
-  if (!decoded.signatures[JUPITER_COSIGNER as Address]) return "not_cosigned";
+  if (!decoded.signatures[JUPITER_COSIGNER as Address]) return refuse("not_cosigned");
+  if (message.lifetimeToken !== build.blockhash) return refuse("blockhash");
   const orders = message.instructions.filter((ix) => message.staticAccounts[ix.programAddressIndex] === JUPITER_PREDICTION_PROGRAM);
-  const order = orders.length === 1 && orders[0]!.data ? createOrder2(orders[0]!.data) : null;
-  if (!order || order.depositMicros !== leg.deposit || order.isYes !== (leg.outcome === "yes") || !order.isBuy) return "order_mismatch";
-  return null;
+  const instruction = orders.length === 1 ? orders[0]! : undefined;
+  const order = instruction?.data ? createOrder2(instruction.data) : null;
+  if (!instruction || !order) return refuse("order_mismatch");
+  if (order.marketIdHash !== build.marketIdHash) return refuse("market");
+  if (!order.isBuy || order.isYes !== isYes) return refuse("side");
+  if (order.depositMicros !== leg.deposit) return refuse("deposit");
+  if (order.maxPriceMicro > limit) return refuse("price_worse");
+  // Accounts 0 and 1 are the owner, 4 the position and 5 the order, each from the message itself.
+  const at = (n: number) => {
+    const index = instruction.accountIndices?.[n];
+    return index === undefined ? undefined : message.staticAccounts[index];
+  };
+  if (at(0) !== member || at(1) !== member) return refuse("owner");
+  const owner = getAddressEncoder().encode(address(member)) as Uint8Array;
+  const [orderPubkey, positionPubkey] = await Promise.all([
+    pda(["order", owner, order.orderId]),
+    pda(["position", order.marketIdHash, owner, Uint8Array.of(isYes ? 1 : 0)]),
+  ]);
+  if (at(5) !== orderPubkey || build.orderPubkey !== orderPubkey) return refuse("order_account");
+  if (at(4) !== positionPubkey || build.positionPubkey !== positionPubkey) return refuse("position_account");
+  return { ok: true, orderPubkey, positionPubkey };
 }
 
 /**

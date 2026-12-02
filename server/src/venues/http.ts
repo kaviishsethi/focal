@@ -148,7 +148,18 @@ export class VenueHttp {
     }
     // A plain 403 here can be a missing API key, so only a location block latches the client.
     if (response.status === 451 || isGeoBlock(body) || (body === undefined && isGeoBlock(raw.slice(0, 4_096)))) this.refuse();
+    // Rate-limited: the trade isn't retried, but every call after it waits out the shared cooldown.
+    if (response.status === 429) this.backOff(response);
     return { kind: "response", status: response.status, body };
+  }
+
+  /** The shared cooldown after a 429 or 5xx: Retry-After when given, else doubling from 5 s to 2 min. */
+  private backOff(response: Response): void {
+    const retryAfter = response.headers.get("retry-after");
+    const retryAt = retryAfter === null ? 0 : /^\d+$/.test(retryAfter)
+      ? this.now() + Number(retryAfter) * 1_000 : Date.parse(retryAfter);
+    const backoff = Math.min(120_000, 5_000 * 2 ** Math.min(this.failures++, 5));
+    this.cooldownUntil = Math.max(this.now() + backoff, retryAt || 0);
   }
 
   private refuse(): undefined {
@@ -187,11 +198,7 @@ export class VenueHttp {
     }
     if (isGeoBlock(body)) return this.refuse();
     if (response.status === 429 || response.status >= 500) {
-      const retryAfter = response.headers.get("retry-after");
-      const retryAt = retryAfter === null ? 0 : /^\d+$/.test(retryAfter)
-        ? this.now() + Number(retryAfter) * 1_000 : Date.parse(retryAfter);
-      const backoff = Math.min(120_000, 5_000 * 2 ** Math.min(this.failures++, 5));
-      this.cooldownUntil = Math.max(this.now() + backoff, retryAt || 0);
+      this.backOff(response);
       return;
     }
     if (!response.ok) return;

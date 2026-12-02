@@ -5,7 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket } from "../basket/index.ts";
 import { SplitStorage } from "../split/index.ts";
-import { findSent } from "../wallets/privy.ts";
+import { actionReceipt, findSent } from "../wallets/privy.ts";
 import type { PrivySdk, SignerIds } from "../wallets/privy.ts";
 import { createSigner } from "../wallets/sign.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
@@ -52,14 +52,19 @@ export function createLiveExecution(options: {
 }) {
   const { db, wallets, basket, jupiter, quotes, choice, logger = console } = options;
   const execution = new ExecutionStorage(db);
-  const splits = new SplitStorage(db);
+  // The split engine, behind the one interface execution uses (reconcile.ts Shares).
+  const shares = new SplitStorage(db);
   const chain = createChain(choice.rpcUrl);
   const signer = createSigner({ storage: wallets, privy: choice.privy, authorizationKey: choice.authorizationKey, logger });
+  const privy = {
+    findSent: (id: string) => findSent(id),
+    actionReceipt: (walletId: string, actionId: string) => actionReceipt(choice.privy, walletId, actionId),
+  };
   const executor = new LiveExecutor({
-    db, wallets, execution, splits, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), quotes, logger,
+    db, wallets, execution, shares, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), quotes, logger, ...privy,
   });
   return {
     executor,
-    reconcile: () => reconcile({ wallets, execution, splits, chain, jupiter, findSent: (id) => findSent(id), logger }),
+    reconcile: () => reconcile({ wallets, execution, shares, chain, jupiter, logger, ...privy }),
   };
 }

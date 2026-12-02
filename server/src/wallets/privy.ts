@@ -30,6 +30,13 @@ export interface PrivySdk {
       // No caip2 and no sponsor: Privy's signTransaction takes neither.
       signTransaction(walletId: string, input: Authorized & { transaction: string }): PromiseLike<{ signed_transaction: string }>;
     };
+    /** Privy's wallet actions; a swap is one. */
+    actions: {
+      get(actionId: string, params: { wallet_id: string; include?: "steps" }): PromiseLike<{
+        status: string;
+        steps?: readonly { type: string; status?: string; transaction_signature?: string | null }[];
+      }>;
+    };
     swaps(): {
       execute(walletId: string, input: Authorized & {
         source: { caip2: string; asset_address: string };
@@ -93,6 +100,17 @@ export async function findSent(
   return found ? { hash: found.transaction_hash, status: found.status } : null;
 }
 
+/**
+ * Privy's receipt for a wallet action (its Swap): the action's status and the Solana signatures its
+ * steps broadcast. Throws when Privy can't say.
+ */
+export async function actionReceipt(privy: PrivySdk, walletId: string, actionId: string): Promise<{ status: string; signatures: string[] }> {
+  const action = await privy.wallets().actions.get(actionId, { wallet_id: walletId, include: "steps" });
+  const signatures = (action.steps ?? []).flatMap((step) =>
+    step.type === "svm_transaction" && typeof step.transaction_signature === "string" ? [step.transaction_signature] : []);
+  return { status: action.status, signatures };
+}
+
 export interface SignerIds {
   keyQuorumId: string;
   policyId: string;
@@ -118,6 +136,19 @@ export function readSignerIdsFile(path: string = walletConfig.signerIdsPath): Si
 export function loadSignerIds(path: string = walletConfig.signerIdsPath): SignerIds | null {
   const ids = readSignerIdsFile(path);
   return ids?.policyId ? { keyQuorumId: ids.keyQuorumId, policyId: ids.policyId } : null;
+}
+
+/**
+ * Bluff's signer IDs at startup: null, with a warning saying why, when the file is unreadable or
+ * malformed, the way a missing authorization key leaves the server in paper mode. Never its contents.
+ */
+export function signerIdsAtStartup(path: string = walletConfig.signerIdsPath, warn: (line: string) => void = console.warn): SignerIds | null {
+  try {
+    return loadSignerIds(path);
+  } catch {
+    warn("Bluff's signer IDs file is unreadable or malformed; run npm run privy:init again");
+    return null;
+  }
 }
 
 /** The authorization key as the SDK takes it: base64 PKCS#8 without the PEM lines. */

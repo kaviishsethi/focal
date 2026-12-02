@@ -29,7 +29,7 @@ import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
 import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
-import { createPrivy, loadAuthorizationKey, loadSignerIds } from "./wallets/privy.ts";
+import { createPrivy, loadAuthorizationKey, signerIdsAtStartup } from "./wallets/privy.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
 const off = (part: string, setting: string) => console.warn(`${part} is off: set ${setting}`);
@@ -52,7 +52,7 @@ async function run(): Promise<void> {
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
 
     const privy = createPrivy();
-    const ids = loadSignerIds();
+    const ids = signerIdsAtStartup();
     if (!privy || !ids) off("Setup", "PRIVY_APP_ID and PRIVY_APP_SECRET, then run npm run privy:init");
     let authorizationKey: string | null = null;
     try {

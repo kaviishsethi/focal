@@ -255,6 +255,14 @@ export class WalletStorage {
     });
   }
 
+  /** The confirmation a chat event recorded, if it got that far. */
+  confirmationForEvent(eventId: string): Confirmation | undefined {
+    const select = this.db.prepare("SELECT * FROM money_confirmations WHERE event_id = ?");
+    select.setReadBigInts(true);
+    const row = select.get(eventId);
+    return row ? confirmation(row) : undefined;
+  }
+
   /**
    * Takes `amountMicros` of a confirmation before anything is signed, or says why not. A basket
    * confirmation may take 0 once, for a step that moves no USDC.

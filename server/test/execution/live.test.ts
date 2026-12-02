@@ -1,6 +1,10 @@
 // main.ts runs paper mode unless BLUFF_LIVE=1 and every live piece is there (execution/live.ts).
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { chooseExecutor } from "../../src/execution/live.ts";
+import { signerIdsAtStartup } from "../../src/wallets/privy.ts";
 import { fakePrivy, IDS } from "../wallets/helpers.ts";
 
 const privy = fakePrivy().sdk;
@@ -38,5 +42,40 @@ describe("chooseExecutor", () => {
     expect(chooseExecutor({ env: { BLUFF_LIVE: "1" }, privy: null, authorizationKey: null, ids: null })).toEqual({
       live: false, missing: "PRIVY_APP_ID and PRIVY_APP_SECRET, Bluff's signer (npm run privy:init), SOLANA_RPC_URL",
     });
+  });
+});
+
+describe("signerIdsAtStartup", () => {
+  it.each([
+    ["isn't JSON", "{ keyQuorumId: kq_secret-ish"],
+    ["has the wrong shape", JSON.stringify({ keyQuorumId: 7, policyId: "pol_secret-ish" })],
+  ])("falls back to paper, and says why, when the file %s", (_name, contents) => {
+    const dir = mkdtempSync(join(tmpdir(), "bluff-ids-"));
+    try {
+      const path = join(dir, "privy.json");
+      writeFileSync(path, contents);
+      const warn = vi.fn();
+      const ids = signerIdsAtStartup(path, warn);
+      expect(ids).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/malformed/));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-ish");
+      expect(chooseExecutor({ ...all, ids })).toEqual({ live: false, missing: "Bluff's signer (npm run privy:init)" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a good file and says nothing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bluff-ids-"));
+    try {
+      const path = join(dir, "privy.json");
+      writeFileSync(path, JSON.stringify(IDS));
+      const warn = vi.fn();
+      expect(signerIdsAtStartup(path, warn)).toEqual(IDS);
+      expect(signerIdsAtStartup(join(dir, "missing.json"), warn)).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

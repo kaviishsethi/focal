@@ -1,21 +1,28 @@
 // Signs a transaction from a member's wallet with Bluff's signer, against a pending reservation.
 // The wallet is the reservation's member, never an argument. Before Privy sees the transaction,
-// the reservation is claimed (pending to signing, once), then its top-level instructions are checked:
-//   - a share may hold only ComputeBudget, Associated Token CreateIdempotent for USDC and the USDC
-//     TransferChecked, which must go to the share's expected destination
-//   - a basket may also call Phoenix, Ember deposit, Jupiter's CreateOrder2 and Jupiter's swap
-//     (route_v2, USDC to the member's own wSOL account), and close that wSOL account back to the member
-//   - SPL Token only as TransferChecked of USDC, or that one CloseAccount; never Token-2022 or the
-//     System program
-//   - Associated Token only as CreateIdempotent, for a mint in walletConfig.associatedTokenMints
-//   - ComputeBudget's compute unit price at most walletConfig.maxComputeUnitPriceMicroLamports
-//   - the accounts those checks read come from the message itself, not from a lookup table
-//   - USDC moved, counting Ember deposits, CreateOrder2 deposits and route_v2 inputs as well as
-//     transfers (decode.ts), totals exactly a share's amount, or at most a basket reservation's
-//     (so exactly 0 for a zero reservation)
+// the reservation is claimed (pending to signing, once), then its top-level instructions are checked
+// against the one step it's for, which the caller names:
+//   - share: ComputeBudget, Associated Token CreateIdempotent of the expected USDC account, and one
+//     USDC TransferChecked from the member's own USDC account, by the member, to the expected
+//     destination, carrying the split's reference, for exactly the share
+//   - gas: CreateIdempotent of the member's wSOL account, one route_v2 from the member's USDC account
+//     to it, and closing it back to the member
+//   - jupiter_order: one CreateOrder2 owned by the member
+//   - phoenix_onboard: Phoenix register_trader (the member's cross account, at the configured size)
+//     and Phoenix's onboarding grant, nothing else from Phoenix
+//   - phoenix_open: register the isolated child (optional), sync, CreateIdempotent of the member's
+//     PhUsd account, Ember deposit from the member's USDC account into it, deposit_funds of that same
+//     amount, and a market order that isn't reduce-only, all on one of the member's own children
+//   - phoenix_close: a reduce-only market order and the sweep of that child back to cross
+// Plus, everywhere: ComputeBudget's unit price at most walletConfig.maxComputeUnitPriceMicroLamports;
+// never Token-2022 or the System program; every account a check reads comes from the message
+// itself, not a lookup table; USDC moved (counting Ember deposits, CreateOrder2 deposits and route_v2
+// inputs, decode.ts) totals exactly a share, or at most a basket step's reservation. A zero
+// reservation is only ever onboarding or a close, and those only ever a zero reservation.
 // Privy's idempotency key and reference ID are the reservation's stored UUID. Nothing is retried.
 // Every failure settles the reservation: refused or rejected gives the amount back, ambiguous keeps
 // it. No transaction body or key is ever logged.
+import { getPhoenixTraderSubaccountAddress, MAX_SUBACCOUNTS } from "@ellipsis-labs/rise";
 import {
   address,
   getAddressEncoder,
@@ -26,13 +33,13 @@ import {
   getTransactionDecoder,
 } from "@solana/kit";
 import { walletConfig } from "./config.ts";
-import { createOrder2, emberDepositAmount, routeV2InAmount } from "./decode.ts";
+import { createOrder2, emberDepositAmount, phoenixCall, routeV2InAmount } from "./decode.ts";
 import {
   ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM,
-  PHOENIX_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
+  PHOENIX_PROGRAM, PHUSD_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
 } from "./policy.ts";
 import type { PrivySdk } from "./privy.ts";
-import type { ConfirmationKind, Reservation, WalletStorage } from "./storage.ts";
+import type { Reservation, WalletStorage } from "./storage.ts";
 
 export type SignErrorCode = "not_pending" | "policy_denied" | "rejected" | "ambiguous";
 
@@ -52,6 +59,8 @@ const CREATE_IDEMPOTENT = 1;
 const SET_COMPUTE_UNIT_PRICE = 3;
 /** ComputeBudget instructions by discriminator, with their data length: heap frame, unit limit, unit price, loaded data size. */
 const COMPUTE_BUDGET_LENGTHS = new Map([[1, 5], [2, 5], [SET_COMPUTE_UNIT_PRICE, 9], [4, 5]]);
+/** An isolated child holds one position; Rise's toMaxPositions(Isolated). */
+const ISOLATED_MAX_POSITIONS = 1n;
 
 /** A little-endian u64 at `offset` in instruction data. */
 const u64 = (data: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number }, offset: number) =>
@@ -67,21 +76,61 @@ export async function associatedTokenAccount(owner: string, mint: string): Promi
   return account;
 }
 
-/** What one signature may do: the reservation's kind and amount, and the accounts it may touch. */
-export interface Allowance {
-  kind: ConfirmationKind;
-  amountMicros: bigint;
-  /** The member's wallet: owner of every deposit, and the only place a swap or close may pay out. */
-  member: string;
-  /** ATA(member, wSOL): the gas swap's output, and the one account a basket may close. */
-  wsolAccount: string;
-  /** A share's USDC account it pays: ATA(payer of the split, USDC). Required for a share. */
-  usdcDestination?: string;
+/** The step one signature is for. A share names where it must pay and the reference it carries. */
+export type SignStep =
+  | { kind: "share"; destination: string; reference: string }
+  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" };
+
+/** The member's own accounts the checks compare against. */
+export interface MemberAccounts {
+  usdc: string;
+  wsol: string;
+  phusd: string;
+  /** Phoenix trader accounts by subaccount: 0 is cross, 1 to MAX_SUBACCOUNTS the isolated children. */
+  traders: readonly string[];
 }
 
-/** Why a transaction can't be signed for this reservation, or null when it can. */
+const derived = new Map<string, Promise<MemberAccounts>>();
+
+/** Derived once per wallet: they never change. */
+export function memberAccounts(member: string): Promise<MemberAccounts> {
+  let found = derived.get(member);
+  if (!found) {
+    found = (async () => {
+      const [usdc, wsol, phusd, ...traders] = await Promise.all([
+        associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(member, WSOL_MINT), associatedTokenAccount(member, PHUSD_MINT),
+        ...Array.from({ length: MAX_SUBACCOUNTS + 1 }, (_, subaccountIndex) =>
+          getPhoenixTraderSubaccountAddress({ authority: address(member) as never, traderPdaIndex: 0, subaccountIndex }) as Promise<string>),
+      ]);
+      return { usdc: usdc!, wsol: wsol!, phusd: phusd!, traders };
+    })();
+    found.catch(() => derived.delete(member));
+    derived.set(member, found);
+  }
+  return found;
+}
+
+/** What one signature may do: the step, the reservation's amount, and the member's accounts. */
+export interface Allowance {
+  step: SignStep;
+  amountMicros: bigint;
+  member: string;
+  accounts: MemberAccounts;
+}
+
+/** The venue instructions each step builds, in order; "?" marks one that may be left out. */
+const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
+  share: [["transfer"]],
+  gas: [["swap"], ["swap", "close"]],
+  jupiter_order: [["order"]],
+  phoenix_onboard: [["onboard"], ["register_trader", "onboard"]],
+  phoenix_open: [["sync", "ember", "deposit_funds", "place_market_order"], ["register_trader", "sync", "ember", "deposit_funds", "place_market_order"]],
+  phoenix_close: [["place_market_order", "sweep"]],
+};
+
+/** Why a transaction can't be signed for this step, or null when it can. */
 export function refusal(transaction: Uint8Array, allowance: Allowance): string | null {
-  const { kind, amountMicros, member, wsolAccount, usdcDestination } = allowance;
+  const { step, amountMicros, member, accounts: own } = allowance;
   let message: ReturnType<ReturnType<typeof getCompiledTransactionMessageDecoder>["decode"]>;
   try {
     const { messageBytes } = getTransactionDecoder().decode(transaction);
@@ -90,57 +139,82 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
     return "undecodable";
   }
   if (message.version !== "legacy" && message.version !== 0) return "unsupported_version";
-  if (kind === "share" && !usdcDestination) return "no_destination";
-  const accounts = message.staticAccounts;
+  const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close";
+  if ((amountMicros === 0n) !== zeroStep) return "zero_reservation_step";
+  const keys = message.staticAccounts;
+  const cross = own.traders[0];
   let usdcMicros = 0n;
+  const seen: string[] = [];
+  let child: string | undefined;
+  let ember: bigint | undefined;
+  let deposited: bigint | undefined;
+  /** The one isolated child a Phoenix step touches: the member's own, and the same every time. */
+  const sameChild = (account: string | undefined) => {
+    if (account === undefined || account === cross || !own.traders.includes(account)) return false;
+    child ??= account;
+    return child === account;
+  };
   for (const instruction of message.instructions) {
-    const program = accounts[instruction.programAddressIndex];
+    const program = keys[instruction.programAddressIndex];
     if (program === undefined) return "program_not_static";
     const data = instruction.data ?? new Uint8Array();
     const indices = instruction.accountIndices ?? [];
     /** The instruction's nth account, or undefined when it's missing or comes from a lookup table. */
-    const at = (n: number) => (indices[n] === undefined ? undefined : accounts[indices[n]!]);
-    if (program === TOKEN_2022_PROGRAM) return "token_2022";
-    if (program === TOKEN_PROGRAM) {
-      if (kind === "basket" && data.length === 1 && data[0] === CLOSE_ACCOUNT) {
-        // Only the gas swap's own wSOL account, closed to the member by the member.
-        if (indices.length !== 3 || at(0) !== wsolAccount || at(1) !== member || at(2) !== member) return "close_account";
-        continue;
-      }
-      if (data.length !== 10 || data[0] !== TRANSFER_CHECKED || indices.length < 4) return "token_instruction";
-      if (indices.some((i) => i >= accounts.length)) return "lookup_table_transfer";
-      if (at(1) !== USDC_MINT || data[9] !== USDC_DECIMALS) return "not_usdc";
-      if (usdcDestination !== undefined && at(2) !== usdcDestination) return "wrong_destination";
-      usdcMicros += u64(data, 1);
-      continue;
-    }
+    const at = (n: number) => (indices[n] === undefined ? undefined : keys[indices[n]!]);
     if (program === COMPUTE_BUDGET_PROGRAM) {
       if (COMPUTE_BUDGET_LENGTHS.get(data[0]!) !== data.length) return "compute_budget_instruction";
       if (data[0] === SET_COMPUTE_UNIT_PRICE && u64(data, 1) > walletConfig.maxComputeUnitPriceMicroLamports) return "compute_unit_price";
       continue;
     }
+    if (program === TOKEN_2022_PROGRAM) return "token_2022";
     if (program === ASSOCIATED_TOKEN_PROGRAM) {
       // CreateIdempotent's accounts: payer, the new account, its owner, the mint, System, Token.
       if (data.length !== 1 || data[0] !== CREATE_IDEMPOTENT || indices.length !== 6) return "associated_token_instruction";
       const mint = at(3);
       if (mint === undefined) return "lookup_table_mint";
-      const mints = kind === "share" ? [USDC_MINT] : walletConfig.associatedTokenMints;
-      if (!mints.includes(mint)) return "mint_not_allowed";
+      const expected = step.kind === "share" ? { mint: USDC_MINT, account: step.destination, owner: undefined }
+        : step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
+          : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member } : undefined;
+      if (!expected || mint !== expected.mint) return "mint_not_allowed";
+      if (at(1) !== expected.account || (expected.owner !== undefined && at(2) !== expected.owner)) return "token_account";
       continue;
     }
-    if (kind === "share") return "share_instruction";
-    if (program === PHOENIX_PROGRAM) continue;
-    if (program === EMBER_PROGRAM) {
-      // Accounts: owner, state, input mint, output mint, input account, output account, vault, Token.
-      const amount = emberDepositAmount(data);
-      if (amount === null || indices.length !== 8) return "ember_instruction";
-      if (at(0) !== member) return "ember_owner";
-      if (at(2) === undefined) return "lookup_table_mint";
-      if (at(2) !== USDC_MINT) return "not_usdc";
+    if (program === TOKEN_PROGRAM) {
+      if (step.kind === "gas" && data.length === 1 && data[0] === CLOSE_ACCOUNT) {
+        // Only the gas swap's own wSOL account, closed to the member by the member.
+        if (indices.length !== 3 || at(0) !== own.wsol || at(1) !== member || at(2) !== member) return "close_account";
+        seen.push("close");
+        continue;
+      }
+      if (step.kind !== "share" || data.length !== 10 || data[0] !== TRANSFER_CHECKED || indices.length !== 5) return "token_instruction";
+      // TransferChecked: source, mint, destination, authority, then the split's reference.
+      if (indices.some((i) => i >= keys.length)) return "lookup_table_transfer";
+      if (at(1) !== USDC_MINT || data[9] !== USDC_DECIMALS) return "not_usdc";
+      if (at(0) !== own.usdc) return "wrong_source";
+      if (at(2) !== step.destination) return "wrong_destination";
+      if (at(3) !== member) return "wrong_authority";
+      if (at(4) !== step.reference) return "wrong_reference";
+      usdcMicros += u64(data, 1);
+      seen.push("transfer");
+      continue;
+    }
+    if (step.kind === "share") return "share_instruction";
+    if (program === JUPITER_SWAP_PROGRAM) {
+      if (step.kind !== "gas") return "instruction_for_step";
+      // Accounts: transfer authority, source account, destination account, source mint, destination mint, …
+      const amount = routeV2InAmount(data);
+      if (amount === null || indices.length < 5) return "swap_instruction";
+      if (at(0) !== member) return "swap_owner";
+      if (at(3) === undefined || at(4) === undefined) return "lookup_table_mint";
+      if (at(3) !== USDC_MINT || at(4) !== WSOL_MINT) return "swap_mints";
+      if (at(1) !== own.usdc) return "swap_source";
+      if (at(2) !== own.wsol) return "swap_destination";
       usdcMicros += amount;
+      seen.push("swap");
       continue;
     }
     if (program === JUPITER_PREDICTION_PROGRAM) {
+      if (step.kind !== "jupiter_order") return "instruction_for_step";
       // Accounts 0 and 1 are the owner; account 8 is the deposit mint.
       const order = createOrder2(data);
       if (order === null || !order.isBuy || indices.length < 9) return "jupiter_instruction";
@@ -148,22 +222,62 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
       if (at(8) === undefined) return "lookup_table_mint";
       if (at(8) !== USDC_MINT) return "not_usdc";
       usdcMicros += order.depositMicros;
+      seen.push("order");
       continue;
     }
-    if (program === JUPITER_SWAP_PROGRAM) {
-      // Accounts: transfer authority, source account, destination account, source mint, destination mint, …
-      const amount = routeV2InAmount(data);
-      if (amount === null || indices.length < 5) return "swap_instruction";
-      if (at(0) !== member) return "swap_owner";
-      if (at(3) === undefined || at(4) === undefined) return "lookup_table_mint";
-      if (at(3) !== USDC_MINT || at(4) !== WSOL_MINT) return "swap_mints";
-      if (at(2) !== wsolAccount) return "swap_destination";
+    if (program === EMBER_PROGRAM) {
+      if (step.kind !== "phoenix_open") return "instruction_for_step";
+      // Accounts: owner, state, input mint, output mint, input account, output account, vault, Token.
+      const amount = emberDepositAmount(data);
+      if (amount === null || indices.length !== 8) return "ember_instruction";
+      if (at(0) !== member) return "ember_owner";
+      if (at(2) === undefined || at(3) === undefined) return "lookup_table_mint";
+      if (at(2) !== USDC_MINT || at(3) !== PHUSD_MINT) return "not_usdc";
+      if (at(4) !== own.usdc || at(5) !== own.phusd) return "ember_accounts";
       usdcMicros += amount;
+      ember = amount;
+      seen.push("ember");
+      continue;
+    }
+    if (program === PHOENIX_PROGRAM) {
+      // Every Phoenix instruction starts with the program, its log authority and global configuration.
+      const call = phoenixCall(data);
+      if (!call) return "phoenix_instruction";
+      const ok = (() => {
+        switch (call.name) {
+          case "register_trader":
+            // Payer and authority, then the trader account it creates, then System.
+            if (indices.length !== 7 || at(3) !== member || at(4) !== member || call.pdaIndex !== 0) return false;
+            if (at(5) !== own.traders[call.subaccount]) return false;
+            return step.kind === "phoenix_onboard"
+              ? call.subaccount === 0 && call.maxPositions === walletConfig.phoenixCrossMaxPositions
+              : step.kind === "phoenix_open" && call.subaccount >= 1 && call.maxPositions === ISOLATED_MAX_POSITIONS && sameChild(at(5));
+          case "onboard":
+            // Phoenix's onboarder signs; the trader account is the member's cross account.
+            return step.kind === "phoenix_onboard" && indices.length >= 8 && at(5) === cross;
+          case "sync":
+            return step.kind === "phoenix_open" && indices.length >= 7 && at(3) === member && at(4) === cross && sameChild(at(5));
+          case "deposit_funds":
+            deposited = call.amount;
+            return step.kind === "phoenix_open" && indices.length >= 9 && at(3) === member && at(4) === own.phusd && sameChild(at(5));
+          case "place_market_order":
+            if (indices.length < 10 || at(3) !== member || !sameChild(at(4))) return false;
+            return step.kind === "phoenix_open" ? !call.reduceOnly : step.kind === "phoenix_close" && call.reduceOnly;
+          case "sweep":
+            return step.kind === "phoenix_close" && indices.length >= 9 && at(3) === member && sameChild(at(4)) && at(5) === cross;
+        }
+      })();
+      if (!ok) return "phoenix_layout";
+      seen.push(call.name);
       continue;
     }
     return "program_not_allowed";
   }
-  if (kind === "share" ? usdcMicros !== amountMicros : usdcMicros > amountMicros) return "over_amount";
+  if (!SEQUENCES[step.kind].some((sequence) => sequence.length === seen.length && sequence.every((name, i) => seen[i] === name))) {
+    return "step_instructions";
+  }
+  if (step.kind === "phoenix_open" && ember !== deposited) return "deposit_mismatch";
+  if (step.kind === "share" ? usdcMicros !== amountMicros : usdcMicros > amountMicros) return "over_amount";
   return null;
 }
 
@@ -220,22 +334,21 @@ export function createSigner(options: {
 
   /**
    * Claims, then checks everything that doesn't need Privy. The one await (deriving the member's
-   * wSOL account) comes before the claim, so a claimed reservation goes straight on to Privy.
+   * accounts) comes before the claim, so a claimed reservation goes straight on to Privy.
    */
-  async function prepare(reservationId: number, transactionBase64: string, usdcDestination?: string) {
+  async function prepare(reservationId: number, transactionBase64: string, step: SignStep) {
     const before = storage.spending(reservationId)?.member?.address;
-    const wsolAccount = before === undefined ? undefined : await associatedTokenAccount(before, WSOL_MINT).catch(() => undefined);
+    const accounts = before === undefined ? undefined : await memberAccounts(before).catch(() => undefined);
     const { reservation, confirmation, member } = claim(reservationId);
-    if (wsolAccount === undefined || member.address !== before) fail(reservationId, "policy_denied", "wallet_changed");
+    if (accounts === undefined || member.address !== before) fail(reservationId, "policy_denied", "wallet_changed");
+    if ((confirmation.kind === "share") !== (step.kind === "share")) fail(reservationId, "policy_denied", "step_kind");
     let bytes: Uint8Array;
     try {
       bytes = Uint8Array.from(getBase64Encoder().encode(transactionBase64));
     } catch {
       fail(reservationId, "policy_denied", "undecodable");
     }
-    const reason = refusal(bytes, {
-      kind: confirmation.kind, amountMicros: reservation.amountMicros, member: member.address, wsolAccount, usdcDestination,
-    });
+    const reason = refusal(bytes, { step, amountMicros: reservation.amountMicros, member: member.address, accounts });
     if (reason) fail(reservationId, "policy_denied", reason);
     return { walletId: member.walletId, key: reservation.idempotencyKey };
   }
@@ -248,14 +361,9 @@ export function createSigner(options: {
   });
 
   return {
-    /**
-     * Signs and broadcasts through Privy. Resolves to the settled reservation with its signature.
-     * A share names the USDC account it must pay.
-     */
-    async signAndSend(
-      reservationId: number, transactionBase64: string, { sponsor, usdcDestination }: { sponsor: boolean; usdcDestination?: string },
-    ): Promise<Reservation> {
-      const { walletId, key } = await prepare(reservationId, transactionBase64, usdcDestination);
+    /** Signs and broadcasts through Privy. Resolves to the settled reservation with its signature. */
+    async signAndSend(reservationId: number, transactionBase64: string, { sponsor, step }: { sponsor: boolean; step: SignStep }): Promise<Reservation> {
+      const { walletId, key } = await prepare(reservationId, transactionBase64, step);
       let hash: string;
       try {
         ({ hash } = await privy.wallets().solana().signAndSendTransaction(walletId, {
@@ -275,8 +383,8 @@ export function createSigner(options: {
      * Signs without broadcasting and returns the signed transaction. Whoever holds it can send it,
      * so the reservation is settled as sent under the transaction's own signature.
      */
-    async signOnly(reservationId: number, transactionBase64: string): Promise<{ reservation: Reservation; signedTransaction: string }> {
-      const { walletId, key } = await prepare(reservationId, transactionBase64);
+    async signOnly(reservationId: number, transactionBase64: string, step: SignStep): Promise<{ reservation: Reservation; signedTransaction: string }> {
+      const { walletId, key } = await prepare(reservationId, transactionBase64, step);
       let signed: string;
       try {
         ({ signed_transaction: signed } = await privy.wallets().solana().signTransaction(walletId, {

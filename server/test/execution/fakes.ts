@@ -5,22 +5,28 @@
 import { readFileSync } from "node:fs";
 import {
   address,
+  getAddressEncoder,
   getBase64Decoder,
   getBase64Encoder,
   getTransactionDecoder,
+  getProgramDerivedAddress,
   getTransactionEncoder,
   type SignatureBytes,
 } from "@solana/kit";
+import { buildOnboardTraderDelegatedIx, buildRegisterTraderIx } from "@ellipsis-labs/rise";
+import { AccountRole, type Instruction } from "@solana/kit";
 import { vi } from "vitest";
 import { decideOffer } from "../../src/basket/index.ts";
 import type { Basket, EventBelief, EventLeg, PriceBelief } from "../../src/basket/index.ts";
-import type { Chain } from "../../src/execution/chain.ts";
+import type { Chain, LandedTransaction, SignatureStatus } from "../../src/execution/chain.ts";
 import { compile } from "../../src/execution/chain.ts";
 import type { SwapApi, SwapBuild } from "../../src/execution/gas.ts";
 import { JUPITER_COSIGNER } from "../../src/execution/jupiter.ts";
+import { traderAccount } from "../../src/execution/phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "../../src/execution/phoenix.ts";
 import type { Quotes } from "../../src/execution/run.ts";
 import type { SendResult } from "../../src/venues/http.ts";
+import { JUPITER_PREDICTION_PROGRAM } from "../../src/wallets/policy.ts";
 import { loadCatalog, now } from "../fixtures/load.ts";
 import { ix } from "../wallets/helpers.ts";
 
@@ -66,17 +72,29 @@ export const KEYS: PhoenixKeys = {
   activeTraderBuffer: ["2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"],
 };
 
-/** A chain whose balances, accounts and statuses the test sets. */
+/** Statuses as the chain reports them. */
+export const LANDED: SignatureStatus = { kind: "seen", commitment: "confirmed", failed: false };
+export const PROCESSED: SignatureStatus = { kind: "seen", commitment: "processed", failed: false };
+export const FAILED: SignatureStatus = { kind: "seen", commitment: "confirmed", failed: true };
+export const FAILED_FINAL: SignatureStatus = { kind: "seen", commitment: "finalized", failed: true };
+export const NONE: SignatureStatus = { kind: "none" };
+
+/** A chain whose balances, accounts, statuses and transactions the test sets. */
 export function fakeChain() {
   const state = {
     lamports: [] as bigint[],
     usdc: 100_000_000n as bigint | null,
     accounts: new Map<string, Uint8Array>(),
-    statuses: new Map<string, "landed" | "failed">(),
+    statuses: new Map<string, SignatureStatus>(),
     byAddress: new Map<string, string[]>(),
+    transactions: new Map<string, LandedTransaction>(),
+    /** The confirmed height; `finalized` defaults to it. */
     height: 100n,
+    finalized: undefined as bigint | undefined,
     /** What a signature nobody set reads as. */
-    defaultStatus: "landed" as "landed" | "failed" | "none",
+    defaultStatus: LANDED,
+    /** Every status read throws, as an RPC outage does. */
+    down: false,
   };
   let lastLamports = 0n;
   const chain: Chain = {
@@ -87,9 +105,16 @@ export function fakeChain() {
     tokenBalance: vi.fn(async () => state.usdc),
     accounts: vi.fn(async (addresses: readonly string[]) => addresses.map((a) => state.accounts.get(a) ?? null)),
     latestBlockhash: vi.fn(async () => ({ blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 150n })),
-    blockHeight: vi.fn(async () => state.height),
-    signatureStatus: vi.fn(async (signature: string) => state.statuses.get(signature) ?? state.defaultStatus),
+    blockHeight: vi.fn(async (commitment: "confirmed" | "finalized") => (commitment === "finalized" ? state.finalized ?? state.height : state.height)),
+    signatureStatus: vi.fn(async (signature: string) => {
+      if (state.down) throw new Error("RPC unavailable");
+      return state.statuses.get(signature) ?? state.defaultStatus;
+    }),
     signaturesFor: vi.fn(async (account) => state.byAddress.get(account) ?? []),
+    transaction: vi.fn(async (signature: string) => {
+      if (state.down) throw new Error("RPC unavailable");
+      return state.transactions.get(signature) ?? null;
+    }),
     simulateUnits: vi.fn(async () => null),
     lookupTable: vi.fn(async () => []),
   };
@@ -114,11 +139,32 @@ export function fakePhoenix(): PhoenixApi & { sent: string[] } {
     sent,
     keys: vi.fn(async () => KEYS),
     markets: vi.fn(async () => [MARKET]),
-    buildRegister: vi.fn(async (member: string) => ({
-      instructions: [{ programId: "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih", keys: [{ pubkey: member, isSigner: true, isWritable: true }], data: [1, 2, 3] }],
-      traderPda: "ChbhGFTGTe63Vq7JF9ZbWKSaMbhHVHTrx6AptcZWUBAb",
-      includeRegisterTrader: true,
-    })),
+    // Phoenix's build-register-ixs: register the cross account at 32 positions, then its onboarding grant.
+    buildRegister: vi.fn(async (member: string) => {
+      const cross = await traderAccount(member, 0);
+      const asApi = (ix: Instruction) => ({
+        programId: ix.programAddress as string,
+        keys: (ix.accounts ?? []).map((a) => ({
+          pubkey: a.address as string, isSigner: a.role === AccountRole.READONLY_SIGNER || a.role === AccountRole.WRITABLE_SIGNER,
+          isWritable: a.role === AccountRole.WRITABLE || a.role === AccountRole.WRITABLE_SIGNER,
+        })),
+        data: [...ix.data!],
+      });
+      const arena = (list: string[]) => list.map((a) => address(a)) as never;
+      return {
+        instructions: [
+          asApi(buildRegisterTraderIx({
+            payer: member as never, trader: member as never, traderAccount: cross as never, maxPositions: 32n, traderPdaIndex: 0, traderSubaccountIndex: 0,
+          }) as Instruction),
+          asApi(buildOnboardTraderDelegatedIx({
+            authority: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" as never, permissionAccount: "9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo" as never,
+            traderAccount: cross as never, globalTraderIndex: arena(KEYS.globalTraderIndex), activeTraderBuffer: arena(KEYS.activeTraderBuffer),
+          }) as Instruction),
+        ],
+        traderPda: cross,
+        includeRegisterTrader: true,
+      };
+    }),
     sendRegister: vi.fn(async (_member: string, signed: string) => {
       sent.push(signed);
       return { kind: "sent" as const, signature: "phoenix" };
@@ -128,10 +174,29 @@ export function fakePhoenix(): PhoenixApi & { sent: string[] } {
 
 const filled = (bytes: number, value: number) => new Uint8Array(bytes).fill(value) as SignatureBytes;
 
+export const ORDER_ID = "8fc6b85bb7ca4f429217de342c7c85cc";
+export const MARKET_HASH = "4f860c28479aced2c4d3e20626d54370";
+
+const jupiterPda = async (seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({
+  programAddress: address(JUPITER_PREDICTION_PROGRAM), seeds: seeds.map((x) => (typeof x === "string" ? new TextEncoder().encode(x) : x)),
+}))[0] as string;
+
+/** The order and position accounts a CreateOrder2 creates: PDA("order", owner, ID), PDA("position", hash, owner, isYes). */
+export async function orderAccounts(member: string, { orderId = ORDER_ID, marketIdHash = MARKET_HASH, isYes = true } = {}) {
+  const owner = getAddressEncoder().encode(address(member)) as Uint8Array;
+  return {
+    order: await jupiterPda(["order", owner, orderId]),
+    position: await jupiterPda(["position", marketIdHash, owner, Uint8Array.of(isYes ? 1 : 0)]),
+  };
+}
+
 /** Jupiter's CreateOrder2 for the leg, built like the recorded ones and co-signed. */
-export function orderTransaction(member: string, deposit: bigint): string {
-  const order = ix.createOrder2(deposit, { owner: member });
-  const unsigned = compile({ feePayer: member, instructions: [order], blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 150n });
+export async function orderTransaction(member: string, deposit: bigint, {
+  marketIdHash = MARKET_HASH, isYes = true, maxPrice = 820_000n, blockhash = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k",
+} = {}): Promise<string> {
+  const accounts = await orderAccounts(member, { marketIdHash, isYes });
+  const order = ix.createOrder2(deposit, { owner: member, isYes, marketIdHash, maxPrice, order: accounts.order, position: accounts.position });
+  const unsigned = compile({ feePayer: member, instructions: [order], blockhash, lastValidBlockHeight: 150n });
   const decoded = getTransactionDecoder().decode(getBase64Encoder().encode(unsigned));
   const cosigned = { ...decoded, signatures: { ...decoded.signatures, [JUPITER_COSIGNER]: filled(64, 9) } };
   return getBase64Decoder().decode(getTransactionEncoder().encode(cosigned));
@@ -145,7 +210,24 @@ export function privySigns(transaction: string, member: string, { dropJupiter = 
   return getBase64Decoder().decode(getTransactionEncoder().encode({ ...decoded, signatures: signatures as typeof decoded.signatures }));
 }
 
-export function fakeJupiter(member: string, leg: () => EventLeg, overrides: Partial<Record<string, () => SendResult>> = {}) {
+/** What a POST /orders build may differ in from the leg's own: a stale or mismatched build. */
+export interface BuildChanges {
+  /** The market the response names. */
+  marketId?: string;
+  /** The market hash in the response and in the transaction, separately. */
+  responseHash?: string;
+  transactionHash?: string;
+  /** The transaction's blockhash, against txMeta's. */
+  transactionBlockhash?: string;
+  maxPrice?: bigint;
+  /** The order account the response names. */
+  orderPubkey?: string;
+  /** The side and deposit inside the transaction. */
+  transactionIsYes?: boolean;
+  transactionDeposit?: bigint;
+}
+
+export function fakeJupiter(member: string, leg: () => EventLeg, overrides: Partial<Record<string, () => SendResult>> = {}, changes: BuildChanges = {}) {
   const calls: { method: string; path: string; body?: unknown }[] = [];
   const respond = (body: unknown, status = 200): SendResult => ({ kind: "response", status, body });
   const trade = vi.fn(async (method: "GET" | "POST", path: string, body?: unknown): Promise<SendResult> => {
@@ -155,14 +237,22 @@ export function fakeJupiter(member: string, leg: () => EventLeg, overrides: Part
     if (match) return overrides[match]!();
     if (method === "POST" && path === "/orders") {
       const current = leg();
+      const request = body as { depositAmount: string; isYes: boolean; marketId: string };
+      const hash = changes.responseHash ?? MARKET_HASH;
+      const isYes = changes.transactionIsYes ?? request.isYes;
+      const accounts = await orderAccounts(member, { marketIdHash: changes.transactionHash ?? MARKET_HASH, isYes });
       return respond({
-        transaction: orderTransaction(member, BigInt((body as { depositAmount: string }).depositAmount)),
+        transaction: await orderTransaction(member, changes.transactionDeposit ?? BigInt(request.depositAmount), {
+          marketIdHash: changes.transactionHash ?? MARKET_HASH, isYes, maxPrice: changes.maxPrice ?? current.averagePrice,
+          ...changes.transactionBlockhash ? { blockhash: changes.transactionBlockhash } : {},
+        }),
         txMeta: { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 150 },
         requiredSigners: [member, JUPITER_COSIGNER],
         executionModel: null,
         execution: { endpoint: "/api/v1/execute", context: { type: "create_order" } },
         order: {
-          orderPubkey: "F1KaUvrdW2g8E9DHtYeRyoHZCr2m3nyzfTTjb5wnM4An", positionPubkey: "AsrvA1e6bAWfpw3MbYZxa37nbzR7WUJfwjPVG5BHd9PT",
+          orderPubkey: changes.orderPubkey ?? accounts.order, positionPubkey: accounts.position,
+          marketId: changes.marketId ?? request.marketId, marketIdHash: hash,
           isYes: current.outcome === "yes", isBuy: true, contractsMicro: String(current.estimatedContractsMicro),
           maxBuyPriceUsd: String(current.averagePrice), payoutUsd: String(current.estimatedPayout),
         },

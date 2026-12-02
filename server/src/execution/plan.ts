@@ -2,7 +2,7 @@
 // ordered steps that carry it out. Nothing here reads the network.
 //
 // The amount is the limit, gas included. When the member's SOL is short of what this call's legs
-// need, a USDC-to-SOL swap comes first and its USDC comes out of the amount: from the perp leg,
+// need (plus a fee buffer), a USDC-to-SOL swap comes first and its USDC comes out of the amount: from the perp leg,
 // which is resized to what's left after the swap and the event deposits, or from the event legs of
 // a basket without one. A Jupiter order under $5 is refused, so an event leg that can't keep $5
 // makes the call too small; so does a perp leg that can't keep one lot.
@@ -116,10 +116,10 @@ function need(basket: Basket, facts: Omit<ChainFacts, "solQuote">, child: ChildC
   return need;
 }
 
-/** USDC for a swap that brings the balance to `need` plus one spare order, sized over the quote. */
+/** USDC for a swap that brings the balance to `need` plus the fee buffer, sized over the quote. */
 function gasFor(need: bigint, facts: ChainFacts): bigint {
   if (facts.lamports >= need) return 0n;
-  const short = need + executionConfig.lamports.spare - facts.lamports;
+  const short = need + need * executionConfig.feeBufferBps / BPS - facts.lamports;
   const { usdcMicros, lamports } = facts.solQuote;
   if (usdcMicros <= 0n || lamports <= 0n) throw new RangeError("A SOL quote needs positive amounts");
   return ceilCents(divideUp(short * usdcMicros * (BPS + executionConfig.swapMarginBps), lamports * BPS));
@@ -147,7 +147,6 @@ function fit(basket: Basket, amount: bigint, gas: bigint): Leg[] | null {
 }
 
 export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): Plan {
-  if (facts.usdcMicros < amountMicros) return { kind: "insufficient_funds" };
   const perpLeg = basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp");
   let open: { assetId: number; child: ChildChoice } | undefined;
   if (perpLeg) {
@@ -169,6 +168,8 @@ export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): P
   }
   const spent = gasMicros + legs.reduce((sum, leg) => sum + spendOf(leg), 0n);
   if (spent > amountMicros) throw new Error("A plan spent past its amount");
+  // What the plan will actually spend, after lot rounding, against what the wallet holds.
+  if (facts.usdcMicros < spent) return { kind: "insufficient_funds" };
 
   const steps: Step[] = [];
   if (gasMicros > 0n) steps.push({ kind: "gas", usdcMicros: gasMicros, needLamports });

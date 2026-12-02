@@ -25,7 +25,7 @@ export interface LoopDeps {
   transport: ChatTransport;
   storage: BotStorage;
   members: ChatMembers;
-  wallets: Pick<WalletStorage, "member" | "recordConfirmation">;
+  wallets: Pick<WalletStorage, "member" | "recordConfirmation" | "confirmationForEvent">;
   executor: Executor;
   splits?: SplitHandler;
   catalog: CatalogProvider;
@@ -43,6 +43,8 @@ export function createChatLoop({
 }: LoopDeps) {
   const pacing = new Pacing(transport, random);
   const pendingStock = new Set<string>();
+  /** Calls this process is running, by event, so a redelivery while one runs never resumes it. */
+  const running = new Set<string>();
   const labels = [...catalog.prepareBelief ? [] : [botConfig.recordedPricesLabel], ...executor.label ? [executor.label] : []];
   const send = (groupId: string, text: string, options: SendOptions = {}): Line =>
     (signal) => transport.send(groupId, text, options, signal);
@@ -233,13 +235,15 @@ export function createChatLoop({
     if (!card) return;
     const { groupId, handle, eventId } = event;
     const now = Date.now();
+    const topicId = event.kind === "message" ? event.topicId : undefined;
+    const replyTo = event.kind === "message" ? event.messageId : card.messageId;
+    const say = (...texts: string[]) => reply(groupId, topicId, replyTo, ...texts);
+    // Seen before: never begun again, only resumed if it was in flight when the process stopped.
+    if (members.callOutcome(eventId) !== undefined) return resumeCall(event, say, replyTo);
     const expired = now - card.offeredAt >= config.offerLifetimeMs;
     if (expired && !named) return;
     const begun = members.beginCall(eventId, card.offerId, handle, now);
     if (begun === "seen") return;
-    const topicId = event.kind === "message" ? event.topicId : undefined;
-    const replyTo = event.kind === "message" ? event.messageId : card.messageId;
-    const say = (...texts: string[]) => reply(groupId, topicId, replyTo, ...texts);
     // The link goes on its own, so the app shows its preview.
     const sendSetup = () => void answer(groupId, topicId, [
       [lines.setup, { replyTo, topicId }],
@@ -257,12 +261,36 @@ export function createChatLoop({
       throw error;
     }
     if (!confirmation) return;
+    return execute(event, card.offerId, confirmation, say, replyTo);
+  }
+
+  /**
+   * The resume hook: a redelivered call that was still in flight when the process stopped. The
+   * executor carries on from its stored steps (it never signs one again) and this says how it ended.
+   * One that never got as far as a recorded confirmation moved nothing, so the member may call again.
+   */
+  async function resumeCall(event: InboundMessage | InboundReaction, say: (...texts: string[]) => void, replyTo: string): Promise<void> {
+    const { eventId } = event;
+    if (running.has(eventId) || members.callOutcome(eventId) !== null) return;
+    const confirmation = wallets.confirmationForEvent(eventId);
+    if (!confirmation) return members.finishCall(eventId, "failed");
+    if (confirmation.kind !== "basket" || confirmation.handle !== event.handle) return;
+    // The card the call was confirmed on, whatever card this redelivery resolves to now.
+    return execute(event, confirmation.ref, confirmation, say, replyTo);
+  }
+
+  async function execute(
+    event: InboundMessage | InboundReaction, offerId: string, confirmation: { id: number; amountMicros: bigint },
+    say: (...texts: string[]) => void, replyTo: string,
+  ): Promise<void> {
+    const { groupId, handle, eventId } = event;
     const { amountMicros } = confirmation;
+    running.add(eventId);
     const outcome = await executor.callBasket({
-      groupId, offerId: card.offerId, handle, amountMicros, confirmationId: confirmation.id,
-    }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
+      groupId, offerId, handle, amountMicros, confirmationId: confirmation.id,
+    }).catch((): ExecutorOutcome => ({ kind: "ambiguous" })).finally(() => running.delete(eventId));
     members.finishCall(eventId, outcome.kind);
-    if (outcome.kind === "done" || outcome.kind === "ambiguous") storage.markCalled(card.offerId);
+    if (outcome.kind === "done" || outcome.kind === "ambiguous") storage.markCalled(offerId);
     if (outcome.kind === "done") {
       await transport.react(groupId, replyTo, "👀").catch(() => {});
       const texts = [...executor.label ? [executor.label] : [], ...outcome.lines ?? []];

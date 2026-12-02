@@ -2,29 +2,21 @@
 // minimal rebuilds of the same layouts. Nothing here reaches an RPC.
 import { readFileSync } from "node:fs";
 import {
-  AccountRole,
   address,
-  appendTransactionMessageInstructions,
-  blockhash,
-  compileTransaction,
-  compressTransactionMessageUsingAddressLookupTables,
-  createTransactionMessage,
+  getAddressEncoder,
   getBase64Decoder,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
   getCompiledTransactionMessageEncoder,
+  getProgramDerivedAddress,
   getTransactionDecoder,
   getTransactionEncoder,
-  pipe,
-  setTransactionMessageFeePayer,
-  setTransactionMessageLifetimeUsingBlockhash,
-  type Address,
-  type Instruction,
 } from "@solana/kit";
 import { beforeAll, describe, expect, it } from "vitest";
+import { compile, computeBudget, toInstruction } from "../../src/execution/chain.ts";
 import { createOrder2, emberDepositAmount, routeV2InAmount } from "../../src/wallets/decode.ts";
-import { USDC_MINT, WSOL_MINT } from "../../src/wallets/policy.ts";
-import { associatedTokenAccount, refusal, type Allowance } from "../../src/wallets/sign.ts";
+import { JUPITER_PREDICTION_PROGRAM, USDC_MINT, WSOL_MINT } from "../../src/wallets/policy.ts";
+import { associatedTokenAccount, memberAccounts, refusal, type Allowance } from "../../src/wallets/sign.ts";
 
 const fixtures = new URL("../fixtures/execution/", import.meta.url);
 const recorded = JSON.parse(readFileSync(new URL("recorded-transactions.json", fixtures), "utf8")) as
@@ -67,6 +59,23 @@ describe("CreateOrder2", () => {
     expect(createOrder2(data!)).toMatchObject({ isYes: true, isBuy: true, depositMicros: deposit });
   });
 
+  it.each(Object.keys(ORDERS))("reads %s's order ID and market hash: they seed its own order and position accounts", async (signature) => {
+    const { owner, transaction } = recorded[signature]!;
+    const m = message(transaction);
+    if (m.version === 1) throw new Error("recorded transactions are v0");
+    const instruction = m.instructions.find((i) => m.staticAccounts[i.programAddressIndex] === JUPITER_PREDICTION_PROGRAM)!;
+    const order = createOrder2(instruction.data!)!;
+    expect(order.orderId).toMatch(/^[0-9a-f]{32}$/);
+    expect(order.marketIdHash).toMatch(/^[0-9a-f]{32}$/);
+    const pda = async (seeds: (string | Uint8Array)[]) => (await getProgramDerivedAddress({
+      programAddress: address(JUPITER_PREDICTION_PROGRAM), seeds: seeds.map((x) => (typeof x === "string" ? new TextEncoder().encode(x) : x)),
+    }))[0];
+    const ownerBytes = getAddressEncoder().encode(address(owner)) as Uint8Array;
+    const account = (n: number) => m.staticAccounts[instruction.accountIndices![n]!];
+    expect(account(5)).toBe(await pda(["order", ownerBytes, order.orderId]));
+    expect(account(4)).toBe(await pda(["position", order.marketIdHash, ownerBytes, Uint8Array.of(order.isYes ? 1 : 0)]));
+  });
+
   it("finds the deposit after strings of any length, and rejects anything cut short", () => {
     const [data] = venueData(recorded[Object.keys(ORDERS)[0]!]!.transaction, "3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp");
     const original = Uint8Array.from(data!);
@@ -82,7 +91,7 @@ describe("CreateOrder2", () => {
     const { owner, transaction } = recorded[signature]!;
     let allowance: Allowance;
     beforeAll(async () => {
-      allowance = { kind: "basket", amountMicros: deposit, member: owner, wsolAccount: await associatedTokenAccount(owner, WSOL_MINT) };
+      allowance = { step: { kind: "jupiter_order" }, amountMicros: deposit, member: owner, accounts: await memberAccounts(owner) };
     });
 
     it("refuses the recorded order, which deposits JupUSD", () => {
@@ -99,6 +108,11 @@ describe("CreateOrder2", () => {
       const usdc = withStatic(transaction, JUPUSD, USDC_MINT);
       expect(refusal(usdc, { ...allowance, member: "BG1Ch1rkDv6473VC31HRJFg7zzfAGvsMGvMnHnAXJK1b" })).toBe("jupiter_owner");
     });
+
+    it("refuses it as any other step", () => {
+      const usdc = withStatic(transaction, JUPUSD, USDC_MINT);
+      for (const kind of ["gas", "phoenix_open"] as const) expect(refusal(usdc, { ...allowance, step: { kind } })).toBe("instruction_for_step");
+    });
   });
 });
 
@@ -113,57 +127,42 @@ describe("Ember deposit", () => {
   });
 
   it("refuses the recorded deposit in the guard: Phoenix's app loads the mints from a lookup table", async () => {
-    const wsolAccount = await associatedTokenAccount(owner, WSOL_MINT);
-    expect(refusal(bytes(transaction), { kind: "basket", amountMicros: 10_000_000n, member: owner, wsolAccount })).toBe("lookup_table_mint");
+    const accounts = await memberAccounts(owner);
+    expect(refusal(bytes(transaction), { step: { kind: "phoenix_open" }, amountMicros: 10_000_000n, member: owner, accounts })).toBe("lookup_table_mint");
   });
 });
 
 describe("route_v2", () => {
   const taker = address(swap.swapInstruction.accounts[0].pubkey as string);
-  const toInstruction = (ix: { programId: string; accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: string }): Instruction => ({
-    programAddress: address(ix.programId),
-    accounts: ix.accounts.map((a) => ({
-      address: address(a.pubkey),
-      role: a.isSigner ? (a.isWritable ? AccountRole.WRITABLE_SIGNER : AccountRole.READONLY_SIGNER) : a.isWritable ? AccountRole.WRITABLE : AccountRole.READONLY,
-    })),
-    data: bytes(ix.data),
-  });
-
-  /** The recorded build compiled as Bluff compiles it: the taker pays, the mints stay out of the lookup table. */
+  /** The recorded build compiled as Bluff compiles it (gas.ts): the taker pays, `keepStatic` stays out of the lookup table. */
   function compiled(keepStatic: readonly string[]): Uint8Array {
-    const [table, addresses] = Object.entries(swap.addressesByLookupTableAddress as Record<string, string[]>)[0]!;
-    const message = pipe(
-      createTransactionMessage({ version: 0 }),
-      (m) => setTransactionMessageFeePayer(taker, m),
-      (m) => setTransactionMessageLifetimeUsingBlockhash({ blockhash: blockhash("EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k"), lastValidBlockHeight: 1n }, m),
-      (m) => appendTransactionMessageInstructions([
-        ...swap.computeBudgetInstructions, ...swap.setupInstructions, swap.swapInstruction, swap.cleanupInstruction,
-      ].map(toInstruction), m),
-    );
-    const compressed = compressTransactionMessageUsingAddressLookupTables(message, {
-      [address(table)]: addresses.filter((a) => !keepStatic.includes(a)) as Address[],
+    const instructions = [...computeBudget(400_000, 10_000n), ...[...swap.setupInstructions, swap.swapInstruction, swap.cleanupInstruction].map(toInstruction)];
+    const transaction = compile({
+      feePayer: taker, instructions, blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 1n,
+      lookupTables: swap.addressesByLookupTableAddress, keepStatic,
     });
-    return Uint8Array.from(getTransactionEncoder().encode(compileTransaction(compressed)));
+    return bytes(transaction);
   }
+  const ownAccounts = async () => [USDC_MINT, WSOL_MINT, await associatedTokenAccount(taker, WSOL_MINT), await associatedTokenAccount(taker, USDC_MINT)];
 
   it("reads the recorded in_amount", () => {
     expect(routeV2InAmount(bytes(swap.swapInstruction.data))).toBe(500_000n);
     expect(routeV2InAmount(bytes(swap.swapInstruction.data).subarray(0, 16))).toBeNull();
   });
 
-  it("allows the recorded swap to the taker's own wSOL account, within the reservation", async () => {
-    const wsolAccount = await associatedTokenAccount(taker, WSOL_MINT);
-    expect(wsolAccount).toBe(swap.cleanupInstruction.accounts[0].pubkey);
-    const transaction = compiled([USDC_MINT, WSOL_MINT]);
-    const allowance: Allowance = { kind: "basket", amountMicros: 500_000n, member: taker, wsolAccount };
+  it("allows the recorded swap from the taker's own USDC account to its own wSOL account, within the reservation", async () => {
+    const accounts = await memberAccounts(taker);
+    expect(accounts.wsol).toBe(swap.cleanupInstruction.accounts[0].pubkey);
+    const transaction = compiled(await ownAccounts());
+    const allowance: Allowance = { step: { kind: "gas" }, amountMicros: 500_000n, member: taker, accounts };
     expect(refusal(transaction, allowance)).toBeNull();
     expect(refusal(transaction, { ...allowance, amountMicros: 499_999n })).toBe("over_amount");
-    expect(refusal(transaction, { ...allowance, kind: "share", usdcDestination: wsolAccount })).not.toBeNull();
+    expect(refusal(transaction, { ...allowance, step: { kind: "share", destination: accounts.wsol, reference: accounts.wsol } })).not.toBeNull();
+    expect(refusal(transaction, { ...allowance, step: { kind: "jupiter_order" } })).not.toBeNull();
   });
 
   it("refuses it when the mints come from Jupiter's lookup table", async () => {
-    const wsolAccount = await associatedTokenAccount(taker, WSOL_MINT);
-    expect(refusal(compiled([]), { kind: "basket", amountMicros: 500_000n, member: taker, wsolAccount })).toBe("lookup_table_mint");
+    expect(refusal(compiled([]), { step: { kind: "gas" }, amountMicros: 500_000n, member: taker, accounts: await memberAccounts(taker) })).toBe("lookup_table_mint");
   });
 });
 

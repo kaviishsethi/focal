@@ -37,3 +37,9 @@ Re-check the Jupiter shapes against live responses before integration.
   (160,000) loads its mints from Phoenix's lookup table.
 - `swap-v2-build.json` is Jupiter's recorded `GET /swap/v2/build` response for $0.50 of USDC to SOL for a random taker,
   as the execution design note recorded it. The execution tests re-amount it and use its taker as the member.
+- `phoenix-lookup-table.json` holds the 203 addresses of Phoenix's lookup table `BnouXqk6…`, read from public RPC on
+  2 Dec 2026 (slot in the file). The compile tests resolve a Phoenix open and close against it; USDC sits at index 7 and
+  PhUsd at 13.
+- The recorded `CreateOrder2` orders bear out what their two strings are: the order account is
+  PDA("order", owner, first string) and the position PDA("position", second string, owner, isYes), so the second is the
+  hashed market ID (`decode.test.ts`).

@@ -1,136 +1,231 @@
-// Settles what a run left open, on startup and from `npm run reconcile -w server` (design §E3):
-//   - a reservation left signing (the process stopped inside a Privy call) or ambiguous (Privy's
-//     answer never came), and
-//   - a step whose landing nobody proved.
-// Proof is the transaction's own signature status on the chain, Jupiter's order status, Privy's
-// record of a send under the reservation's reference ID, or, for a share, the split reference's
-// own transactions. Sent only on proof it landed; rejected only on proof it never can (its
-// blockhash expired with no status, or it landed and failed). Anything else stays as it is.
-import type { SplitStorage } from "../split/index.ts";
-import type { SentRecord } from "../wallets/privy.ts";
+// Settles what a run left open: on startup and from `npm run reconcile -w server` (every open
+// reservation and unproven step), and when a stopped run resumes (its own steps, design §E3).
+//
+// Landed, on proof: the signature (the step's, or failing that its reservation's) at confirmed or
+// finalized with no error; for a share, also the transaction itself: one USDC TransferChecked from
+// the member's own account, by the member, to the expected destination, for exactly the share, with
+// the reference. A gas swap through Privy's Swap action is proven by its action receipt and the
+// transaction it names, never by the member's SOL going up.
+// Can't land, on finalized proof only: the signature failed at finalized, or the step's own
+// blockhash (stored before signing, for the steps whose blockhash nobody can replace) is past its
+// last valid height at finalized with no status for it. An RPC error or a "processed" status proves
+// nothing. Only "can't land" gives a reservation's amount back. Anything else stays as it is.
+//
+// A step's landing and what it means (the position, the share paid) are written together.
 import type { Reservation, WalletStorage } from "../wallets/storage.ts";
+import type { SentRecord } from "../wallets/privy.ts";
+import { TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import { associatedTokenAccount } from "../wallets/sign.ts";
+import { awaitLanding, isLanded, provenNotLanded } from "./chain.ts";
 import type { Chain } from "./chain.ts";
+import { executionConfig } from "./config.ts";
 import { orderStatus } from "./jupiter.ts";
-import type { JupiterTrading } from "./jupiter.ts";
+import type { FillStatus, JupiterTrading } from "./jupiter.ts";
+import { atomically } from "./storage.ts";
 import type { ExecutionStep, ExecutionStorage } from "./storage.ts";
+
+/** The split engine as execution uses it, behind one interface (wired to the split flow later). */
+export interface Shares {
+  /** The share as the split engine holds it, or undefined. */
+  request(reference: string): { memberId: string; recipient: string; amount: bigint; revision: number; inChat: boolean } | undefined;
+  /** Whether `revision` is still the share's current one. */
+  isCurrentShare(reference: string, revision: number): boolean;
+  /** Records the share paid. Runs inside the caller's transaction when there is one. */
+  markPaid(reference: string, at: number): void;
+}
 
 export interface ReconcileDeps {
   wallets: WalletStorage;
   execution: ExecutionStorage;
-  splits: Pick<SplitStorage, "markPaid">;
+  shares: Pick<Shares, "markPaid">;
   chain: Chain;
   jupiter: JupiterTrading;
-  /** Privy's record under a reference ID (wallets/privy.ts findSent). */
+  /** Privy's record of a send under a reference ID (wallets/privy.ts findSent). */
   findSent(referenceId: string): Promise<SentRecord | null>;
+  /** Privy's receipt for a wallet action (wallets/privy.ts actionReceipt). */
+  actionReceipt(walletId: string, actionId: string): Promise<{ status: string; signatures: string[] }>;
   now?: () => number;
   logger?: Pick<Console, "info" | "warn">;
 }
 
-/** Steps Privy broadcasts (signAndSendTransaction), which can be found by reference ID. */
-const privySent = new Set(["gas", "phoenix_open", "share"]);
+/** Steps Privy broadcasts (signAndSendTransaction), whose blockhash Privy may replace. */
+const sponsored = new Set(["gas", "phoenix_open", "share"]);
+/** Steps signed with signTransaction, which broadcast nothing themselves. */
+const signedOnly = new Set(["phoenix_onboard", "jupiter_order"]);
 
-type Proof = { outcome: "sent"; signature: string } | { outcome: "rejected" } | null;
+type Proof = { landed: true; signature: string } | { landed: false } | null;
 
-export async function reconcile(deps: ReconcileDeps): Promise<{ settled: number; proven: number; left: number }> {
-  const { wallets, execution, now = Date.now, logger = console } = deps;
-  let settled = 0;
-  let proven = 0;
-  let left = 0;
+export type Totals = { settled: number; proven: number; left: number };
 
+/** Every open reservation and unproven step, then any landed step missing its position. */
+export async function reconcile(deps: ReconcileDeps): Promise<Totals> {
+  const { wallets, execution, logger = console } = deps;
+  const steps = new Map<number, ExecutionStep>();
   for (const reservation of wallets.unresolved()) {
     const step = execution.step(reservation.id);
+    if (step) steps.set(step.reservationId, step);
+  }
+  for (const step of execution.unproven()) steps.set(step.reservationId, step);
+  const totals = await settleSteps(deps, [...steps.values()].sort((a, b) => a.reservationId - b.reservationId));
+  for (const step of execution.landedWithoutPosition()) await effects(deps, step, step.signature!);
+  logger.info("reconciled live steps", totals);
+  return totals;
+}
+
+/**
+ * Settles these steps once each; with `watchMs`, a sent step still unproven is watched that long.
+ * A reservation still pending (reserved, never claimed) is left to the run that holds it.
+ */
+export async function settleSteps(deps: ReconcileDeps, steps: readonly ExecutionStep[], watchMs = 0): Promise<Totals> {
+  const totals: Totals = { settled: 0, proven: 0, left: 0 };
+  for (const step of steps) {
+    const reservation = deps.wallets.reservation(step.reservationId);
+    if (!reservation) continue;
+    const open = reservation.state === "signing" || reservation.state === "ambiguous";
+    const unproven = reservation.state === "sent" && (step.landing === "pending" || step.landing === "unknown");
+    if (!open && !unproven) continue;
     let proof: Proof = null;
     try {
-      proof = step ? await proveReservation(deps, reservation, step) : null;
+      proof = open ? await proveReservation(deps, reservation, step) : await proveLanding(deps, reservation, step, watchMs);
     } catch {
       proof = null;
     }
     if (!proof) {
-      left++;
+      totals.left++;
       continue;
     }
-    const signature = proof.outcome === "sent" ? proof.signature : undefined;
-    if (wallets.resolve(reservation.id, proof.outcome, now(), signature)) settled++;
-    if (step) {
-      execution.updateStep(reservation.id, { signature, landing: proof.outcome === "sent" ? "landed" : "not_landed" }, now());
-      if (proof.outcome === "sent") await landed(deps, { ...step, signature: signature! });
-    }
+    await record(deps, step, reservation, proof, open);
+    if (open) totals.settled++;
+    else totals.proven++;
   }
-
-  for (const step of execution.unproven()) {
-    const reservation = wallets.reservation(step.reservationId);
-    // Only steps whose signature went out; the loop above has the rest.
-    if (reservation?.state !== "sent" || !step.signature) continue;
-    let landing: "landed" | "not_landed" | null = null;
-    try {
-      landing = await proveLanding(deps, step);
-    } catch {
-      landing = null;
-    }
-    if (!landing) {
-      left++;
-      continue;
-    }
-    execution.updateStep(step.reservationId, { landing }, now());
-    if (landing === "landed") await landed(deps, { ...step, signature: step.signature });
-    proven++;
-  }
-  logger.info("reconciled live steps", { settled, proven, left });
-  return { settled, proven, left };
+  return totals;
 }
 
+/** Writes a proof: the reservation (when it was left open), the step and its effects, in one transaction. */
+async function record(deps: ReconcileDeps, step: ExecutionStep, reservation: Reservation, proof: NonNullable<Proof>, open: boolean): Promise<void> {
+  const { wallets, execution, now = Date.now } = deps;
+  const signature = proof.landed ? proof.signature : undefined;
+  atomically(execution.db, () => {
+    if (open) wallets.resolve(reservation.id, proof.landed ? "sent" : "rejected", now(), signature);
+    execution.updateStep(step.reservationId, { signature, landing: proof.landed ? "landed" : "not_landed" }, now());
+    if (signature) landedEffects(deps, step, signature, "pending_fill");
+  });
+  if (signature && step.kind === "jupiter_order") await effects(deps, step, signature);
+}
+
+/** What a landing means, written inside the caller's transaction. */
+export function landedEffects(deps: Pick<ReconcileDeps, "execution" | "shares" | "now" | "logger">, step: ExecutionStep, signature: string, fill: "open" | "pending_fill" | "not_filled"): void {
+  const { execution, now = Date.now } = deps;
+  if (step.kind === "phoenix_open") execution.openPosition(step.reservationId, signature, "open", now());
+  if (step.kind === "jupiter_order") execution.openPosition(step.reservationId, signature, fill, now());
+  if (step.kind === "share" && step.detail.reference) {
+    try {
+      deps.shares.markPaid(step.detail.reference, now());
+    } catch {
+      // The money moved; a correction since then makes the split say so itself.
+      (deps.logger ?? console).warn("a paid share could not be marked paid", { reference: step.detail.reference });
+    }
+  }
+}
+
+/** A landed order's fill, from Jupiter's status for the verified order account, with its position. */
+async function effects(deps: ReconcileDeps, step: ExecutionStep, signature: string): Promise<void> {
+  const { execution, jupiter, now = Date.now } = deps;
+  if (step.kind === "phoenix_open") {
+    atomically(execution.db, () => landedEffects(deps, step, signature, "open"));
+    return;
+  }
+  if (step.kind !== "jupiter_order") return;
+  const fill: FillStatus = step.detail.orderPubkey ? await orderStatus(jupiter, step.detail.orderPubkey).catch(() => "unknown" as const) : "unknown";
+  atomically(execution.db, () => {
+    if (fill === "filled" || fill === "failed") execution.updateStep(step.reservationId, { detail: { fill } }, now());
+    execution.openPosition(step.reservationId, signature, fill === "filled" ? "open" : fill === "failed" ? "not_filled" : "pending_fill", now());
+  });
+}
+
+/** The height a step's own blockhash is valid to, when nobody else could have replaced it. */
+function ownExpiry(step: ExecutionStep): bigint | undefined {
+  const { blockhash, lastValidBlockHeight } = step.detail;
+  return blockhash && lastValidBlockHeight !== undefined && !sponsored.has(step.kind) ? BigInt(lastValidBlockHeight) : undefined;
+}
+
+/** A reservation left signing or ambiguous. */
 async function proveReservation(deps: ReconcileDeps, reservation: Reservation, step: ExecutionStep): Promise<Proof> {
   const { chain } = deps;
-  if (step.kind === "phoenix_onboard" || step.kind === "jupiter_order") {
-    // signTransaction never broadcasts, and a signing reservation's signed copy reached no one
-    // (it would have been settled sent the moment it came back), so it can never land.
-    return reservation.state === "signing" ? { outcome: "rejected" } : null;
+  if (signedOnly.has(step.kind)) {
+    // signTransaction broadcasts nothing, and a copy signed while this process stopped reached no
+    // one; once its blockhash is past its height at finalized, nobody can ever land it.
+    const expiry = ownExpiry(step);
+    if (reservation.state !== "signing" || expiry === undefined) return null;
+    return (await chain.blockHeight("finalized")) > expiry ? { landed: false } : null;
   }
-  if (step.kind === "share" && step.detail.reference) {
-    for (const signature of await chain.signaturesFor(step.detail.reference)) {
-      if (await chain.signatureStatus(signature) === "landed") return { outcome: "sent", signature };
+  if (step.kind === "gas" && step.detail.via === "privy_swap") return proveSwapAction(deps, reservation, step);
+  if (step.kind === "share") {
+    for (const signature of await chain.signaturesFor(step.detail.reference ?? "")) {
+      if (isLanded(await chain.signatureStatus(signature)) && await sharePaid(deps, reservation, step, signature)) return { landed: true, signature };
     }
   }
-  if (!privySent.has(step.kind)) return null;
   const record = await deps.findSent(reservation.idempotencyKey);
   if (!record?.hash) return null;
-  const status = await chain.signatureStatus(record.hash);
-  if (status === "landed") return { outcome: "sent", signature: record.hash };
-  // Landed and failed: reverted, and it can't land again.
-  if (status === "failed" || record.status === "execution_reverted") return { outcome: "rejected" };
-  return null;
-}
-
-async function proveLanding(deps: ReconcileDeps, step: ExecutionStep): Promise<"landed" | "not_landed" | null> {
-  const { chain } = deps;
-  const status = await chain.signatureStatus(step.signature!);
-  if (status === "landed") return "landed";
-  if (status === "failed") return "not_landed";
-  const lastValid = step.detail.lastValidBlockHeight;
-  // Only a blockhash this step chose proves expiry; a sponsored send's may have been replaced.
-  if (lastValid === undefined || privySent.has(step.kind)) return null;
-  if ((await chain.blockHeight()) <= BigInt(lastValid)) return null;
-  // Read once more after the height, so a landing in between isn't taken for expiry.
-  const last = await chain.signatureStatus(step.signature!);
-  return last === "landed" ? "landed" : "not_landed";
-}
-
-/** What a proven landing means: a share is paid, a perp is open, an order is open once filled. */
-async function landed(deps: ReconcileDeps, step: ExecutionStep & { signature: string }): Promise<void> {
-  const { execution, jupiter, now = Date.now } = deps;
-  if (step.kind === "share" && step.detail.reference) markPaid(deps, step.detail.reference);
-  if (step.kind === "phoenix_open") execution.openPosition(step.reservationId, step.signature, "open", now());
-  if (step.kind === "jupiter_order") {
-    const fill = step.detail.orderPubkey ? await orderStatus(jupiter, step.detail.orderPubkey).catch(() => "unknown" as const) : "unknown";
-    if (fill === "filled" || fill === "failed") execution.updateStep(step.reservationId, { detail: { fill } }, now());
-    execution.openPosition(step.reservationId, step.signature, fill === "filled" ? "open" : fill === "failed" ? "not_filled" : "pending_fill", now());
+  if (isLanded(await chain.signatureStatus(record.hash))) {
+    if (step.kind === "share" && !await sharePaid(deps, reservation, step, record.hash)) return null;
+    return { landed: true, signature: record.hash };
   }
+  // Privy's blockhash isn't ours to read expiry from: only a finalized failure proves it can't land.
+  return (await provenNotLanded(chain, record.hash, undefined)) ? { landed: false } : null;
 }
 
-function markPaid(deps: ReconcileDeps, reference: string): void {
-  try {
-    deps.splits.markPaid(reference, (deps.now ?? Date.now)());
-  } catch {
-    (deps.logger ?? console).warn("a paid share could not be marked paid", { reference });
+/** A sent step nobody proved yet: its own signature, or its reservation's when the step never got one. */
+async function proveLanding(deps: ReconcileDeps, reservation: Reservation, step: ExecutionStep, watchMs: number): Promise<Proof> {
+  const { chain, now = Date.now } = deps;
+  if (step.kind === "gas" && step.detail.via === "privy_swap") return proveSwapAction(deps, reservation, step);
+  const signature = step.signature ?? reservation.signature;
+  if (!signature) return null;
+  const expiry = ownExpiry(step);
+  let landed = isLanded(await chain.signatureStatus(signature));
+  if (!landed && watchMs > 0) {
+    const watched = await awaitLanding(chain, signature, { lastValidBlockHeight: expiry, timeoutMs: watchMs, pollMs: executionConfig.pollMs, now });
+    if (watched === "failed" || watched === "expired") return { landed: false };
+    landed = watched === "landed";
   }
+  if (landed) {
+    if (step.kind === "share" && !await sharePaid(deps, reservation, step, signature)) return null;
+    return { landed: true, signature };
+  }
+  return (await provenNotLanded(chain, signature, expiry)) ? { landed: false } : null;
+}
+
+/** The Swap action's receipt and the transaction it names; never the member's SOL balance. */
+async function proveSwapAction(deps: ReconcileDeps, reservation: Reservation, step: ExecutionStep): Promise<Proof> {
+  const { wallets, chain } = deps;
+  const walletId = wallets.spending(reservation.id)?.member?.walletId;
+  if (!step.detail.actionId || !walletId) return null;
+  const receipt = await deps.actionReceipt(walletId, step.detail.actionId);
+  for (const signature of receipt.signatures) {
+    if (isLanded(await chain.signatureStatus(signature))) return receipt.status === "succeeded" ? { landed: true, signature } : null;
+  }
+  if (receipt.status !== "failed" || !receipt.signatures.length) return null;
+  for (const signature of receipt.signatures) if ((await provenNotLanded(chain, signature, undefined)) !== "failed") return null;
+  return { landed: false };
+}
+
+/**
+ * Whether `signature` is this share's payment: landed without error, with exactly one SPL Token
+ * instruction, a USDC TransferChecked from the member's own USDC account, by the member, to the
+ * expected destination, for exactly the share, carrying the reference.
+ */
+async function sharePaid(deps: ReconcileDeps, reservation: Reservation, step: ExecutionStep, signature: string): Promise<boolean> {
+  const { reference, destination, amountMicros } = step.detail;
+  const member = deps.wallets.spending(reservation.id)?.member?.address;
+  if (!reference || !destination || amountMicros === undefined || !member) return false;
+  const transaction = await deps.chain.transaction(signature, "confirmed");
+  if (!transaction || transaction.failed) return false;
+  const token = transaction.instructions.filter((ix) => ix.program === TOKEN_PROGRAM);
+  if (token.length !== 1) return false;
+  const [{ accounts, data }] = token as [typeof token[number]];
+  if (data.length !== 10 || data[0] !== 12 || data[9] !== 6) return false;
+  const amount = new DataView(data.buffer, data.byteOffset + 1, 8).getBigUint64(0, true);
+  const source = await associatedTokenAccount(member, USDC_MINT);
+  return amount === BigInt(amountMicros) && reservation.amountMicros === amount && accounts.length === 5 && accounts[0] === source
+    && accounts[1] === USDC_MINT && accounts[2] === destination && accounts[3] === member && accounts[4] === reference;
 }

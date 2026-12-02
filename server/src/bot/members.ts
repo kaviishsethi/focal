@@ -95,6 +95,12 @@ export class ChatMembers {
     }
   }
 
+  /** A call's outcome: null while it's in flight (or was, when the process stopped), undefined for no such call. */
+  callOutcome(eventId: string): CallOutcome | null | undefined {
+    const row = this.db.prepare("SELECT outcome FROM chat_calls WHERE event_id = ?").get(eventId);
+    return row ? (row.outcome as CallOutcome | null) : undefined;
+  }
+
   finishCall(eventId: string, outcome: CallOutcome): void {
     this.db.prepare("UPDATE chat_calls SET outcome = ? WHERE event_id = ?").run(outcome, eventId);
   }

@@ -65,16 +65,25 @@ describe("plan", () => {
     expect(result.steps.find((s) => s.kind === "phoenix_onboard")?.usdcMicros).toBe(0n);
   });
 
-  it("sizes the swap to the need plus one spare order, from the quote with a 1% margin", () => {
+  it("sizes the swap to this call's need plus a tenth for fees, from the quote with a 1% margin, and no spare order", () => {
     const chain = fresh();
     const need = L.floor + L.eventNewPosition + L.phoenixOnboarding + L.phoenixChild + L.tokenAccount;
     expect(lamportsNeeded(paired, chain)).toBe(need);
     const result = planned(paired, paired.maxLoss, chain);
     expect(result.needLamports).toBe(need);
-    const exact = Number(need + L.spare) / 13_757_844 * 1.01;
+    expect(executionConfig.feeBufferBps).toBe(1_000n);
+    const exact = Number(need) * 1.1 / 13_757_844 * 1.01;
     expect(Number(result.gasMicros) / 1e6).toBeCloseTo(Math.ceil(exact * 100) / 100, 2);
-    // A first perp-and-event call when the member pays every rent: $1.79 at this quote.
-    expect(result.gasMicros).toBe(1_790_000n);
+    // A first perp-and-event call when the member pays every rent: $1.50 at this quote (was $1.79 with a spare order).
+    expect(result.gasMicros).toBe(1_500_000n);
+  });
+
+  it("swaps only the shortfall when the member already holds some SOL", () => {
+    const need = lamportsNeeded(paired, fresh());
+    const some = planned(paired, paired.maxLoss, fresh({ lamports: need / 2n }));
+    const none = planned(paired, paired.maxLoss, fresh());
+    expect(some.gasMicros).toBeLessThan(none.gasMicros);
+    expect(some.gasMicros).toBeGreaterThan(0n);
   });
 
   it("skips the swap once the member's SOL covers this call, and tops up only when it doesn't", () => {
@@ -94,8 +103,8 @@ describe("plan", () => {
     expect(tooSmall).toEqual({ kind: "too_small", minimumMicros: 6_000_000n });
     const result = planned(eventOnly, 6_000_000n, fresh());
     expect(result.steps.map((s) => s.kind)).toEqual(["gas", "jupiter_order"]);
-    // An event-only member's swap: the floor, one order and one spare, about $0.91.
-    expect(result.gasMicros).toBe(910_000n);
+    // An event-only member's swap: the floor and one order, plus a tenth, $0.53 (was $0.91 with a spare order).
+    expect(result.gasMicros).toBe(530_000n);
     expect(result.gasMicros + eventOf(result.legs).deposit).toBeLessThanOrEqual(6_000_000n);
     expect(eventOf(result.legs).deposit).toBeGreaterThanOrEqual(5_000_000n);
   });
@@ -110,8 +119,12 @@ describe("plan", () => {
     expect(planned(perpOnly, result.minimumMicros!, fresh()).legs).toHaveLength(1);
   });
 
-  it("refuses more than the member's USDC", () => {
-    expect(plan(paired, 10_000_000n, facts({ usdcMicros: 9_999_999n }))).toEqual({ kind: "insufficient_funds" });
+  it("weighs the member's USDC against what the plan will spend after lot rounding, not the called amount", () => {
+    const result = planned(paired, 10_000_000n, facts());
+    const spent = result.gasMicros + result.legs.reduce((sum, leg) => sum + spend(leg), 0n);
+    expect(spent).toBeLessThan(10_000_000n);
+    expect(plan(paired, 10_000_000n, facts({ usdcMicros: spent })).kind).toBe("plan");
+    expect(plan(paired, 10_000_000n, facts({ usdcMicros: spent - 1n }))).toEqual({ kind: "insufficient_funds" });
   });
 
   it("refuses a perp market it has no Phoenix asset ID for", () => {

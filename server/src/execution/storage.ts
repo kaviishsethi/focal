@@ -1,6 +1,7 @@
-// What execution did, next to the guard's reservations: one step per reservation (its kind, the
-// signature, whether it landed, and the non-secret IDs reconciling needs), and what each basket
-// holds. Each basket keeps its own size and collateral, so closing one later reduces only its own.
+// What execution did, next to the guard's reservations: one run per confirmation (who's running it,
+// its plan, and how it ended), one step per reservation (its kind, the signature, whether it landed,
+// and the non-secret IDs reconciling needs), and what each basket holds. Each basket keeps its own
+// size and collateral, so closing one later reduces only its own.
 // No transaction body, key or secret is ever stored.
 import type { DatabaseSync } from "node:sqlite";
 
@@ -10,12 +11,21 @@ export type Landing = "pending" | "landed" | "not_landed" | "unknown";
 
 /** Non-secret IDs a step needs for reconciling. */
 export interface StepDetail {
+  /**
+   * The blockhash the signed message carries and its last valid height, from the same response
+   * (our own getLatestBlockhash, or Jupiter's txMeta checked against the message). Set before
+   * signing, and only for a step whose blockhash nobody else can replace.
+   */
+  blockhash?: string;
   lastValidBlockHeight?: string;
   orderPubkey?: string;
   positionPubkey?: string;
-  /** A share's Solana Pay reference. */
+  /** A share's Solana Pay reference, the USDC account it pays and its exact amount. */
   reference?: string;
-  /** Privy's Swap action, when the gas swap went that way. */
+  destination?: string;
+  amountMicros?: string;
+  /** "privy_swap" when the gas swap went through Privy's Swap action; then its action ID. */
+  via?: "privy_swap";
   actionId?: string;
   /** Jupiter's fill: filled, failed or pending. */
   fill?: "filled" | "failed" | "pending";
@@ -61,6 +71,23 @@ export interface BasketPosition {
   state: "open" | "pending_fill" | "not_filled";
   openedAt: number;
 }
+
+/** One confirmation's run: claimed by one process at a time, with its plan and, once over, its outcome. */
+export interface Run {
+  confirmationId: number;
+  owner: string;
+  state: "running" | "finished";
+  /** The plan as JSON (bigints tagged), so a resumed run can say which legs went in. */
+  plan: unknown;
+  outcome: unknown;
+}
+
+export type RunClaim = "new" | "resume" | "running_here" | { finished: unknown };
+
+/** JSON that keeps bigints. */
+export const encode = (value: unknown) => JSON.stringify(value, (_, v) => (typeof v === "bigint" ? { $bigint: String(v) } : v));
+export const decode = (text: string): unknown => JSON.parse(text, (_, v) =>
+  (v !== null && typeof v === "object" && typeof (v as { $bigint?: unknown }).$bigint === "string" ? BigInt((v as { $bigint: string }).$bigint) : v));
 
 type Row = Record<string, unknown>;
 
@@ -125,7 +152,70 @@ export class ExecutionStorage {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS execution_positions_handle ON execution_positions (handle);
       CREATE UNIQUE INDEX IF NOT EXISTS execution_positions_signature ON execution_positions (signature);
+      CREATE TABLE IF NOT EXISTS execution_runs (
+        confirmation_id INTEGER PRIMARY KEY,
+        owner TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('running', 'finished')),
+        plan TEXT,
+        outcome TEXT,
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
     `);
+  }
+
+  /**
+   * Claims a confirmation's run for `owner` (this process), atomically. "new": nobody ran it.
+   * "resume": a stopped process left it running, and it's this one's now. "running_here": this
+   * process is already running it. Finished: its outcome, to report again.
+   */
+  claimRun(confirmationId: number, owner: string, at: number): RunClaim {
+    return atomically(this.db, (): RunClaim => {
+      const row = this.db.prepare("SELECT owner, state, outcome FROM execution_runs WHERE confirmation_id = ?").get(confirmationId);
+      if (!row) {
+        this.db.prepare("INSERT INTO execution_runs (confirmation_id, owner, state, started_at, updated_at) VALUES (?, ?, 'running', ?, ?)")
+          .run(confirmationId, owner, at, at);
+        // Steps with no run row come from before runs were recorded: carry on from them, never over them.
+        return this.steps(confirmationId).length ? "resume" : "new";
+      }
+      if (row.state === "finished") return { finished: row.outcome === null ? null : decode(String(row.outcome)) };
+      if (row.owner === owner) return "running_here";
+      this.db.prepare("UPDATE execution_runs SET owner = ?, updated_at = ? WHERE confirmation_id = ?").run(owner, at, confirmationId);
+      return "resume";
+    });
+  }
+
+  savePlan(confirmationId: number, plan: unknown, at: number): void {
+    this.db.prepare("UPDATE execution_runs SET plan = ?, updated_at = ? WHERE confirmation_id = ?").run(encode(plan), at, confirmationId);
+  }
+
+  finishRun(confirmationId: number, outcome: unknown, at: number): void {
+    this.db.prepare("UPDATE execution_runs SET state = 'finished', outcome = ?, updated_at = ? WHERE confirmation_id = ?")
+      .run(encode(outcome), at, confirmationId);
+  }
+
+  run(confirmationId: number): Run | undefined {
+    const row = this.db.prepare("SELECT * FROM execution_runs WHERE confirmation_id = ?").get(confirmationId);
+    if (!row) return undefined;
+    return {
+      confirmationId, owner: String(row.owner), state: row.state as Run["state"],
+      plan: row.plan === null ? null : decode(String(row.plan)), outcome: row.outcome === null ? null : decode(String(row.outcome)),
+    };
+  }
+
+  /** Children a member's Phoenix open is still unresolved on: never chosen again until it is. */
+  unresolvedChildren(handle: string): Set<number> {
+    const rows = this.db.prepare("SELECT * FROM execution_steps WHERE kind = 'phoenix_open' AND landing IN ('pending', 'unknown')").all().map(step);
+    return new Set(rows.flatMap((s) => (s.detail.position?.handle === handle && s.detail.position.childIndex !== null ? [s.detail.position.childIndex] : [])));
+  }
+
+  /** Landed steps whose position row is missing (a stop between the two, before they were one write). */
+  landedWithoutPosition(): ExecutionStep[] {
+    return this.db.prepare(`
+      SELECT s.* FROM execution_steps s LEFT JOIN execution_positions p ON p.signature = s.signature
+      WHERE s.landing = 'landed' AND s.kind IN ('phoenix_open', 'jupiter_order') AND s.signature IS NOT NULL AND p.id IS NULL
+      ORDER BY s.reservation_id
+    `).all().map(step);
   }
 
   /** Records a step for a reservation just made; run inside the reserve's transaction. */
@@ -158,7 +248,7 @@ export class ExecutionStorage {
     return this.db.prepare("SELECT * FROM execution_steps WHERE landing IN ('pending', 'unknown') ORDER BY reservation_id").all().map(step);
   }
 
-  /** Records the position a landed step opened, from the leg kept with the step. Once per signature. */
+  /** Records the position a landed step opened, from the leg kept with the step. Once per signature; a later state replaces it. */
   openPosition(reservationId: number, signature: string, state: BasketPosition["state"], at: number): void {
     const found = this.step(reservationId);
     const leg = found?.detail.position;

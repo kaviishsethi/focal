@@ -62,10 +62,11 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     typing: async () => { typing.push(Date.now() - start); },
   };
   const executor = options.executor?.(db) ?? new PaperExecutor(db);
-  const loop = createChatLoop({
+  const startLoop = (executor: Executor) => createChatLoop({
     transport, storage, members, wallets, executor, splits: options.splits, catalog: recordedCatalog(),
     readBeliefs, readMarkets, setupUrl: "https://bluff.example/setup", logger, random: () => 0,
   });
+  const loop = startLoop(executor);
   let event = 0;
 
   const message = async (handle: string, text: string, extra: Partial<InboundMessage> = {}) => {
@@ -100,8 +101,10 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
   const confirmations = () => db.prepare("SELECT handle, kind, ref, amount_micros, event_id FROM money_confirmations ORDER BY id").all();
   const sends = () => posted.filter((item) => item.kind === "send").map((item) => item.kind === "send" ? item.text : "");
   return {
-    db, wallets, storage, loop, logger, readBeliefs, transport, posted, typing, message, react, fund, offer,
+    db, wallets, storage, members, loop, logger, readBeliefs, transport, posted, typing, message, react, fund, offer,
     confirmations, sends,
+    /** A new process on the same database and chat: a fresh loop with its own executor. */
+    restart: (executor: Executor) => startLoop(executor),
     failSends: (error: ChatSendError, when: (text: string) => boolean) => { failSend = { error, when }; },
   };
 }
@@ -364,7 +367,7 @@ describe("calls", () => {
   });
 
   it("says a live call's own lines: after the 👀 when it went in, in place of the usual line when it didn't", async () => {
-    const gas = "about $1.79 of that went to sol for network fees. it stays yours.";
+    const gas = "about $1.48 of that went to sol for network fees. it stays yours.";
     const outcomes: ExecutorOutcome[] = [
       { kind: "done", lines: ["long nvda $4.92 went in.", "yes on nvda hits $176 $5 didn't go through. nothing moved on it.", gas] },
       { kind: "failed", lines: ["didn't go through.", gas, "nothing else moved."] },
@@ -379,6 +382,53 @@ describe("calls", () => {
       expect(h.sends().slice(-outcome.lines!.length)).toEqual(outcome.lines);
       expect(h.posted.some((p) => p.kind === "react" && p.emoji === "👀")).toBe(outcome.kind === "done");
     }
+  });
+
+  it("resumes a call that was in flight when the process stopped, and says how it ended", async () => {
+    const stalled = vi.fn((): Promise<ExecutorOutcome> => new Promise(() => {}));
+    h = harness({ executor: () => ({ callBasket: stalled, payShare: vi.fn() }) });
+    const { offerId, cardId } = await h.offer();
+    h.fund(maya);
+    const call: InboundMessage = {
+      kind: "message", eventId: "event-call", groupId, messageId: "call", handle: maya, fallbackName: handleFallback(maya),
+      text: "call", media: [], at: Date.now(), directed: false, directedText: "call", replyTo: cardId,
+    };
+    void h.loop.receive(call);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stalled).toHaveBeenCalledTimes(1);
+    // Redelivered while it runs here: nothing happens twice.
+    await h.loop.receive(call);
+    expect(stalled).toHaveBeenCalledTimes(1);
+
+    const lines = ["long nvda $4.92 went in."];
+    const resumed = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done", lines }));
+    const next = h.restart({ callBasket: resumed, payShare: vi.fn() });
+    await next.receive(call);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const [confirmation] = h.confirmations();
+    expect(resumed).toHaveBeenCalledWith({
+      groupId, offerId, handle: maya, amountMicros: BigInt(confirmation!.amount_micros as number), confirmationId: 1,
+    });
+    expect(h.posted.some((p) => p.kind === "react" && p.messageId === "call" && p.emoji === "👀")).toBe(true);
+    expect(h.sends().at(-1)).toBe(lines[0]);
+    expect(h.db.prepare("SELECT outcome FROM chat_calls WHERE event_id = 'event-call'").get()).toEqual({ outcome: "done" });
+    // Finished: a later redelivery is only a redelivery.
+    await next.receive(call);
+    expect(resumed).toHaveBeenCalledTimes(1);
+    await next.stop();
+  });
+
+  it("frees a call the stop caught before its confirmation was recorded, without running it", async () => {
+    const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done" }));
+    h = harness({ executor: () => ({ callBasket, payShare: vi.fn() }) });
+    const { offerId } = await h.offer();
+    h.fund(maya);
+    h.members.beginCall("event-msg-cut", offerId, maya, Date.now());
+    await h.message(maya, "call", { messageId: "msg-cut" });
+    expect(callBasket).not.toHaveBeenCalled();
+    expect(h.db.prepare("SELECT outcome FROM chat_calls WHERE event_id = 'event-msg-cut'").get()).toEqual({ outcome: "failed" });
+    await h.message(maya, "call");
+    expect(callBasket).toHaveBeenCalledTimes(1);
   });
 
   it("treats an executor that throws as ambiguous", async () => {

@@ -1,6 +1,7 @@
 // Execution's fixed numbers, each from a measurement in the execution design note (2 Dec 2026), and
 // the switches a live test settles. Lamports are bigint; money is micro-USD (USDC base units).
 import { MICRO_PER_USD } from "../basket/config.ts";
+import { walletConfig } from "../wallets/config.ts";
 
 export const executionConfig = {
   // SOL a member's own wallet must hold for a call (§C3). Rent is 5,080 lamports a byte now.
@@ -19,9 +20,12 @@ export const executionConfig = {
     /** A new isolated child (280 bytes) and the PhUsd token account, when the member pays the rent. */
     phoenixChild: 2_072_640n,
     tokenAccount: 1_488_440n,
-    /** What a top-up adds on top of the need: one more new-position event order. */
-    spare: 5_869_500n,
   },
+  /**
+   * The gas swap buys this call's SOL need plus this much of it again, for fees. No spare order: a
+   * later call that runs short tops up inside its own amount.
+   */
+  feeBufferBps: 1_000n,
   /** The gas swap's USDC is sized 1% over the quote, so slippage still leaves enough SOL. */
   swapMarginBps: 100n,
   swapSlippageBps: 100,
@@ -35,8 +39,8 @@ export const executionConfig = {
   sponsorPaysRent: false,
   phoenix: {
     api: "https://perp-api.phoenix.trade",
-    /** Phoenix's documented minimum; Bluff only holds isolated positions. */
-    maxPositions: 32,
+    /** The cross account's size, which the guard pins too; Bluff only holds isolated positions. */
+    maxPositions: Number(walletConfig.phoenixCrossMaxPositions),
     /** Phoenix's own lookup table, which its app compiles against (§A1). */
     lookupTable: "BnouXqk6UVhXXESoMY6UxHXrSzXYaqP7xokguFaCfJXu",
     /** Used when simulation can't run (a wallet with no SOL yet); Phoenix's app sets the same. */

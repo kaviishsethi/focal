@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { botConfig } from "../../bot/config.ts";
 import { SplitStorage } from "../../split/index.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";
-import { findSent, privyOptions } from "../../wallets/privy.ts";
+import { actionReceipt, createPrivy, findSent, privyOptions } from "../../wallets/privy.ts";
 import { WalletStorage } from "../../wallets/storage.ts";
 import { createChain } from "../chain.ts";
 import { reconcile } from "../reconcile.ts";
@@ -21,9 +21,14 @@ const jupiter = new JupiterClient();
 try {
   db.exec("PRAGMA busy_timeout = 1000");
   const wallets = new WalletStorage(db);
+  const privy = createPrivy();
   const result = await reconcile({
-    wallets, execution: new ExecutionStorage(db), splits: new SplitStorage(db), chain: createChain(rpcUrl), jupiter,
+    wallets, execution: new ExecutionStorage(db), shares: new SplitStorage(db), chain: createChain(rpcUrl), jupiter,
     findSent: async (id) => (privyOptions() ? findSent(id) : null),
+    actionReceipt: async (walletId, actionId) => {
+      if (!privy) throw new Error("Privy is not configured");
+      return actionReceipt(privy, walletId, actionId);
+    },
   });
   console.log(`settled ${result.settled}, proved ${result.proven}, left ${result.left} without proof`);
 } finally {
