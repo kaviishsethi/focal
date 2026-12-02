@@ -60,6 +60,7 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     }),
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
+    download: async () => new Uint8Array(),
   };
   const executor = options.executor?.(db) ?? new PaperExecutor(db);
   const loop = createChatLoop({

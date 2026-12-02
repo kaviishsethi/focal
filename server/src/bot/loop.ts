@@ -160,18 +160,35 @@ export function createChatLoop({
     });
   }, (groupId) => logger.warn("belief read failed", { groupId }));
 
-  function splitContext(event: InboundMessage | InboundReaction): SplitContext {
+  /** The setup line, then the link on its own so the app shows its preview. */
+  function sendSetup(groupId: string, topicId: number | undefined, replyTo: string): Promise<void> {
+    return answer(groupId, topicId, [
+      [lines.setup, { replyTo, topicId }],
+      ...setupUrl ? [[setupUrl, { link: true, topicId }] as const] : [],
+    ]).then(() => {}, () => {
+      if (!pacing.stopped) logger.warn("reply failed", { groupId });
+    });
+  }
+
+  function splitContext(event: InboundMessage | InboundReaction, fresh: boolean): SplitContext {
     const group = members.list(event.groupId);
     const found = new Map<string, MemberWallet>();
     for (const { handle } of group) {
       const wallet = wallets.member(handle);
       if (wallet) found.set(handle, wallet);
     }
+    const topicId = event.kind === "message" ? event.topicId : undefined;
     return {
       event,
+      fresh,
       members: group,
       wallets: found,
+      label: executor.label,
       reply: (messageId, text) => answer(event.groupId, undefined, [[text, { replyTo: messageId }]]),
+      post: (text) => answer(event.groupId, topicId, [[text, { topicId }]]),
+      react: (messageId, emoji) => transport.react(event.groupId, messageId, emoji).catch(() => {}),
+      setup: (messageId) => sendSetup(event.groupId, topicId, messageId),
+      download: (media) => transport.download(media, botConfig.receipt),
       confirmShare: async ({ reference, revision, amountMicros }) => {
         const confirmation = wallets.recordConfirmation({
           handle: event.handle, kind: "share", ref: `${reference}#${revision}`, amountMicros, eventId: event.eventId,
@@ -240,17 +257,10 @@ export function createChatLoop({
     const topicId = event.kind === "message" ? event.topicId : undefined;
     const replyTo = event.kind === "message" ? event.messageId : card.messageId;
     const say = (...texts: string[]) => reply(groupId, topicId, replyTo, ...texts);
-    // The link goes on its own, so the app shows its preview.
-    const sendSetup = () => void answer(groupId, topicId, [
-      [lines.setup, { replyTo, topicId }],
-      ...setupUrl ? [[setupUrl, { link: true, topicId }] as const] : [],
-    ]).catch(() => {
-      if (!pacing.stopped) logger.warn("reply failed", { groupId });
-    });
     if (begun === "already_in") return say(lines.alreadyIn);
     let confirmation: { id: number; amountMicros: bigint } | undefined;
     try {
-      confirmation = confirm(event, call, card, say, sendSetup);
+      confirmation = confirm(event, call, card, say, () => void sendSetup(groupId, topicId, replyTo));
     } catch (error) {
       // Nothing was recorded, so the member may call again.
       members.finishCall(eventId, "failed");
@@ -283,7 +293,8 @@ export function createChatLoop({
     const recent = event.at >= now - botConfig.read.windowMs;
     if (fresh && recent && !call && !callMe) cadence.message(groupId);
 
-    if (await splits.handle(splitContext(event))) return;
+    // A photo with no text isn't stored, so it can't be told from a redelivery.
+    if (await splits.handle(splitContext(event, recent && (event.text === "" || fresh)))) return;
 
     if (callMe) {
       members.setName(handle, callMe, now);
@@ -305,7 +316,7 @@ export function createChatLoop({
   }
 
   async function reaction(event: InboundReaction): Promise<void> {
-    if (await splits.handle(splitContext(event))) return;
+    if (await splits.handle(splitContext(event, false))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
     await takeCall(event, { kind: "card" }, storage.card(event.groupId, event.messageId), true);
   }
