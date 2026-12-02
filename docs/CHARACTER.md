@@ -62,7 +62,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | --- | --- |
 | Offer | "you keep saying that" / "$5 long nvda. card's below. call?" |
 | Offer ignored | nothing |
-| Bought | a 👀 reaction |
+| Bought | a 👀 reaction (a 👍 tapback on iMessage, which has no 👀) |
 | Update, up | "sam. nvda's up 6% since you called it. you're up $0.30" |
 | Update, down | "sam. nvda's down 8% since you called it. you're down $0.40" |
 | Update, several on one card | "nvda's up 12% since the call. sam +$0.60, maya +$1.20" |
@@ -74,12 +74,13 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | "what do you think of tsla?" | "i don't have takes. you do." |
 | First call, no wallet yet | "one link, once. then it's all in here." |
 | First call from an iMessage email account | "sent you the link." (the link goes in a private message) |
+| That private link can't go, because they've never texted Bluff | "text me first. then call again." |
 | First call on Telegram | "one link, once. then it's all in here." with a link that opens a private chat with Bluff |
 | Bill posted (a reply to the bill's own message) | "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right." / from a receipt: "$184 at harbor grill. sam paid. …" |
 | Share owed (a reply to the bill's own message) | "maya, you're $46 to sam. 👍 to pay." |
 | Share owed, two mayas in the group | "jo, you're $30 to maya …5678. 👍 to pay." |
 | Someone else said to have paid | "sam, if you paid, say the amount and i'll split it." / "whoever paid, say the amount and i'll split it." |
-| Share paid | a 👀 reaction |
+| Share paid | a 👀 reaction (a 👍 tapback on iMessage) |
 | Call for more than they have | "that's more than you've got. add money or call less." |
 | Call on a card they already called | "you're already in." |
 | Call on an expired card | "that one's gone." |
