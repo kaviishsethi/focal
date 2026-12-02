@@ -1,0 +1,32 @@
+import { fileURLToPath } from "node:url";
+
+const second = 1_000;
+const minute = 60 * second;
+const hour = 60 * minute;
+
+export const botConfig = {
+  databasePath: fileURLToPath(new URL("../../../data/bluff.sqlite", import.meta.url)),
+  retentionMs: 48 * hour,
+  sweepMs: hour,
+  telegramFallbackTimeoutMs: 10 * second,
+  read: {
+    lullMs: 45 * second,
+    burstSize: 15,
+    minimumIntervalMs: minute,
+    windowMs: 2 * hour,
+    windowSize: 30,
+  },
+  send: {
+    minimumDelayMs: 10 * second,
+    maximumDelayMs: 40 * second,
+    typingTailMs: 8 * second,
+    typingRefreshMs: 4 * second,
+    linePauseMs: second,
+    messagesPerMinute: 19,
+    rateWindowMs: minute,
+    maxTextLength: 4_096,
+  },
+  miniAppName: "call",
+  recordedPricesLabel: "test prices from dec 2",
+  recordedPricesLog: "using recorded test prices from 2026-12-02",
+} as const;

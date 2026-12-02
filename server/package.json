@@ -6,14 +6,20 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "demo": "node demo.ts",
-    "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts"
+    "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
+    "bot": "node --env-file-if-exists=../.env src/bot/main.ts"
   },
   "devDependencies": {
+    "@types/debug": "4.1.13",
     "@types/node": "22.15.3",
+    "@types/node-fetch": "2.6.13",
     "typescript": "5.9.3",
     "vitest": "4.0.18"
   },
   "dependencies": {
+    "@grammyjs/auto-retry": "2.0.2",
+    "debug": "4.4.3",
+    "grammy": "1.48.0",
     "openai": "7.57.0",
     "zod": "4.3.6"
   }
