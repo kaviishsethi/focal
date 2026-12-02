@@ -1,19 +1,32 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
-import { GRANTS } from "../mock/fixtures.ts";
-import { bounded } from "../src/contract.ts";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMockBackend } from "../mock/api.ts";
+import { GRANTS, MEMBER_ADDRESS } from "../mock/fixtures.ts";
+import { MockWalletProvider } from "../mock/wallet.tsx";
+import { bounded, displayName, type ReadyState } from "../src/contract.ts";
+import { Name } from "../src/screens/Setup.tsx";
 import { renderApp } from "./helpers.tsx";
 
 const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
 
 describe("/setup", () => {
-  it("walks a new member through sign in, bluff's signer, add money and done", async () => {
+  it("walks a new member through sign in, their name, bluff's signer, add money and done", async () => {
     const onAddSigners = vi.fn();
     const onApplePay = vi.fn();
     const { user, backend, requests } = renderApp("/setup", "new", { onAddSigners, onApplePay });
 
     await heading("set up bluff");
     await user.click(screen.getByRole("button", { name: "sign in with your number" }));
+
+    await heading("what should bluff call you?");
+    const field = screen.getByRole("textbox", { name: "what should bluff call you?" });
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("placeholder")).toBe("sam");
+    expect(screen.getByRole("button", { name: "continue" })).toHaveProperty("disabled", true);
+    await user.type(field, "  Sam ");
+    await user.click(screen.getByRole("button", { name: "continue" }));
+    expect(requests.find((r) => r.path === "/api/setup/name")).toMatchObject({ method: "POST", body: { name: "sam" } });
 
     await heading("bluff moves money only when you say so");
     for (const row of ["only on your “call” or “pay” in the chat", "never more than the amount you say", "pause or remove bluff anytime"]) {
@@ -27,9 +40,9 @@ describe("/setup", () => {
     expect(onAddSigners).toHaveBeenCalledWith(GRANTS);
     expect(requests.some((r) => r.method === "POST" && r.path === "/api/setup/signer" && r.authorization === "Bearer mock-access-token")).toBe(true);
 
-    await screen.findByRole("dialog", { name: "add funds" });
+    await screen.findByRole("dialog", { name: "add money" });
     await user.click(screen.getByRole("button", { name: "$50" }));
-    await user.click(screen.getByRole("button", { name: "Add $50" }));
+    await user.click(screen.getByRole("button", { name: "add $50" }));
     expect(onApplePay).toHaveBeenCalledWith("50");
     expect(backend.wallet.balanceUsd).toBe("50.00");
 
@@ -39,7 +52,7 @@ describe("/setup", () => {
   });
 
   it("lets a member skip adding money", async () => {
-    const { user } = renderApp("/setup", "signed-in");
+    const { user } = renderApp("/setup", "named");
     await user.click(await screen.findByRole("button", { name: "let bluff act on my calls" }));
     await user.click(await screen.findByRole("button", { name: "skip for now" }));
     await heading("you're set.");
@@ -58,16 +71,74 @@ describe("/setup", () => {
     const onRemoveSigners = vi.fn();
     const { user, backend } = renderApp("/setup", "mismatch", { onRemoveSigners });
     await user.click(await screen.findByRole("button", { name: "let bluff act on my calls" }));
-    await screen.findByRole("dialog", { name: "add funds" });
+    await screen.findByRole("dialog", { name: "add money" });
     expect(onRemoveSigners).toHaveBeenCalledTimes(1);
     expect(backend.wallet.signers).toEqual(GRANTS);
   });
 
   it("says so when the server can't confirm the signer", async () => {
-    const { user } = renderApp("/setup", "signed-in", {}, (r) => (r.path === "/api/setup/signer" ? 502 : undefined));
+    const { user } = renderApp("/setup", "named", {}, (r) => (r.path === "/api/setup/signer" ? 502 : undefined));
     await user.click(await screen.findByRole("button", { name: "let bluff act on my calls" }));
     expect((await screen.findByRole("alert")).textContent).toBe("couldn't reach bluff. try again.");
     expect(screen.getByRole("heading", { name: "bluff moves money only when you say so" })).toBeTruthy();
+  });
+
+  it("doesn't add bluff's signer again on a retry after the server's answer was lost", async () => {
+    const onAddSigners = vi.fn();
+    let signerCalls = 0;
+    // The first check finds no signer; the one after addSigners never answers the page.
+    const { user, backend } = renderApp("/setup", "named", { onAddSigners }, (r) =>
+      r.path === "/api/setup/signer" && ++signerCalls === 2 ? 502 : undefined,
+    );
+    await user.click(await screen.findByRole("button", { name: "let bluff act on my calls" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("couldn't reach bluff. try again.");
+    await user.click(screen.getByRole("button", { name: "let bluff act on my calls" }));
+    await screen.findByRole("dialog", { name: "add money" });
+    expect(onAddSigners).toHaveBeenCalledTimes(1);
+    expect(backend.wallet.signers).toEqual(GRANTS);
+  });
+
+  it("skips the name for a member Bluff already has one for", async () => {
+    const { requests } = renderApp("/setup", "named");
+    await heading("bluff moves money only when you say so");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(requests.some((r) => r.path === "/api/setup/name")).toBe(false);
+  });
+
+  it("keeps continue off until the field holds a name", async () => {
+    const { user } = renderApp("/setup", "signed-in");
+    const field = await screen.findByRole("textbox", { name: "what should bluff call you?" });
+    const go = () => screen.getByRole("button", { name: "continue" }) as HTMLButtonElement;
+    for (const typed of ["   ", "-", "sam2", "sam!"]) {
+      await user.clear(field);
+      await user.type(field, typed);
+      expect(go().disabled).toBe(true);
+    }
+    await user.clear(field);
+    await user.type(field, "abcdefghijklmnopqrstuvwxyz");
+    expect((field as HTMLInputElement).value).toBe("abcdefghijklmnopqrst");
+    expect(go().disabled).toBe(false);
+    await user.clear(field);
+    await user.type(field, "Mary-Jo{Enter}");
+    await heading("bluff moves money only when you say so");
+  });
+
+  it("prefills the name Bluff already has", async () => {
+    const state: ReadyState = { status: "ready", walletAddress: MEMBER_ADDRESS, displayName: "sam", signer: "none", paused: false, balanceUsd: "0.00", signers: GRANTS };
+    const onDone = vi.fn();
+    const backend = createMockBackend("named");
+    vi.stubGlobal("fetch", backend.fetch());
+    const user = userEvent.setup();
+    render(
+      <MockWalletProvider backend={backend}>
+        <Name state={state} onDone={onDone} />
+      </MockWalletProvider>,
+    );
+    const field = screen.getByRole("textbox", { name: "what should bluff call you?" }) as HTMLInputElement;
+    expect(field.value).toBe("sam");
+    await user.type(field, "my");
+    await user.click(screen.getByRole("button", { name: "continue" }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ displayName: "sammy" })));
   });
 
   it("stays on sign in when the member backs out", async () => {
@@ -78,7 +149,7 @@ describe("/setup", () => {
 
   it("lands a member with bluff on but no money on add money", async () => {
     renderApp("/setup", "approved");
-    expect(await screen.findByRole("dialog", { name: "add funds" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "add money" })).toBeTruthy();
   });
 
   it("shows a fully set-up member done, with a link to access", async () => {
@@ -97,6 +168,14 @@ describe("/setup", () => {
     renderApp("/setup", "not-ready");
     await heading("bluff isn't set up yet");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("display names", () => {
+  it("follows the server's rule: 1-20 letters, spaces or hyphens, trimmed and lowercase", () => {
+    expect(displayName("  Mary-Jo ")).toBe("mary-jo");
+    expect(displayName("Ana Lucía")).toBe("ana lucía");
+    for (const bad of ["", "  ", "-", "sam2", "sam!", "abcdefghijklmnopqrstu"]) expect(displayName(bad)).toBeNull();
   });
 });
 

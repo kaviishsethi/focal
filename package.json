@@ -6,7 +6,7 @@
     "web"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "scripts": {
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",

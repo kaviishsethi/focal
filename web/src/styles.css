@@ -261,6 +261,51 @@ main > .text-link {
   font-weight: 600;
 }
 
+/* Name: a centred question and one field (Bevel's First Name Entry, Appllama onb_besu7) */
+
+.name-step {
+  padding-top: calc(env(safe-area-inset-top) + 120px);
+}
+
+.name-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.name-question {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.name-field {
+  width: 100%;
+  margin: 16px 0 28px;
+  padding: 8px 0 12px;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-align: center;
+  outline: none;
+  caret-color: var(--chip);
+}
+
+.name-field::placeholder {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
 /* Bottom action bar */
 
 .action-bar {
@@ -322,7 +367,7 @@ main > .text-link {
   color: var(--muted);
 }
 
-/* Add funds */
+/* Add money */
 
 .sheet-page {
   position: fixed;

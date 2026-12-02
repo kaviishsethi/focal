@@ -3,24 +3,42 @@
 // Every money movement goes through it:
 //   1. recordConfirmation stores the member's "call", "call 20", "pay" or 👍, once per chat event.
 //   2. reserve takes part of that amount, atomically, before anything is signed.
-//   3. settle records what happened. Only "rejected" (definitely not sent) gives the amount back.
+//   3. claim moves a reservation from pending to signing, once, before anything reaches Privy.
+//   4. settle records what happened to a signing reservation. Only "rejected" (definitely not sent)
+//      gives the amount back.
 //
+// The member's latest word wins: a confirmation with a newer one for the same basket or share can't
+// be reserved against, so "call 20" then "call 5" leaves 5 as the cap.
 // The limit belongs to the basket or share (handle, kind, ref), not to one message: reservations
 // under every confirmation of the same basket count against the confirmation being spent, so a
 // second "call" never doubles a basket and a second "pay" never pays a share twice.
 // Money is integer micro-USD (USDC base units) as bigint.
+//
+// Transactions: each method runs inside the connection's open transaction if there is one, and in
+// its own BEGIN IMMEDIATE otherwise. A caller that checks something in another storage (say, that a
+// bill share is still current) and then reserves against it must build both storages on the same
+// DatabaseSync connection and open the outer transaction with BEGIN IMMEDIATE, so the check and the
+// reservation commit or roll back together.
 import type { DatabaseSync } from "node:sqlite";
 import { walletConfig } from "./config.ts";
 
+// In node:sqlite since Node 22.16; @types/node 22.15 doesn't have it yet.
+declare module "node:sqlite" {
+  interface DatabaseSync {
+    readonly isTransaction: boolean;
+  }
+}
+
 export type SignerState = "none" | "active" | "mismatch";
 export type ConfirmationKind = "basket" | "share";
-export type ReservationState = "pending" | "sent" | "rejected" | "ambiguous";
-export type Outcome = Exclude<ReservationState, "pending">;
+export type ReservationState = "pending" | "signing" | "sent" | "rejected" | "ambiguous";
+export type Outcome = Exclude<ReservationState, "pending" | "signing">;
 export type ReserveRefusal =
   | "unknown_confirmation"
   | "paused"
   | "signer_inactive"
   | "expired"
+  | "superseded"
   | "share_not_exact"
   | "share_taken"
   | "over_amount";
@@ -32,6 +50,8 @@ export interface MemberWallet {
   address: string;
   signer: SignerState;
   paused: boolean;
+  /** What Bluff calls the member in the chat, from setup; lowercase. */
+  displayName: string | null;
   updatedAt: number;
 }
 
@@ -67,6 +87,7 @@ const member = (row: Row): MemberWallet => ({
   address: String(row.address),
   signer: row.signer as SignerState,
   paused: Number(row.paused) === 1,
+  displayName: row.display_name == null ? null : String(row.display_name),
   updatedAt: Number(row.updated_at),
 });
 
@@ -95,6 +116,8 @@ export class WalletStorage {
   private readonly db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
+    // node:sqlite's isTransaction (Node 22.16+) is how a method knows to join a caller's transaction.
+    if (typeof db.isTransaction !== "boolean") throw new Error("WalletStorage needs Node 22.16 or later");
     this.db = db;
     db.exec(`
       CREATE TABLE IF NOT EXISTS member_wallets (
@@ -121,13 +144,15 @@ export class WalletStorage {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
         amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
-        state TEXT NOT NULL CHECK (state IN ('pending', 'sent', 'rejected', 'ambiguous')),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'signing', 'sent', 'rejected', 'ambiguous')),
         signature TEXT,
         reserved_at INTEGER NOT NULL,
         settled_at INTEGER
       ) STRICT;
       CREATE INDEX IF NOT EXISTS money_reservations_confirmation ON money_reservations (confirmation_id);
     `);
+    const columns = db.prepare("SELECT name FROM pragma_table_info('member_wallets')").all().map((c) => c.name);
+    if (!columns.includes("display_name")) db.exec("ALTER TABLE member_wallets ADD COLUMN display_name TEXT");
   }
 
   member(handle: string): MemberWallet | undefined {
@@ -138,7 +163,8 @@ export class WalletStorage {
   /** Records the member's Privy wallet. A different wallet starts with no signer. */
   saveMember(wallet: { handle: string; privyUserId: string; walletId: string; address: string }, at: number): MemberWallet {
     this.db.prepare(`
-      INSERT INTO member_wallets VALUES (?, ?, ?, ?, 'none', 0, ?)
+      INSERT INTO member_wallets (handle, privy_user_id, wallet_id, address, signer, paused, updated_at)
+      VALUES (?, ?, ?, ?, 'none', 0, ?)
       ON CONFLICT (handle) DO UPDATE SET
         signer = CASE WHEN wallet_id = excluded.wallet_id THEN signer ELSE 'none' END,
         privy_user_id = excluded.privy_user_id, wallet_id = excluded.wallet_id,
@@ -151,11 +177,19 @@ export class WalletStorage {
     this.db.prepare("UPDATE member_wallets SET signer = ?, updated_at = ? WHERE handle = ?").run(signer, at, handle);
   }
 
+  /** Records a name that passed displayName() in api.ts. */
+  setDisplayName(handle: string, name: string, at: number): void {
+    this.db.prepare("UPDATE member_wallets SET display_name = ?, updated_at = ? WHERE handle = ?").run(name, at, handle);
+  }
+
   setPaused(handle: string, paused: boolean, at: number): void {
     this.db.prepare("UPDATE member_wallets SET paused = ?, updated_at = ? WHERE handle = ?").run(paused ? 1 : 0, at, handle);
   }
 
-  /** Stores one confirming chat event. A redelivered event returns the row it already made. */
+  /**
+   * Stores one confirming chat event. A redelivered event returns the row it already made; an event
+   * ID that comes back with a different member, target or amount is refused.
+   */
   recordConfirmation(input: {
     handle: string;
     kind: ConfirmationKind;
@@ -174,7 +208,11 @@ export class WalletStorage {
         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING
       `).run(input.eventId, input.handle, input.kind, input.ref, input.amountMicros, input.at,
         input.at + walletConfig.confirmationWindowMs);
-      return confirmation(select.get(input.eventId)!);
+      const stored = confirmation(select.get(input.eventId)!);
+      if (stored.handle !== input.handle || stored.kind !== input.kind || stored.ref !== input.ref || stored.amountMicros !== input.amountMicros) {
+        throw new Error("This event ID already holds a different confirmation");
+      }
+      return stored;
     });
   }
 
@@ -193,6 +231,11 @@ export class WalletStorage {
       if (Number(row.paused) === 1) return { ok: false, reason: "paused" };
       if (row.signer !== "active") return { ok: false, reason: "signer_inactive" };
       if (at >= confirmed.expiresAt) return { ok: false, reason: "expired" };
+      const newer = this.db.prepare(`
+        SELECT 1 FROM money_confirmations WHERE handle = ? AND kind = ? AND ref = ?
+        AND (confirmed_at > ? OR (confirmed_at = ? AND id > ?)) LIMIT 1
+      `).get(confirmed.handle, confirmed.kind, confirmed.ref, confirmed.confirmedAt, confirmed.confirmedAt, confirmed.id);
+      if (newer) return { ok: false, reason: "superseded" };
 
       const held = this.db.prepare(`
         SELECT COALESCE(SUM(r.amount_micros), 0) AS held FROM money_reservations r
@@ -215,12 +258,23 @@ export class WalletStorage {
     });
   }
 
-  /** Records a pending reservation's outcome. Settled reservations never move again. */
-  settle(reservationId: number, outcome: Outcome, signature?: string): Reservation {
+  /**
+   * Moves a pending reservation to signing, once. Only the caller that gets true may go on to sign;
+   * a second caller on the same reservation gets false and must not reach Privy.
+   */
+  claim(reservationId: number): boolean {
     const { changes } = this.db.prepare(`
-      UPDATE money_reservations SET state = ?, signature = ?, settled_at = ? WHERE id = ? AND state = 'pending'
-    `).run(outcome, signature ?? null, Date.now(), reservationId);
-    if (changes === 0) throw new Error(`Reservation ${reservationId} is not pending`);
+      UPDATE money_reservations SET state = 'signing' WHERE id = ? AND state = 'pending'
+    `).run(reservationId);
+    return changes === 1;
+  }
+
+  /** Records a signing reservation's outcome. Settled reservations never move again. */
+  settle(reservationId: number, outcome: Outcome, at: number, signature?: string): Reservation {
+    const { changes } = this.db.prepare(`
+      UPDATE money_reservations SET state = ?, signature = ?, settled_at = ? WHERE id = ? AND state = 'signing'
+    `).run(outcome, signature ?? null, at, reservationId);
+    if (changes === 0) throw new Error(`Reservation ${reservationId} is not signing`);
     return this.reservation(reservationId)!;
   }
 
@@ -241,7 +295,9 @@ export class WalletStorage {
     return { reservation: spent, confirmation: confirmed, member: this.member(confirmed.handle) };
   }
 
+  /** Runs inside the caller's open transaction, or in its own BEGIN IMMEDIATE when there isn't one. */
   private transaction<T>(work: () => T): T {
+    if (this.db.isTransaction) return work();
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = work();

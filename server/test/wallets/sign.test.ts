@@ -2,7 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSigner, SignError, type SignErrorCode } from "../../src/wallets/sign.ts";
 import { WalletStorage, type ConfirmationKind } from "../../src/wallets/storage.ts";
-import { fakePrivy, HANDLE, httpError, ix, MEMBER, tx, WALLET_ID } from "./helpers.ts";
+import { walletConfig } from "../../src/wallets/config.ts";
+import { fakePrivy, HANDLE, httpError, ix, MEMBER, OTHER_MINT, tx, WALLET_ID } from "./helpers.ts";
 
 const KEY = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg-test-only-not-a-key";
 const at = Date.now();
@@ -19,10 +20,15 @@ function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed):
   return result.reservation.id;
 }
 
-const signer = () => createSigner({ storage, privy: privy.sdk, authorizationKey: KEY, logger });
+const signer = () => createSigner({ storage, privy: privy.sdk, authorizationKey: KEY, logger, now: () => at + 7 });
 
 /** The refusal each case in the table should hit, so a case can't pass for the wrong reason. */
 function reasonOf(kind: string, name: string): string {
+  if (name.includes("venue") || name.includes("in a share")) return "share_instruction";
+  if (name.includes("token account for another mint")) return "mint_not_allowed";
+  if (name.includes("plain Create") || name.includes("RecoverNested")) return "associated_token_instruction";
+  if (name.includes("unit price")) return "compute_unit_price";
+  if (name.includes("ComputeBudget")) return "compute_budget_instruction";
   if (name.includes("non-USDC") || name.includes("decimals")) return "not_usdc";
   if (name.includes("Approve")) return "token_instruction";
   if (name.includes("Token-2022")) return "token_2022";
@@ -78,12 +84,58 @@ describe("signAndSend", () => {
     ["an SPL Approve", "basket", 5_000_000n, () => [ix.approve()]],
     ["a Token-2022 instruction", "basket", 5_000_000n, () => [ix.token2022Transfer()]],
     ["a System instruction", "basket", 5_000_000n, () => [ix.system()]],
+    ["a share with a Phoenix venue instruction", "share", 5_000_000n, () => [ix.phoenix(), ix.transferChecked(5_000_000n)]],
+    ["a share with a Jupiter venue instruction", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n), ix.jupiter()]],
+    ["a System instruction in a share", "share", 5_000_000n, () => [ix.system(), ix.transferChecked(5_000_000n)]],
+    ["a share's token account for another mint", "share", 5_000_000n, () => [ix.createTokenAccount({ mint: OTHER_MINT }), ix.transferChecked(5_000_000n)]],
+    ["a basket's token account for another mint", "basket", 5_000_000n, () => [ix.createTokenAccount({ mint: OTHER_MINT }), ix.phoenix()]],
+    ["an Associated Token plain Create", "basket", 5_000_000n, () => [ix.createTokenAccount({ data: [0] }), ix.phoenix()]],
+    ["an Associated Token plain Create with no data", "share", 5_000_000n, () => [ix.createTokenAccount({ data: [] }), ix.transferChecked(5_000_000n)]],
+    ["an Associated Token RecoverNested", "basket", 5_000_000n, () => [ix.createTokenAccount({ data: [2] })]],
+    ["a compute unit price over the cap", "basket", 5_000_000n, () => [ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports + 1n), ix.phoenix()]],
+    ["a share's compute unit price over the cap", "share", 5_000_000n, () => [ix.computeUnitPrice(2n ** 63n), ix.transferChecked(5_000_000n)]],
+    ["an unknown ComputeBudget instruction", "basket", 5_000_000n, () => [{ ...ix.computeBudget(), data: new Uint8Array([9]) }, ix.phoenix()]],
   ] as const)("refuses %s without calling Privy and gives the amount back", async (_name, kind, amount, build) => {
     const id = reserve(kind, amount);
     expect(await code(signer().signAndSend(id, tx([...build()]), { sponsor: true }))).toBe("policy_denied");
     expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
     expect(storage.reservation(id)?.state).toBe("rejected");
     expect(logger.warn.mock.calls[0]?.[1]).toMatchObject({ reason: reasonOf(kind, _name) });
+  });
+
+  it("sends a share that creates the payee's USDC account and bids within the compute unit price cap", async () => {
+    const id = reserve("share", 46_000_000n);
+    const transaction = tx([ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports), ix.createTokenAccount(), ix.transferChecked(46_000_000n)]);
+    expect(await signer().signAndSend(id, transaction, { sponsor: true })).toMatchObject({ state: "sent", settledAt: at + 7 });
+  });
+
+  it("never lets a second concurrent call on one reservation reach Privy, release the amount or let it be spent twice", async () => {
+    // A $20 basket confirmation, all of it reserved. A is in flight at Privy when B arrives.
+    const id = reserve("basket", 20_000_000n);
+    const confirmationId = storage.reservation(id)!.confirmationId;
+    let finishA!: (value: { hash: string }) => void;
+    privy.signAndSendTransaction.mockImplementationOnce(() => new Promise((resolve) => (finishA = resolve)));
+    privy.signAndSendTransaction.mockRejectedValueOnce(httpError(400, "Transaction simulation failed"));
+    const send = signer();
+    const a = send.signAndSend(id, tx([ix.phoenix()]), { sponsor: true });
+    const b = send.signAndSend(id, tx([ix.phoenix()]), { sponsor: true });
+
+    expect(await code(b)).toBe("not_pending");
+    expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
+    expect(storage.reservation(id)?.state).toBe("signing");
+    expect(storage.reserve(confirmationId, 20_000_000n, at)).toEqual({ ok: false, reason: "over_amount" });
+
+    finishA({ hash: "5igA" });
+    expect(await a).toMatchObject({ state: "sent", signature: "5igA" });
+    expect(storage.reserve(confirmationId, 1n, at)).toEqual({ ok: false, reason: "over_amount" });
+    expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a token account whose mint comes from a lookup table", async () => {
+    const id = reserve("basket", 5_000_000n);
+    const transaction = tx([ix.createTokenAccount(), ix.phoenix()], { lookupTable: true });
+    expect(await code(signer().signAndSend(id, transaction, { sponsor: true }))).toBe("policy_denied");
+    expect(logger.warn.mock.calls[0]?.[1]).toMatchObject({ reason: "lookup_table_mint" });
   });
 
   it("refuses a USDC transfer whose accounts come from a lookup table", async () => {
@@ -111,7 +163,8 @@ describe("signAndSend", () => {
 
   it("needs a pending reservation", async () => {
     const id = reserve("basket", 5_000_000n);
-    storage.settle(id, "rejected");
+    storage.claim(id);
+    storage.settle(id, "rejected", at);
     expect(await code(signer().signAndSend(id, tx([ix.phoenix()]), { sponsor: true }))).toBe("not_pending");
     expect(await code(signer().signAndSend(9999, tx([ix.phoenix()]), { sponsor: true }))).toBe("not_pending");
   });

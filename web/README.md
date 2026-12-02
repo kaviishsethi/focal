@@ -2,8 +2,8 @@
 
 Two pages a member opens in iPhone Safari, served by the Bluff HTTP server on the same origin:
 
-- `/setup`: the one link Bluff posts, once. Sign in with your phone number (Privy, which makes the wallet), let
-  Bluff act on your calls (Privy's `addSigners` with the server's signer, under its one policy), add money with
+- `/setup`: the one link Bluff posts, once. Sign in with your phone number (Privy, which makes the wallet), say
+  what Bluff should call you (the iMessage line gets no display names), let Bluff act on your calls (Privy's `addSigners` with the server's signer, under its one policy), add money with
   Apple Pay or USDC, done. A member who comes back lands on the first step they haven't finished.
 - `/access`: pause, resume or remove Bluff.
 

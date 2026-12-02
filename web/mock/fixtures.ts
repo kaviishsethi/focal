@@ -10,6 +10,8 @@ export const GRANTS: SignerGrant[] = [{ signerId: "kq_bluff_mock", policyIds: ["
 export interface Preset {
   /** Whether the member starts signed in. */
   signedIn: boolean;
+  /** What the server already calls the member, if anything. */
+  displayName: string | null;
   /** False when the server has no signer IDs yet (before privy:init). */
   ready: boolean;
   /** Signers already on the member's wallet in "Privy". */
@@ -20,18 +22,19 @@ export interface Preset {
   signers: SignerGrant[];
 }
 
-const base: Preset = { signedIn: false, ready: true, walletSigners: [], paused: false, balanceUsd: "0.00", signers: GRANTS };
+const base: Preset = { signedIn: false, displayName: null, ready: true, walletSigners: [], paused: false, balanceUsd: "0.00", signers: GRANTS };
 
 export const PRESETS = {
   new: base,
   "signed-in": { ...base, signedIn: true },
-  funded: { ...base, signedIn: true, balanceUsd: "20.00" },
+  named: { ...base, signedIn: true, displayName: "sam" },
+  funded: { ...base, signedIn: true, displayName: "sam", balanceUsd: "20.00" },
   "not-ready": { ...base, ready: false },
-  approved: { ...base, signedIn: true, walletSigners: GRANTS },
-  returning: { ...base, signedIn: true, walletSigners: GRANTS, balanceUsd: "20.00" },
-  paused: { ...base, signedIn: true, walletSigners: GRANTS, paused: true, balanceUsd: "20.00" },
-  mismatch: { ...base, signedIn: true, walletSigners: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
-  "no-policy": { ...base, signedIn: true, signers: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
+  approved: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS },
+  returning: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS, balanceUsd: "20.00" },
+  paused: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS, paused: true, balanceUsd: "20.00" },
+  mismatch: { ...base, signedIn: true, displayName: "sam", walletSigners: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
+  "no-policy": { ...base, signedIn: true, displayName: "sam", signers: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
 } satisfies Record<string, Preset>;
 
 export type PresetName = keyof typeof PRESETS;

@@ -11,6 +11,8 @@ import type { PolicyCreateParams } from "@privy-io/node/resources";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+export const ASSOCIATED_TOKEN_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+export const COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
 
 /** The programs a Bluff-signed transaction may call at the top level. */
 export const PROGRAMS = [
@@ -21,8 +23,8 @@ export const PROGRAMS = [
   // Ember: converts USDC to Phoenix collateral inside Phoenix's deposit and withdraw flows.
   "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
   // Associated Token: creates a token account (the recipient's USDC account on a split payment).
-  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
-  "ComputeBudget111111111111111111111111111111",
+  ASSOCIATED_TOKEN_PROGRAM,
+  COMPUTE_BUDGET_PROGRAM,
 ] as const;
 
 const METHODS = ["signTransaction", "signAndSendTransaction"] as const;

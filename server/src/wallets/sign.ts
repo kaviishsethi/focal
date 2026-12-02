@@ -1,8 +1,12 @@
 // Signs a transaction from a member's wallet with Bluff's signer, against a pending reservation.
 // The wallet is the reservation's member, never an argument. Before Privy sees the transaction,
-// its top-level instructions are checked here:
-//   - only the policy's programs, plus SPL Token TransferChecked of USDC with accounts in the
-//     message itself (not from a lookup table); never Token-2022 or the System program
+// the reservation is claimed (pending to signing, once), then its top-level instructions are checked:
+//   - a share may hold only ComputeBudget, Associated Token CreateIdempotent for USDC and the USDC
+//     TransferChecked; a basket may also call the policy's venue programs
+//   - SPL Token only as TransferChecked of USDC; never Token-2022 or the System program
+//   - Associated Token only as CreateIdempotent, for a mint in walletConfig.associatedTokenMints
+//   - ComputeBudget's compute unit price at most walletConfig.maxComputeUnitPriceMicroLamports
+//   - the accounts those checks read come from the message itself, not from a lookup table
 //   - USDC transfers total exactly a share's amount, or at most a basket reservation's
 // Nothing is retried. Every failure settles the reservation: refused or rejected gives the amount
 // back, ambiguous keeps it. No transaction body or key is ever logged.
@@ -13,7 +17,7 @@ import {
   getTransactionDecoder,
 } from "@solana/kit";
 import { walletConfig } from "./config.ts";
-import { PROGRAMS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "./policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, PROGRAMS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "./policy.ts";
 import type { PrivySdk } from "./privy.ts";
 import type { ConfirmationKind, Reservation, WalletStorage } from "./storage.ts";
 
@@ -30,7 +34,15 @@ export class SignError extends Error {
 
 const TRANSFER_CHECKED = 12;
 const USDC_DECIMALS = 6;
+const CREATE_IDEMPOTENT = 1;
+const SET_COMPUTE_UNIT_PRICE = 3;
+/** ComputeBudget instructions by discriminator, with their data length: heap frame, unit limit, unit price, loaded data size. */
+const COMPUTE_BUDGET_LENGTHS = new Map([[1, 5], [2, 5], [SET_COMPUTE_UNIT_PRICE, 9], [4, 5]]);
 const allowed = new Set<string>(PROGRAMS);
+
+/** A little-endian u64 at `offset` in instruction data. */
+const u64 = (data: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number }, offset: number) =>
+  new DataView(data.buffer, data.byteOffset + offset, 8).getBigUint64(0, true);
 
 /** Why a transaction can't be signed for this reservation, or null when it can. */
 export function refusal(transaction: Uint8Array, kind: ConfirmationKind, amountMicros: bigint): string | null {
@@ -47,16 +59,31 @@ export function refusal(transaction: Uint8Array, kind: ConfirmationKind, amountM
   for (const instruction of message.instructions) {
     const program = accounts[instruction.programAddressIndex];
     if (program === undefined) return "program_not_static";
+    const data = instruction.data ?? new Uint8Array();
+    const indices = instruction.accountIndices ?? [];
     if (program === TOKEN_2022_PROGRAM) return "token_2022";
     if (program === TOKEN_PROGRAM) {
-      const data = instruction.data ?? new Uint8Array();
-      const indices = instruction.accountIndices ?? [];
       if (data.length !== 10 || data[0] !== TRANSFER_CHECKED || indices.length < 4) return "token_instruction";
       if (indices.some((i) => i >= accounts.length)) return "lookup_table_transfer";
       if (accounts[indices[1]!] !== USDC_MINT || data[9] !== USDC_DECIMALS) return "not_usdc";
-      usdcMicros += new DataView(data.buffer, data.byteOffset + 1, 8).getBigUint64(0, true);
+      usdcMicros += u64(data, 1);
       continue;
     }
+    if (program === COMPUTE_BUDGET_PROGRAM) {
+      if (COMPUTE_BUDGET_LENGTHS.get(data[0]!) !== data.length) return "compute_budget_instruction";
+      if (data[0] === SET_COMPUTE_UNIT_PRICE && u64(data, 1) > walletConfig.maxComputeUnitPriceMicroLamports) return "compute_unit_price";
+      continue;
+    }
+    if (program === ASSOCIATED_TOKEN_PROGRAM) {
+      // CreateIdempotent's accounts: payer, the new account, its owner, the mint, System, Token.
+      if (data.length !== 1 || data[0] !== CREATE_IDEMPOTENT || indices.length !== 6) return "associated_token_instruction";
+      const mint = accounts[indices[3]!];
+      if (mint === undefined) return "lookup_table_mint";
+      const mints = kind === "share" ? [USDC_MINT] : walletConfig.associatedTokenMints;
+      if (!mints.includes(mint)) return "mint_not_allowed";
+      continue;
+    }
+    if (kind === "share") return "share_instruction";
     if (!allowed.has(program)) return "program_not_allowed";
   }
   if (kind === "share" ? usdcMicros !== amountMicros : usdcMicros > amountMicros) return "over_amount";
@@ -89,21 +116,24 @@ export function createSigner(options: {
   storage: WalletStorage;
   privy: PrivySdk;
   authorizationKey: string;
+  now?: () => number;
   logger?: Pick<Console, "warn">;
 }) {
-  const { storage, privy, authorizationKey, logger = console } = options;
+  const { storage, privy, authorizationKey, now = Date.now, logger = console } = options;
 
   function fail(reservationId: number, code: Exclude<SignErrorCode, "not_pending">, reason: string): never {
-    storage.settle(reservationId, code === "ambiguous" ? "ambiguous" : "rejected");
+    storage.settle(reservationId, code === "ambiguous" ? "ambiguous" : "rejected", now());
     logger.warn("Bluff signing failed", { reservationId, code, reason });
     throw new SignError(code);
   }
 
-  /** Checks everything that doesn't need Privy and returns the member's wallet ID. */
+  /**
+   * Claims the reservation, then checks everything that doesn't need Privy and returns the member's
+   * wallet ID. Only one caller can claim a reservation, so only one ever reaches Privy with it.
+   */
   function prepare(reservationId: number, transactionBase64: string): { walletId: string } {
-    const spending = storage.spending(reservationId);
-    if (spending?.reservation.state !== "pending") throw new SignError("not_pending");
-    const { reservation, confirmation, member } = spending;
+    if (!storage.claim(reservationId)) throw new SignError("not_pending");
+    const { reservation, confirmation, member } = storage.spending(reservationId)!;
     if (!member || member.paused || member.signer !== "active") {
       fail(reservationId, "policy_denied", !member || member.paused ? "paused_or_unknown" : "signer_inactive");
     }
@@ -139,7 +169,7 @@ export function createSigner(options: {
       } catch (error) {
         fail(reservationId, outcomeOf(error, true), "privy");
       }
-      return storage.settle(reservationId, "sent", hash);
+      return storage.settle(reservationId, "sent", now(), hash);
     },
 
     /**
@@ -156,7 +186,7 @@ export function createSigner(options: {
       } catch (error) {
         fail(reservationId, outcomeOf(error, false), "privy");
       }
-      return { reservation: storage.settle(reservationId, "sent", transactionId(signed)), signedTransaction: signed };
+      return { reservation: storage.settle(reservationId, "sent", now(), transactionId(signed)), signedTransaction: signed };
     },
   };
 }

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { USDC_MINT } from "./policy.ts";
 
 const keysDir = fileURLToPath(new URL("../../../data/keys/", import.meta.url));
 
@@ -11,4 +12,11 @@ export const walletConfig = {
   /** How long a "call", "pay" or 👍 can be spent against after it arrives. */
   confirmationWindowMs: 10 * 60_000,
   caip2: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  /** Mints a Bluff-signed transaction may create an associated token account for (CreateIdempotent only). */
+  associatedTokenMints: [USDC_MINT] as readonly string[],
+  /**
+   * The most a Bluff-signed transaction may bid per compute unit, so it can't burn the member's SOL
+   * as fees: at Solana's 1.4M compute unit ceiling this is at most 0.0014 SOL above the base fee.
+   */
+  maxComputeUnitPriceMicroLamports: 1_000_000n,
 } as const;

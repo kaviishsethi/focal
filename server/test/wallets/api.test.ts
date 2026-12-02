@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHttpServer } from "../../src/http/server.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
-import { createSetupApi, microsToUsd } from "../../src/wallets/api.ts";
+import { createSetupApi, displayName, microsToUsd } from "../../src/wallets/api.ts";
 import { e164, loadAuthorizationKey, loadSignerIds, privyOptions, type SignerIds } from "../../src/wallets/privy.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import { fakePrivy, IDS, MEMBER, WALLET_ID } from "./helpers.ts";
@@ -34,10 +34,11 @@ async function serve(ids: SignerIds | null = IDS, withPrivy = true) {
   await new Promise<void>((resolve) => service.server.listen(0, "127.0.0.1", resolve));
   stop = () => service.close();
   const { port } = service.server.address() as AddressInfo;
-  return async (method: string, path: string, token?: string) => {
+  return async (method: string, path: string, token?: string, body?: string) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
       headers: token ? { authorization: `Bearer ${token}` } : {},
+      body,
     });
     const text = await response.text();
     return { status: response.status, headers: response.headers, text, body: text.startsWith("{") ? JSON.parse(text) : null };
@@ -65,6 +66,7 @@ afterEach(async () => {
 const ready = (overrides: object = {}) => ({
   status: "ready",
   walletAddress: MEMBER,
+  displayName: null,
   signer: "none",
   paused: false,
   balanceUsd: "0.00",
@@ -75,7 +77,7 @@ const ready = (overrides: object = {}) => ({
 describe("setup API auth", () => {
   it("needs a valid access token on every route", async () => {
     const call = await serve();
-    for (const [method, route] of [["GET", "state"], ["POST", "signer"], ["POST", "pause"], ["POST", "resume"], ["POST", "revoked"]]) {
+    for (const [method, route] of [["GET", "state"], ["POST", "name"], ["POST", "signer"], ["POST", "pause"], ["POST", "resume"], ["POST", "revoked"]]) {
       expect((await call(method!, `/api/setup/${route}`)).status).toBe(401);
       expect((await call(method!, `/api/setup/${route}`, "forged")).status).toBe(401);
     }
@@ -172,6 +174,47 @@ describe("signer", () => {
   });
 });
 
+describe("name", () => {
+  const name = (value: unknown) => JSON.stringify({ name: value });
+
+  it.each([
+    ["sam", "sam"],
+    ["  Mary-Jo ", "mary-jo"],
+    ["Ana Lucía", "ana lucía"],
+    ["abcdefghijklmnopqrst", "abcdefghijklmnopqrst"],
+  ])("accepts %j as %j", (input, stored) => {
+    expect(displayName(input)).toBe(stored);
+  });
+
+  it.each(["", "   ", "-", "- -", "sam2", "sam!", "abcdefghijklmnopqrstu", "sa\tm", 7, null, undefined, ["sam"]])("refuses %j", (input) => {
+    expect(displayName(input)).toBeNull();
+  });
+
+  it("stores the name lowercase and returns it in the state", async () => {
+    const call = await serve();
+    expect((await call("GET", "/api/setup/state", "token-maya")).body.displayName).toBeNull();
+    const saved = await call("POST", "/api/setup/name", "token-maya", name("  Sam "));
+    expect(saved).toMatchObject({ status: 200, body: ready({ displayName: "sam" }) });
+    expect(storage.member(HANDLE)?.displayName).toBe("sam");
+    expect((await call("GET", "/api/setup/state", "token-maya")).body.displayName).toBe("sam");
+    expect((await call("POST", "/api/setup/name", "token-maya", name("maya"))).body.displayName).toBe("maya");
+  });
+
+  it("refuses a bad name or body without changing the stored one", async () => {
+    const call = await serve();
+    await call("POST", "/api/setup/name", "token-maya", name("sam"));
+    for (const body of [name("sam2"), name(""), "not json", "null", JSON.stringify({ name: "x".repeat(2000) }), undefined]) {
+      expect(await call("POST", "/api/setup/name", "token-maya", body)).toMatchObject({ status: 400, body: { error: "invalid_name" } });
+    }
+    expect(storage.member(HANDLE)?.displayName).toBe("sam");
+  });
+
+  it("needs the member's wallet first", async () => {
+    const call = await serve();
+    expect((await call("POST", "/api/setup/name", "token-new", name("sam"))).status).toBe(409);
+  });
+});
+
 describe("pause, resume and remove", () => {
   it("pauses and resumes Bluff for the member", async () => {
     privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
@@ -182,6 +225,27 @@ describe("pause, resume and remove", () => {
     expect((await call("GET", "/api/setup/state", "token-maya")).body.paused).toBe(true);
     expect((await call("POST", "/api/setup/resume", "token-maya")).body).toMatchObject({ signer: "active", paused: false });
     expect(storage.member(HANDLE)?.paused).toBe(false);
+  });
+
+  it("turns Bluff back on when a member who removed it while paused approves it again", async () => {
+    const grant = [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }];
+    privy.signers.set(WALLET_ID, grant);
+    const call = await serve();
+    await call("POST", "/api/setup/signer", "token-maya");
+    await call("POST", "/api/setup/pause", "token-maya");
+    privy.signers.set(WALLET_ID, []);
+    expect((await call("POST", "/api/setup/revoked", "token-maya")).body).toMatchObject({ signer: "none", paused: true });
+    privy.signers.set(WALLET_ID, grant);
+    expect((await call("POST", "/api/setup/signer", "token-maya")).body).toMatchObject({ signer: "active", paused: false });
+    expect(storage.member(HANDLE)?.paused).toBe(false);
+  });
+
+  it("keeps the pause when the signer check finds no active signer", async () => {
+    const call = await serve();
+    await call("GET", "/api/setup/state", "token-maya");
+    storage.setPaused(HANDLE, true, Date.now());
+    privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId }]);
+    expect((await call("POST", "/api/setup/signer", "token-maya")).body).toMatchObject({ signer: "mismatch", paused: true });
   });
 
   it("records the removal once Privy shows our signer gone", async () => {
@@ -232,11 +296,13 @@ describe("keys and options", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("loads the signer IDs, or null before privy:init has run", () => {
+  it("loads the signer IDs, or null until privy:init has finished", () => {
     expect(loadSignerIds(join(dir, "privy.json"))).toBeNull();
     writeFileSync(join(dir, "privy.json"), JSON.stringify(IDS));
     expect(loadSignerIds(join(dir, "privy.json"))).toEqual(IDS);
     writeFileSync(join(dir, "privy.json"), JSON.stringify({ keyQuorumId: "kq" }));
+    expect(loadSignerIds(join(dir, "privy.json"))).toBeNull();
+    writeFileSync(join(dir, "privy.json"), JSON.stringify({ policyId: "pol" }));
     expect(() => loadSignerIds(join(dir, "privy.json"))).toThrow();
   });
 

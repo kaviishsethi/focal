@@ -17,7 +17,7 @@ import {
   type Instruction,
 } from "@solana/kit";
 import { vi } from "vitest";
-import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 import type { PrivySdk, SignerIds } from "../../src/wallets/privy.ts";
 
 // Random ed25519 public keys made for these tests. Nobody holds them.
@@ -26,7 +26,7 @@ export const PAYEE = address("9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo");
 const SOURCE = address("Et3BZNGNJKMbqQbkkf7YgYmtW8DtZwRZSqqiQHPisWFQ");
 const DESTINATION = address("4ttoAm54pccsEAgMt8ggURx4MYemHGP5pA2NFmAH1FCG");
 const LOOKUP_TABLE = address("4MsBcjuxE6vTTKoBTabnW6dgaWmvdw9qxVHi5Yvk5Ebi");
-const OTHER_MINT = address("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB");
+export const OTHER_MINT = address("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB");
 
 export const IDS: SignerIds = { keyQuorumId: "kq_bluff", policyId: "pol_bluff" };
 export const HANDLE = "+14155552671";
@@ -41,7 +41,29 @@ const program = (id: string, data = new Uint8Array([1])): Instruction => ({
 export const ix = {
   jupiter: () => program("3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp"),
   phoenix: () => program("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"),
-  computeBudget: () => program("ComputeBudget111111111111111111111111111111", new Uint8Array([2, 0, 0, 0, 0])),
+  computeBudget: () => program(COMPUTE_BUDGET_PROGRAM, new Uint8Array([2, 0, 0, 0, 0])),
+  /** ComputeBudget SetComputeUnitPrice: [3, micro-lamports u64 LE]. */
+  computeUnitPrice(microLamports: bigint): Instruction {
+    const data = new Uint8Array(9);
+    data[0] = 3;
+    new DataView(data.buffer).setBigUint64(1, microLamports, true);
+    return program(COMPUTE_BUDGET_PROGRAM, data);
+  },
+  /** Associated Token create: [1] is CreateIdempotent, [] or [0] plain Create. Accounts: payer, account, owner, mint, System, Token. */
+  createTokenAccount({ mint = USDC_MINT, data = [1] }: { mint?: string; data?: number[] } = {}): Instruction {
+    return {
+      programAddress: address(ASSOCIATED_TOKEN_PROGRAM),
+      accounts: [
+        { address: MEMBER, role: AccountRole.WRITABLE_SIGNER },
+        { address: DESTINATION, role: AccountRole.WRITABLE },
+        { address: PAYEE, role: AccountRole.READONLY },
+        { address: address(mint), role: AccountRole.READONLY },
+        { address: address("11111111111111111111111111111111"), role: AccountRole.READONLY },
+        { address: address(TOKEN_PROGRAM), role: AccountRole.READONLY },
+      ],
+      data: new Uint8Array(data),
+    };
+  },
   system: () => program("11111111111111111111111111111111", new Uint8Array([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])),
   /** SPL Token TransferChecked: [12, amount u64 LE, decimals]. */
   transferChecked(amount: bigint, { mint = USDC_MINT, decimals = 6, token = TOKEN_PROGRAM } = {}): Instruction {

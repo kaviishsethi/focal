@@ -1,21 +1,27 @@
-// /setup: the one link a member opens, once. Four steps on one page:
+// /setup: the one link a member opens, once. Five steps on one page:
 //   1. sign in with their phone number (Privy), which makes their wallet
-//   2. let Bluff act on their calls: Privy's addSigners with the server's signers, verbatim
-//   3. add money (Apple Pay or Send USDC), or skip
-//   4. done, back to the chat
-// A member who comes back lands on the first step they haven't finished.
-// Step 2 follows Feenko's "Bank Connection Intro" (Appllama oth_gv11i): chip, a headline that
+//   2. what Bluff should call them, since the iMessage line gets no display names
+//   3. let Bluff act on their calls: Privy's addSigners with the server's signers, verbatim
+//   4. add money (Apple Pay or Send USDC), or skip
+//   5. done, back to the chat
+// A member who comes back lands on the first step they haven't finished, so one who already has a
+// name skips step 2.
+// Step 2 follows Bevel's "First Name Entry" (Appllama onb_besu7), as do Lyfta (onb_nsnsm) and Zest
+// (onb_3pmb5): a centred question, one field with the keyboard up, continue disabled until it's a
+// name. The button sits under the field, not at the bottom, so the keyboard never covers it.
+// Step 3 follows Feenko's "Bank Connection Intro" (Appllama oth_gv11i): chip, a headline that
 // states the boundary, a one-line subhead, three icon rows, one button and a caption.
-import { useState, type ReactNode } from "react";
-import { bounded, type ReadyState } from "../contract.ts";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { bounded, displayName, type ReadyState } from "../contract.ts";
 import { positive } from "../money.ts";
 import { useSession } from "../session.ts";
 import { ActionBar, Hero, problem, SignIn, useApi, useSetupState } from "../ui.tsx";
 import { AddFunds } from "./AddFunds.tsx";
 
-type Step = "approve" | "add_money" | "done";
+type Step = "name" | "approve" | "add_money" | "done";
 
 function firstUnfinished(state: ReadyState, skipped: boolean): Step {
+  if (!state.displayName) return "name";
   if (state.signer !== "active") return "approve";
   if (!skipped && !(state.balanceUsd !== null && positive(state.balanceUsd))) return "add_money";
   return "done";
@@ -42,6 +48,7 @@ export function Setup() {
   const step = firstUnfinished(state, skipped);
   if (returning === null) setReturning(step === "done");
 
+  if (step === "name") return <Name state={state} onDone={set} />;
   if (step === "approve") return <Approve state={state} onDone={set} />;
   if (step === "add_money") return <AddFunds initialAmount="25" onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
   return (
@@ -70,10 +77,15 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
     }
     setBusy(true);
     try {
-      // Privy adds to the wallet's signers, so a wrong one has to go first.
-      if (state.signer === "mismatch") await session.removeSigners();
-      await session.addSigners(state.signers);
-      const next = await api.signer();
+      // Ask the server first: a retry after a dropped response finds the signer already on, and
+      // adding it again would give the wallet a second copy.
+      let next = await api.signer();
+      if (next.status === "ready" && next.signer !== "active") {
+        // Privy adds to the wallet's signers, so a wrong one has to go first.
+        if (next.signer === "mismatch") await session.removeSigners();
+        await session.addSigners(state.signers);
+        next = await api.signer();
+      }
       if (next.status !== "ready" || next.signer !== "active") throw new Error("signer not active");
       onDone(next);
     } catch (e) {
@@ -94,6 +106,63 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
       </ul>
       <ActionBar label="let bluff act on my calls" busy={busy} onPress={approve} error={error} note="your wallet stays yours, secured by privy." />
     </Hero>
+  );
+}
+
+/** What Bluff should call the member. Prefilled with the name the server has, if any. */
+export function Name({ state, onDone }: { state: ReadyState; onDone: (state: ReadyState) => void }) {
+  const api = useApi();
+  const [value, setValue] = useState(state.displayName ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = displayName(value);
+
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
+    if (!name || busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const next = await api.name(name);
+      if (next.status !== "ready") throw new Error("not ready");
+      onDone(next);
+    } catch (e) {
+      setError(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="page name-step">
+      <form className="name-form" onSubmit={save}>
+        <h1 className="name-question">
+          <label htmlFor="display-name">what should bluff call you?</label>
+        </h1>
+        <input
+          id="display-name"
+          className="name-field"
+          placeholder="sam"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={20}
+          autoFocus
+          autoComplete="given-name"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
+        />
+        <button className="primary" type="submit" disabled={!name || busy} aria-busy={busy}>
+          continue
+        </button>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </main>
   );
 }
 

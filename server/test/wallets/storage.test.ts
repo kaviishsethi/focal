@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { walletConfig } from "../../src/wallets/config.ts";
-import { WalletStorage, type ConfirmationKind } from "../../src/wallets/storage.ts";
+import { WalletStorage, type ConfirmationKind, type Outcome } from "../../src/wallets/storage.ts";
 import { HANDLE, MEMBER, WALLET_ID } from "./helpers.ts";
 
 const at = Date.parse("2026-12-02T18:00:00Z");
@@ -19,6 +19,12 @@ function setUp(storage: WalletStorage, { signer = "active", paused = false } = {
   storage.setSigner(HANDLE, signer as "active", at);
   storage.setPaused(HANDLE, paused, at);
 }
+
+/** Claims a reservation the way the signer does, then settles it. */
+const settle = (id: number, outcome: Outcome, signature?: string) => {
+  if (!storage.claim(id)) throw new Error(`reservation ${id} isn't pending`);
+  return storage.settle(id, outcome, at + 1, signature);
+};
 
 const confirm = (kind: ConfirmationKind, amountMicros: bigint, eventId = `evt-${kind}-${amountMicros}`, ref = `${kind}-1`) =>
   storage.recordConfirmation({ handle: HANDLE, kind, ref, amountMicros, eventId, at });
@@ -49,13 +55,77 @@ describe("member wallets", () => {
   });
 });
 
+describe("display names", () => {
+  it("stores the name on the member's row and keeps it across a new wallet", () => {
+    expect(storage.member(HANDLE)?.displayName).toBeNull();
+    storage.setDisplayName(HANDLE, "sam", at);
+    storage.saveMember({ handle: HANDLE, privyUserId: "did:privy:member", walletId: "wallet_new", address: MEMBER }, at + 1);
+    expect(storage.member(HANDLE)).toMatchObject({ displayName: "sam", walletId: "wallet_new" });
+  });
+
+  it("adds the display_name column to a member_wallets table made before it existed", () => {
+    const old = new DatabaseSync(":memory:");
+    old.exec(`CREATE TABLE member_wallets (handle TEXT PRIMARY KEY, privy_user_id TEXT NOT NULL, wallet_id TEXT NOT NULL,
+      address TEXT NOT NULL, signer TEXT NOT NULL, paused INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT`);
+    old.prepare("INSERT INTO member_wallets VALUES (?, 'u', 'w', ?, 'active', 0, 1)").run(HANDLE, MEMBER);
+    const upgraded = new WalletStorage(old);
+    new WalletStorage(old);
+    expect(upgraded.member(HANDLE)).toMatchObject({ signer: "active", displayName: null });
+    upgraded.setDisplayName(HANDLE, "sam", at);
+    expect(upgraded.member(HANDLE)?.displayName).toBe("sam");
+    old.close();
+  });
+});
+
+describe("inside a caller's transaction", () => {
+  it("joins it, so a rollback leaves no reservation and no confirmation", () => {
+    db.exec("BEGIN IMMEDIATE");
+    const { id } = confirm("share", 46_000_000n);
+    const result = storage.reserve(id, 46_000_000n, at);
+    expect(result.ok).toBe(true);
+    expect(db.isTransaction).toBe(true);
+    db.exec("ROLLBACK");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM money_reservations").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM money_confirmations").get()).toEqual({ n: 0 });
+  });
+
+  it("commits with it, and the guard still counts what it reserved", () => {
+    const { id } = confirm("basket", 10_000_000n);
+    db.exec("BEGIN IMMEDIATE");
+    expect(storage.reserve(id, 6_000_000n, at).ok).toBe(true);
+    expect(storage.reserve(id, 5_000_000n, at)).toEqual({ ok: false, reason: "over_amount" });
+    db.exec("COMMIT");
+    expect(storage.reserve(id, 4_000_001n, at)).toEqual({ ok: false, reason: "over_amount" });
+    expect(storage.reserve(id, 4_000_000n, at).ok).toBe(true);
+  });
+
+  it("still opens its own transaction when there's none, and rolls it back on a throw", () => {
+    confirm("basket", 20_000_000n, "evt-1");
+    expect(() => storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "basket-1", amountMicros: 1n, eventId: "evt-1", at })).toThrow();
+    expect(db.isTransaction).toBe(false);
+  });
+});
+
 describe("confirmations", () => {
   it("stores one row per chat event, and a redelivered event returns the same row", () => {
     const first = confirm("basket", 20_000_000n, "evt-1");
-    const again = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "basket-1", amountMicros: 99_000_000n, eventId: "evt-1", at: at + 5 });
+    const again = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "basket-1", amountMicros: 20_000_000n, eventId: "evt-1", at: at + 5 });
     expect(again).toEqual(first);
     expect(first).toMatchObject({ amountMicros: 20_000_000n, confirmedAt: at, expiresAt: at + window });
     expect(db.prepare("SELECT COUNT(*) AS n FROM money_confirmations").get()).toEqual({ n: 1 });
+  });
+
+  it.each([
+    ["another member", { handle: "+14155550000" }],
+    ["another kind", { kind: "share" }],
+    ["another basket", { ref: "basket-2" }],
+    ["another amount", { amountMicros: 99_000_000n }],
+  ] as const)("refuses a reused event ID with %s instead of returning someone else's confirmation", (_name, change) => {
+    const first = confirm("basket", 20_000_000n, "evt-1");
+    const reuse = { handle: HANDLE, kind: "basket" as ConfirmationKind, ref: "basket-1", amountMicros: 20_000_000n, eventId: "evt-1", at: at + 5, ...change };
+    expect(() => storage.recordConfirmation(reuse)).toThrow(/different confirmation/);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM money_confirmations").get()).toEqual({ n: 1 });
+    expect(storage.reserve(first.id, 20_000_000n, at).ok).toBe(true);
   });
 
   it("refuses a zero amount", () => {
@@ -109,10 +179,10 @@ describe("reserve", () => {
     const { id } = confirm("share", 46_000_000n);
     const first = storage.reserve(id, 46_000_000n, at);
     if (!first.ok) throw new Error("expected a reservation");
-    storage.settle(first.reservation.id, "rejected");
+    settle(first.reservation.id, "rejected");
     const second = storage.reserve(id, 46_000_000n, at);
     if (!second.ok) throw new Error("expected a reservation");
-    storage.settle(second.reservation.id, "ambiguous");
+    settle(second.reservation.id, "ambiguous");
     expect(storage.reserve(id, 46_000_000n, at)).toEqual({ ok: false, reason: "share_taken" });
   });
 
@@ -141,9 +211,9 @@ describe("reserve", () => {
       if (!result.ok) throw new Error(result.reason);
       return result.reservation.id;
     };
-    storage.settle(take(10_000_000n), "rejected");
-    expect(storage.settle(take(4_000_000n), "sent", "sig1")).toMatchObject({ state: "sent", signature: "sig1" });
-    expect(storage.settle(take(6_000_000n), "ambiguous")).toMatchObject({ state: "ambiguous" });
+    settle(take(10_000_000n), "rejected");
+    expect(settle(take(4_000_000n), "sent", "sig1")).toMatchObject({ state: "sent", signature: "sig1", settledAt: at + 1 });
+    expect(settle(take(6_000_000n), "ambiguous")).toMatchObject({ state: "ambiguous" });
     expect(storage.reserve(id, 1n, at)).toEqual({ ok: false, reason: "over_amount" });
   });
 
@@ -151,10 +221,39 @@ describe("reserve", () => {
     const { id } = confirm("basket", 10_000_000n);
     const result = storage.reserve(id, 1_000_000n, at);
     if (!result.ok) throw new Error(result.reason);
-    storage.settle(result.reservation.id, "ambiguous");
-    expect(() => storage.settle(result.reservation.id, "rejected")).toThrow(/not pending/);
-    expect(() => storage.settle(result.reservation.id, "sent")).toThrow(/not pending/);
+    settle(result.reservation.id, "ambiguous");
+    expect(storage.claim(result.reservation.id)).toBe(false);
+    expect(() => storage.settle(result.reservation.id, "rejected", at)).toThrow(/not signing/);
+    expect(() => storage.settle(result.reservation.id, "sent", at)).toThrow(/not signing/);
     expect(storage.reservation(result.reservation.id)?.state).toBe("ambiguous");
+  });
+
+  it("lets one caller claim a reservation, settles only what was claimed, and holds a claimed amount", () => {
+    const { id } = confirm("basket", 10_000_000n);
+    const result = storage.reserve(id, 10_000_000n, at);
+    if (!result.ok) throw new Error(result.reason);
+    const reservationId = result.reservation.id;
+    expect(() => storage.settle(reservationId, "rejected", at)).toThrow(/not signing/);
+    expect(storage.claim(reservationId)).toBe(true);
+    expect(storage.claim(reservationId)).toBe(false);
+    expect(storage.reservation(reservationId)).toMatchObject({ state: "signing", settledAt: null });
+    expect(storage.reserve(id, 1n, at)).toEqual({ ok: false, reason: "over_amount" });
+    expect(storage.settle(reservationId, "sent", at + 42, "sig")).toMatchObject({ state: "sent", settledAt: at + 42 });
+  });
+
+  it("lets the member's latest word win: call 20, then call 5, leaves 5 as the cap", () => {
+    const twenty = confirm("basket", 20_000_000n, "evt-call-20");
+    const five = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "basket-1", amountMicros: 5_000_000n, eventId: "evt-call-5", at: at + 1 });
+    expect(storage.reserve(twenty.id, 1_000_000n, at + 2)).toEqual({ ok: false, reason: "superseded" });
+    expect(storage.reserve(five.id, 5_000_001n, at + 2)).toEqual({ ok: false, reason: "over_amount" });
+    expect(storage.reserve(five.id, 5_000_000n, at + 2).ok).toBe(true);
+  });
+
+  it("orders confirmations made at the same moment by arrival", () => {
+    const first = confirm("share", 7_000_000n, "evt-a");
+    const second = confirm("share", 7_000_000n, "evt-b");
+    expect(storage.reserve(first.id, 7_000_000n, at)).toEqual({ ok: false, reason: "superseded" });
+    expect(storage.reserve(second.id, 7_000_000n, at).ok).toBe(true);
   });
 });
 

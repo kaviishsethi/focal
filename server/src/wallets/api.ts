@@ -2,7 +2,9 @@
 // member is their Privy user's verified phone number, which is also their iMessage handle.
 //
 //   GET  /api/setup/state     what the page needs to pick its step
-//   POST /api/setup/signer    checks Bluff's signer on the wallet through Privy and records it
+//   POST /api/setup/name      {"name": "sam"}: what Bluff calls the member in the chat
+//   POST /api/setup/signer    checks Bluff's signer on the wallet through Privy and records it;
+//                             approving Bluff again also turns it back on if it was paused
 //   POST /api/setup/pause     Bluff stops reserving money for this member
 //   POST /api/setup/resume
 //   POST /api/setup/revoked   after the page's removeSigners, checks the signer is gone
@@ -15,12 +17,41 @@ export type SetupState =
   | {
     status: "ready";
     walletAddress: string | null;
+    displayName: string | null;
     signer: SignerState;
     paused: boolean;
     balanceUsd: string | null;
     /** Exactly what the page passes to Privy's addSigners. */
     signers: [{ signerId: string; policyIds: [string] }];
   };
+
+/**
+ * A name as the member typed it, or null if it isn't one: 1-20 letters, spaces or hyphens with at
+ * least one letter, trimmed and lowercased ("  Mary-Jo " → "mary-jo").
+ */
+export function displayName(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const name = input.trim().toLowerCase();
+  return /^[\p{L} -]{1,20}$/u.test(name) && /\p{L}/u.test(name) ? name : null;
+}
+
+const MAX_NAME_BODY_BYTES = 1024;
+
+/** The {"name": …} body of POST /api/setup/name, or undefined if it's too big or not JSON. */
+async function nameBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_NAME_BODY_BYTES) return undefined;
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { name?: unknown } | null)?.name;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Micro-USD to whole cents, rounded down: 20_123_456n → "20.12". */
 export function microsToUsd(micros: bigint): string {
@@ -46,6 +77,7 @@ export function createSetupApi(options: {
     return {
       status: "ready",
       walletAddress: member?.address ?? null,
+      displayName: member?.displayName ?? null,
       signer: member?.signer ?? "none",
       paused: member?.paused ?? false,
       balanceUsd: member ? await usdcBalance(privy, member.walletId).then((m) => (m === null ? null : microsToUsd(m))) : null,
@@ -54,6 +86,10 @@ export function createSetupApi(options: {
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, route: string): Promise<void> {
+    // Only the name route has a body; read it before anything else so the request is drained.
+    let body: unknown;
+    if (route === "POST name") body = await nameBody(request);
+    else request.resume();
     if (!privy || !ids) {
       if (route === "GET state") send(response, 200, { status: "not_ready" } satisfies SetupState);
       else send(response, 503, { error: "not_ready" });
@@ -74,11 +110,17 @@ export function createSetupApi(options: {
     if (route === "POST signer" || route === "POST revoked") {
       const signer = await verifySigner(privy, ids, member.walletId);
       storage.setSigner(handle, signer, now());
+      if (route === "POST signer" && signer === "active") storage.setPaused(handle, false, now());
       member = storage.member(handle)!;
       if (route === "POST revoked" && signer !== "none") {
         logger.warn("Bluff signer still on a wallet after removal");
         return send(response, 409, { error: "still_on" });
       }
+    } else if (route === "POST name") {
+      const name = displayName(body);
+      if (!name) return send(response, 400, { error: "invalid_name" });
+      storage.setDisplayName(handle, name, now());
+      member = storage.member(handle)!;
     } else if (route === "POST pause" || route === "POST resume") {
       storage.setPaused(handle, route === "POST pause", now());
       member = storage.member(handle)!;
@@ -86,13 +128,15 @@ export function createSetupApi(options: {
     send(response, 200, await state(privy, ids, member));
   }
 
-  const routes = new Set(["GET state", "POST signer", "POST pause", "POST resume", "POST revoked"]);
+  const routes = new Set(["GET state", "POST name", "POST signer", "POST pause", "POST resume", "POST revoked"]);
 
   /** Answers a request under /api/setup/. */
   return async function setupApi(request: IncomingMessage, response: ServerResponse, path: string): Promise<void> {
-    request.resume();
     const route = `${request.method} ${path.slice("/api/setup/".length)}`;
-    if (!routes.has(route)) return send(response, 404, { error: "not_found" });
+    if (!routes.has(route)) {
+      request.resume();
+      return send(response, 404, { error: "not_found" });
+    }
     try {
       await handle(request, response, route);
     } catch {

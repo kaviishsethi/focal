@@ -52,10 +52,12 @@ export interface SignerIds {
   policyId: string;
 }
 
-const signerIds = z.object({ keyQuorumId: z.string().min(1), policyId: z.string().min(1) });
+/** privy.json as `privy:init` writes it: the key quorum first, then the policy once it exists. */
+const signerIdsFile = z.object({ keyQuorumId: z.string().min(1), policyId: z.string().min(1).optional() });
+export type SignerIdsFile = z.infer<typeof signerIdsFile>;
 
-/** Bluff's key quorum and policy IDs, or null before `npm run privy:init` has run. */
-export function loadSignerIds(path: string = walletConfig.signerIdsPath): SignerIds | null {
+/** privy.json as it stands, or null when `npm run privy:init` hasn't registered a key quorum yet. */
+export function readSignerIdsFile(path: string = walletConfig.signerIdsPath): SignerIdsFile | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -63,7 +65,13 @@ export function loadSignerIds(path: string = walletConfig.signerIdsPath): Signer
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  return signerIds.parse(JSON.parse(text));
+  return signerIdsFile.parse(JSON.parse(text));
+}
+
+/** Bluff's key quorum and policy IDs, or null until `npm run privy:init` has finished. */
+export function loadSignerIds(path: string = walletConfig.signerIdsPath): SignerIds | null {
+  const ids = readSignerIdsFile(path);
+  return ids?.policyId ? { keyQuorumId: ids.keyQuorumId, policyId: ids.policyId } : null;
 }
 
 /** The authorization key as the SDK takes it: base64 PKCS#8 without the PEM lines. */

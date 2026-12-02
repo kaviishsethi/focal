@@ -59,14 +59,14 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
   }
 
   return (
-    <div className="sheet-page" role="dialog" aria-modal="true" aria-label="add funds">
+    <div className="sheet-page" role="dialog" aria-modal="true" aria-label="add money">
       <header className="sheet-head">
         <button type="button" className="icon-button" aria-label="close" onClick={onClose}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <h1>add funds</h1>
+        <h1>add money</h1>
       </header>
 
       {method === "apple-pay" ? (
@@ -95,7 +95,7 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
             ))}
           </div>
           <ActionBar
-            label={zero ? "Add funds" : `Add ${formatUsd(clean)}`}
+            label={zero ? "add money" : `add ${formatUsd(clean)}`}
             disabled={zero}
             busy={busy}
             onPress={applePay}
@@ -108,7 +108,7 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
         <>
           <MethodPill method={method} onPress={() => setPicking(true)} />
           {session.address && <Receive address={session.address} />}
-          <ActionBar label={copied ? "Copied" : "Copy address"} onPress={copy} error={error}>
+          <ActionBar label={copied ? "copied" : "copy address"} onPress={copy} error={error}>
             {onSkip && <Skip onPress={onSkip} label={copied ? "done" : "skip for now"} />}
           </ActionBar>
         </>

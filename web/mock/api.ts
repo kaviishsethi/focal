@@ -2,13 +2,14 @@
 // in memory. The mock wallet (mock/wallet.tsx) changes the wallet's signers the way Privy does,
 // and the mock API checks them the way the server does. Tests and `npm run dev` without a Privy
 // app ID both reach it through a fetch stub, so nothing here talks to Privy or the network.
-import type { SetupState, Signer, SignerGrant } from "../src/contract.ts";
+import { displayName, type SetupState, type Signer, type SignerGrant } from "../src/contract.ts";
 import { GRANTS, MEMBER_ADDRESS, PRESETS, type PresetName } from "./fixtures.ts";
 
 export interface MockRequest {
   method: string;
   path: string;
   authorization: string | null;
+  body: unknown;
 }
 
 export type MockBackend = ReturnType<typeof createMockBackend>;
@@ -16,7 +17,7 @@ export type MockBackend = ReturnType<typeof createMockBackend>;
 export function createMockBackend(name: PresetName = "new") {
   const preset = structuredClone(PRESETS[name]);
   const wallet = { signers: preset.walletSigners, balanceUsd: preset.balanceUsd };
-  const bluff = { ready: preset.ready, paused: preset.paused, signer: "none" as Signer, signers: preset.signers };
+  const bluff = { ready: preset.ready, paused: preset.paused, signer: "none" as Signer, signers: preset.signers, name: preset.displayName };
 
   // Same rule as the server's verifySigner: Bluff's key quorum, under exactly its one policy.
   const check = (): Signer => {
@@ -29,21 +30,30 @@ export function createMockBackend(name: PresetName = "new") {
   const state = (): SetupState => ({
     status: "ready",
     walletAddress: MEMBER_ADDRESS,
+    displayName: bluff.name,
     signer: bluff.signer,
     paused: bluff.paused,
     balanceUsd: wallet.balanceUsd,
     signers: bluff.signers,
   });
 
-  function api({ method, path, authorization }: MockRequest): { status: number; body: unknown } {
+  function api({ method, path, authorization, body }: MockRequest): { status: number; body: unknown } {
     const route = `${method} ${path.replace(/^\/api\/setup\//, "")}`;
     if (!bluff.ready) return route === "GET state" ? { status: 200, body: { status: "not_ready" } } : { status: 503, body: { error: "not_ready" } };
     if (!/^Bearer \S+$/.test(authorization ?? "")) return { status: 401, body: { error: "sign_in" } };
     switch (route) {
       case "GET state":
         return { status: 200, body: state() };
+      case "POST name": {
+        const name = displayName(String((body as { name?: unknown } | null)?.name ?? ""));
+        if (!name) return { status: 400, body: { error: "invalid_name" } };
+        bluff.name = name;
+        return { status: 200, body: state() };
+      }
       case "POST signer":
         bluff.signer = check();
+        // Approving Bluff again turns it back on, as on the server.
+        if (bluff.signer === "active") bluff.paused = false;
         return { status: 200, body: state() };
       case "POST pause":
       case "POST resume":
@@ -64,6 +74,7 @@ export function createMockBackend(name: PresetName = "new") {
         method: init?.method ?? "GET",
         path: new URL(String(input), "http://bluff.test").pathname,
         authorization: new Headers(init?.headers).get("authorization"),
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
       };
       const failed = onRequest?.(req);
       const { status, body } = failed ? { status: failed, body: { error: "test" } } : api(req);

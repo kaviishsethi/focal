@@ -14,6 +14,8 @@ export type SetupState =
   | {
       status: "ready";
       walletAddress: string | null;
+      /** What Bluff calls the member in the chat; null until they've said. */
+      displayName: string | null;
       signer: Signer;
       paused: boolean;
       balanceUsd: string | null;
@@ -21,6 +23,15 @@ export type SetupState =
     };
 
 export type ReadyState = Extract<SetupState, { status: "ready" }>;
+
+/**
+ * The server's name rule (server/src/wallets/api.ts displayName), so the page can enable continue:
+ * 1-20 letters, spaces or hyphens with at least one letter, trimmed and lowercased.
+ */
+export function displayName(input: string): string | null {
+  const name = input.trim().toLowerCase();
+  return /^[\p{L} -]{1,20}$/u.test(name) && /\p{L}/u.test(name) ? name : null;
+}
 
 /**
  * Privy treats a signer with no policy as unlimited. The page never adds one: every grant must

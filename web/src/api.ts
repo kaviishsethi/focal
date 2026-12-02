@@ -10,6 +10,8 @@ export class ApiError extends Error {
 
 export interface Api {
   state(): Promise<SetupState>;
+  /** Saves what Bluff calls the member. */
+  name(name: string): Promise<SetupState>;
   /** Asks the server to check Bluff's signer on the wallet and record it. */
   signer(): Promise<SetupState>;
   pause(): Promise<SetupState>;
@@ -19,17 +21,21 @@ export interface Api {
 }
 
 export function createApi(accessToken: () => Promise<string | null>): Api {
-  async function request(method: "GET" | "POST", route: string): Promise<SetupState> {
+  async function request(method: "GET" | "POST", route: string, body?: unknown): Promise<SetupState> {
     const token = await accessToken();
+    const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+    if (body !== undefined) headers["content-type"] = "application/json";
     const res = await fetch(`/api/setup/${route}`, {
       method,
-      headers: token ? { authorization: `Bearer ${token}` } : {},
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!res.ok) throw new ApiError(res.status);
     return (await res.json()) as SetupState;
   }
   return {
     state: () => request("GET", "state"),
+    name: (name) => request("POST", "name", { name }),
     signer: () => request("POST", "signer"),
     pause: () => request("POST", "pause"),
     resume: () => request("POST", "resume"),

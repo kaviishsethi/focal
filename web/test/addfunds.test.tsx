@@ -33,16 +33,16 @@ describe("keypad rules", () => {
   });
 });
 
-describe("add funds", () => {
+describe("add money", () => {
   it("edits the amount on the keypad", async () => {
     const { user, amount } = renderSheet("5");
     expect(amount()).toBe("$5");
     await user.click(screen.getByRole("button", { name: "delete" }));
     expect(amount()).toBe("$0");
-    expect(screen.getByRole("button", { name: "Add funds" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "add money" })).toHaveProperty("disabled", true);
     for (const k of ["2", "5", ".", "5"]) await user.click(screen.getByRole("button", { name: k }));
     expect(amount()).toBe("$25.5");
-    expect(screen.getByRole("button", { name: "Add $25.50" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "add $25.50" })).toBeTruthy();
   });
 
   it("sets the amount from a chip and pays it with Apple Pay", async () => {
@@ -50,7 +50,7 @@ describe("add funds", () => {
     for (const c of ["$10", "$25", "$50"]) expect(screen.getByRole("button", { name: c })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "$100" }));
     expect(amount()).toBe("$100");
-    await user.click(screen.getByRole("button", { name: "Add $100" }));
+    await user.click(screen.getByRole("button", { name: "add $100" }));
     expect(onApplePay).toHaveBeenCalledWith("100");
     expect(onClose).toHaveBeenCalled();
   });
@@ -71,9 +71,9 @@ describe("add funds", () => {
     expect(screen.getByText(MEMBER_ADDRESS)).toBeTruthy();
     expect(screen.getByRole("img", { name: "qr code for your address" })).toBeTruthy();
     expect(screen.queryByTestId("amount")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Copy address" }));
+    await user.click(screen.getByRole("button", { name: "copy address" }));
     expect(writeText).toHaveBeenCalledWith(MEMBER_ADDRESS);
-    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "copied" })).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "payment method" }));
     await user.click(screen.getByRole("button", { name: /Apple Pay/ }));
