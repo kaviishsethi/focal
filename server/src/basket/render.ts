@@ -11,7 +11,7 @@ export function renderOffer(basket: Basket): OfferText {
   const { belief, symbol, legs, maxLoss } = basket;
   const ticker = symbol.toLowerCase();
   const perp = legs.find((leg) => leg.kind === "perp");
-  const event = legs.find((leg) => leg.kind !== "perp");
+  const event = legs.find((leg) => leg.kind === "event");
   const tell = cleanChatText(belief.tell ?? "");
   const chatLines = tell ? [`'${tell}' is a tell. half size.`] : [];
   let line: string;

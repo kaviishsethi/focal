@@ -18,7 +18,8 @@ export function decideOffer(
   }
   // Phoenix keeps one isolated position per asset, so opposite legs would net against each other.
   if (history.some((offer) => offer.symbol === symbol
-    && (offer.direction === belief.direction || offer.status === "open" || offer.status === "called"))) {
+    && (offer.direction === belief.direction || offer.status === "called"
+      || (offer.status === "open" && offer.offeredAt > now - config.offerLifetimeMs)))) {
     return { kind: "none", reason: "repeat" };
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
@@ -52,7 +53,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
   if (now - basket.offeredAt > config.offerLifetimeMs) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
-  const event = basket.legs.find((leg) => leg.kind !== "perp");
+  const event = basket.legs.find((leg) => leg.kind === "event");
   const perpBudget = basket.budget - (event?.deposit ?? 0n);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
@@ -82,6 +83,6 @@ export function dropLeg(basket: Basket, index: number): Basket {
 
   const legs = basket.legs.filter((_, legIndex) => legIndex !== index);
   const maxLoss = maxLossOf(legs);
-  const budget = dropped.kind !== "perp" ? basket.budget - dropped.deposit : maxLoss;
+  const budget = dropped.kind === "event" ? basket.budget - dropped.deposit : maxLoss;
   return { ...basket, legs, budget, maxLoss };
 }

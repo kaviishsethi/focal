@@ -82,7 +82,8 @@ export interface PerpLeg {
 }
 
 export interface EventLeg {
-  kind: EventKind;
+  kind: "event";
+  condition: EventKind;
   marketId: string;
   eventId: string;
   eventTitle: string;

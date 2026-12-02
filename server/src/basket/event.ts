@@ -88,14 +88,19 @@ export function quoteEvent(market: EventMarket, symbol: AssetSymbol): EventLeg |
       const averagePrice = divideUp(spent, estimatedContractsMicro);
       if (averagePrice < minPrice || averagePrice > maxPrice) return null;
       const estimatedPayout = estimatedContractsMicro * payoutPerContract / contractScale;
-      const description = renderEventDescription(symbol, parsed.kind, parsed.strike, market.closesAt);
+      const { kind: condition, strike } = parsed;
+      const description = renderEventDescription(symbol, condition, strike, market.closesAt);
+      const reasonClause = condition === "above" || condition === "below"
+        ? description.replace(`${symbol} `, `${symbol} is `)
+        : description;
       return {
-        kind: parsed.kind,
+        kind: "event",
+        condition,
         marketId: market.marketId,
         eventId: market.eventId,
         eventTitle: market.eventTitle,
         title: market.title,
-        strike: parsed.strike,
+        strike,
         description,
         outcome: "yes",
         deposit,
@@ -103,7 +108,7 @@ export function quoteEvent(market: EventMarket, symbol: AssetSymbol): EventLeg |
         estimatedContractsMicro,
         estimatedPayout,
         closesAt: market.closesAt,
-        reason: `pays about ${formatMoney(estimatedPayout)} if ${description.toLowerCase()}`,
+        reason: `pays about ${formatMoney(estimatedPayout)} if ${reasonClause.toLowerCase()}`,
       };
     }
     remaining -= cost;
