@@ -11,6 +11,7 @@
     "convert": "node --env-file-if-exists=../.env src/convert.ts",
     "bot": "node --env-file-if-exists=../.env src/bot/main.ts",
     "http": "node --env-file-if-exists=../.env src/http/main.ts",
+    "privy:init": "node --env-file-if-exists=../.env src/wallets/init.ts",
     "venues:smoke": "node --env-file-if-exists=../.env src/venues/smoke.ts"
   },
   "devDependencies": {
@@ -22,6 +23,8 @@
   },
   "dependencies": {
     "@grammyjs/auto-retry": "2.0.2",
+    "@privy-io/node": "0.41.0",
+    "@solana/kit": "8.6.0",
     "debug": "4.4.3",
     "grammy": "1.48.0",
     "openai": "7.57.0",

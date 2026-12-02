@@ -11,18 +11,21 @@ document.head.append(icon);
 
 async function withSession(app: ReactNode): Promise<ReactNode> {
   const appId = import.meta.env.VITE_PRIVY_APP_ID;
-  const rpcUrl = import.meta.env.VITE_SOLANA_RPC_URL;
-  if (appId && rpcUrl) {
+  if (appId) {
     const { PrivySession } = await import("./privy.tsx");
-    return (
-      <PrivySession appId={appId} rpcUrl={rpcUrl}>
-        {app}
-      </PrivySession>
-    );
+    return <PrivySession appId={appId}>{app}</PrivySession>;
   }
   if (import.meta.env.DEV) {
-    const { MockWalletProvider } = await import("../mock/wallet.tsx");
-    return <MockWalletProvider>{app}</MockWalletProvider>;
+    // No Privy app ID in dev: the mock backend, with a preset from ?mock= (see mock/fixtures.ts).
+    const [{ createMockBackend }, { MockWalletProvider }, { PRESETS }] = await Promise.all([
+      import("../mock/api.ts"),
+      import("../mock/wallet.tsx"),
+      import("../mock/fixtures.ts"),
+    ]);
+    const name = new URLSearchParams(window.location.search).get("mock") ?? "new";
+    const backend = createMockBackend(name in PRESETS ? (name as keyof typeof PRESETS) : "new");
+    window.fetch = backend.fetch();
+    return <MockWalletProvider backend={backend}>{app}</MockWalletProvider>;
   }
   return <p className="page-note">bluff isn't set up here.</p>;
 }

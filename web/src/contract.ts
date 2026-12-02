@@ -1,53 +1,31 @@
-// The view-model contract the Bluff server sends the web app. Money is a decimal string.
+// What the Bluff server's setup API sends the web app (server/src/wallets/api.ts). Money is a
+// decimal string.
 
-export type Mode = "live" | "paper";
+export type Signer = "none" | "active" | "mismatch";
 
-export interface OfferView {
-  offerId: string;
-  status: "open" | "called" | "expired";
-  quote: string;
-  summary: string;
-  legs: LegView[];
-  totalUsd: string;
-  maxLossUsd: string;
-  pricesNote: string | null;
-  mode: Mode;
-  expiresAt: string;
+/** Exactly what the page passes to Privy's addSigners: Bluff's key quorum under its one policy. */
+export interface SignerGrant {
+  signerId: string;
+  policyIds: string[];
 }
 
-export interface LegView {
-  id: string;
-  kind: "perp" | "event";
-  line: string;
-  reason: string;
-  amountUsd: string;
-  event?: {
-    question: string;
-    outcome: "yes" | "no";
-    priceCents: number;
-    closes: string;
-  };
+export type SetupState =
+  | { status: "not_ready" }
+  | {
+      status: "ready";
+      walletAddress: string | null;
+      signer: Signer;
+      paused: boolean;
+      balanceUsd: string | null;
+      signers: SignerGrant[];
+    };
+
+export type ReadyState = Extract<SetupState, { status: "ready" }>;
+
+/**
+ * Privy treats a signer with no policy as unlimited. The page never adds one: every grant must
+ * name at least one policy.
+ */
+export function bounded(signers: readonly SignerGrant[]): boolean {
+  return signers.length > 0 && signers.every((s) => s.signerId !== "" && s.policyIds.length > 0 && s.policyIds.every((p) => p !== ""));
 }
-
-export type ShareStatus = "owes" | "paid" | "payer";
-
-export interface SplitPay {
-  recipient: string;
-  amountUsd: string;
-  reference: string;
-  usdcMint: string;
-}
-
-export interface SplitView {
-  splitId: string;
-  title: string;
-  totalUsd: string;
-  payerName: string;
-  you: { shareUsd: string; status: ShareStatus } | null;
-  people: { name: string; shareUsd: string; status: ShareStatus }[];
-  items: { label: string; amountUsd: string; who: string[] }[] | null;
-  pay: SplitPay | null;
-}
-
-// A live call returns transactions for the member to sign. That path isn't built yet.
-export type CallResult = { mode: "paper"; ok: true } | { mode: "live"; transactions: string[] };

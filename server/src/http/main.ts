@@ -3,6 +3,9 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { botConfig } from "../bot/config.ts";
 import { IMessageStorage } from "../imessage/storage.ts";
+import { createSetupApi } from "../wallets/api.ts";
+import { createPrivy, loadSignerIds } from "../wallets/privy.ts";
+import { WalletStorage } from "../wallets/storage.ts";
 import { httpConfig } from "./config.ts";
 import { createHttpServer } from "./server.ts";
 
@@ -12,8 +15,13 @@ async function run(): Promise<void> {
   const db = new DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA busy_timeout = 1000");
+    const privy = createPrivy();
+    const ids = loadSignerIds();
+    if (!privy || !ids) console.warn("Bluff setup isn't ready: needs PRIVY_APP_ID, PRIVY_APP_SECRET and npm run privy:init");
     const service = createHttpServer({
       storage: new IMessageStorage(db),
+      setupApi: createSetupApi({ storage: new WalletStorage(db), privy, ids }),
+      webRoot: httpConfig.webRoot,
       onEvent: () => {
         // The bot will register its event handler when iMessage is wired in.
       },

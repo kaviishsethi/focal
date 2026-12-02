@@ -1,21 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ADDRESSES } from "../mock/fixtures.ts";
+import { createMockBackend } from "../mock/api.ts";
+import { MEMBER_ADDRESS } from "../mock/fixtures.ts";
 import { MockWalletProvider } from "../mock/wallet.tsx";
 import { AddFunds, press } from "../src/screens/AddFunds.tsx";
 
 function renderSheet(initialAmount = "5") {
   const onApplePay = vi.fn();
   const onClose = vi.fn();
+  const onSkip = vi.fn();
   const user = userEvent.setup();
   render(
-    <MockWalletProvider signedIn onApplePay={onApplePay}>
-      <AddFunds initialAmount={initialAmount} onClose={onClose} />
+    <MockWalletProvider backend={createMockBackend("signed-in")} onApplePay={onApplePay}>
+      <AddFunds initialAmount={initialAmount} onClose={onClose} onSkip={onSkip} />
     </MockWalletProvider>,
   );
   const amount = () => screen.getByTestId("amount").textContent;
-  return { user, onApplePay, onClose, amount };
+  return { user, onApplePay, onClose, onSkip, amount };
 }
 
 describe("keypad rules", () => {
@@ -53,17 +55,24 @@ describe("add funds", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("can be skipped", async () => {
+    const { user, onSkip, onApplePay } = renderSheet();
+    await user.click(screen.getByRole("button", { name: "skip for now" }));
+    expect(onSkip).toHaveBeenCalled();
+    expect(onApplePay).not.toHaveBeenCalled();
+  });
+
   it("switches to Send USDC with the address, a QR code and a copy button, and back", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const { user } = renderSheet();
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await user.click(screen.getByRole("button", { name: "payment method" }));
     await user.click(screen.getByRole("button", { name: /Send USDC/ }));
-    expect(screen.getByText(ADDRESSES.member)).toBeTruthy();
+    expect(screen.getByText(MEMBER_ADDRESS)).toBeTruthy();
     expect(screen.getByRole("img", { name: "qr code for your address" })).toBeTruthy();
     expect(screen.queryByTestId("amount")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Copy address" }));
-    expect(writeText).toHaveBeenCalledWith(ADDRESSES.member);
+    expect(writeText).toHaveBeenCalledWith(MEMBER_ADDRESS);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "payment method" }));

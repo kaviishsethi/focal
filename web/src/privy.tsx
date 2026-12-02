@@ -1,18 +1,16 @@
-// The real session: Privy phone sign-in, the member's embedded Solana wallet, and Privy's onramp.
-// The member's wallet signs every transaction on their device. No session signers, no delegated
-// actions, no server keys.
+// The real session: Privy phone sign-in, the member's embedded Solana wallet, Bluff's signer on
+// it (useSigners), and Privy's onramp. The page never signs a transaction: after setup, Bluff's
+// server signs, under its one policy, only what a member confirms in the chat.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PrivyProvider, useDepositFunds, useLogin, usePrivy } from "@privy-io/react-auth";
-import { useSignAndSendTransaction, useWallets } from "@privy-io/react-auth/solana";
-import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
+import { PrivyProvider, useDepositFunds, useLogin, usePrivy, useSigners } from "@privy-io/react-auth";
 import chip from "../../docs/brand/bluff-poker-face.svg";
-import { rpcChain } from "./chain.ts";
+import { bounded } from "./contract.ts";
+import { USDC_MINT } from "./money.ts";
 import { SessionContext, type Session } from "./session.ts";
-import { USDC_MINT } from "./transfer.ts";
 
 const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 
-export function PrivySession(props: { appId: string; rpcUrl: string; children: ReactNode }) {
+export function PrivySession(props: { appId: string; children: ReactNode }) {
   const config = useMemo(
     () => ({
       loginMethods: ["sms" as const],
@@ -28,42 +26,32 @@ export function PrivySession(props: { appId: string; rpcUrl: string; children: R
         solana: { createOnLogin: "users-without-wallets" as const },
         showWalletUIs: false,
       },
-      solana: {
-        rpcs: {
-          "solana:mainnet": {
-            rpc: createSolanaRpc(props.rpcUrl),
-            rpcSubscriptions: createSolanaRpcSubscriptions(props.rpcUrl.replace(/^http/, "ws")),
-          },
-        },
-      },
     }),
-    [props.rpcUrl],
+    [],
   );
   return (
     <PrivyProvider appId={props.appId} config={config}>
-      <PrivyBridge rpcUrl={props.rpcUrl}>{props.children}</PrivyBridge>
+      <PrivyBridge>{props.children}</PrivyBridge>
     </PrivyProvider>
   );
 }
 
-function PrivyBridge(props: { rpcUrl: string; children: ReactNode }) {
+function PrivyBridge(props: { children: ReactNode }) {
   const { ready, authenticated, user, getAccessToken } = usePrivy();
-  const { wallets } = useWallets();
-  const { signAndSendTransaction } = useSignAndSendTransaction();
+  const { addSigners, removeSigners } = useSigners();
   const { depositFunds } = useDepositFunds();
-  const chain = useMemo(() => rpcChain(props.rpcUrl), [props.rpcUrl]);
 
   const embedded = user?.linkedAccounts.find(
     (a) => a.type === "wallet" && a.walletClientType === "privy" && a.chainType === "solana",
   );
-  const wallet = wallets.find((w) => embedded && "address" in embedded && w.address === embedded.address) ?? null;
+  const address = embedded && "address" in embedded ? embedded.address : null;
 
   // signIn() waits here until Privy has signed the member in and their wallet exists.
   const waiting = useRef<((address: string | null) => void) | null>(null);
   const loginOpened = useRef(false);
   const [signIns, setSignIns] = useState(0);
-  const finish = (address: string | null) => {
-    waiting.current?.(address);
+  const finish = (result: string | null) => {
+    waiting.current?.(result);
     waiting.current = null;
     loginOpened.current = false;
   };
@@ -71,27 +59,28 @@ function PrivyBridge(props: { rpcUrl: string; children: ReactNode }) {
 
   useEffect(() => {
     if (!waiting.current) return;
-    if (wallet) finish(wallet.address);
+    if (address) finish(address);
     else if (ready && !authenticated && !loginOpened.current) {
       loginOpened.current = true;
       login();
     }
-  }, [signIns, wallet, ready, authenticated, login]);
+  }, [signIns, address, ready, authenticated, login]);
 
-  const latest = useRef({ wallet, getAccessToken, signAndSendTransaction, depositFunds });
-  latest.current = { wallet, getAccessToken, signAndSendTransaction, depositFunds };
+  const latest = useRef({ address, getAccessToken, addSigners, removeSigners, depositFunds });
+  latest.current = { address, getAccessToken, addSigners, removeSigners, depositFunds };
 
   const session = useMemo<Session>(() => {
     const owner = () => {
-      const w = latest.current.wallet;
-      if (!w) throw new Error("not signed in");
-      return w;
+      const a = latest.current.address;
+      if (!a) throw new Error("not signed in");
+      return a;
     };
     return {
-      address: wallet?.address ?? null,
+      ready,
+      address,
       signIn() {
-        const w = latest.current.wallet;
-        if (w) return Promise.resolve(w.address);
+        const a = latest.current.address;
+        if (a) return Promise.resolve(a);
         finish(null);
         return new Promise((resolve) => {
           waiting.current = resolve;
@@ -99,19 +88,22 @@ function PrivyBridge(props: { rpcUrl: string; children: ReactNode }) {
         });
       },
       accessToken: () => latest.current.getAccessToken(),
-      usdcBalance: () => chain.usdcBalance(owner().address),
-      latestBlockhash: () => chain.latestBlockhash(),
-      async signAndSend(transaction) {
-        await latest.current.signAndSendTransaction({ transaction, wallet: owner(), chain: "solana:mainnet" });
+      async addSigners(signers) {
+        // An empty policy list would make Bluff's signer unlimited.
+        if (!bounded(signers)) throw new Error("refusing a signer without a policy");
+        await latest.current.addSigners({ address: owner(), signers });
+      },
+      async removeSigners() {
+        await latest.current.removeSigners({ address: owner() });
       },
       async applePay(amountUsd) {
         await latest.current.depositFunds({
-          destination: { asset: USDC_MINT, chain: SOLANA_MAINNET, wallet: owner().address },
+          destination: { asset: USDC_MINT, chain: SOLANA_MAINNET, wallet: owner() },
           fiat: { source: { assets: ["usd"], defaultAsset: "usd" }, environment: "production", defaultAmount: amountUsd },
         });
       },
     };
-  }, [wallet?.address, chain]);
+  }, [ready, address]);
 
   return <SessionContext.Provider value={session}>{props.children}</SessionContext.Provider>;
 }

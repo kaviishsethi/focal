@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import chip from "../../docs/brand/bluff-poker-face.svg";
 import { ApiError, createApi, type Api } from "./api.ts";
+import type { SetupState } from "./contract.ts";
 import { useSession } from "./session.ts";
 
 export function Header() {
@@ -19,6 +20,29 @@ export function useApi(): Api {
   return useMemo(() => createApi(() => latest.current.accessToken()), []);
 }
 
+/**
+ * The server's setup state for the signed-in member. Loads once the session knows who that is;
+ * `set` takes the state a POST returns.
+ */
+export function useSetupState() {
+  const session = useSession();
+  const api = useApi();
+  const [state, set] = useState<SetupState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setFailed(null);
+    api.state().then(set, (e: unknown) => {
+      // Signed out: the page shows sign-in. The server can still say it isn't ready.
+      if (e instanceof ApiError && e.status === 401 && !session.address) set(null);
+      else setFailed(problem(e));
+    });
+  }, [api, session.address]);
+  useEffect(() => {
+    if (session.ready) load();
+  }, [session.ready, load]);
+  return { state, set, failed, reload: load };
+}
+
 /** The one full-width primary button, pinned to the bottom, with any error as short text under it. */
 export function ActionBar(props: {
   label?: string;
@@ -31,12 +55,12 @@ export function ActionBar(props: {
 }) {
   return (
     <div className="action-bar">
-      {props.note && <p className="action-note">{props.note}</p>}
       {props.label && (
         <button className="primary" type="button" disabled={props.busy || props.disabled} aria-busy={props.busy} onClick={props.onPress}>
           {props.label}
         </button>
       )}
+      {props.note && <p className="action-note">{props.note}</p>}
       {props.error && (
         <p className="error" role="alert">
           {props.error}
@@ -47,31 +71,47 @@ export function ActionBar(props: {
   );
 }
 
-export function Toast({ message, onDone }: { message: string | null; onDone: () => void }) {
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    if (!message) return;
-    const t = setTimeout(() => done.current(), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [message]);
-  if (!message) return null;
+/** The sign-in step both pages start from. */
+export function SignIn({ title }: { title: string }) {
+  const session = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function signIn() {
+    setError(null);
+    setBusy(true);
+    try {
+      if (!(await session.signIn())) setError("sign in didn't finish. try again.");
+    } catch {
+      setError("sign in didn't finish. try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div className="toast" role="status">
-      {message}
-    </div>
+    <Hero title={title} sub="sign in with the number you text bluff from.">
+      <ActionBar label="sign in with your number" busy={busy} onPress={signIn} error={error} />
+    </Hero>
   );
 }
 
-export const TOAST_MS = 1600;
+/** Bluff's chip, a big headline and a one-line subhead, centered, with the page's content under it. */
+export function Hero(props: { title: string; sub?: string; children?: ReactNode }) {
+  return (
+    <main className="page hero">
+      <img className="hero-chip" src={chip} alt="" width={88} height={88} />
+      <h1 className="hero-title">{props.title}</h1>
+      {props.sub && <p className="hero-sub">{props.sub}</p>}
+      {props.children}
+    </main>
+  );
+}
 
 /** Short copy for anything that went wrong talking to Bluff. */
 export function problem(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 401) return "sign in didn't stick. try again.";
-    if (e.status === 404) return "can't find that one.";
-    if (e.status === 409) return "that's changed. reload and look again.";
-    if (e.status === 501) return "live calls aren't open yet.";
+    if (e.status === 403) return "bluff needs the number you text it from. sign in with that one.";
+    if (e.status === 409) return "that didn't take. try again.";
   }
   return "couldn't reach bluff. try again.";
 }

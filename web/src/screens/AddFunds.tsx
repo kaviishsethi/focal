@@ -4,9 +4,8 @@
 // (oth_bi6w6); Send USDC shows the address with a QR code and a copy button, like Exodus (oth_2nmy0).
 import { useMemo, useState } from "react";
 import { encode } from "uqr";
-import { formatUsd } from "../money.ts";
+import { formatUsd, USDC_MINT } from "../money.ts";
 import { useSession } from "../session.ts";
-import { USDC_MINT } from "../transfer.ts";
 import { ActionBar } from "../ui.tsx";
 
 type Method = "apple-pay" | "usdc";
@@ -24,7 +23,7 @@ export function press(amount: string, key: string): string {
   return whole.length >= 5 ? amount : amount + key;
 }
 
-export function AddFunds({ initialAmount, onClose }: { initialAmount: string; onClose: () => void }) {
+export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: string; onClose: () => void; onSkip?: () => void }) {
   const session = useSession();
   const [method, setMethod] = useState<Method>("apple-pay");
   const [picking, setPicking] = useState(false);
@@ -101,13 +100,17 @@ export function AddFunds({ initialAmount, onClose }: { initialAmount: string; on
             busy={busy}
             onPress={applePay}
             error={error}
-          />
+          >
+            {onSkip && <Skip onPress={onSkip} />}
+          </ActionBar>
         </>
       ) : (
         <>
           <MethodPill method={method} onPress={() => setPicking(true)} />
           {session.address && <Receive address={session.address} />}
-          <ActionBar label={copied ? "Copied" : "Copy address"} onPress={copy} error={error} />
+          <ActionBar label={copied ? "Copied" : "Copy address"} onPress={copy} error={error}>
+            {onSkip && <Skip onPress={onSkip} label={copied ? "done" : "skip for now"} />}
+          </ActionBar>
         </>
       )}
 
@@ -141,6 +144,14 @@ export function AddFunds({ initialAmount, onClose }: { initialAmount: string; on
         </div>
       )}
     </div>
+  );
+}
+
+function Skip({ onPress, label = "skip for now" }: { onPress: () => void; label?: string }) {
+  return (
+    <button type="button" className="text-link" onClick={onPress}>
+      {label}
+    </button>
   );
 }
 

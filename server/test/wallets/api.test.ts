@@ -1,0 +1,254 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHttpServer } from "../../src/http/server.ts";
+import { IMessageStorage } from "../../src/imessage/storage.ts";
+import { createSetupApi, microsToUsd } from "../../src/wallets/api.ts";
+import { e164, loadAuthorizationKey, loadSignerIds, privyOptions, type SignerIds } from "../../src/wallets/privy.ts";
+import { WalletStorage } from "../../src/wallets/storage.ts";
+import { fakePrivy, IDS, MEMBER, WALLET_ID } from "./helpers.ts";
+
+const users = {
+  "token-maya": { userId: "did:privy:maya", phone: "+1 4155552671", wallet: { id: WALLET_ID, address: MEMBER } },
+  "token-new": { userId: "did:privy:new", phone: "+44 7700 900123", wallet: null },
+  "token-email": { userId: "did:privy:email", wallet: { id: "wallet_email", address: MEMBER } },
+};
+const HANDLE = "+14155552671";
+
+let db: DatabaseSync;
+let storage: WalletStorage;
+let privy: ReturnType<typeof fakePrivy>;
+let stop: (() => Promise<void>) | undefined;
+let webRoot: string;
+
+async function serve(ids: SignerIds | null = IDS, withPrivy = true) {
+  const service = createHttpServer({
+    storage: new IMessageStorage(db),
+    onEvent: () => {},
+    setupApi: createSetupApi({ storage, privy: withPrivy ? privy.sdk : null, ids, logger: { warn: () => {} } }),
+    webRoot,
+  });
+  await new Promise<void>((resolve) => service.server.listen(0, "127.0.0.1", resolve));
+  stop = () => service.close();
+  const { port } = service.server.address() as AddressInfo;
+  return async (method: string, path: string, token?: string) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, text, body: text.startsWith("{") ? JSON.parse(text) : null };
+  };
+}
+
+beforeEach(() => {
+  vi.stubEnv("LINQ_WEBHOOK_SECRET", `whsec_${Buffer.alloc(32, 17).toString("base64")}`);
+  db = new DatabaseSync(":memory:");
+  storage = new WalletStorage(db);
+  privy = fakePrivy(users);
+  webRoot = mkdtempSync(join(tmpdir(), "bluff-web-"));
+  mkdirSync(join(webRoot, "assets"));
+  writeFileSync(join(webRoot, "index.html"), "<!doctype html><div id=root></div>");
+  writeFileSync(join(webRoot, "assets", "app-1a2b.js"), "console.log(1)");
+});
+afterEach(async () => {
+  await stop?.();
+  stop = undefined;
+  db.close();
+  rmSync(webRoot, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+});
+
+const ready = (overrides: object = {}) => ({
+  status: "ready",
+  walletAddress: MEMBER,
+  signer: "none",
+  paused: false,
+  balanceUsd: "0.00",
+  signers: [{ signerId: IDS.keyQuorumId, policyIds: [IDS.policyId] }],
+  ...overrides,
+});
+
+describe("setup API auth", () => {
+  it("needs a valid access token on every route", async () => {
+    const call = await serve();
+    for (const [method, route] of [["GET", "state"], ["POST", "signer"], ["POST", "pause"], ["POST", "resume"], ["POST", "revoked"]]) {
+      expect((await call(method!, `/api/setup/${route}`)).status).toBe(401);
+      expect((await call(method!, `/api/setup/${route}`, "forged")).status).toBe(401);
+    }
+    expect(privy.getUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Privy user without a phone number", async () => {
+    const call = await serve();
+    expect(await call("GET", "/api/setup/state", "token-email")).toMatchObject({ status: 403, body: { error: "no_phone" } });
+  });
+
+  it("keys the member by their verified phone number in E.164", async () => {
+    const call = await serve();
+    await call("GET", "/api/setup/state", "token-maya");
+    expect(storage.member(HANDLE)).toMatchObject({ privyUserId: "did:privy:maya", walletId: WALLET_ID, address: MEMBER });
+    expect(e164("+1 (415) 555-2671")).toBe("+14155552671");
+    expect(e164("+44 7700 900123")).toBe("+447700900123");
+    expect(e164("4155552671")).toBeNull();
+  });
+
+  it("only answers known routes", async () => {
+    const call = await serve();
+    expect((await call("GET", "/api/setup/signer", "token-maya")).status).toBe(404);
+    expect((await call("POST", "/api/setup/everything", "token-maya")).status).toBe(404);
+  });
+});
+
+describe("setup state", () => {
+  it("says not_ready without Bluff's signer IDs or Privy credentials", async () => {
+    let call = await serve(null);
+    expect(await call("GET", "/api/setup/state")).toMatchObject({ status: 200, body: { status: "not_ready" } });
+    expect((await call("POST", "/api/setup/signer", "token-maya")).status).toBe(503);
+    await stop!();
+    call = await serve(IDS, false);
+    expect((await call("GET", "/api/setup/state", "token-maya")).body).toEqual({ status: "not_ready" });
+  });
+
+  it("returns the wallet, the signer state, the balance and the exact signers to add", async () => {
+    privy.balances.set(WALLET_ID, "20123456");
+    const call = await serve();
+    const { status, body, headers } = await call("GET", "/api/setup/state", "token-maya");
+    expect(status).toBe(200);
+    expect(headers.get("cache-control")).toBe("no-store");
+    expect(body).toEqual(ready({ balanceUsd: "20.12" }));
+  });
+
+  it("has no wallet or balance before Privy has made the wallet", async () => {
+    const call = await serve();
+    expect((await call("GET", "/api/setup/state", "token-new")).body).toEqual(ready({ walletAddress: null, balanceUsd: null }));
+    expect((await call("POST", "/api/setup/signer", "token-new")).status).toBe(409);
+  });
+
+  it("has a null balance when Privy can't say", async () => {
+    vi.mocked(privy.sdk.wallets().balance.get).mockRejectedValueOnce(new Error("down"));
+    const call = await serve();
+    expect((await call("GET", "/api/setup/state", "token-maya")).body.balanceUsd).toBeNull();
+  });
+
+  it("formats micro-USD as cents, rounded down", () => {
+    expect(microsToUsd(0n)).toBe("0.00");
+    expect(microsToUsd(46_000_000n)).toBe("46.00");
+    expect(microsToUsd(19_339_999n)).toBe("19.33");
+  });
+});
+
+describe("signer", () => {
+  it.each([
+    ["active", [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]],
+    ["active", [{ signer_id: "someone-else" }, { signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]],
+    ["mismatch", [{ signer_id: IDS.keyQuorumId, override_policy_ids: ["pol_other"] }]],
+    ["mismatch", [{ signer_id: IDS.keyQuorumId, override_policy_ids: [] }]],
+    ["mismatch", [{ signer_id: IDS.keyQuorumId }]],
+    ["mismatch", [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId, "pol_other"] }]],
+    ["mismatch", [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }, { signer_id: IDS.keyQuorumId }]],
+    ["none", []],
+    ["none", [{ signer_id: "someone-else", override_policy_ids: [IDS.policyId] }]],
+  ] as const)("records %s for %j", async (expected, signers) => {
+    privy.signers.set(WALLET_ID, signers.map((s) => ({ ...s, override_policy_ids: "override_policy_ids" in s ? [...s.override_policy_ids] : undefined })));
+    const call = await serve();
+    const { status, body } = await call("POST", "/api/setup/signer", "token-maya");
+    expect(status).toBe(200);
+    expect(body.signer).toBe(expected);
+    expect(storage.member(HANDLE)?.signer).toBe(expected);
+    expect(privy.getWallet).toHaveBeenCalledWith(WALLET_ID);
+  });
+
+  it("reports Privy being down without changing anything", async () => {
+    const call = await serve();
+    await call("GET", "/api/setup/state", "token-maya");
+    storage.setSigner(HANDLE, "active", Date.now());
+    privy.getWallet.mockRejectedValueOnce(new Error("down"));
+    expect((await call("POST", "/api/setup/signer", "token-maya")).status).toBe(502);
+    expect(storage.member(HANDLE)?.signer).toBe("active");
+  });
+});
+
+describe("pause, resume and remove", () => {
+  it("pauses and resumes Bluff for the member", async () => {
+    privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
+    const call = await serve();
+    await call("POST", "/api/setup/signer", "token-maya");
+    expect((await call("POST", "/api/setup/pause", "token-maya")).body).toMatchObject({ signer: "active", paused: true });
+    expect(storage.member(HANDLE)?.paused).toBe(true);
+    expect((await call("GET", "/api/setup/state", "token-maya")).body.paused).toBe(true);
+    expect((await call("POST", "/api/setup/resume", "token-maya")).body).toMatchObject({ signer: "active", paused: false });
+    expect(storage.member(HANDLE)?.paused).toBe(false);
+  });
+
+  it("records the removal once Privy shows our signer gone", async () => {
+    privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
+    const call = await serve();
+    await call("POST", "/api/setup/signer", "token-maya");
+
+    const still = await call("POST", "/api/setup/revoked", "token-maya");
+    expect(still).toMatchObject({ status: 409, body: { error: "still_on" } });
+    expect(storage.member(HANDLE)?.signer).toBe("active");
+
+    privy.signers.set(WALLET_ID, []);
+    expect(await call("POST", "/api/setup/revoked", "token-maya")).toMatchObject({ status: 200, body: { signer: "none" } });
+    expect(storage.member(HANDLE)?.signer).toBe("none");
+  });
+});
+
+describe("web app", () => {
+  it("serves the built pages, with /setup and /access falling back to index.html", async () => {
+    const call = await serve();
+    for (const path of ["/", "/setup", "/access", "/setup/"]) {
+      const page = await call("GET", path);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain("<div id=root>");
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(page.headers.get("cache-control")).toBe("no-cache");
+      expect(page.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    }
+    const script = await call("GET", "/assets/app-1a2b.js");
+    expect(script).toMatchObject({ status: 200, text: "console.log(1)" });
+    expect(script.headers.get("cache-control")).toContain("immutable");
+    expect((await call("HEAD", "/setup")).status).toBe(200);
+  });
+
+  it("serves nothing outside the build and no other routes", async () => {
+    const call = await serve();
+    for (const path of ["/o/demo", "/s/thai", "/assets/missing.js", "/../package.json", "/%2e%2e/package.json", "/assets/%00"]) {
+      expect((await call("GET", path)).status).toBe(404);
+    }
+    expect((await call("POST", "/setup")).status).toBe(404);
+  });
+});
+
+describe("keys and options", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "bluff-keys-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("loads the signer IDs, or null before privy:init has run", () => {
+    expect(loadSignerIds(join(dir, "privy.json"))).toBeNull();
+    writeFileSync(join(dir, "privy.json"), JSON.stringify(IDS));
+    expect(loadSignerIds(join(dir, "privy.json"))).toEqual(IDS);
+    writeFileSync(join(dir, "privy.json"), JSON.stringify({ keyQuorumId: "kq" }));
+    expect(() => loadSignerIds(join(dir, "privy.json"))).toThrow();
+  });
+
+  it("loads the authorization key body without its PEM lines", () => {
+    expect(loadAuthorizationKey(join(dir, "missing.pem"))).toBeNull();
+    writeFileSync(join(dir, "key.pem"), "-----BEGIN PRIVATE KEY-----\nMIGHAgEA\nMBMGByqG\n-----END PRIVATE KEY-----\n");
+    expect(loadAuthorizationKey(join(dir, "key.pem"))).toBe("MIGHAgEAMBMGByqG");
+  });
+
+  it("configures Privy from env with automatic retries off", () => {
+    expect(privyOptions({})).toBeNull();
+    expect(privyOptions({ PRIVY_APP_ID: "app" })).toBeNull();
+    expect(privyOptions({ PRIVY_APP_ID: "app", PRIVY_APP_SECRET: "secret" })).toEqual({ appId: "app", appSecret: "secret", maxRetries: 0 });
+  });
+});

@@ -1,21 +1,22 @@
 # Bluff web
 
-What a member opens in iPhone Safari from a link Bluff posts in iMessage: `/o/<offerId>` to Call an offer,
-`/s/<splitId>` to pay their share of a split. Sign-in is Privy's phone login, shown only when an action needs it.
-Members sign every transaction in their own embedded wallet; there are no server keys.
+Two pages a member opens in iPhone Safari, served by the Bluff HTTP server on the same origin:
+
+- `/setup`: the one link Bluff posts, once. Sign in with your phone number (Privy, which makes the wallet), let
+  Bluff act on your calls (Privy's `addSigners` with the server's signer, under its one policy), add money with
+  Apple Pay or USDC, done. A member who comes back lands on the first step they haven't finished.
+- `/access`: pause, resume or remove Bluff.
+
+The page never signs a transaction. After setup, members "call" or "pay" in the chat, and Bluff's server signs only that,
+for that amount.
 
 ```sh
-npm run dev -w web     # Vite with the mock API (mock/); try /o/demo, /o/nvda, /o/fed-no, /o/expired, /s/thai, /s/tacos, /s/settled
-npm run build -w web   # web/dist, served later by the Bluff HTTP server from the same origin
+npm run dev -w web     # Vite with the mock backend; add ?mock=<preset> (mock/fixtures.ts), e.g. /setup?mock=returning
+npm run build -w web   # web/dist, served by the Bluff HTTP server
 npm test -w web
 ```
 
-Env (public values only):
+Env (public values only): `VITE_PRIVY_APP_ID`, the Privy app ID. For local dev it falls back to `PRIVY_APP_ID` in the
+repo's `.env`. Without it, dev uses the mock backend: sign-in succeeds at once and nothing leaves the browser.
 
-- `VITE_PRIVY_APP_ID`: the Privy app ID. For local dev it falls back to `PRIVY_APP_ID` in the repo's `.env`.
-- `VITE_SOLANA_RPC_URL`: Solana mainnet RPC.
-
-With both set, the app uses Privy and the RPC. In dev without them, it uses the mock wallet: sign-in succeeds at once,
-the balance starts at $20 and nothing is broadcast.
-
-Screenshots of every fixture state at 390×844 are in `screenshots/`.
+Screenshots of every `/setup` and `/access` state at 390×844 are in `screenshots/`.

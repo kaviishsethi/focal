@@ -1,44 +1,47 @@
-// A stand-in for Privy and the Solana RPC: sign-in succeeds at once, the balance is a number in
-// memory and nothing is broadcast. Used by tests, and by `npm run dev` when no Privy app ID is set.
+// A stand-in for Privy: sign-in succeeds at once, and signers and deposits change the mock
+// backend's wallet in memory. Used by tests, and by `npm run dev` when no Privy app ID is set.
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { blockhash } from "@solana/kit";
-import { toBaseUnits, USDC_DECIMALS } from "../src/money.ts";
+import type { SignerGrant } from "../src/contract.ts";
 import { SessionContext, type Session } from "../src/session.ts";
-import { ADDRESSES, MOCK_BALANCE_USD } from "./fixtures.ts";
+import type { MockBackend } from "./api.ts";
+import { MEMBER_ADDRESS } from "./fixtures.ts";
 
 export function MockWalletProvider(props: {
   children: ReactNode;
-  signedIn?: boolean;
-  balanceUsd?: string;
+  backend: MockBackend;
   /** Return false to act as a member backing out of sign-in. */
   onSignIn?: () => boolean;
-  onSend?: (transaction: Uint8Array) => void;
+  onAddSigners?: (signers: SignerGrant[]) => void;
+  onRemoveSigners?: () => void;
   onApplePay?: (amountUsd: string) => void;
 }) {
-  const [address, setAddress] = useState<string | null>(props.signedIn ? ADDRESSES.member : null);
+  const [address, setAddress] = useState<string | null>(props.backend.preset.signedIn ? MEMBER_ADDRESS : null);
   const signedIn = useRef(address !== null);
-  const balance = useRef(toBaseUnits(props.balanceUsd ?? MOCK_BALANCE_USD, USDC_DECIMALS));
   const handlers = useRef(props);
   handlers.current = props;
 
   const session = useMemo<Session>(
     () => ({
+      ready: true,
       address,
       async signIn() {
         if (!signedIn.current && handlers.current.onSignIn?.() === false) return null;
         signedIn.current = true;
-        setAddress(ADDRESSES.member);
-        return ADDRESSES.member;
+        setAddress(MEMBER_ADDRESS);
+        return MEMBER_ADDRESS;
       },
       accessToken: async () => (signedIn.current ? "mock-access-token" : null),
-      usdcBalance: async () => balance.current,
-      latestBlockhash: async () => ({ blockhash: blockhash("EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k"), lastValidBlockHeight: 1n }),
-      async signAndSend(transaction) {
-        handlers.current.onSend?.(transaction);
+      async addSigners(signers) {
+        handlers.current.onAddSigners?.(signers);
+        handlers.current.backend.addSigners(signers);
+      },
+      async removeSigners() {
+        handlers.current.onRemoveSigners?.();
+        handlers.current.backend.removeSigners();
       },
       async applePay(amountUsd) {
         handlers.current.onApplePay?.(amountUsd);
-        balance.current += toBaseUnits(amountUsd, USDC_DECIMALS);
+        handlers.current.backend.deposit(amountUsd);
       },
     }),
     [address],

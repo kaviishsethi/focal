@@ -5,7 +5,9 @@ import { envelope, parseEvent } from "../imessage/events.ts";
 import type { ChatEvent } from "../imessage/events.ts";
 import { verifySignature, webhookKey } from "../imessage/signature.ts";
 import type { IMessageStorage } from "../imessage/storage.ts";
+import type { SetupApi } from "../wallets/api.ts";
 import { httpConfig } from "./config.ts";
+import { serveStatic } from "./static.ts";
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   if (Number(request.headers["content-length"]) > httpConfig.maxBodyBytes) return;
@@ -22,10 +24,14 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
 interface HttpOptions {
   storage: IMessageStorage;
   onEvent: (event: ChatEvent) => void | Promise<void>;
+  /** The /api/setup/ routes behind the setup and access pages. */
+  setupApi?: SetupApi;
+  /** The built web app to serve at /. */
+  webRoot?: string;
   logger?: Pick<Console, "warn">;
 }
 
-export function createHttpServer({ storage, onEvent, logger = console }: HttpOptions) {
+export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger = console }: HttpOptions) {
   const key = webhookKey();
   const processing = new Set<Promise<void>>();
   const server = createServer({
@@ -33,7 +39,7 @@ export function createHttpServer({ storage, onEvent, logger = console }: HttpOpt
     connectionsCheckingInterval: 1_000,
   }, (request, response) => {
     void route(request, response).catch(() => {
-      logger.warn("Webhook request failed");
+      logger.warn("HTTP request failed");
       if (!response.headersSent && !response.destroyed) response.writeHead(503).end();
     });
   });
@@ -46,10 +52,20 @@ export function createHttpServer({ storage, onEvent, logger = console }: HttpOpt
       response.writeHead(200).end();
       return;
     }
-    if (request.method !== "POST" || path !== "/webhooks/linq") {
-      response.writeHead(404).end();
+    if (path?.startsWith("/api/setup/") && setupApi) {
+      await setupApi(request, response, path);
       return;
     }
+    if (request.method === "POST" && path === "/webhooks/linq") {
+      await webhook(request, response);
+      return;
+    }
+    const head = request.method === "HEAD";
+    if ((request.method === "GET" || head) && path && webRoot && await serveStatic(webRoot, path, response, head)) return;
+    response.writeHead(404).end();
+  }
+
+  async function webhook(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body = await readBody(request);
     if (!body) {
       response.writeHead(413, { Connection: "close" }).end();

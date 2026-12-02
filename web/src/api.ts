@@ -1,6 +1,6 @@
-// Typed client for the Bluff server. Same origin; every call carries the Privy access token when
-// the member is signed in.
-import type { CallResult, OfferView, SplitView } from "./contract.ts";
+// Typed client for the Bluff server's setup API. Same origin; every call carries the member's
+// Privy access token when they're signed in.
+import type { SetupState } from "./contract.ts";
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -9,29 +9,30 @@ export class ApiError extends Error {
 }
 
 export interface Api {
-  getOffer(id: string): Promise<OfferView>;
-  dropLeg(id: string, legId: string): Promise<OfferView>;
-  callOffer(id: string): Promise<CallResult>;
-  getSplit(id: string): Promise<SplitView>;
-  paidElsewhere(id: string): Promise<SplitView>;
+  state(): Promise<SetupState>;
+  /** Asks the server to check Bluff's signer on the wallet and record it. */
+  signer(): Promise<SetupState>;
+  pause(): Promise<SetupState>;
+  resume(): Promise<SetupState>;
+  /** Tells the server the signers were removed; it checks with Privy before recording it. */
+  revoked(): Promise<SetupState>;
 }
 
 export function createApi(accessToken: () => Promise<string | null>): Api {
-  async function request<T>(method: "GET" | "POST", path: string): Promise<T> {
+  async function request(method: "GET" | "POST", route: string): Promise<SetupState> {
     const token = await accessToken();
-    const res = await fetch(`/api${path}`, {
+    const res = await fetch(`/api/setup/${route}`, {
       method,
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new ApiError(res.status);
-    return (await res.json()) as T;
+    return (await res.json()) as SetupState;
   }
-  const seg = encodeURIComponent;
   return {
-    getOffer: (id) => request("GET", `/offers/${seg(id)}`),
-    dropLeg: (id, legId) => request("POST", `/offers/${seg(id)}/legs/${seg(legId)}/drop`),
-    callOffer: (id) => request("POST", `/offers/${seg(id)}/call`),
-    getSplit: (id) => request("GET", `/splits/${seg(id)}`),
-    paidElsewhere: (id) => request("POST", `/splits/${seg(id)}/paid-elsewhere`),
+    state: () => request("GET", "state"),
+    signer: () => request("POST", "signer"),
+    pause: () => request("POST", "pause"),
+    resume: () => request("POST", "resume"),
+    revoked: () => request("POST", "revoked"),
   };
 }

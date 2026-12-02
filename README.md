@@ -26,7 +26,8 @@ Planning lives in Notion under **Bluff HQ**.
 | **iMessage via Linq** | HTTP server, verified webhooks and the Linq API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
-| **Setup page** | The one link: phone sign-in, wallet, letting Bluff act on your calls, and Apple Pay or USDC | in progress |
+| **Setup and access** | The one link: phone sign-in, wallet, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
+| **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
 
 Two rules hold everywhere:

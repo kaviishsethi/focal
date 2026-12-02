@@ -1,80 +1,89 @@
-// The mock Bluff server: the five endpoints of the view-model contract, over in-memory fixtures.
-// Vite serves it in dev (mock/vite.ts) and the tests call it through a fetch stub.
-import type { CallResult, OfferView, SplitView } from "../src/contract.ts";
-import { offers, splits, viewers } from "./fixtures.ts";
+// The mock backend: a stand-in for both Bluff's setup API and the member's wallet in Privy, kept
+// in memory. The mock wallet (mock/wallet.tsx) changes the wallet's signers the way Privy does,
+// and the mock API checks them the way the server does. Tests and `npm run dev` without a Privy
+// app ID both reach it through a fetch stub, so nothing here talks to Privy or the network.
+import type { SetupState, Signer, SignerGrant } from "../src/contract.ts";
+import { GRANTS, MEMBER_ADDRESS, PRESETS, type PresetName } from "./fixtures.ts";
 
-export interface MockResponse {
-  status: number;
-  body: unknown;
+export interface MockRequest {
+  method: string;
+  path: string;
+  authorization: string | null;
 }
 
-export type MockApi = (method: string, path: string, authorization: string | null) => MockResponse;
+export type MockBackend = ReturnType<typeof createMockBackend>;
 
-const ok = (body: unknown): MockResponse => ({ status: 200, body });
-const fail = (status: number, error: string): MockResponse => ({ status, body: { error } });
+export function createMockBackend(name: PresetName = "new") {
+  const preset = structuredClone(PRESETS[name]);
+  const wallet = { signers: preset.walletSigners, balanceUsd: preset.balanceUsd };
+  const bluff = { ready: preset.ready, paused: preset.paused, signer: "none" as Signer, signers: preset.signers };
 
-const cents = (usd: string): number => Math.round(Number(usd) * 100);
-const usd = (c: number): string => (c / 100).toFixed(2);
+  // Same rule as the server's verifySigner: Bluff's key quorum, under exactly its one policy.
+  const check = (): Signer => {
+    const ours = wallet.signers.filter((s) => s.signerId === GRANTS[0]!.signerId);
+    if (ours.length === 0) return "none";
+    return ours.every((s) => s.policyIds.length === 1 && s.policyIds[0] === GRANTS[0]!.policyIds[0]) ? "active" : "mismatch";
+  };
+  bluff.signer = check();
 
-export function createMockApi(): MockApi {
-  const offerState = new Map<string, OfferView>(offers.map((o) => [o.offerId, structuredClone(o)]));
-  const splitState = new Map<string, SplitView>(splits.map((s) => [s.splitId, structuredClone(s)]));
+  const state = (): SetupState => ({
+    status: "ready",
+    walletAddress: MEMBER_ADDRESS,
+    signer: bluff.signer,
+    paused: bluff.paused,
+    balanceUsd: wallet.balanceUsd,
+    signers: bluff.signers,
+  });
 
-  function offerRoute(method: string, offer: OfferView, rest: string[], signedIn: boolean): MockResponse {
-    const route = `${method} ${rest[0] ?? ""}/${rest[2] ?? ""}`;
-    if (route === "GET /") return ok(offer);
-    if (route === "POST legs/drop" && rest[1]) {
-      if (offer.status !== "open") return fail(409, offer.status);
-      if (offer.legs.length < 2) return fail(409, "last_leg");
-      const legs = offer.legs.filter((l) => l.id !== rest[1]);
-      if (legs.length === offer.legs.length) return fail(404, "no_leg");
-      const total = usd(legs.reduce((sum, l) => sum + cents(l.amountUsd), 0));
-      const next = { ...offer, legs, totalUsd: total, maxLossUsd: total };
-      offerState.set(offer.offerId, next);
-      return ok(next);
+  function api({ method, path, authorization }: MockRequest): { status: number; body: unknown } {
+    const route = `${method} ${path.replace(/^\/api\/setup\//, "")}`;
+    if (!bluff.ready) return route === "GET state" ? { status: 200, body: { status: "not_ready" } } : { status: 503, body: { error: "not_ready" } };
+    if (!/^Bearer \S+$/.test(authorization ?? "")) return { status: 401, body: { error: "sign_in" } };
+    switch (route) {
+      case "GET state":
+        return { status: 200, body: state() };
+      case "POST signer":
+        bluff.signer = check();
+        return { status: 200, body: state() };
+      case "POST pause":
+      case "POST resume":
+        bluff.paused = route === "POST pause";
+        return { status: 200, body: state() };
+      case "POST revoked":
+        bluff.signer = check();
+        return bluff.signer === "none" ? { status: 200, body: state() } : { status: 409, body: { error: "still_on" } };
+      default:
+        return { status: 404, body: { error: "not_found" } };
     }
-    if (route === "POST call/") {
-      if (!signedIn) return fail(401, "sign_in");
-      if (offer.status !== "open") return fail(409, offer.status);
-      // Live calls will return transactions for the member to sign; not built yet.
-      if (offer.mode === "live") return fail(501, "live_calls_later");
-      offerState.set(offer.offerId, { ...offer, status: "called" });
-      const result: CallResult = { mode: "paper", ok: true };
-      return ok(result);
-    }
-    return fail(404, "not_found");
   }
 
-  function splitRoute(method: string, split: SplitView, rest: string[], signedIn: boolean): MockResponse {
-    const route = `${method} ${rest.join("/")}`;
-    if (route === "GET ") return ok(signedIn ? split : { ...split, you: null, pay: null });
-    if (route === "POST paid-elsewhere") {
-      if (!signedIn) return fail(401, "sign_in");
-      if (split.you?.status !== "owes") return fail(409, "nothing_owed");
-      const viewer = viewers[split.splitId];
-      const next: SplitView = {
-        ...split,
-        you: { ...split.you, status: "paid" },
-        people: split.people.map((p) => (p.name === viewer ? { ...p, status: "paid" } : p)),
-        pay: null,
+  /** A fetch that answers /api/setup/ from this backend. `fail` can answer a request with a status instead. */
+  function fetch(onRequest?: (req: MockRequest) => number | undefined): typeof globalThis.fetch {
+    return async (input, init) => {
+      const req: MockRequest = {
+        method: init?.method ?? "GET",
+        path: new URL(String(input), "http://bluff.test").pathname,
+        authorization: new Headers(init?.headers).get("authorization"),
       };
-      splitState.set(split.splitId, next);
-      return ok(next);
-    }
-    return fail(404, "not_found");
+      const failed = onRequest?.(req);
+      const { status, body } = failed ? { status: failed, body: { error: "test" } } : api(req);
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    };
   }
 
-  return (method, path, authorization) => {
-    const signedIn = /^Bearer \S+$/.test(authorization ?? "");
-    const [kind, id = "", ...rest] = path.replace(/^\/api\//, "").split("/").map(decodeURIComponent);
-    if (kind === "offers") {
-      const offer = offerState.get(id);
-      return offer ? offerRoute(method, offer, rest, signedIn) : fail(404, "not_found");
-    }
-    if (kind === "splits") {
-      const split = splitState.get(id);
-      return split ? splitRoute(method, split, rest, signedIn) : fail(404, "not_found");
-    }
-    return fail(404, "not_found");
+  return {
+    preset,
+    wallet,
+    fetch,
+    /** Privy's addSigners appends to the wallet's signers; removeSigners clears them all. */
+    addSigners(signers: SignerGrant[]) {
+      wallet.signers = [...wallet.signers, ...structuredClone(signers)];
+    },
+    removeSigners() {
+      wallet.signers = [];
+    },
+    deposit(amountUsd: string) {
+      wallet.balanceUsd = (Number(wallet.balanceUsd) + Number(amountUsd)).toFixed(2);
+    },
   };
 }

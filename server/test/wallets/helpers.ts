@@ -1,0 +1,142 @@
+// Test doubles for the wallet tests: a stand-in for the Privy SDK and real Solana transactions
+// built locally. Nothing here reaches Privy, an RPC or a venue.
+import {
+  AccountRole,
+  address,
+  appendTransactionMessageInstructions,
+  blockhash,
+  compileTransaction,
+  compressTransactionMessageUsingAddressLookupTables,
+  createTransactionMessage,
+  getBase64Decoder,
+  getTransactionEncoder,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type Address,
+  type Instruction,
+} from "@solana/kit";
+import { vi } from "vitest";
+import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import type { PrivySdk, SignerIds } from "../../src/wallets/privy.ts";
+
+// Random ed25519 public keys made for these tests. Nobody holds them.
+export const MEMBER = address("BG1Ch1rkDv6473VC31HRJFg7zzfAGvsMGvMnHnAXJK1b");
+export const PAYEE = address("9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo");
+const SOURCE = address("Et3BZNGNJKMbqQbkkf7YgYmtW8DtZwRZSqqiQHPisWFQ");
+const DESTINATION = address("4ttoAm54pccsEAgMt8ggURx4MYemHGP5pA2NFmAH1FCG");
+const LOOKUP_TABLE = address("4MsBcjuxE6vTTKoBTabnW6dgaWmvdw9qxVHi5Yvk5Ebi");
+const OTHER_MINT = address("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB");
+
+export const IDS: SignerIds = { keyQuorumId: "kq_bluff", policyId: "pol_bluff" };
+export const HANDLE = "+14155552671";
+export const WALLET_ID = "wallet_member";
+
+const program = (id: string, data = new Uint8Array([1])): Instruction => ({
+  programAddress: address(id),
+  accounts: [{ address: MEMBER, role: AccountRole.WRITABLE_SIGNER }],
+  data,
+});
+
+export const ix = {
+  jupiter: () => program("3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp"),
+  phoenix: () => program("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"),
+  computeBudget: () => program("ComputeBudget111111111111111111111111111111", new Uint8Array([2, 0, 0, 0, 0])),
+  system: () => program("11111111111111111111111111111111", new Uint8Array([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])),
+  /** SPL Token TransferChecked: [12, amount u64 LE, decimals]. */
+  transferChecked(amount: bigint, { mint = USDC_MINT, decimals = 6, token = TOKEN_PROGRAM } = {}): Instruction {
+    const data = new Uint8Array(10);
+    data[0] = 12;
+    new DataView(data.buffer).setBigUint64(1, amount, true);
+    data[9] = decimals;
+    return {
+      programAddress: address(token),
+      accounts: [
+        { address: SOURCE, role: AccountRole.WRITABLE },
+        { address: address(mint), role: AccountRole.READONLY },
+        { address: DESTINATION, role: AccountRole.WRITABLE },
+        { address: MEMBER, role: AccountRole.READONLY_SIGNER },
+      ],
+      data,
+    };
+  },
+  approve: (): Instruction => ({
+    programAddress: address(TOKEN_PROGRAM),
+    accounts: [
+      { address: SOURCE, role: AccountRole.WRITABLE },
+      { address: DESTINATION, role: AccountRole.READONLY },
+      { address: MEMBER, role: AccountRole.READONLY_SIGNER },
+    ],
+    data: new Uint8Array([4, 1, 0, 0, 0, 0, 0, 0, 0]),
+  }),
+  token2022Transfer: () => ix.transferChecked(1n, { token: TOKEN_2022_PROGRAM }),
+  otherMintTransfer: (amount: bigint) => ix.transferChecked(amount, { mint: OTHER_MINT }),
+};
+
+/** A signed-by-nobody v0 transaction from the member, base64 as the venues and Privy take it. */
+export function tx(instructions: Instruction[], { lookupTable = false } = {}): string {
+  let message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayer(MEMBER, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash({ blockhash: blockhash("EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k"), lastValidBlockHeight: 1n }, m),
+    (m) => appendTransactionMessageInstructions(instructions, m),
+  );
+  if (lookupTable) {
+    message = compressTransactionMessageUsingAddressLookupTables(message, {
+      [LOOKUP_TABLE]: [SOURCE, DESTINATION, address(USDC_MINT)] as Address[],
+    }) as typeof message;
+  }
+  const bytes = getTransactionEncoder().encode(compileTransaction(message));
+  return getBase64Decoder().decode(bytes);
+}
+
+export interface FakeUser {
+  userId: string;
+  phone?: string;
+  wallet?: { id: string; address: string } | null;
+}
+
+/** Stands in for `PrivyClient`. Tokens map to users; each wallet's signers can be set directly. */
+export function fakePrivy(users: Record<string, FakeUser> = {}) {
+  const signers = new Map<string, { signer_id: string; override_policy_ids?: string[] }[]>();
+  const balances = new Map<string, string>();
+  const verifyAccessToken = vi.fn(async (token: string) => {
+    const user = users[token];
+    if (!user) throw new Error("invalid token");
+    return { user_id: user.userId };
+  });
+  const getUser = vi.fn(async (userId: string) => {
+    const user = Object.values(users).find((u) => u.userId === userId)!;
+    const accounts: unknown[] = [{ type: "email", address: "someone@example.com" }];
+    if (user.phone) accounts.push({ type: "phone", phoneNumber: user.phone, verified_at: 1 });
+    if (user.wallet) {
+      accounts.push({
+        type: "wallet", chain_type: "solana", wallet_client_type: "privy", connector_type: "embedded",
+        id: user.wallet.id, address: user.wallet.address, wallet_index: 0, delegated: false,
+      });
+    }
+    return { linked_accounts: accounts };
+  });
+  const getWallet = vi.fn(async (walletId: string) => ({ additional_signers: signers.get(walletId) ?? [] }));
+  const getBalance = vi.fn(async (walletId: string) => {
+    const raw = balances.get(walletId);
+    return { balances: raw === undefined ? [] : [{ asset: "usdc", chain: "solana", raw_value: raw, raw_value_decimals: 6 }] };
+  });
+  const signAndSendTransaction = vi.fn(async (_walletId: string, _input: unknown) => ({ hash: "5igSig" }));
+  const signTransaction = vi.fn(async (_walletId: string, input: { transaction: string }) => ({ signed_transaction: input.transaction }));
+  const sdk: PrivySdk = {
+    utils: () => ({ auth: () => ({ verifyAccessToken }) }),
+    users: () => ({ _get: getUser }),
+    wallets: () => ({
+      get: getWallet,
+      balance: { get: getBalance },
+      solana: () => ({ signAndSendTransaction, signTransaction }),
+    }),
+  };
+  return { sdk, signers, balances, verifyAccessToken, getUser, getWallet, signAndSendTransaction, signTransaction };
+}
+
+/** An APIError-shaped failure, as the SDK throws for an HTTP status. */
+export function httpError(status: number, message = "error"): Error {
+  return Object.assign(new Error(message), { status });
+}
