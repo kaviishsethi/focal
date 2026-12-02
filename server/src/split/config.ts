@@ -1,7 +1,7 @@
 import { MICRO_PER_USD } from "../basket/config.ts";
 
 export const splitConfig = {
-  model: "gpt-6.2-sol",
+  model: "gpt-6.1-terra",
   reasoningEffort: "low",
   maxOutputTokens: 4_000,
   timeoutMs: 60_000,

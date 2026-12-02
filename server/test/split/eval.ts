@@ -2,6 +2,7 @@
 // labelled chat windows, and reports per split: outcomes, field accuracy, latency and cost.
 // Usage: npm run eval:split -w server -- [model]
 import type { ResponseUsage } from "openai/resources/responses/responses";
+import { prices } from "../../src/reader/cost.ts";
 import { splitConfig } from "../../src/split/config.ts";
 import { readSplitIntent } from "../../src/split/intent.ts";
 import { readReceipt, toReceipt } from "../../src/split/receipt.ts";
@@ -13,12 +14,6 @@ import type { LabelledIntent } from "./intents.ts";
 import { receipts, renderReceipt, truth } from "./receipts.ts";
 import type { SyntheticReceipt } from "./receipts.ts";
 
-// USD per 1M tokens, standard tier, short context, from developers.openai.com/api/docs/pricing on 2 Dec 2026.
-const prices: Record<string, { input: number; cached: number; output: number }> = {
-  "gpt-6.2-sol": { input: 2, cached: 0.1, output: 10 },
-  "gpt-5.4-mini": { input: 0.75, cached: 0.075, output: 4.5 },
-  "gpt-5.6-luna": { input: 0.2, cached: 0.02, output: 1.2 },
-};
 // Stops starting calls past this, so with calls in flight two runs together stay under $1.50.
 const maxSpendUsd = 0.7;
 const concurrency = 4;
