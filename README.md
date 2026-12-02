@@ -27,7 +27,7 @@ Planning lives in Notion under **Bluff HQ**.
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
 | **Setup page** | The one link: phone sign-in, wallet, letting Bluff act on your calls, and Apple Pay or USDC | in progress |
-| **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
+| **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.
