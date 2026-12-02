@@ -24,7 +24,7 @@ Planning lives in Notion under **Bluff HQ**.
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. Size comes from confidence, capped by maximum loss | `server/src/basket/` |
 | **Telegram bot** | Reads the group, waits and types like a person, and posts offers in voice | `server/src/bot/` |
 | **iMessage via Linq** | HTTP server, verified webhooks and the Linq API client | `server/src/http/`, `server/src/imessage/` |
-| **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event | in progress |
+| **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
 | **Setup page** | The one link: phone sign-in, wallet, limits, and Apple Pay or USDC | in progress |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
