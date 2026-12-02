@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPolicy, PROGRAMS, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { buildPolicy, JUPITER_SWAP_PROGRAM, PROGRAMS, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 
@@ -29,11 +29,32 @@ describe("buildPolicy", () => {
       version: "1.0",
       name: "bluff calls and shares",
       chain_type: "solana",
-      rules: ["signTransaction", "signAndSendTransaction"].flatMap((method) => [
-        { name: `${method} listed programs`, method, action: "ALLOW", conditions: [programs] },
-        { name: `${method} usdc transfers`, method, action: "ALLOW", conditions: usdc },
-      ]),
+      rules: [
+        ...["signTransaction", "signAndSendTransaction"].flatMap((method) => [
+          { name: `${method} listed programs`, method, action: "ALLOW", conditions: [programs] },
+          { name: `${method} usdc transfers`, method, action: "ALLOW", conditions: usdc },
+        ]),
+        {
+          name: "signAndSendTransaction jupiter swap", method: "signAndSendTransaction", action: "ALLOW",
+          conditions: [{ field_source: "solana_program_instruction", field: "programId", operator: "eq", value: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+        },
+        {
+          name: "signAndSendTransaction close own token account", method: "signAndSendTransaction", action: "ALLOW",
+          conditions: [
+            { field_source: "solana_token_program_instruction", field: "instructionName", operator: "eq", value: "CloseAccount" },
+            { field_source: "solana_token_program_instruction", field: "CloseAccount.destination", operator: "eq", value: "{{wallet.address}}" },
+            { field_source: "solana_token_program_instruction", field: "CloseAccount.authority", operator: "eq", value: "{{wallet.address}}" },
+          ],
+        },
+      ],
     });
+  });
+
+  it("allows the swap program and CloseAccount only when Privy broadcasts, CloseAccount only back to the signing wallet", () => {
+    const swap = rules.filter((r) => JSON.stringify(r).includes(JUPITER_SWAP_PROGRAM));
+    const close = rules.filter((r) => JSON.stringify(r).includes("CloseAccount"));
+    expect([...swap, ...close].map((r) => r.method)).toEqual(["signAndSendTransaction", "signAndSendTransaction"]);
+    expect(close[0]!.conditions.filter((c) => c.field.startsWith("CloseAccount.")).map((c) => c.value)).toEqual(["{{wallet.address}}", "{{wallet.address}}"]);
   });
 
   it("covers only the two signing methods, with ALLOW rules that each carry conditions", () => {
@@ -45,7 +66,7 @@ describe("buildPolicy", () => {
   });
 
   it("lists every allowed program and only those", () => {
-    const listed = conditions.filter((c) => c.field_source === "solana_program_instruction");
+    const listed = conditions.filter((c) => c.field_source === "solana_program_instruction" && c.operator === "in");
     expect(listed).toHaveLength(2);
     for (const c of listed) {
       expect(c).toMatchObject({ field: "programId", operator: "in" });
@@ -57,7 +78,8 @@ describe("buildPolicy", () => {
   it("pins USDC transfers to the USDC mint with no amount condition", () => {
     const token = conditions.filter((c) => c.field_source === "solana_token_program_instruction");
     expect(token.filter((c) => c.field === "TransferChecked.mint").every((c) => c.operator === "eq" && c.value === USDC_MINT)).toBe(true);
-    expect(token.map((c) => c.field).sort()).toEqual(["TransferChecked.mint", "TransferChecked.mint", "instructionName", "instructionName"]);
+    expect(token.filter((c) => !c.field.startsWith("CloseAccount.")).map((c) => c.field).sort())
+      .toEqual(["TransferChecked.mint", "TransferChecked.mint", "instructionName", "instructionName", "instructionName"]);
     expect(JSON.stringify(policy)).not.toMatch(/amount|lamports/i);
   });
 

@@ -257,6 +257,99 @@ describe("reserve", () => {
   });
 });
 
+describe("zero reservations", () => {
+  it("lets a basket confirmation hold exactly one zero reservation, whatever becomes of it", () => {
+    const { id } = confirm("basket", 5_000_000n);
+    const zero = storage.reserve(id, 0n, at);
+    expect(zero).toMatchObject({ ok: true, reservation: { amountMicros: 0n, state: "pending" } });
+    if (!zero.ok) throw new Error(zero.reason);
+    expect(storage.reserve(id, 0n, at)).toEqual({ ok: false, reason: "zero_taken" });
+    settle(zero.reservation.id, "rejected");
+    expect(storage.reserve(id, 0n, at)).toEqual({ ok: false, reason: "zero_taken" });
+    // It takes nothing from the amount.
+    expect(storage.reserve(id, 5_000_000n, at).ok).toBe(true);
+    // Another confirmation of the same basket gets its own one.
+    const again = confirm("basket", 5_000_000n, "evt-call-again");
+    expect(storage.reserve(again.id, 0n, at).ok).toBe(true);
+  });
+
+  it("never gives a share a zero reservation, and refuses a negative amount", () => {
+    const { id } = confirm("share", 46_000_000n);
+    expect(storage.reserve(id, 0n, at)).toEqual({ ok: false, reason: "share_not_exact" });
+    expect(() => storage.reserve(confirm("basket", 1n).id, -1n, at)).toThrow(/negative/);
+  });
+});
+
+describe("idempotency keys", () => {
+  it("gives every reservation a random UUID that never repeats, even when row IDs do", () => {
+    const keys = new Set<string>();
+    for (let round = 0; round < 2; round++) {
+      // A fresh database starts its row IDs at 1 again; the keys must not follow.
+      const fresh = new WalletStorage(new DatabaseSync(":memory:"));
+      setUp(fresh);
+      const { id } = fresh.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "b", amountMicros: 9n, eventId: "e", at });
+      for (let i = 0; i < 3; i++) {
+        const result = fresh.reserve(id, 1n, at);
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.reservation.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+        keys.add(result.reservation.idempotencyKey);
+      }
+    }
+    expect(keys.size).toBe(6);
+  });
+
+  it("upgrades a reservations table from before zero amounts and keys, keeping every row and ID", () => {
+    const old = new DatabaseSync(":memory:");
+    new WalletStorage(old).saveMember({ handle: HANDLE, privyUserId: "u", walletId: "w", address: MEMBER }, at);
+    old.exec(`DROP TABLE money_reservations;
+      CREATE TABLE money_reservations (id INTEGER PRIMARY KEY AUTOINCREMENT,
+        confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
+        amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'signing', 'sent', 'rejected', 'ambiguous')),
+        signature TEXT, reserved_at INTEGER NOT NULL, settled_at INTEGER) STRICT;
+      CREATE INDEX money_reservations_confirmation ON money_reservations (confirmation_id);`);
+    old.prepare("INSERT INTO money_confirmations (event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at) VALUES ('e', ?, 'basket', 'b', 9, ?, ?)")
+      .run(HANDLE, at, at + window);
+    old.prepare("INSERT INTO money_reservations (id, confirmation_id, amount_micros, state, signature, reserved_at, settled_at) VALUES (41, 1, 4, 'sent', 'sig', ?, ?)")
+      .run(at, at);
+    const upgraded = new WalletStorage(old);
+    new WalletStorage(old);
+    expect(upgraded.reservation(41)).toMatchObject({ amountMicros: 4n, state: "sent", signature: "sig", idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    upgraded.setSigner(HANDLE, "active", at);
+    const next = upgraded.reserve(1, 0n, at);
+    expect(next).toMatchObject({ ok: true, reservation: { id: 42 } });
+    old.close();
+  });
+});
+
+describe("resolve", () => {
+  it("settles a signing or ambiguous reservation on proof, once, and nothing else", () => {
+    const { id } = confirm("basket", 10_000_000n);
+    const take = () => {
+      const result = storage.reserve(id, 1_000_000n, at);
+      if (!result.ok) throw new Error(result.reason);
+      return result.reservation.id;
+    };
+    const ambiguous = take();
+    settle(ambiguous, "ambiguous");
+    const signing = take();
+    storage.claim(signing);
+    const pending = take();
+    const sent = take();
+    settle(sent, "sent", "sig");
+    expect(storage.unresolved().map((r) => r.id)).toEqual([ambiguous, signing]);
+
+    expect(storage.resolve(ambiguous, "sent", at + 5, "landed")).toBe(true);
+    expect(storage.resolve(signing, "rejected", at + 5)).toBe(true);
+    expect(storage.resolve(pending, "rejected", at + 5)).toBe(false);
+    expect(storage.resolve(sent, "rejected", at + 5)).toBe(false);
+    expect(storage.resolve(ambiguous, "rejected", at + 6)).toBe(false);
+    expect(storage.reservation(ambiguous)).toMatchObject({ state: "sent", signature: "landed", settledAt: at + 5 });
+    expect(storage.reservation(signing)).toMatchObject({ state: "rejected" });
+    expect(storage.unresolved()).toEqual([]);
+  });
+});
+
 describe("reserve across connections", () => {
   let dir: string;
   beforeEach(() => {

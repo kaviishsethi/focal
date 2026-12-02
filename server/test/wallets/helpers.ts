@@ -17,20 +17,39 @@ import {
   type Instruction,
 } from "@solana/kit";
 import { vi } from "vitest";
-import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { CREATE_ORDER_2, EMBER_DEPOSIT, ROUTE_V2 } from "../../src/wallets/decode.ts";
+import {
+  ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM, PHUSD_MINT,
+  TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
+} from "../../src/wallets/policy.ts";
 import type { PrivySdk, SignerIds } from "../../src/wallets/privy.ts";
 
 // Random ed25519 public keys made for these tests. Nobody holds them.
 export const MEMBER = address("BG1Ch1rkDv6473VC31HRJFg7zzfAGvsMGvMnHnAXJK1b");
 export const PAYEE = address("9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo");
 const SOURCE = address("Et3BZNGNJKMbqQbkkf7YgYmtW8DtZwRZSqqiQHPisWFQ");
-const DESTINATION = address("4ttoAm54pccsEAgMt8ggURx4MYemHGP5pA2NFmAH1FCG");
+/** The USDC account the test transfers pay: a share's expected destination. */
+export const DESTINATION = address("4ttoAm54pccsEAgMt8ggURx4MYemHGP5pA2NFmAH1FCG");
 const LOOKUP_TABLE = address("4MsBcjuxE6vTTKoBTabnW6dgaWmvdw9qxVHi5Yvk5Ebi");
 export const OTHER_MINT = address("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB");
+
+/** Another wallet, for the wrong-owner cases. */
+export const STRANGER = address("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
+const filler = address("AJooF3xRkSx1PUC5Y9dNZHy9LMHcx5xKhPxj4iW4jepf");
 
 export const IDS: SignerIds = { keyQuorumId: "kq_bluff", policyId: "pol_bluff" };
 export const HANDLE = "+14155552671";
 export const WALLET_ID = "wallet_member";
+
+const u64le = (value: bigint) => {
+  const bytes = new Uint8Array(8);
+  new DataView(bytes.buffer).setBigUint64(0, value, true);
+  return bytes;
+};
+const concat = (...parts: (Uint8Array | number[])[]) => Uint8Array.from(parts.flatMap((part) => [...part]));
+const borshString = (text: string) => concat([...u64le(BigInt(text.length)).subarray(0, 4)], new TextEncoder().encode(text));
+const readonly = (id: string) => ({ address: address(id), role: AccountRole.READONLY });
+const writable = (id: string) => ({ address: address(id), role: AccountRole.WRITABLE });
 
 const program = (id: string, data = new Uint8Array([1])): Instruction => ({
   programAddress: address(id),
@@ -92,6 +111,53 @@ export const ix = {
     data: new Uint8Array([4, 1, 0, 0, 0, 0, 0, 0, 0]),
   }),
   token2022Transfer: () => ix.transferChecked(1n, { token: TOKEN_2022_PROGRAM }),
+  /** Ember deposit: owner, state, input mint, output mint, input account, output account, vault, Token. */
+  emberDeposit(amount: bigint, { owner = MEMBER as string, mint = USDC_MINT, data }: { owner?: string; mint?: string; data?: Uint8Array } = {}): Instruction {
+    return {
+      programAddress: address(EMBER_PROGRAM),
+      accounts: [
+        { address: address(owner), role: AccountRole.READONLY_SIGNER },
+        readonly("6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz"), readonly(mint), writable(PHUSD_MINT), writable(SOURCE),
+        writable(DESTINATION), writable("FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq"), readonly(TOKEN_PROGRAM),
+      ],
+      data: data ?? concat(EMBER_DEPOSIT, u64le(amount)),
+    };
+  },
+  /** Jupiter CreateOrder2, laid out as in the recorded orders: accounts 0 and 1 the owner, 8 the deposit mint. */
+  createOrder2(deposit: bigint, { owner = MEMBER as string, mint = USDC_MINT, isBuy = true, name = "8fc6b85bb7ca4f429217de342c7c85cc" } = {}): Instruction {
+    return {
+      programAddress: address(JUPITER_PREDICTION_PROGRAM),
+      accounts: [
+        { address: address(owner), role: AccountRole.WRITABLE_SIGNER }, writable(owner),
+        { address: filler, role: AccountRole.READONLY_SIGNER },
+        readonly("11111111111111111111111111111111"), writable("3CNSjNmnQ2VwpzCgtokCaZfiYG3CTWrByWPGPdg55E2P"),
+        writable("9yxJgXsKtu9EpwuJhN5DbizPbfEfjWj7NNd2xkK15XWn"), readonly("7hf2SJETdcPGJA5a9HNBuTsC5Bmm2FkESn3BzozX5NNR"),
+        writable("CTJ1x7YDVjDJJRNmhHTxYU3NRR35YXVcaaa119UTzmaW"), readonly(mint), writable("3SMxwNxDEmTKDmVvA3VZzcK6a3VnfiCEvs68U2xLyGFU"),
+        readonly(TOKEN_PROGRAM), readonly(ASSOCIATED_TOKEN_PROGRAM), readonly(JUPITER_PREDICTION_PROGRAM),
+      ],
+      data: concat(CREATE_ORDER_2, borshString(name), borshString("4f860c28479aced2c4d3e20626d54370"), [1, isBuy ? 1 : 0],
+        u64le(110_210_000n), u64le(820_000n), u64le(deposit), [0, 0, 0]),
+    };
+  },
+  /** Jupiter route_v2: transfer authority, source, destination, source mint, destination mint, then the route's own accounts. */
+  routeV2(inAmount: bigint, destination: string, { owner = MEMBER as string, sourceMint = USDC_MINT, destinationMint = WSOL_MINT } = {}): Instruction {
+    return {
+      programAddress: address(JUPITER_SWAP_PROGRAM),
+      accounts: [
+        { address: address(owner), role: AccountRole.READONLY_SIGNER }, writable(SOURCE), writable(destination), readonly(sourceMint),
+        readonly(destinationMint), readonly(TOKEN_PROGRAM), readonly(TOKEN_PROGRAM), readonly(JUPITER_SWAP_PROGRAM),
+      ],
+      data: concat(ROUTE_V2, u64le(inAmount), u64le(6_878_922n), [100, 0, 0, 0, 0, 1, 0, 0, 0, 0x9c, 0x10, 0x27, 0, 1]),
+    };
+  },
+  /** SPL Token CloseAccount: account, destination, authority. */
+  closeAccount(account: string, { destination = MEMBER as string, authority = MEMBER as string, data = [9] } = {}): Instruction {
+    return {
+      programAddress: address(TOKEN_PROGRAM),
+      accounts: [writable(account), writable(destination), { address: address(authority), role: AccountRole.READONLY_SIGNER }],
+      data: new Uint8Array(data),
+    };
+  },
   otherMintTransfer: (amount: bigint) => ix.transferChecked(amount, { mint: OTHER_MINT }),
 };
 
@@ -146,6 +212,7 @@ export function fakePrivy(users: Record<string, FakeUser> = {}) {
   });
   const signAndSendTransaction = vi.fn(async (_walletId: string, _input: unknown) => ({ hash: "5igSig" }));
   const signTransaction = vi.fn(async (_walletId: string, input: { transaction: string }) => ({ signed_transaction: input.transaction }));
+  const swapExecute = vi.fn(async (_walletId: string, _input: unknown) => ({ id: "action_swap" }));
   const sdk: PrivySdk = {
     utils: () => ({ auth: () => ({ verifyAccessToken }) }),
     users: () => ({ _get: getUser }),
@@ -153,9 +220,10 @@ export function fakePrivy(users: Record<string, FakeUser> = {}) {
       get: getWallet,
       balance: { get: getBalance },
       solana: () => ({ signAndSendTransaction, signTransaction }),
+      swaps: () => ({ execute: swapExecute }),
     }),
   };
-  return { sdk, signers, balances, verifyAccessToken, getUser, getWallet, signAndSendTransaction, signTransaction };
+  return { sdk, signers, balances, verifyAccessToken, getUser, getWallet, signAndSendTransaction, signTransaction, swapExecute };
 }
 
 /** An APIError-shaped failure, as the SDK throws for an HTTP status. */

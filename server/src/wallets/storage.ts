@@ -2,16 +2,22 @@
 //
 // Every money movement goes through it:
 //   1. recordConfirmation stores the member's "call", "call 20", "pay" or 👍, once per chat event.
-//   2. reserve takes part of that amount, atomically, before anything is signed.
+//   2. reserve takes part of that amount, atomically, before anything is signed. Each reservation
+//      gets a random UUID when it's made, stored on its row: Privy's idempotency key and reference ID
+//      for anything signed against it, so no two reservations can ever share a key.
 //   3. claim moves a reservation from pending to signing, once, before anything reaches Privy.
 //   4. settle records what happened to a signing reservation. Only "rejected" (definitely not sent)
 //      gives the amount back.
+//   5. resolve, for reconciling only, settles a reservation left signing or ambiguous: as sent on
+//      proof it landed, as rejected on proof it never can. Without proof it stays as it is.
 //
 // The member's latest word wins: a confirmation with a newer one for the same basket or share can't
 // be reserved against, so "call 20" then "call 5" leaves 5 as the cap.
 // The limit belongs to the basket or share (handle, kind, ref), not to one message: reservations
 // under every confirmation of the same basket count against the confirmation being spent, so a
 // second "call" never doubles a basket and a second "pay" never pays a share twice.
+// A basket confirmation may hold one zero reservation, once: Phoenix onboarding, which moves no USDC.
+// The signer then refuses any transaction that moves more than 0 (sign.ts refusal).
 // Money is integer micro-USD (USDC base units) as bigint.
 //
 // Transactions: each method runs inside the connection's open transaction if there is one, and in
@@ -19,6 +25,7 @@
 // bill share is still current) and then reserves against it must build both storages on the same
 // DatabaseSync connection and open the outer transaction with BEGIN IMMEDIATE, so the check and the
 // reservation commit or roll back together.
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { walletConfig } from "./config.ts";
 
@@ -41,7 +48,8 @@ export type ReserveRefusal =
   | "superseded"
   | "share_not_exact"
   | "share_taken"
-  | "over_amount";
+  | "over_amount"
+  | "zero_taken";
 
 export interface MemberWallet {
   handle: string;
@@ -72,6 +80,8 @@ export interface Reservation {
   amountMicros: bigint;
   state: ReservationState;
   signature: string | null;
+  /** A random UUID made with the reservation: Privy's idempotency key and reference ID for it. */
+  idempotencyKey: string;
   reservedAt: number;
   settledAt: number | null;
 }
@@ -108,9 +118,24 @@ const reservation = (row: Row): Reservation => ({
   amountMicros: BigInt(row.amount_micros as bigint),
   state: row.state as ReservationState,
   signature: row.signature === null ? null : String(row.signature),
+  idempotencyKey: String(row.idempotency_key),
   reservedAt: Number(row.reserved_at),
   settledAt: row.settled_at === null ? null : Number(row.settled_at),
 });
+
+function reservationsTable(name: string, ifNotExists: string): string {
+  return `
+    CREATE TABLE ${ifNotExists}${name} (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
+      amount_micros INTEGER NOT NULL CHECK (amount_micros >= 0),
+      state TEXT NOT NULL CHECK (state IN ('pending', 'signing', 'sent', 'rejected', 'ambiguous')),
+      signature TEXT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      reserved_at INTEGER NOT NULL,
+      settled_at INTEGER
+    ) STRICT;`;
+}
 
 export class WalletStorage {
   private readonly db: DatabaseSync;
@@ -140,19 +165,33 @@ export class WalletStorage {
         expires_at INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS money_confirmations_target ON money_confirmations (handle, kind, ref);
-      CREATE TABLE IF NOT EXISTS money_reservations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
-        amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
-        state TEXT NOT NULL CHECK (state IN ('pending', 'signing', 'sent', 'rejected', 'ambiguous')),
-        signature TEXT,
-        reserved_at INTEGER NOT NULL,
-        settled_at INTEGER
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS money_reservations_confirmation ON money_reservations (confirmation_id);
+      ${reservationsTable("money_reservations", "IF NOT EXISTS ")}
     `);
     const columns = db.prepare("SELECT name FROM pragma_table_info('member_wallets')").all().map((c) => c.name);
     if (!columns.includes("display_name")) db.exec("ALTER TABLE member_wallets ADD COLUMN display_name TEXT");
+    const held = db.prepare("SELECT name FROM pragma_table_info('money_reservations')").all().map((c) => c.name);
+    if (!held.includes("idempotency_key")) this.transaction(() => this.upgradeReservations());
+    db.exec("CREATE INDEX IF NOT EXISTS money_reservations_confirmation ON money_reservations (confirmation_id)");
+  }
+
+  /**
+   * Rebuilds a reservations table from before zero reservations and stored idempotency keys: same
+   * rows and IDs, the amount check relaxed to allow 0, and a fresh UUID key for each row.
+   */
+  private upgradeReservations(): void {
+    this.db.exec(reservationsTable("money_reservations_upgrade", ""));
+    const rows = this.db.prepare("SELECT * FROM money_reservations ORDER BY id").all();
+    const insert = this.db.prepare(`
+      INSERT INTO money_reservations_upgrade
+        (id, confirmation_id, amount_micros, state, signature, idempotency_key, reserved_at, settled_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of rows) {
+      const { id, confirmation_id, amount_micros, state, signature, reserved_at, settled_at } = row;
+      insert.run(id!, confirmation_id!, amount_micros!, state!, signature ?? null, randomUUID(), reserved_at!, settled_at ?? null);
+    }
+    this.db.exec("DROP TABLE money_reservations");
+    this.db.exec("ALTER TABLE money_reservations_upgrade RENAME TO money_reservations");
   }
 
   member(handle: string): MemberWallet | undefined {
@@ -216,9 +255,12 @@ export class WalletStorage {
     });
   }
 
-  /** Takes `amountMicros` of a confirmation before anything is signed, or says why not. */
+  /**
+   * Takes `amountMicros` of a confirmation before anything is signed, or says why not. A basket
+   * confirmation may take 0 once, for a step that moves no USDC.
+   */
   reserve(confirmationId: number, amountMicros: bigint, at: number): ReserveResult {
-    if (amountMicros <= 0n) throw new Error("A reservation needs a positive amount");
+    if (amountMicros < 0n) throw new Error("A reservation can't be negative");
     return this.transaction((): ReserveResult => {
       const select = this.db.prepare(`
         SELECT c.*, m.signer, m.paused FROM money_confirmations c
@@ -249,11 +291,16 @@ export class WalletStorage {
         if (heldMicros > 0n) return { ok: false, reason: "share_taken" };
       } else if (heldMicros + amountMicros > confirmed.amountMicros) {
         return { ok: false, reason: "over_amount" };
+      } else if (amountMicros === 0n && this.db.prepare(
+        "SELECT 1 FROM money_reservations WHERE confirmation_id = ? AND amount_micros = 0 LIMIT 1",
+      ).get(confirmationId)) {
+        return { ok: false, reason: "zero_taken" };
       }
 
       const { lastInsertRowid } = this.db.prepare(`
-        INSERT INTO money_reservations (confirmation_id, amount_micros, state, reserved_at) VALUES (?, ?, 'pending', ?)
-      `).run(confirmationId, amountMicros, at);
+        INSERT INTO money_reservations (confirmation_id, amount_micros, state, idempotency_key, reserved_at)
+        VALUES (?, ?, 'pending', ?, ?)
+      `).run(confirmationId, amountMicros, randomUUID(), at);
       return { ok: true, reservation: this.reservation(Number(lastInsertRowid))! };
     });
   }
@@ -269,13 +316,32 @@ export class WalletStorage {
     return changes === 1;
   }
 
-  /** Records a signing reservation's outcome. Settled reservations never move again. */
+  /** Records a signing reservation's outcome. Settled reservations never move again (but for resolve, on proof). */
   settle(reservationId: number, outcome: Outcome, at: number, signature?: string): Reservation {
     const { changes } = this.db.prepare(`
       UPDATE money_reservations SET state = ?, signature = ?, settled_at = ? WHERE id = ? AND state = 'signing'
     `).run(outcome, signature ?? null, at, reservationId);
     if (changes === 0) throw new Error(`Reservation ${reservationId} is not signing`);
     return this.reservation(reservationId)!;
+  }
+
+  /**
+   * Reconciling only: settles a reservation left signing or ambiguous, on proof. "sent" when it
+   * landed, "rejected" when it can never land. False when it had already moved on.
+   */
+  resolve(reservationId: number, outcome: "sent" | "rejected", at: number, signature?: string): boolean {
+    const { changes } = this.db.prepare(`
+      UPDATE money_reservations SET state = ?, signature = COALESCE(?, signature), settled_at = ?
+      WHERE id = ? AND state IN ('signing', 'ambiguous')
+    `).run(outcome, signature ?? null, at, reservationId);
+    return changes === 1;
+  }
+
+  /** Reservations that never settled cleanly: left signing by a stop, or ambiguous. */
+  unresolved(): Reservation[] {
+    const select = this.db.prepare("SELECT * FROM money_reservations WHERE state IN ('signing', 'ambiguous') ORDER BY id");
+    select.setReadBigInts(true);
+    return select.all().map(reservation);
   }
 
   reservation(id: number): Reservation | undefined {

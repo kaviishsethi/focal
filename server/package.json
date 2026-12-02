@@ -24,6 +24,7 @@
     "vitest": "4.1.12"
   },
   "dependencies": {
+    "@ellipsis-labs/rise": "0.8.2",
     "@grammyjs/auto-retry": "2.0.2",
     "@privy-io/node": "0.41.0",
     "@solana/kit": "8.6.0",

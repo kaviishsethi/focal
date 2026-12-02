@@ -21,15 +21,29 @@ export interface PrivySdk {
       }>;
     };
     solana(): {
-      signAndSendTransaction(walletId: string, input: SignInput & { sponsor: boolean }): PromiseLike<{ hash: string }>;
-      signTransaction(walletId: string, input: SignInput): PromiseLike<{ signed_transaction: string }>;
+      signAndSendTransaction(walletId: string, input: Authorized & {
+        caip2: `${string}:${string}`;
+        transaction: string;
+        sponsor: boolean;
+        reference_id: string;
+      }): PromiseLike<{ hash: string }>;
+      // No caip2 and no sponsor: Privy's signTransaction takes neither.
+      signTransaction(walletId: string, input: Authorized & { transaction: string }): PromiseLike<{ signed_transaction: string }>;
+    };
+    swaps(): {
+      execute(walletId: string, input: Authorized & {
+        source: { caip2: string; asset_address: string };
+        destination: { asset_address: string };
+        base_amount: string;
+        amount_type: "exact_input";
+        slippage_bps: number;
+        reference_id: string;
+      }): PromiseLike<{ id: string }>;
     };
   };
 }
 
-interface SignInput {
-  caip2: `${string}:${string}`;
-  transaction: string;
+interface Authorized {
   idempotency_key: string;
   authorization_context: { authorization_private_keys: string[] };
 }
@@ -45,6 +59,38 @@ export function privyOptions(env: NodeJS.ProcessEnv = process.env) {
 export function createPrivy(env: NodeJS.ProcessEnv = process.env): PrivySdk | null {
   const options = privyOptions(env);
   return options ? new PrivyClient(options) : null;
+}
+
+/** What Privy recorded for a signAndSendTransaction under one reference ID. */
+export interface SentRecord {
+  hash: string | null;
+  /** broadcasted, confirmed, finalized, execution_reverted, failed, replaced, provider_error or pending. */
+  status: string;
+}
+
+const sentRecords = z.object({
+  transactions: z.array(z.object({ transaction_hash: z.string().nullable(), status: z.string() })),
+});
+
+/**
+ * Privy's record of the transaction sent under `referenceId` (GET /v1/transactions, which the Node
+ * SDK doesn't wrap), or null when Privy has none. Throws when Privy can't say.
+ */
+export async function findSent(
+  referenceId: string, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch,
+): Promise<SentRecord | null> {
+  const options = privyOptions(env);
+  if (!options) throw new Error("Privy is not configured");
+  const response = await fetchImpl(`https://api.privy.io/v1/transactions?reference_id=${encodeURIComponent(referenceId)}`, {
+    headers: {
+      authorization: `Basic ${Buffer.from(`${options.appId}:${options.appSecret}`).toString("base64")}`,
+      "privy-app-id": options.appId,
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Privy transactions lookup failed with ${response.status}`);
+  const [found] = sentRecords.parse(await response.json()).transactions;
+  return found ? { hash: found.transaction_hash, status: found.status } : null;
 }
 
 export interface SignerIds {
