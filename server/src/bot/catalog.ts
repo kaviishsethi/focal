@@ -6,6 +6,6 @@ export interface CatalogProvider {
 }
 
 export function recordedCatalog(): CatalogProvider {
-  const { perps, events } = loadCatalog(true);
-  return { forTime: (now) => ({ asOf: now, perps, events }) };
+  const { instruments, perps, events } = loadCatalog("quoted");
+  return { forTime: (now) => ({ asOf: now, instruments, perps, events }) };
 }
