@@ -4,7 +4,8 @@
 // naming what's missing, never a value.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket } from "../basket/index.ts";
-import { SplitStorage } from "../split/index.ts";
+import type { SplitStorage } from "../split/index.ts";
+import type { ChatIdentities } from "../wallets/identities.ts";
 import { actionReceipt, findSent } from "../wallets/privy.ts";
 import type { PrivySdk, SignerIds } from "../wallets/privy.ts";
 import { createSigner } from "../wallets/sign.ts";
@@ -14,6 +15,7 @@ import { jupiterSwapApi } from "./gas.ts";
 import type { JupiterTrading } from "./jupiter.ts";
 import { phoenixApi } from "./phoenix.ts";
 import { reconcile } from "./reconcile.ts";
+import type { Shares } from "./reconcile.ts";
 import { LiveExecutor } from "./run.ts";
 import type { Quotes } from "./run.ts";
 import { ExecutionStorage } from "./storage.ts";
@@ -41,19 +43,41 @@ export function chooseExecutor(pieces: {
   return { live: true, privy, authorizationKey, rpcUrl };
 }
 
+/**
+ * The split engine as execution uses it. A share is owed by a chat identity (a Telegram user, an
+ * iMessage handle); its member is whoever that identity is bound to on the split's own app.
+ */
+export function splitShares(splits: SplitStorage, identities: Pick<ChatIdentities, "member">): Shares {
+  return {
+    request(reference) {
+      const request = splits.request(reference);
+      if (!request) return undefined;
+      const { app } = splits.scopeOf(request.splitId);
+      const member = app === "imessage" || app === "telegram" ? identities.member(app, request.memberId) : undefined;
+      const { recipient, amount, revision, inChat } = request;
+      return { member, recipient, amount, revision, inChat, ambiguous: request.ambiguousAt !== null };
+    },
+    isCurrentShare: (reference, revision) => splits.isCurrentShare(reference, revision),
+    markPaid: (reference, at) => splits.markPaid(reference, at),
+    settlePayment: (reference, confirmationId, outcome, at) => splits.settlePayment(reference, confirmationId, outcome, at),
+  };
+}
+
 export function createLiveExecution(options: {
   db: DatabaseSync;
   wallets: WalletStorage;
+  /** The split engine and chat identities, on the same connection as `db`. */
+  splits: SplitStorage;
+  identities: Pick<ChatIdentities, "member">;
   basket(offerId: string): Basket | undefined;
   jupiter: JupiterTrading;
   quotes: Quotes;
   choice: Extract<LiveChoice, { live: true }>;
   logger?: Pick<Console, "info" | "warn">;
 }) {
-  const { db, wallets, basket, jupiter, quotes, choice, logger = console } = options;
+  const { db, wallets, splits, identities, basket, jupiter, quotes, choice, logger = console } = options;
   const execution = new ExecutionStorage(db);
-  // The split engine, behind the one interface execution uses (reconcile.ts Shares).
-  const shares = new SplitStorage(db);
+  const shares = splitShares(splits, identities);
   const chain = createChain(choice.rpcUrl);
   const signer = createSigner({ storage: wallets, privy: choice.privy, authorizationKey: choice.authorizationKey, logger });
   const privy = {

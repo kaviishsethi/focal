@@ -22,7 +22,7 @@ import { sizePerp } from "../../src/basket/perp.ts";
 import type { PerpLeg } from "../../src/basket/index.ts";
 import { reconcile } from "../../src/execution/reconcile.ts";
 import {
-  card, catalog, eventOnly, fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, LANDED, now, orderAccounts, paired, perpOnly, privySigns, TAKER,
+  card, catalog, eventOnly, fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, LANDED, now, orderAccounts, paired, perpOnly, privySigns, shareTransfer, TAKER,
 } from "./fakes.ts";
 
 const perpOf = (basket: { legs: readonly { kind: string }[] }) => basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
@@ -46,7 +46,7 @@ const logger = { warn: vi.fn(), info: vi.fn() };
 function executor(override: Partial<LiveDeps> = {}) {
   deps = {
     db, wallets, execution, basket: () => paired, chain: chain.chain, phoenix, jupiter: jupiter.jupiter, swap: fakeSwap, quotes: fakeQuotes,
-    shares: { isCurrentShare: vi.fn(() => true), markPaid: vi.fn(), request: vi.fn(() => undefined) },
+    shares: { isCurrentShare: vi.fn(() => true), markPaid: vi.fn(), request: vi.fn(() => undefined), settlePayment: vi.fn() },
     signer: createSigner({ storage: wallets, privy: privy.sdk, authorizationKey: "test-key", logger, now: () => clock }),
     findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })),
     now: () => clock, sleep: async (ms) => { clock += ms; }, logger,
@@ -224,14 +224,14 @@ describe("callBasket", () => {
 describe("payShare", () => {
   const reference = "8HjW4mR2vY1cK5nLqT7eXzA3bD9fG6hJ2kM4pS8uV1wQ";
 
-  function share(override: Partial<LiveDeps["shares"]> = {}) {
+  async function share(override: Partial<LiveDeps["shares"]> = {}) {
+    // What lands under the first signature Privy returns: exactly the share's transfer.
+    chain.state.transactions.set("sig-1", await shareTransfer(TAKER, PAYEE, 46_000_000n, reference));
     const shares = {
-      request: vi.fn(() => ({
-        reference, splitId: "s", revision: 2, groupId: "g", memberId: HANDLE, inChat: true, recipient: PAYEE, amount: 46_000_000n,
-        mint: USDC_MINT, createdAt: now, voidedAt: null, messageId: "m", confirmedAt: now, paidAt: null,
-      })),
+      request: vi.fn(() => ({ member: HANDLE, inChat: true, recipient: PAYEE, amount: 46_000_000n, revision: 2, ambiguous: false })),
       isCurrentShare: vi.fn(() => true),
       markPaid: vi.fn(),
+      settlePayment: vi.fn(),
       ...override,
     };
     const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "share", ref: `${reference}#2`, amountMicros: 46_000_000n, eventId: `e${Math.random()}`, at: clock });
@@ -239,7 +239,7 @@ describe("payShare", () => {
   }
 
   it("pays exactly the share to the split payer's USDC account and marks it paid", async () => {
-    const { shares, payment } = share();
+    const { shares, payment } = await share();
     expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "done" });
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
     expect(shares.markPaid).toHaveBeenCalledWith(reference, expect.any(Number));
@@ -254,7 +254,7 @@ describe("payShare", () => {
     const other = new DatabaseSync(join(dir, "bluff.sqlite"));
     other.exec("PRAGMA busy_timeout = 0");
     let blocked: unknown;
-    const { shares, payment } = share({
+    const { shares, payment } = await share({
       isCurrentShare: vi.fn(() => {
         expect(db.isTransaction).toBe(true);
         // A correction from another connection can't write while the check holds the lock.
@@ -273,15 +273,23 @@ describe("payShare", () => {
   });
 
   it("refuses a share a correction made stale, without reserving or signing", async () => {
-    const { shares, payment } = share({ isCurrentShare: vi.fn(() => false) });
+    const { shares, payment } = await share({ isCurrentShare: vi.fn(() => false) });
     expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "failed" });
     expect(reserved(payment.confirmationId)).toEqual([]);
     expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
   });
 
+  it("leaves a share unpaid when what landed under its signature isn't exactly the transfer", async () => {
+    const { shares, payment } = await share();
+    chain.state.transactions.set("sig-1", await shareTransfer(TAKER, PAYEE, 45_000_000n, reference));
+    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "ambiguous" });
+    expect(shares.markPaid).not.toHaveBeenCalled();
+    expect(execution.steps(payment.confirmationId)[0]!.landing).toBe("unknown");
+  });
+
   it("says ambiguous when Privy's answer never comes, and keeps the share taken", async () => {
     privy.signAndSendTransaction.mockRejectedValueOnce(new Error("socket hang up"));
-    const { shares, payment } = share();
+    const { shares, payment } = await share();
     expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "ambiguous" });
     expect(reserved(payment.confirmationId)).toEqual([{ amount: 46_000_000n, state: "ambiguous" }]);
     expect(shares.markPaid).not.toHaveBeenCalled();
@@ -419,7 +427,7 @@ describe("a landing and what it means are one write", () => {
       inside.push([execution.step(id)!.landing, db.isTransaction]);
       openPosition(id, signature, state, at);
     });
-    const shares = { request: vi.fn(() => undefined), isCurrentShare: vi.fn(() => true), markPaid: vi.fn(() => {
+    const shares = { request: vi.fn(() => undefined), isCurrentShare: vi.fn(() => true), settlePayment: vi.fn(), markPaid: vi.fn(() => {
       inside.push(["share", db.isTransaction]);
     }) };
     expect((await executor({ shares }).callBasket(call())).kind).toBe("done");

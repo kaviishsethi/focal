@@ -24,20 +24,28 @@ import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { atomically } from "./storage.ts";
 import type { ExecutionStep, ExecutionStorage } from "./storage.ts";
 
-/** The split engine as execution uses it, behind one interface (wired to the split flow later). */
+/** The split engine as execution uses it, behind one interface (live.ts splitShares). */
 export interface Shares {
-  /** The share as the split engine holds it, or undefined. */
-  request(reference: string): { memberId: string; recipient: string; amount: bigint; revision: number; inChat: boolean } | undefined;
+  /**
+   * The share as the split engine holds it, or undefined. `member`: the member who owes it (their
+   * phone handle, which keys their wallet), resolved from the chat identity the share is for, or
+   * undefined while that identity isn't bound. `ambiguous`: the chat recorded its payment as unknown.
+   */
+  request(reference: string): {
+    member: string | undefined; recipient: string; amount: bigint; revision: number; inChat: boolean; ambiguous: boolean;
+  } | undefined;
   /** Whether `revision` is still the share's current one. */
   isCurrentShare(reference: string, revision: number): boolean;
   /** Records the share paid. Runs inside the caller's transaction when there is one. */
   markPaid(reference: string, at: number): void;
+  /** Records a claimed payment proven not to have moved anything (SplitStorage.settlePayment "failed"). */
+  settlePayment(reference: string, confirmationId: number, outcome: "failed", at: number): void;
 }
 
 export interface ReconcileDeps {
   wallets: WalletStorage;
   execution: ExecutionStorage;
-  shares: Pick<Shares, "markPaid">;
+  shares: Pick<Shares, "markPaid" | "request" | "settlePayment">;
   chain: Chain;
   jupiter: JupiterTrading;
   /** Privy's record of a send under a reference ID (wallets/privy.ts findSent). */
@@ -109,6 +117,7 @@ async function record(deps: ReconcileDeps, step: ExecutionStep, reservation: Res
     if (open) wallets.resolve(reservation.id, proof.landed ? "sent" : "rejected", now(), signature);
     execution.updateStep(step.reservationId, { signature, landing: proof.landed ? "landed" : "not_landed" }, now());
     if (signature) landedEffects(deps, step, signature, "pending_fill");
+    else notLandedEffects(deps, step);
   });
   if (signature && step.kind === "jupiter_order") await effects(deps, step, signature);
 }
@@ -125,6 +134,21 @@ export function landedEffects(deps: Pick<ReconcileDeps, "execution" | "shares" |
       // The money moved; a correction since then makes the split say so itself.
       (deps.logger ?? console).warn("a paid share could not be marked paid", { reference: step.detail.reference });
     }
+  }
+}
+
+/**
+ * What a share's proven non-landing means, inside the caller's transaction: a payment the chat
+ * left as unknown (ambiguous, so the split stays frozen) is settled as failed, so the member can
+ * confirm it again. One the chat hasn't recorded yet is left to the chat's own resume.
+ */
+function notLandedEffects(deps: Pick<ReconcileDeps, "shares" | "now" | "logger">, step: ExecutionStep): void {
+  const { reference } = step.detail;
+  if (step.kind !== "share" || !reference || !deps.shares.request(reference)?.ambiguous) return;
+  try {
+    deps.shares.settlePayment(reference, step.confirmationId, "failed", (deps.now ?? Date.now)());
+  } catch {
+    (deps.logger ?? console).warn("an unsent share could not be reopened", { reference });
   }
 }
 
@@ -214,7 +238,7 @@ async function proveSwapAction(deps: ReconcileDeps, reservation: Reservation, st
  * instruction, a USDC TransferChecked from the member's own USDC account, by the member, to the
  * expected destination, for exactly the share, carrying the reference.
  */
-async function sharePaid(deps: ReconcileDeps, reservation: Reservation, step: ExecutionStep, signature: string): Promise<boolean> {
+export async function sharePaid(deps: Pick<ReconcileDeps, "wallets" | "chain">, reservation: Reservation, step: ExecutionStep, signature: string): Promise<boolean> {
   const { reference, destination, amountMicros } = step.detail;
   const member = deps.wallets.spending(reservation.id)?.member?.address;
   if (!reference || !destination || amountMicros === undefined || !member) return false;

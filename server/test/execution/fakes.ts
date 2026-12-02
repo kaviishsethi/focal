@@ -8,6 +8,7 @@ import {
   getAddressEncoder,
   getBase64Decoder,
   getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   getProgramDerivedAddress,
   getTransactionEncoder,
@@ -26,7 +27,8 @@ import { traderAccount } from "../../src/execution/phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "../../src/execution/phoenix.ts";
 import type { Quotes } from "../../src/execution/run.ts";
 import type { SendResult } from "../../src/venues/http.ts";
-import { JUPITER_PREDICTION_PROGRAM } from "../../src/wallets/policy.ts";
+import { JUPITER_PREDICTION_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { associatedTokenAccount } from "../../src/wallets/sign.ts";
 import { loadCatalog, now } from "../fixtures/load.ts";
 import { ix } from "../wallets/helpers.ts";
 
@@ -78,6 +80,31 @@ export const PROCESSED: SignatureStatus = { kind: "seen", commitment: "processed
 export const FAILED: SignatureStatus = { kind: "seen", commitment: "confirmed", failed: true };
 export const FAILED_FINAL: SignatureStatus = { kind: "seen", commitment: "finalized", failed: true };
 export const NONE: SignatureStatus = { kind: "none" };
+
+/** A share's payment as it lands: one USDC TransferChecked from the member's account, with the reference. */
+export async function shareTransfer(member: string, recipient: string, amountMicros: bigint, reference: string): Promise<LandedTransaction> {
+  const data = new Uint8Array(10);
+  data[0] = 12;
+  new DataView(data.buffer).setBigUint64(1, amountMicros, true);
+  data[9] = 6;
+  const [source, destination] = await Promise.all([associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(recipient, USDC_MINT)]);
+  return { failed: false, instructions: [{ program: TOKEN_PROGRAM, accounts: [source, USDC_MINT, destination, member, reference], data }] };
+}
+
+/** A legacy transaction as the chain would return it once landed: its instructions, accounts resolved. */
+export function landedAs(transactionBase64: string): LandedTransaction {
+  const { messageBytes } = getTransactionDecoder().decode(getBase64Encoder().encode(transactionBase64));
+  const message = getCompiledTransactionMessageDecoder().decode(messageBytes);
+  if (message.version !== "legacy") throw new Error("Only legacy transactions here");
+  return {
+    failed: false,
+    instructions: message.instructions.map((ix) => ({
+      program: message.staticAccounts[ix.programAddressIndex]!,
+      accounts: (ix.accountIndices ?? []).map((index) => message.staticAccounts[index]!),
+      data: new Uint8Array(ix.data ?? []),
+    })),
+  };
+}
 
 /** A chain whose balances, accounts, statuses and transactions the test sets. */
 export function fakeChain() {

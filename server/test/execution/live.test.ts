@@ -2,8 +2,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
-import { chooseExecutor } from "../../src/execution/live.ts";
+import { chooseExecutor, splitShares } from "../../src/execution/live.ts";
+import type { SplitStorage, StoredRequest } from "../../src/split/index.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { signerIdsAtStartup } from "../../src/wallets/privy.ts";
 import { fakePrivy, IDS } from "../wallets/helpers.ts";
 
@@ -77,5 +80,26 @@ describe("signerIdsAtStartup", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("splitShares", () => {
+  const phone = "+14155550102";
+  const share = (memberId: string, app: string) => ({
+    request: () => ({ memberId, recipient: "payer", amount: 30_000_000n, revision: 1, inChat: true, ambiguousAt: null }) as unknown as StoredRequest,
+    scopeOf: () => ({ app, groupId: "g" }),
+  }) as unknown as SplitStorage;
+
+  it("gives a share's member as the phone its chat identity is bound to on the split's app, or nobody", () => {
+    const identities = new ChatIdentities(new DatabaseSync(":memory:"));
+    expect(splitShares(share(phone, "imessage"), identities).request("r")?.member).toBe(phone);
+    // A Telegram user is nobody's until bound, and then that member's.
+    expect(splitShares(share("7001", "telegram"), identities).request("r")?.member).toBeUndefined();
+    identities.link(identities.issue("telegram", "7001", Date.now(), "web"), phone, Date.now());
+    expect(splitShares(share("7001", "telegram"), identities).request("r")).toEqual({
+      member: phone, recipient: "payer", amount: 30_000_000n, revision: 1, inChat: true, ambiguous: false,
+    });
+    // The same ID on another app is a different identity.
+    expect(splitShares(share("7001", "imessage"), identities).request("r")?.member).toBeUndefined();
   });
 });

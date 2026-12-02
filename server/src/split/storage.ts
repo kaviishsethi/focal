@@ -244,7 +244,7 @@ export class SplitStorage {
   }
 
   // The split's own scope, as stored.
-  private scopeOf(splitId: string): ChatScope {
+  scopeOf(splitId: string): ChatScope {
     const row = this.db.prepare("SELECT app, groupId FROM splits WHERE id = ?").get(splitId);
     if (!row) throw new StaleSplit("No split with that id");
     return { app: String(row.app), groupId: String(row.groupId) };

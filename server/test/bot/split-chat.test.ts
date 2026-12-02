@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { setImmediate as turn } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
@@ -18,6 +19,15 @@ import type { ModelIntent, ModelReceipt, Split } from "../../src/split/index.ts"
 import { base58 } from "../../src/split/pay.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
+import type { EventLeg } from "../../src/basket/index.ts";
+import { splitShares } from "../../src/execution/live.ts";
+import { reconcile } from "../../src/execution/reconcile.ts";
+import { LiveExecutor } from "../../src/execution/run.ts";
+import { ExecutionStorage } from "../../src/execution/storage.ts";
+import { TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { associatedTokenAccount, createSigner } from "../../src/wallets/sign.ts";
+import { fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, landedAs } from "../execution/fakes.ts";
+import { fakePrivy, httpError } from "../wallets/helpers.ts";
 
 const start = Date.parse("2026-12-02T01:00:00Z");
 const groupId = "group-1";
@@ -517,6 +527,171 @@ describe("chat round 3: confirmations", () => {
     await h.react(maya, mayaLine.id);
     expect(payShare).toHaveBeenCalledTimes(2);
     expect(payShare.mock.calls[1]![0].confirmationId).not.toBe(payShare.mock.calls[0]![0].confirmationId);
+  });
+
+  describe("a share paid live", () => {
+    // The live executor on the chat's own database, with Privy and the RPC stood in for. What lands
+    // under a signature is decoded from exactly the transaction Privy was handed.
+    function live(h: ReturnType<typeof harness>) {
+      const privy = fakePrivy();
+      const chain = fakeChain();
+      const execution = new ExecutionStorage(h.db);
+      const shares = splitShares(h.splitStorage, h.identities);
+      let sent = 0;
+      /** Privy's send: by default it lands. `then` decides what Privy answers after the chain has it. */
+      const send = (then: (hash: string) => Promise<{ hash: string }> = async (hash) => ({ hash })) =>
+        async (_wallet: string, input: unknown) => {
+          const { transaction } = input as { transaction: string };
+          const hash = `share-sig-${++sent}`;
+          chain.state.transactions.set(hash, landedAs(transaction));
+          const reference = landedAs(transaction).instructions.at(-1)!.accounts[4]!;
+          chain.state.byAddress.set(reference, [hash]);
+          return then(hash);
+        };
+      privy.signAndSendTransaction.mockImplementation(send());
+      const executor = () => new LiveExecutor({
+        db: h.db, wallets: h.wallets, execution, shares, basket: () => undefined,
+        signer: createSigner({ storage: h.wallets, privy: privy.sdk, authorizationKey: "test-key", logger: h.logger }),
+        chain: chain.chain, phoenix: fakePhoenix(), jupiter: fakeJupiter(address(maya), () => ({}) as EventLeg).jupiter, swap: fakeSwap,
+        quotes: fakeQuotes, findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })),
+        logger: h.logger,
+      });
+      const settle = () => reconcile({
+        wallets: h.wallets, execution, shares, chain: chain.chain, jupiter: fakeJupiter(address(maya), () => ({}) as EventLeg).jupiter,
+        findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })), logger: h.logger,
+      });
+      return { privy, chain, execution, executor, send, settle };
+    }
+
+    /**
+     * Delivers an event and waits for it, moving the fake clock along between real turns of the event
+     * loop: deriving token accounts is real async work, so a fixed advance can finish before it does.
+     */
+    const deliver = async (h: ReturnType<typeof harness>, event: InboundMessage) => {
+      let finished = false;
+      const done = h.loop.receive(event).finally(() => { finished = true; });
+      for (let turns = 0; !finished && turns < 500; turns++) {
+        await turn();
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      await done;
+      return event;
+    };
+    /** Waits, the same way, until `ready` holds. */
+    const until = async (ready: () => boolean) => {
+      for (let turns = 0; !ready() && turns < 500; turns++) {
+        await turn();
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      expect(ready()).toBe(true);
+    };
+
+    const mayaShare = (h: ReturnType<typeof harness>) => h.db.prepare(`
+      SELECT reference, confirmationId, ambiguousAt IS NOT NULL AS ambiguous, paidAt IS NOT NULL AS paid
+      FROM payment_requests WHERE memberId = ?
+    `).get(maya) as { reference: string; confirmationId: number | null; ambiguous: number; paid: number };
+
+    it("claims, sends exactly maya's $30 from her own account to sam's, lands, and marks it paid with the landing", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, chain, execution, executor } = live(h);
+      await h.restart(executor());
+      const markPaid = vi.spyOn(h.splitStorage, "markPaid");
+      const inside: boolean[] = [];
+      const original = SplitStorage.prototype.markPaid;
+      markPaid.mockImplementation(function (this: SplitStorage, reference: string, now: number) {
+        inside.push(h.db.isTransaction);
+        return original.call(this, reference, now);
+      });
+      const pay = await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+
+      expect(privy.signAndSendTransaction).toHaveBeenCalledOnce();
+      expect(privy.signAndSendTransaction.mock.calls[0]![0]).toBe(`w${maya}`);
+      // The one transfer Privy was handed: $30 of USDC from maya's own account, by maya, to sam's, with the reference.
+      const [transfer, ...others] = chain.state.transactions.get("share-sig-1")!.instructions.filter((ix) => ix.program === TOKEN_PROGRAM);
+      expect(others).toEqual([]);
+      expect(transfer!.accounts).toEqual([
+        await associatedTokenAccount(address(maya), USDC_MINT), USDC_MINT, await associatedTokenAccount(address(sam), USDC_MINT),
+        address(maya), mayaShare(h).reference,
+      ]);
+      expect(new DataView(transfer!.data.buffer).getBigUint64(1, true)).toBe(30_000_000n);
+      const { reference, confirmationId } = mayaShare(h);
+      const [step] = execution.steps(confirmationId!);
+      expect(step).toMatchObject({ kind: "share", landing: "landed", signature: "share-sig-1" });
+      // Paid with its landing, inside the one transaction that recorded it.
+      expect(markPaid.mock.calls[0]?.[0]).toBe(reference);
+      expect(inside[0]).toBe(true);
+      expect(mayaShare(h)).toMatchObject({ paid: 1, ambiguous: 0 });
+      expect(h.posted.at(-1)).toEqual({ kind: "react", messageId: pay.messageId, emoji: "👀" });
+      // Paid once: another "pay" or 👍 signs nothing.
+      await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+      await h.react(maya, mayaLine.id);
+      expect(privy.signAndSendTransaction).toHaveBeenCalledOnce();
+    });
+
+    it("says ambiguous when Privy's answer is lost, keeps the split frozen, and marks it paid once reconciling proves it", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, executor, send, settle } = live(h);
+      await h.restart(executor());
+      privy.signAndSendTransaction.mockImplementationOnce(send(async () => { throw new Error("socket hang up"); }));
+      await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+      expect(h.sends().at(-1)!.text).toBe("not sure that went through. checking.");
+      expect(mayaShare(h)).toMatchObject({ ambiguous: 1, paid: 0 });
+      await deliver(h, said(sam, "wait it was $200"));
+      expect(h.sends().at(-1)!.text).toBe("that one's out already. start a new split.");
+      // Frozen: maya's 👍 confirms nothing while it's unknown.
+      await h.react(maya, mayaLine.id);
+      expect(privy.signAndSendTransaction).toHaveBeenCalledOnce();
+
+      expect(await settle()).toMatchObject({ settled: 1 });
+      expect(mayaShare(h)).toMatchObject({ paid: 1 });
+      expect(privy.signAndSendTransaction).toHaveBeenCalledOnce();
+    });
+
+    it("reopens a share Privy refused for a new confirmation, then pays it once", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, chain, executor } = live(h);
+      await h.restart(executor());
+      privy.signAndSendTransaction.mockRejectedValueOnce(httpError(400, "bad request"));
+      await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+      expect(h.sends().at(-1)!.text).toBe("didn't go through. nothing moved.");
+      expect(mayaShare(h)).toMatchObject({ confirmationId: null, paid: 0 });
+      const first = privy.signAndSendTransaction.mock.calls.length;
+
+      await h.react(maya, mayaLine.id);
+      expect(mayaShare(h)).toMatchObject({ paid: 1 });
+      await deliver(h, said(maya, "pay", { replyTo: mayaLine.id }));
+      expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(first + 1);
+      expect([...chain.state.transactions.keys()]).toHaveLength(1);
+    });
+
+    it("refuses a correction while maya's payment is in flight", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, executor } = live(h);
+      await h.restart(executor());
+      privy.signAndSendTransaction.mockImplementationOnce(() => new Promise(() => {}));
+      void h.loop.receive(said(maya, "pay", { replyTo: mayaLine.id }));
+      await until(() => privy.signAndSendTransaction.mock.calls.length === 1);
+      const late = await deliver(h, said(sam, "wait it was $200"));
+      expect(h.sends().at(-1)).toMatchObject({ text: "that one's out already. start a new split.", replyTo: late.messageId });
+      expect(h.db.prepare("SELECT revision FROM splits").get()).toEqual({ revision: 1 });
+    });
+
+    it("reconciles a payment a stop interrupted instead of signing it again", async () => {
+      const { h, mayaLine } = await lines();
+      const { privy, executor, send } = live(h);
+      await h.restart(executor());
+      // Privy took it and the chain has it, but the process stops before Privy's answer comes back.
+      privy.signAndSendTransaction.mockImplementationOnce(send(() => new Promise(() => {})));
+      const pay = said(maya, "pay", { replyTo: mayaLine.id });
+      void h.loop.receive(pay);
+      await until(() => privy.signAndSendTransaction.mock.calls.length === 1);
+
+      await h.restart(executor());
+      await deliver(h, pay);
+      expect(privy.signAndSendTransaction).toHaveBeenCalledOnce();
+      expect(mayaShare(h)).toMatchObject({ paid: 1 });
+      expect(h.posted.at(-1)).toEqual({ kind: "react", messageId: pay.messageId, emoji: "👀" });
+    });
   });
 });
 

@@ -69,7 +69,9 @@ async function run(): Promise<void> {
     const choice = chooseExecutor({ env, privy, authorizationKey, ids });
     let executor: Executor;
     if (choice.live) {
-      const live = createLiveExecution({ db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice });
+      const live = createLiveExecution({
+        db, wallets, splits: splitStorage, identities, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
+      });
       executor = live.executor;
       // Settle whatever a stop left open; nothing new waits on it.
       void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));

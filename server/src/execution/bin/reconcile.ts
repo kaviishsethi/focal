@@ -5,8 +5,10 @@ import { botConfig } from "../../bot/config.ts";
 import { SplitStorage } from "../../split/index.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";
 import { actionReceipt, createPrivy, findSent, privyOptions } from "../../wallets/privy.ts";
+import { ChatIdentities } from "../../wallets/identities.ts";
 import { WalletStorage } from "../../wallets/storage.ts";
 import { createChain } from "../chain.ts";
+import { splitShares } from "../live.ts";
 import { reconcile } from "../reconcile.ts";
 import { ExecutionStorage } from "../storage.ts";
 
@@ -23,7 +25,7 @@ try {
   const wallets = new WalletStorage(db);
   const privy = createPrivy();
   const result = await reconcile({
-    wallets, execution: new ExecutionStorage(db), shares: new SplitStorage(db), chain: createChain(rpcUrl), jupiter,
+    wallets, execution: new ExecutionStorage(db), shares: splitShares(new SplitStorage(db), new ChatIdentities(db)), chain: createChain(rpcUrl), jupiter,
     findSent: async (id) => (privyOptions() ? findSent(id) : null),
     actionReceipt: async (walletId, actionId) => {
       if (!privy) throw new Error("Privy is not configured");

@@ -10,8 +10,9 @@
 //            reader would find in that message
 //   splits   [{ messageId, intent }]: what the split reader's model would return for that message as the
 //            newest (the engine still checks it); any other message reads as no split
-// Prices are the recorded test prices, and calls and share payments go to the paper executor. Each
-// member's wallet address is made from their handle.
+// Prices are the recorded test prices, and calls and share payments go to the paper executor, or to
+// the executor a test passes (made on the replay's database). Each member's wallet address is made
+// from their handle.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -21,6 +22,7 @@ import { z } from "zod";
 import type { Belief } from "../basket/index.ts";
 import { recordedCatalog } from "../bot/catalog.ts";
 import { PaperExecutor } from "../bot/executor.ts";
+import type { Executor } from "../bot/executor.ts";
 import { createChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
 import { createSplitHandler } from "../bot/split-chat.ts";
@@ -62,7 +64,10 @@ export type AdvanceTo = (at: number) => Promise<void>;
 export const replayMessageId = (n: number) => `b1000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tailMs = 10 * 60_000;
 
-export async function replay(dir: string, advanceTo: AdvanceTo, print: (line: string) => void): Promise<void> {
+export async function replay(
+  dir: string, advanceTo: AdvanceTo, print: (line: string) => void,
+  executor: (db: DatabaseSync) => Executor = (db) => new PaperExecutor(db),
+): Promise<void> {
   const setup = scenario.parse(JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8")));
   const deliveries = readdirSync(dir).filter((file) => file.endsWith(".json") && file !== "scenario.json").sort()
     .map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")) as { created_at: string });
@@ -139,7 +144,7 @@ export async function replay(dir: string, advanceTo: AdvanceTo, print: (line: st
   });
   const loop = createChatLoop({
     transport: linq.transport, storage, members, identities: new ChatIdentities(db), wallets,
-    executor: new PaperExecutor(db), splits, catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [],
+    executor: executor(db), splits, catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [],
     setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
   });
   const inbox = new LinqInbox(imessage, async (event, eventId) => {

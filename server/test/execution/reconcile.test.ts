@@ -77,7 +77,7 @@ beforeEach(() => {
   deps = {
     wallets, execution, chain: chain.chain,
     jupiter: fakeJupiter(TAKER, () => ({}) as EventLeg).jupiter,
-    shares: { markPaid: vi.fn() },
+    shares: { markPaid: vi.fn(), request: vi.fn(() => undefined), settlePayment: vi.fn() },
     findSent: vi.fn(async (reference: string) => records.get(reference) ?? null),
     actionReceipt: vi.fn(async (_wallet: string, actionId: string) => receipts.get(actionId) ?? { status: "pending", signatures: [] }),
     now: () => at + 1,
@@ -121,6 +121,23 @@ describe("reconcile", () => {
     chain.state.statuses.set("failed-sig", FAILED_FINAL);
     await reconcile(deps);
     expect(wallets.reservation(gas)?.state).toBe("rejected");
+  });
+
+  it.each([
+    ["reopens it when the chat left the payment unknown", true],
+    ["leaves it to the chat's own resume when the chat recorded nothing yet", false],
+  ])("on proof a share never landed, %s", async (_name, ambiguous) => {
+    const share = left("share", "ambiguous", { detail: shareDetail });
+    records.set(wallets.reservation(share)!.idempotencyKey, { hash: "failed-sig", status: "execution_reverted" });
+    chain.state.statuses.set("failed-sig", FAILED_FINAL);
+    const request = { member: HANDLE, recipient: "payer", amount: SHARE, revision: 1, inChat: true, ambiguous };
+    deps.shares.request = vi.fn(() => request);
+    await reconcile(deps);
+    expect(wallets.reservation(share)?.state).toBe("rejected");
+    const { confirmationId } = execution.step(share)!;
+    if (ambiguous) expect(deps.shares.settlePayment).toHaveBeenCalledExactlyOnceWith(REFERENCE, confirmationId, "failed", at + 1);
+    else expect(deps.shares.settlePayment).not.toHaveBeenCalled();
+    expect(deps.shares.markPaid).not.toHaveBeenCalled();
   });
 
   it("settles an ambiguous share on the reference's transaction once it's exactly the payment, and marks it paid", async () => {

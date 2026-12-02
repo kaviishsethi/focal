@@ -1,6 +1,19 @@
+import { setImmediate as turn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import type { EventLeg } from "../../src/basket/index.ts";
+import { BotStorage } from "../../src/bot/storage.ts";
+import { splitShares } from "../../src/execution/live.ts";
+import { LiveExecutor } from "../../src/execution/run.ts";
+import { ExecutionStorage } from "../../src/execution/storage.ts";
 import { replay, replayAddress } from "../../src/imessage/replay.ts";
+import { SplitStorage } from "../../src/split/index.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
+import { createSigner } from "../../src/wallets/sign.ts";
+import { WalletStorage } from "../../src/wallets/storage.ts";
+import { fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, landedAs } from "../execution/fakes.ts";
+import { fakePrivy } from "../wallets/helpers.ts";
 
 const demo = fileURLToPath(new URL("../fixtures/linq/demo/", import.meta.url));
 
@@ -58,5 +71,54 @@ describe("linq:replay", () => {
       "+6:00  bluff reacts 👀 ↳ \"pay\"",
       "+6:01  bluff ↳ \"dinner was $184, split 4…\": paper mode. no real money moves.",
     ]);
+  });
+});
+
+describe("linq:replay with the live executor", () => {
+  it("takes maya's recorded \"pay\" to the live executor, which signs her $46 once and marks it paid", async () => {
+    const maya = "+14155550102";
+    const privy = fakePrivy();
+    const chain = fakeChain();
+    privy.signAndSendTransaction.mockImplementation(async (_wallet, input) => {
+      const hash = `sig-${privy.signAndSendTransaction.mock.calls.length}`;
+      chain.state.transactions.set(hash, landedAs((input as { transaction: string }).transaction));
+      return { hash };
+    });
+    let live: LiveExecutor | undefined;
+    let markPaid: MockInstance<SplitStorage["markPaid"]> | undefined;
+    const printed: string[] = [];
+    await replay(demo, async (at) => {
+      // Deriving token accounts is real async work: give the event loop real turns as the clock moves.
+      while (Date.now() < at) {
+        await turn();
+        await vi.advanceTimersByTimeAsync(Math.min(1_000, at - Date.now()));
+      }
+    }, (line) => printed.push(line), (db) => {
+      const wallets = new WalletStorage(db);
+      const splits = new SplitStorage(db);
+      markPaid = vi.spyOn(splits, "markPaid");
+      const storage = new BotStorage(db);
+      live = new LiveExecutor({
+        db, wallets, execution: new ExecutionStorage(db), shares: splitShares(splits, new ChatIdentities(db)),
+        basket: (offerId) => storage.basket(offerId),
+        signer: createSigner({ storage: wallets, privy: privy.sdk, authorizationKey: "test-key", logger: { warn: () => {} } }),
+        chain: chain.chain, phoenix: fakePhoenix(), jupiter: fakeJupiter(replayAddress(maya), () => ({}) as EventLeg).jupiter,
+        swap: fakeSwap, quotes: fakeQuotes, findSent: async () => null, actionReceipt: async () => ({ status: "pending", signatures: [] }),
+        logger: { info: () => {}, warn: () => {} },
+      });
+      vi.spyOn(live, "callBasket");
+      vi.spyOn(live, "payShare");
+      return live;
+    });
+    // The calls reached it too; what they came to is the execution tests' business.
+    expect(live!.callBasket).toHaveBeenCalledTimes(2);
+    expect(live!.payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handle: maya, amountMicros: 46_000_000n, resumed: false }));
+    const shareSends = privy.signAndSendTransaction.mock.calls.filter(([wallet]) => wallet === `replay-${maya}`);
+    expect(shareSends).toHaveLength(1);
+    // Paid with its landing, and said the way a live share is: 👀 on her "pay", no paper line.
+    expect(markPaid).toHaveBeenCalledOnce();
+    expect(markPaid!.mock.results[0]).toEqual({ type: "return", value: undefined });
+    expect(printed.at(-1)).toMatch(/^\+6:\d\d  bluff reacts 👀 ↳ "pay"$/);
+    expect(printed).not.toContain("             paper mode. no real money moves.");
   });
 });

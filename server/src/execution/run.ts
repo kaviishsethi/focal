@@ -39,7 +39,7 @@ import { checkRegister, childFacts, openInstructions, traderAccounts } from "./p
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
 import { lamportsNeeded, plan } from "./plan.ts";
 import type { ChainFacts, ChildFact, Plan, Step } from "./plan.ts";
-import { landedEffects, settleSteps } from "./reconcile.ts";
+import { landedEffects, settleSteps, sharePaid } from "./reconcile.ts";
 import type { ReconcileDeps, Shares } from "./reconcile.ts";
 import { buildShare } from "./share.ts";
 import { atomically, ExecutionStorage } from "./storage.ts";
@@ -104,6 +104,10 @@ export class LiveExecutor implements Executor {
     this.owner = deps.runOwner ?? randomUUID();
   }
 
+  // `resumed` needs no branch of its own: every run is looked up by its confirmation first (once),
+  // so a run a stop left open is reconciled from its stored steps and never signed again, a finished
+  // one reports how it ended, and only a confirmation nothing was ever started under runs fresh.
+  // Nothing is reserved or signed before its run is claimed, so that last case moved no money.
   callBasket(call: BasketCall): Promise<ExecutorOutcome> {
     return this.once(call.confirmationId, () => this.basketRun(call), () => this.resumeBasket(call.confirmationId));
   }
@@ -225,7 +229,7 @@ export class LiveExecutor implements Executor {
     const { wallets, execution, shares, chain, signer, db } = this.deps;
     const member = wallets.member(payment.handle);
     const request = shares.request(payment.reference);
-    if (!member || !request || !request.inChat || request.memberId !== payment.handle || request.amount !== payment.amountMicros
+    if (!member || !request || !request.inChat || request.member !== payment.handle || request.amount !== payment.amountMicros
       || request.revision !== payment.revision) {
       return { kind: "failed" };
     }
@@ -410,12 +414,18 @@ export class LiveExecutor implements Executor {
     const landing = await awaitLanding(this.deps.chain, signature, {
       lastValidBlockHeight: ownExpiry, timeoutMs: executionConfig.landingTimeoutMs, pollMs: executionConfig.pollMs, now: this.now, sleep: this.sleep,
     });
-    const recorded = landing === "landed" ? "landed" : landing === "unknown" ? "unknown" : "not_landed";
+    let recorded: "landed" | "unknown" | "not_landed" = landing === "landed" ? "landed" : landing === "unknown" ? "unknown" : "not_landed";
+    // A share is paid only on its own transaction: the exact transfer, from the member, to the payer, with the reference.
+    const step = execution.step(reservationId)!;
+    if (recorded === "landed" && step.kind === "share"
+      && !await sharePaid(this.deps, this.deps.wallets.reservation(reservationId)!, step, signature).catch(() => false)) {
+      recorded = "unknown";
+    }
     atomically(db, () => {
       execution.updateStep(reservationId, { signature, landing: recorded }, this.now());
       if (recorded === "landed") landedEffects(this.reconcileDeps(), execution.step(reservationId)!, signature, "pending_fill");
     });
-    return landing === "landed" ? "landed" : landing === "unknown" ? "unsure" : "not_landed";
+    return recorded === "landed" ? "landed" : recorded === "unknown" ? "unsure" : "not_landed";
   }
 
   private async basketStep(call: BasketCall, member: MemberWallet, basket: Basket, step: Step, venue: Venue): Promise<StepEnd> {
