@@ -69,6 +69,8 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | "what should i buy?" | "i don't do picks. say what you think and i'll back it." |
 | "what do you think of tsla?" | "i don't have takes. you do." |
 | First call, no wallet yet | "one link, once. then it's all in here." |
+| First call from an iMessage email account | "sent you the link." (the link goes in a private message) |
+| First call on Telegram | "one link, once. then it's all in here." with a link that opens a private chat with Bluff |
 | Bill posted (a reply to the bill's own message) | "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right." / from a receipt: "$184 at harbor grill. sam paid. …" |
 | Share owed (a reply to the bill's own message) | "maya, you're $46 to sam. 👍 to pay." |
 | Share owed, two mayas in the group | "jo, you're $30 to maya …5678. 👍 to pay." |

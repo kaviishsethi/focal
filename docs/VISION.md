@@ -72,6 +72,8 @@ tracks it in the chat.
 5. **One-time setup.** The first time, Bluff sends a setup link. The member signs in with their phone number (Privy),
    which creates their non-custodial Solana wallet, and lets Bluff act for them on their calls. They add money with
    Apple Pay or a USDC transfer. After that, everything happens in the chat.
+   - A member whose chat account isn't their phone number (Telegram, or iMessage by email) gets the link privately,
+     and the setup page asks them to confirm which chat account it links before anything is linked.
 6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
    posts updates in the chat. What triggers an update, and how often, is decided later.
 7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
