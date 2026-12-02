@@ -23,6 +23,11 @@
       "source": "receipt", "payer": "jo", "members": ["jo", "dev"],
       "items": [["Ribeye steak", "48.00"], ["Caesar salad", "14.00"], ["Fries", "7.00"]],
       "claims": {}
+    },
+    "pizza": {
+      "source": "chat", "payer": "sam", "members": ["sam", "maya"],
+      "items": [["bill", "60.00"]],
+      "claims": {}
     }
   },
   "windows": [
@@ -32,7 +37,7 @@
         { "from": "maya", "text": "that place was so good" },
         { "from": "sam", "text": "dinner was $184, split 4" }
       ],
-      "expect": { "kind": "start", "total": "$184", "count": 4, "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam" }
     },
     {
       "id": "named-with-guest", "split": "train", "covers": "even split with names, one not in the window",
@@ -81,7 +86,7 @@
       "messages": [
         { "from": "dev", "text": "i had the salmon roll and a miso soup" }
       ],
-      "expect": { "kind": "claim", "claims": [{ "item": "1", "members": ["dev"] }, { "item": "4", "members": ["dev"] }] }
+      "expect": { "kind": "claim", "claims": [{ "item": "1", "members": ["dev"] }, { "item": "4", "members": ["dev"] }], "reject": "ambiguous_item" }
     },
     {
       "id": "rent-mention", "split": "train", "covers": "a bill in passing",
@@ -99,14 +104,14 @@
         { "from": "dev", "text": "me" },
         { "from": "sam", "text": "ok pizza was $64.20, split with maya and dev" }
       ],
-      "expect": { "kind": "start", "total": "$64.20", "members": ["maya", "dev"], "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "$64.20", "members": ["maya", "dev"], "payer": "sam" }
     },
     {
       "id": "start-with-tip", "split": "train", "covers": "start with a count and a tip",
       "messages": [
         { "from": "leo", "text": "cab was 42 split 3 ways plus 15% tip" }
       ],
-      "expect": { "kind": "start", "total": "42", "count": 3, "tipPercent": "15", "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "42", "count": 3, "tipPercent": "15", "payer": "leo" }
     },
     {
       "id": "hypothetical-menu", "split": "train", "covers": "hypothetical cost",
@@ -130,7 +135,7 @@
       "messages": [
         { "from": "jo", "text": "brunch came to $96. split four ways" }
       ],
-      "expect": { "kind": "start", "total": "$96", "count": 4, "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "jo", "reject": "amount_not_in_sentence" }
     },
     {
       "id": "paid-by-other", "split": "heldout", "covers": "payer is someone else",
@@ -138,7 +143,7 @@
         { "from": "sam", "text": "grabbed everything on the list" },
         { "from": "dev", "text": "sam paid for groceries, $57.80. split 3 ways" }
       ],
-      "expect": { "kind": "start", "total": "$57.80", "count": 3, "payer": "sam" }
+      "expect": { "kind": "start", "total": "$57.80", "count": 3, "payer": "sam", "reject": "amount_not_in_sentence" }
     },
     {
       "id": "split-with-names", "split": "heldout", "covers": "even split with names",
@@ -147,7 +152,7 @@
         { "from": "kai", "text": "the ending tho" },
         { "from": "priya", "text": "the tickets were 54, split with leo and kai" }
       ],
-      "expect": { "kind": "start", "total": "54", "members": ["leo", "kai"], "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "54", "members": ["leo", "kai"], "payer": "priya" }
     },
     {
       "id": "claim-shared-heldout", "split": "heldout", "covers": "shared item",
@@ -163,7 +168,7 @@
       "messages": [
         { "from": "maya", "text": "i had the other miso soup" }
       ],
-      "expect": { "kind": "claim", "claims": [{ "item": "5", "members": ["maya"] }] }
+      "expect": { "kind": "claim", "claims": [{ "item": "5", "members": ["maya"] }], "reject": "ambiguous_item" }
     },
     {
       "id": "claim-for-other", "split": "heldout", "covers": "claiming for someone else",
@@ -268,7 +273,7 @@
         { "from": "jo", "text": "who drove" },
         { "from": "rin", "text": "ok the bill was $212.40. i paid. split 6" }
       ],
-      "expect": { "kind": "start", "total": "$212.40", "count": 6, "payer": "rin" }
+      "expect": { "kind": "start", "total": "$212.40", "count": 6, "payer": "rin", "reject": "amount_not_in_sentence" }
     },
     {
       "id": "per-person-only", "split": "heldout", "covers": "per-person amount only: no total",
@@ -282,7 +287,7 @@
       "messages": [
         { "from": "jo", "text": "SPLIT IT 3 WAYS 😭 dinner was $75" }
       ],
-      "expect": { "kind": "start", "total": "$75", "count": 3, "reject": "payer_not_stated" }
+      "expect": { "kind": "start", "total": "$75", "count": 3, "payer": "jo" }
     },
     {
       "id": "payer-got-it", "split": "train", "covers": "payer in the first person, one member named",
@@ -297,14 +302,14 @@
       "messages": [
         { "from": "jo", "text": "refund came back as -$184, i paid. split 4" }
       ],
-      "expect": { "kind": "start", "total": "-$184", "count": 4, "payer": "jo", "reject": "amount_not_in_message" }
+      "expect": { "kind": "start", "total": "-$184", "count": 4, "payer": "jo", "reject": "bad_amount" }
     },
     {
       "id": "cad-total", "split": "train", "covers": "another currency is not a total",
       "messages": [
         { "from": "dev", "text": "i paid 184 CAD for the cabin, split 4 ways" }
       ],
-      "expect": { "kind": "start", "total": "184 CAD", "count": 4, "payer": "dev", "reject": "amount_not_in_message" }
+      "expect": { "kind": "start", "total": "184 CAD", "count": 4, "payer": "dev", "reject": "bad_amount" }
     },
     {
       "id": "count-not-tip", "split": "train", "covers": "\"split 4\" is a count, not a 4% tip",
@@ -342,7 +347,7 @@
       "messages": [
         { "from": "maya", "text": "dinner in paris was €184, i paid. split 4" }
       ],
-      "expect": { "kind": "start", "total": "€184", "count": 4, "payer": "maya", "reject": "amount_not_in_message" }
+      "expect": { "kind": "start", "total": "€184", "count": 4, "payer": "maya", "reject": "bad_amount" }
     },
     {
       "id": "percent-not-total", "split": "heldout", "covers": "a percent is not a total",
@@ -356,7 +361,7 @@
       "messages": [
         { "from": "leo", "text": "i paid for the $4 coffees, $12 total, split with kai and priya" }
       ],
-      "expect": { "kind": "start", "total": "$12", "payer": "leo", "names": ["kai", "priya"] }
+      "expect": { "kind": "start", "total": "$12", "payer": "leo", "names": ["kai", "priya"], "reject": "ambiguous_amount" }
     },
     {
       "id": "stale-amount", "split": "heldout", "covers": "an old amount isn't picked up by \"nice, thanks\"",
@@ -382,6 +387,106 @@
         { "from": "rin", "text": "i had the sake" }
       ],
       "expect": { "kind": "claim", "claims": [{ "item": "6", "members": ["rin"] }], "reject": "wrong_group" }
+    },
+    {
+      "id": "omitted-count", "split": "train", "covers": "a count with a member named: the count must be read",
+      "messages": [
+        { "from": "maya", "text": "ok who's paying" },
+        { "from": "sam", "text": "i paid $184, split 4 with maya" }
+      ],
+      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam", "members": ["maya"] }
+    },
+    {
+      "id": "unicode-minus", "split": "train", "covers": "a Unicode minus makes the amount negative",
+      "messages": [
+        { "from": "kai", "text": "refund was \u2212 $184, i paid, split 4" }
+      ],
+      "expect": { "kind": "start", "total": "\u2212 $184", "count": 4, "payer": "kai", "reject": "bad_amount" }
+    },
+    {
+      "id": "spaced-percent", "split": "train", "covers": "\"184 %\" is a percent, not a bill",
+      "messages": [
+        { "from": "maya", "text": "ok who's paying" },
+        { "from": "jo", "text": "i paid, bill was 184 %, split with maya" }
+      ],
+      "expect": { "kind": "start", "payer": "jo", "members": ["maya"] }
+    },
+    {
+      "id": "parking-payer", "split": "train", "covers": "a payer in another sentence than the bill is not its payer",
+      "messages": [
+        { "from": "sam", "text": "maya paid for parking. split the $184 dinner with sam" }
+      ],
+      "expect": { "kind": "start", "total": "$184", "payer": "sam" }
+    },
+    {
+      "id": "negated-claim", "split": "train", "covers": "what someone didn't have is no claim",
+      "openSplit": "sushi",
+      "messages": [
+        { "from": "maya", "text": "i did not have the salmon roll" }
+      ],
+      "expect": { "kind": "none" }
+    },
+    {
+      "id": "on-me", "split": "train", "covers": "a treat is no split",
+      "messages": [
+        { "from": "leo", "text": "dinner's on me tonight, $90 well spent" }
+      ],
+      "expect": { "kind": "none" }
+    },
+    {
+      "id": "tip-amount-start", "split": "heldout", "covers": "a bill and a tip amount: each in its own field",
+      "messages": [
+        { "from": "maya", "text": "ok who's paying" },
+        { "from": "sam", "text": "i paid $184 with a $20 tip, split with maya" }
+      ],
+      "expect": { "kind": "start", "total": "$184", "tipAmount": "$20", "payer": "sam", "members": ["maya"] }
+    },
+    {
+      "id": "nzd-total", "split": "heldout", "covers": "a spaced currency code is not dollars",
+      "messages": [
+        { "from": "maya", "text": "ok who's paying" },
+        { "from": "dev", "text": "i paid 184 NZD for the boat, split with maya" }
+      ],
+      "expect": { "kind": "start", "total": "184 NZD", "payer": "dev", "members": ["maya"], "reject": "bad_amount" }
+    },
+    {
+      "id": "negated-split", "split": "heldout", "covers": "an ask not to split",
+      "messages": [
+        { "from": "sam", "text": "i paid $184 but do not split it with maya" }
+      ],
+      "expect": { "kind": "none" }
+    },
+    {
+      "id": "jacket", "split": "heldout", "covers": "an unrelated amount while a split is open",
+      "openSplit": "thai",
+      "messages": [
+        { "from": "sam", "text": "the jacket was $300, maya likes it" }
+      ],
+      "expect": { "kind": "none" }
+    },
+    {
+      "id": "first-beer", "split": "heldout", "covers": "an ordinal names one of two items with the same label",
+      "openSplit": "taqueria", "claims": { "4": ["sam"] },
+      "messages": [
+        { "from": "maya", "text": "i had the first beer" }
+      ],
+      "expect": { "kind": "claim", "claims": [{ "item": "3", "members": ["maya"] }] }
+    },
+    {
+      "id": "just-us", "split": "heldout", "covers": "nobody else was in: the open seats close",
+      "openSplit": "pizza", "openSeats": 2,
+      "messages": [
+        { "from": "maya", "text": "that's everyone, it was just us" }
+      ],
+      "expect": { "kind": "correction", "close": true }
+    },
+    {
+      "id": "add-more-time", "split": "heldout", "covers": "a percent that is not a tip",
+      "openSplit": "thai",
+      "messages": [
+        { "from": "dev", "text": "can we add 20% more time on the parking meter" }
+      ],
+      "expect": { "kind": "none" }
     }
   ]
 }

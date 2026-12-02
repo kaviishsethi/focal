@@ -68,19 +68,42 @@ export type ReceiptRejection =
 
 export type Tip = { bps: bigint } | { amount: bigint };
 
+// A change to an open split carries `revision`: the revision of the split it was read against. It applies only to that
+// revision, so an intent read from an older snapshot is refused (stale_split) instead of replayed onto a newer one.
 export type SplitIntent =
   | { kind: "none" }
   // names: people said to be in the split who have no member id in the window yet; they hold open seats.
   | { kind: "start"; messageIds: string[]; payerId: string; memberIds: string[]; names: string[]; count: number | null;
       total: bigint | null; tip: Tip | null }
-  | { kind: "claim"; messageIds: string[]; claims: { itemId: string; memberIds: string[] }[] }
-  | { kind: "tip"; messageIds: string[]; tip: Tip }
-  | { kind: "correction"; messageIds: string[]; add: string[]; remove: string[]; total: bigint | null };
+  | { kind: "claim"; messageIds: string[]; revision: number; claims: { itemId: string; memberIds: string[] }[] }
+  | { kind: "tip"; messageIds: string[]; revision: number; tip: Tip }
+  // close: "it was just us" or "that's everyone" closes the open seats.
+  | { kind: "correction"; messageIds: string[]; revision: number; add: string[]; remove: string[]; total: bigint | null;
+      close: boolean };
 
 export type IntentRejection =
-  | "malformed" | "unknown_message" | "not_newest" | "no_action" | "unknown_member" | "member_not_named" | "payer_not_stated"
-  | "amount_not_in_message" | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item"
-  | "item_not_named" | "ambiguous_item" | "receipt_total" | "nothing_to_do";
+  | "malformed" | "unknown_message" | "not_newest" | "no_action" | "negated" | "unknown_member" | "member_not_named"
+  | "payer_not_stated" | "amount_not_in_message" | "amount_not_in_sentence" | "ambiguous_amount" | "number_omitted"
+  | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item" | "item_not_named"
+  | "ambiguous_item" | "receipt_total" | "nothing_to_do" | "stale_split";
+
+// draft: Bluff has posted its readback of this revision. confirmed: the payer confirmed that readback. settling: the
+// shares are open. settled: every share is paid. Any change to the split returns it to draft.
+export type SplitStatus = "draft" | "confirmed" | "settling" | "settled";
+
+// A member's tapback on, or reply to, one of Bluff's messages, as the chat transport reports it.
+export type ChatReaction =
+  | { kind: "tapback"; memberId: string; messageId: string; reaction: string; emoji?: string }
+  | { kind: "reply"; memberId: string; replyTo: string; text: string };
+
+// A member confirmed their own line: Bluff may move this amount from their Bluff wallet. The transfer runs later,
+// elsewhere, and only while this revision is still the split's current one.
+export interface ShareConfirmation {
+  memberId: string;
+  splitId: string;
+  revision: number;
+  amount: bigint;
+}
 
 // What the model returns, before code validates it. Amounts are copied as written and parsed by code.
 export const modelReceipt = z.object({
@@ -109,6 +132,7 @@ export const modelIntent = z.object({
   claims: z.array(z.object({ itemId: z.string(), memberIds: z.array(z.string()) })),
   tipPercent: z.string().nullable(),
   tipAmount: z.string().nullable(),
+  closeSeats: z.boolean(),
 });
 export type ModelIntent = z.infer<typeof modelIntent>;
 

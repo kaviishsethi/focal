@@ -1,13 +1,19 @@
 export * from "./types.ts";
 export { splitConfig } from "./config.ts";
-export { allocate, applyIntent, changeMembers, claim, largestRemainder, OverLimit, setBill, setTip, startSplit, unresolved } from "./split.ts";
+export {
+  allocate, applyIntent, changeMembers, claim, closeSeats, largestRemainder, OverLimit, setBill, setTip, StaleSplit, startSplit,
+  unresolved,
+} from "./split.ts";
 export { readReceipt, toReceipt } from "./receipt.ts";
 export type { ReceiptImage, ReceiptReading } from "./receipt.ts";
 export { readSplitIntent, toIntent } from "./intent.ts";
 export type { IntentReading } from "./intent.ts";
-export { paymentRequests } from "./pay.ts";
+export { confirms, readbackWords, shareWords } from "./confirm.ts";
+// Requests open only through SplitStorage.openShares, after the payer confirmed the readback.
 export type { PaymentRequest } from "./pay.ts";
-export { SplitStorage, StaleRevision } from "./storage.ts";
+export { SplitStorage } from "./storage.ts";
+export type { ApplyResult, StoredRequest, StoredSplit } from "./storage.ts";
 export {
-  askText, receiptTotalText, requestText, summaryText, tipKeptText, unreadableText, whichItemText, whoPaidText,
+  askText, oneLineText, readbackText, receiptTotalText, requestText, summaryText, tipKeptText, unreadableText,
+  whichAmountText, whichItemText, whoPaidText,
 } from "./text.ts";

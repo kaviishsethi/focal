@@ -58,6 +58,9 @@ export interface PaymentRequest {
   revision: number;
   groupId: string;
   memberId: string;
+  // The member has a Bluff wallet, so Bluff moves their share once they confirm their line in the chat. Without one,
+  // `url` is their way to pay.
+  inChat: boolean;
   recipient: string;
   amount: bigint;
   reference: string;
@@ -66,10 +69,11 @@ export interface PaymentRequest {
 
 const maxU64 = 2n ** 64n - 1n;
 
-// One Solana Pay transfer request per member who owes, paid to the payer's wallet. The payer is never asked.
-// The shares are computed here from the split as it is now, never taken from the caller, and nothing is requested
-// while any seat is open or any item unclaimed. The wallet comes from Bluff's own record of the payer, looked up by
-// member id, never from an address someone typed.
+// One request per member who owes, paid to the payer's wallet. The payer is never asked. The shares are computed
+// here from the split as it is now, never taken from the caller, and nothing is requested while any seat is open or
+// any item unclaimed. `walletOf` is Bluff's own record of members' wallets, by member id: the recipient is the
+// payer's, never an address someone typed, and a member with no wallet on record gets the Solana Pay link instead of
+// a confirmation in the chat. Requests open only through SplitStorage.openShares, after the payer confirmed.
 export function paymentRequests(split: Split, walletOf: (memberId: string) => string | undefined): PaymentRequest[] {
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
@@ -97,6 +101,7 @@ export function paymentRequests(split: Split, walletOf: (memberId: string) => st
         revision: split.revision,
         groupId: split.groupId,
         memberId: share.memberId,
+        inChat: walletOf(share.memberId) !== undefined,
         recipient: wallet,
         amount: share.amount,
         reference,

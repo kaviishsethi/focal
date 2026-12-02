@@ -58,6 +58,13 @@ describe("receipt validation", () => {
     expect(toReceipt({ ...thai, items, subtotal: "1.10", tax: [], tip: null, fees: [], total: "1.10" })).toHaveProperty("receipt");
   });
 
+  it("rejects a receipt whose implied parts go negative: a 1¢ item, $0 subtotal, $1 tax, 99¢ total", () => {
+    // Each sum is within its cent, but the items' part of the bill would be 99¢ − $1 = −1¢.
+    const items = [{ label: "Mint", quantity: 1, amount: "0.01" }];
+    expect(toReceipt({ ...thai, items, subtotal: "0.00", tax: ["1.00"], tip: null, fees: [], total: "0.99" })).toEqual({ rejection: "bad_amount" });
+    expect(toReceipt({ ...thai, items, subtotal: "0.01", tax: ["1.00"], tip: null, fees: [], total: "1.01" })).toHaveProperty("receipt");
+  });
+
   it("rejects a receipt over the $10,000 limit", () => {
     const items = [{ label: "Wine", quantity: 1, amount: "10000.01" }];
     expect(toReceipt({ ...thai, items, subtotal: "10000.01", tax: [], tip: null, fees: [], total: "10000.01" })).toEqual({ rejection: "over_limit" });
@@ -133,7 +140,7 @@ describe("intent validation", () => {
   const roster = get("count-not-tip").names;
   const blank: Omit<ModelIntent, "kind"> = {
     messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
-    tipPercent: null, tipAmount: null,
+    tipPercent: null, tipAmount: null, closeSeats: false,
   };
   // priya: "i paid $80 for dinner, split 4"
   const countNotTip = get("count-not-tip");
@@ -171,21 +178,45 @@ describe("intent validation", () => {
       expect(read({ ...asStart, payerId: "1001", memberIds: ["1002"] }, misread)).toHaveProperty("intent.payerId", "1001");
     });
 
-    it("needs the speaker in the first person, or a member of the group by name with \"paid\"", () => {
-      expect(read({ messageIds: ["2"], total: "$184", payerId: "1001" }, get("even-count"))).toEqual({ rejection: "payer_not_stated" });
-      for (const text of ["i got it. $50, split 2", "on me. $50, split 2", "venmo me, $50 split 2"]) {
-        expect(say(text, "1001", { total: "$50", count: "2" }), text).toHaveProperty("intent.payerId", "1001");
+    it("takes the payer said in the bill's sentence, else the author of the message", () => {
+      // sam: "dinner was $184, split 4". Nobody said who paid, so it is sam, who will confirm the readback.
+      expect(read({ messageIds: ["2"], total: "$184", payerId: null }, get("even-count"))).toHaveProperty("intent.payerId", "1001");
+      expect(read({ messageIds: ["2"], total: "$184", payerId: "1001" }, get("even-count"))).toHaveProperty("intent.payerId", "1001");
+      for (const text of ["i got it, $50 split 2", "venmo me, $50 split 2", "$50 split 2"]) {
+        expect(say(text, "1001", { total: "$50", count: "2", payerId: null }), text).toHaveProperty("intent.payerId", "1001");
       }
-      const paidByOther = get("paid-by-other"); // dev: "sam paid for groceries, $57.80. split 3 ways"
-      const asStart: Partial<ModelIntent> = { messageIds: ["2"], total: "$57.80", count: "3" };
-      expect(read({ ...asStart, payerId: "1001" }, paidByOther)).toHaveProperty("intent.payerId", "1001");
-      expect(read({ ...asStart, payerId: "1003" }, paidByOther)).toEqual({ rejection: "payer_not_stated" });
+      const byOther = say("sam paid $57.80 for groceries, split 3 ways", "1003", { total: "$57.80", count: "3", payerId: null });
+      expect(byOther).toHaveProperty("intent.payerId", "1001");
+      expect(say("sam paid $57.80 for groceries, split 3 ways", "1003", { total: "$57.80", count: "3", payerId: "1003" }))
+        .toEqual({ rejection: "payer_not_stated" });
       expect(say("zed paid, $50 split 2", "1001", { total: "$50", count: "2", payerId: "9999" })).toEqual({ rejection: "payer_not_stated" });
       expect(say("samuel paid, $50 split 2", "1002", { total: "$50", count: "2", payerId: "1001" })).toEqual({ rejection: "payer_not_stated" });
     });
 
-    it("rejects a message that says two people paid", () => {
-      expect(say("i paid, maya paid the tip. $50 split 2", "1001", { total: "$50", count: "2" })).toEqual({ rejection: "payer_not_stated" });
+    it("ignores a payer said in another sentence than the bill: maya paid for parking, not for the $184 dinner", () => {
+      const text = "maya paid for parking. split the $184 dinner with sam";
+      expect(say(text, "1001", { total: "$184", count: null, payerId: "1002", memberIds: ["1001"] })).toEqual({ rejection: "payer_not_stated" });
+      expect(say(text, "1001", { total: "$184", count: null, payerId: null })).toHaveProperty("intent.payerId", "1001");
+    });
+
+    it("matches whole names: maya is not Maya2", () => {
+      const window = (text: string): ChatWindow => ({ groupId: "g", messages: [{ messageId: "1", memberId: "1001", memberName: "sam", text, at: 0 }] });
+      const names = new Map([["1001", "Sam"], ["1002", "Maya2"]]);
+      const asStart = { ...start, total: "$184", count: null, payerId: "1002" };
+      expect(toIntent({ intent: asStart }, window("maya paid $184, split with sam"), undefined, names)).toEqual({ rejection: "payer_not_stated" });
+      expect(toIntent({ intent: asStart }, window("maya2 paid $184, split with sam"), undefined, names)).toHaveProperty("intent.payerId", "1002");
+      expect(toIntent({ intent: { ...start, total: "$184", count: null, payerId: null, memberIds: ["1002"] } },
+        window("i paid $184, split with maya"), undefined, names)).toEqual({ rejection: "member_not_named" });
+    });
+
+    it("rejects a message that says two people paid the bill", () => {
+      expect(say("i paid $50 and maya paid, split 2", "1001", { total: "$50", count: "2" })).toEqual({ rejection: "payer_not_stated" });
+    });
+
+    it("reads \"on me\" and \"my treat\" as no split at all", () => {
+      for (const text of ["dinner's on me, $90 split nothing", "my treat, split nothing. $90"]) {
+        expect(say(text, "1001", { total: "$90" }), text).toEqual({ intent: { kind: "none" } });
+      }
     });
 
     it("needs every member in the split named", () => {
@@ -198,24 +229,53 @@ describe("intent validation", () => {
   describe("numbers keep their meaning", () => {
     const i = (text: string, intent: Partial<ModelIntent>) => say(text, "1001", { count: null, ...intent });
 
-    it("rejects a negative, another currency, a percent or a multiplier read as a total", () => {
+    it("rejects any message with a negative, foreign or multiplied amount, however the total was read", () => {
       for (const [text, totals] of [
         ["i paid -$184, split with maya", ["-$184", "$184", "184"]],
+        ["i paid \u2212 $184, split with maya", ["\u2212 $184", "$184", "184"]],
+        ["i paid \u2212$184, split with maya", ["\u2212$184", "$184"]],
+        ["i paid ($184), split with maya", ["($184)", "$184"]],
         ["i paid €184, split with maya", ["€184", "184"]],
         ["i paid 184 CAD, split with maya", ["184 CAD", "184"]],
-        ["i paid, split with maya. it was 184%", ["184%", "184"]],
+        ["i paid 184 NZD, split with maya", ["184 NZD", "184"]],
         ["i paid $2k, split with maya", ["$2k", "2k", "$2", "2"]],
+      ] as const) {
+        for (const total of totals) expect(i(text, { total, memberIds: ["1002"] }), `${text} / ${total}`).toEqual({ rejection: "bad_amount" });
+      }
+    });
+
+    it("rejects a percent, or an amount not as written, read as a total", () => {
+      for (const [text, totals] of [
+        ["i paid, split with maya. it was 184%", ["184%", "184"]],
+        ["i paid, bill 184 %, split with maya", ["184 %", "184"]],
         ["i paid $184.50, split with maya", ["$184", "184", "184.5"]],
       ] as const) {
         for (const total of totals) expect(i(text, { total, memberIds: ["1002"] }), `${text} / ${total}`).toEqual({ rejection: "amount_not_in_message" });
       }
     });
 
+    it("needs every number the message says, in the field its role gives it", () => {
+      // The count is said: leaving it out is a rejection, not a two-way split.
+      expect(i("i paid $184, split 4 with maya", { total: "$184", memberIds: ["1002"] })).toEqual({ rejection: "number_omitted" });
+      expect(i("i paid $184, split 4 with maya", { total: "$184", count: "4", memberIds: ["1002"] })).toHaveProperty("intent.count", 4);
+      // The bill and the tip can't swap.
+      const tipped = "i paid $184 with a $20 tip, split with maya";
+      expect(i(tipped, { total: "$20", tipAmount: "$184", memberIds: ["1002"] })).toEqual({ rejection: "amount_not_in_message" });
+      expect(i(tipped, { total: "$184", memberIds: ["1002"] })).toEqual({ rejection: "number_omitted" });
+      expect(i(tipped, { total: null, tipAmount: "$20", memberIds: ["1002"] })).toEqual({ rejection: "number_omitted" });
+      expect(i(tipped, { total: "$184", tipAmount: "$20", memberIds: ["1002"] })).toMatchObject({ intent: { total: usd(184), tip: { amount: usd(20) } } });
+      expect(i("i paid $80, split 4, add 20%", { total: "$80", count: "4" })).toEqual({ rejection: "number_omitted" });
+      // Two amounts that could be the bill: Bluff asks which.
+      expect(i("i paid $184, or was it $194, split with maya", { total: "$184", memberIds: ["1002"] })).toEqual({ rejection: "ambiguous_amount" });
+      expect(i("i paid, split 4 or 5 ways", { total: null, count: "4" })).toEqual({ rejection: "ambiguous_amount" });
+    });
+
     it("rejects \"split 4\" read as a 4% tip, and \"$4\" read as a 4-way split", () => {
       expect(i("i paid $80, split 4", { total: "$80", count: "4", tipPercent: "4" })).toEqual({ rejection: "amount_not_in_message" });
       expect(i("i paid $80, split 4", { total: "$80", count: "4" })).toHaveProperty("intent.count", 4);
-      expect(i("i paid $4 a coffee, $12 split with maya", { total: "$12", count: "4", memberIds: ["1002"] })).toEqual({ rejection: "amount_not_in_message" });
-      expect(i("i paid, split 4, add 20%", { total: null, count: "20" })).toEqual({ rejection: "amount_not_in_message" });
+      expect(i("i paid $4 a coffee, $12 split with maya", { total: "$12", count: "4", memberIds: ["1002"] })).toEqual({ rejection: "ambiguous_amount" });
+      expect(i("i paid for the $4 coffee, split with maya", { total: null, count: "4", memberIds: ["1002"] })).toEqual({ rejection: "number_omitted" });
+      expect(i("i paid, split 4, add 20%", { total: null, count: "20", tipPercent: "20" })).toEqual({ rejection: "amount_not_in_message" });
     });
 
     it("never picks up an old $184 from a newest \"nice, thanks\"", () => {
@@ -225,6 +285,17 @@ describe("intent validation", () => {
       expect(read({ ...old, messageIds: ["1"] }, stale)).toEqual({ rejection: "not_newest" });
       // Even replying to the request, "nice, thanks" asks for nothing.
       expect(read({ ...old, messageIds: ["1", "2"] }, get("thanks-reply"))).toEqual({ rejection: "no_action" });
+    });
+
+    it("needs the ask itself, unnegated, with the bill in its sentence", () => {
+      expect(i("i paid $184 but do not split it with maya", { total: "$184", memberIds: ["1002"] })).toEqual({ rejection: "negated" });
+      for (const text of ["don't split the $184 with maya", "never split $184 with maya", "if i paid $184, split with maya"]) {
+        expect(i(text, { total: "$184", memberIds: ["1002"] }), text).toEqual({ rejection: "negated" });
+      }
+      expect(i("no worries, split $184 with maya", { total: "$184", memberIds: ["1002"] })).toHaveProperty("intent.total", usd(184));
+      expect(i("i paid $184 for dinner", { total: "$184" })).toEqual({ rejection: "no_action" });
+      expect(i("brunch came to $96. split four ways", { total: "$96", count: "four" })).toEqual({ rejection: "amount_not_in_sentence" });
+      expect(i("brunch came to $96, split four ways", { total: "$96", count: "four" })).toHaveProperty("intent.total", usd(96));
     });
 
     it("takes amounts only from the newest message and the one it replies to", () => {
@@ -265,9 +336,30 @@ describe("intent validation", () => {
 
     it("rejects a word two different items share, so Bluff asks which", () => {
       expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }]) }, get("claim-ambiguous"))).toEqual({ rejection: "ambiguous_item" });
-      // Two units of the same line are the same thing: "a miso soup" can be either.
-      expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }, { itemId: "5", memberIds: ["1003"] }]) }, get("claim-two-items")))
-        .toHaveProperty("intent.kind", "claim");
+    });
+
+    it("tells items with the same label apart only by the place the message says", () => {
+      const sushi = { ...get("claim-two-items").openSplit!, groupId: "g" }; // miso soups are items 4 and 5
+      const had = (text: string, itemIds: string[]) => say(text, "1003", claim(itemIds.map((itemId) => ({ itemId, memberIds: ["1003"] }))), sushi);
+      expect(had("i had the salmon roll and a miso soup", ["1", "4"])).toEqual({ rejection: "ambiguous_item" });
+      expect(had("i had the salmon roll and the second miso soup", ["1", "5"])).toHaveProperty("intent.kind", "claim");
+      expect(had("i had the 2nd miso soup", ["5"])).toHaveProperty("intent.kind", "claim");
+      expect(had("i had the second miso soup", ["4"])).toEqual({ rejection: "ambiguous_item" });
+      expect(had("i had the first and second miso soup", ["4", "5"])).toHaveProperty("intent.kind", "claim");
+      expect(had("i had the sake", ["6", "6"])).toEqual({ rejection: "malformed" });
+      // The reviewer's case: "the first beer" can't claim both beers.
+      const taqueria = { ...get("first-beer").openSplit!, groupId: "g" }; // beers are items 3 and 4; sam has the second
+      const first = (itemIds: string[]) => say("i had the first beer", "1002", claim(itemIds.map((itemId) => ({ itemId, memberIds: ["1002"] }))), taqueria);
+      expect(first(["4", "3"])).toEqual({ rejection: "ambiguous_item" });
+      expect(first(["3"])).toHaveProperty("intent.claims", [{ itemId: "3", memberIds: ["1002"] }]);
+    });
+
+    it("rejects a negated claim", () => {
+      const sushi = { ...get("claim-two-items").openSplit!, groupId: "g" };
+      for (const text of ["i did not have the salmon roll", "i didn't have the salmon roll", "never had the salmon roll", "no salmon roll for me"]) {
+        expect(say(text, "1002", claim([{ itemId: "1", memberIds: ["1002"] }]), sushi), text).toEqual({ rejection: "negated" });
+      }
+      expect(say("i had the salmon roll, not the tuna", "1002", claim([{ itemId: "1", memberIds: ["1002"] }]), sushi)).toHaveProperty("intent.kind", "claim");
     });
 
     it("rejects a claimant who isn't the speaker in the first person or named", () => {
@@ -292,7 +384,7 @@ describe("intent validation", () => {
   it("validates tips against the newest message", () => {
     const tip = get("tip-percent"); // sam: "add 20% for the tip"
     const asTip: Partial<ModelIntent> = { kind: "tip", messageIds: ["1"], total: null, count: null, payerId: null };
-    expect(read({ ...asTip, tipPercent: "20" }, tip)).toEqual({ intent: { kind: "tip", messageIds: ["1"], tip: { bps: 2_000n } } });
+    expect(read({ ...asTip, tipPercent: "20" }, tip)).toEqual({ intent: { kind: "tip", messageIds: ["1"], revision: 1, tip: { bps: 2_000n } } });
     expect(read({ ...asTip, tipPercent: "20", tipAmount: "20" }, tip)).toEqual({ rejection: "malformed" });
     expect(read({ ...asTip, tipPercent: "2" }, tip)).toEqual({ rejection: "amount_not_in_message" });
     expect(read({ ...asTip, tipAmount: "20" }, tip)).toEqual({ rejection: "amount_not_in_message" });
@@ -300,6 +392,11 @@ describe("intent validation", () => {
     expect(read({ ...asTip, tipAmount: "30" }, get("tip-amount"))).toEqual({ rejection: "amount_not_in_message" });
     const thai = tip.openSplit!;
     expect(say("20%", "1001", { ...asTip, tipPercent: "20" }, { ...thai, groupId: "g" })).toEqual({ rejection: "no_action" });
+    // A percent is a tip only when it is said as one.
+    expect(say("add 20% more time", "1001", { ...asTip, tipPercent: "20" }, { ...thai, groupId: "g" })).toEqual({ rejection: "amount_not_in_message" });
+    expect(say("don't add a tip, 20% is too much", "1001", { ...asTip, tipPercent: "20" }, { ...thai, groupId: "g" })).toEqual({ rejection: "negated" });
+    expect(say("tip $30", "1001", { ...asTip, tipAmount: "$30" }, { ...thai, groupId: "g" })).toHaveProperty("intent.tip", { amount: usd(30) });
+    expect(say("add $30", "1001", { ...asTip, tipAmount: "$30" }, { ...thai, groupId: "g" })).toEqual({ rejection: "number_omitted" });
   });
 
   it("validates corrections against the newest message and the split's source", () => {
@@ -308,12 +405,43 @@ describe("intent validation", () => {
     expect(read({ ...asFix, total: "$194" }, fix)).toHaveProperty("intent.total", usd(194));
     expect(read({ ...asFix, total: "184" }, fix)).toEqual({ rejection: "amount_not_in_message" });
     expect(read({ ...asFix, total: null, removeMemberIds: ["1008"] }, fix)).toEqual({ rejection: "unknown_member" });
-    expect(read({ ...asFix, total: null }, fix)).toEqual({ rejection: "nothing_to_do" });
+    expect(read({ ...asFix, total: null }, fix)).toEqual({ rejection: "number_omitted" });
     expect(read({ ...asFix, total: null, removeMemberIds: ["1003"] }, get("correction-remove"))).toEqual({ rejection: "member_not_named" });
     expect(read({ ...asFix, total: null, removeMemberIds: ["1005"] }, get("correction-self-remove"))).toHaveProperty("intent.remove", ["1005"]);
     // A receipt's total is what was printed: restating it is rejected, so Bluff asks for a new photo or a chat split.
     const sushi = get("claim-two-items").openSplit!;
     expect(say("wait it was $40", "1002", { ...asFix, total: "$40" }, { ...sushi, groupId: "g" })).toEqual({ rejection: "receipt_total" });
+  });
+
+  it("needs a correction to say it is one: an unrelated amount, or a name with no change, corrects nothing", () => {
+    const thai = { ...get("tip-percent").openSplit!, groupId: "g" }; // sam, maya, dev, jo; $184
+    const fix = (text: string, from: string, fields: Partial<ModelIntent>) =>
+      say(text, from, { kind: "correction", count: null, payerId: null, total: null, ...fields }, thai);
+    // The reviewer's jacket.
+    expect(fix("the jacket was $300, maya likes it", "1001", { total: "$300" })).toEqual({ rejection: "no_action" });
+    expect(fix("actually it was $194", "1001", { total: "$194" })).toHaveProperty("intent.total", usd(194));
+    expect(fix("kai was there too", "1001", { memberIds: ["1006"] })).toHaveProperty("intent.add", ["1006"]);
+    expect(fix("kai wasn't there", "1001", { memberIds: ["1006"] })).toEqual({ rejection: "member_not_named" });
+    expect(fix("jo was there too", "1001", { removeMemberIds: ["1004"] })).toEqual({ rejection: "member_not_named" });
+    expect(fix("jo wasn't there", "1001", { removeMemberIds: ["1004"] })).toHaveProperty("intent.remove", ["1004"]);
+    expect(fix("if jo wasn't there it'd be cheaper", "1001", { removeMemberIds: ["1004"] })).toEqual({ rejection: "member_not_named" });
+  });
+
+  it("closes the open seats only on \"it was just us\" or \"that's everyone\"", () => {
+    const pizza = { ...get("just-us").openSplit!, groupId: "g" }; // sam and maya, two open seats
+    const close = (text: string) => say(text, "1002", { kind: "correction", count: null, payerId: null, total: null, closeSeats: true }, pizza);
+    expect(close("it was just us")).toEqual({
+      intent: { kind: "correction", messageIds: ["1"], revision: 1, add: [], remove: [], total: null, close: true },
+    });
+    expect(close("that's everyone")).toHaveProperty("intent.close", true);
+    expect(close("there were more of us")).toEqual({ rejection: "no_action" });
+    expect(close("it wasn't just us")).toEqual({ rejection: "negated" });
+  });
+
+  it("records the revision it was read against, so an older read can't be applied to a newer split", () => {
+    const thai = { ...get("tip-percent").openSplit!, groupId: "g", revision: 4 };
+    expect(say("add 20% tip", "1001", { kind: "tip", total: null, count: null, payerId: null, tipPercent: "20" }, thai))
+      .toHaveProperty("intent.revision", 4);
   });
 
   it("passes none through", () => {

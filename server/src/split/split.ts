@@ -7,6 +7,9 @@ type Start = Extract<SplitIntent, { kind: "start" }>;
 // A bill over splitConfig.maxTotal. Callers turn it into a rejection; it is never clamped.
 export class OverLimit extends RangeError {}
 
+// An intent read against an older revision of the split than the one it would change. It is refused whole.
+export class StaleSplit extends Error {}
+
 function unique(ids: readonly string[]): string[] {
   return [...new Set(ids)];
 }
@@ -24,11 +27,17 @@ function assertTotal(total: bigint): void {
   if (total > splitConfig.maxTotal) throw new OverLimit("The total is over the limit");
 }
 
-// Every change goes through here, so the revision always moves forward.
+function same(a: Split, b: Split): boolean {
+  const key = (split: Split) => JSON.stringify({ ...split, revision: 0 }, (_, value) => (typeof value === "bigint" ? `${value}n` : value));
+  return key(a) === key(b);
+}
+
+// Every change goes through here, so the revision always moves forward, and only when something really changed:
+// re-adding a member who is already in, or restating the same bill, leaves the split and its revision as they were.
 function revise(split: Split, change: Partial<Split>): Split {
   const next = { ...split, ...change, revision: split.revision + 1 };
   assertTotal(next.total);
-  return next;
+  return same(split, next) ? split : next;
 }
 
 // Divides `total` in proportion to `weights` so the parts add up to it exactly. Remainders go to the largest
@@ -89,14 +98,16 @@ export function startSplit(intent: Start, at: { id: string; groupId: string; rec
   return intent.tip === null ? split : { ...setTip(split, intent.tip), revision: 1 };
 }
 
-// Claimants join the split; the split becomes itemised once anyone claims anything. Open seats stay open: a claim
-// never says who the uncounted people were.
+// Claimants join the split; the split becomes itemised once anyone claims anything. A claimant who wasn't in yet takes
+// an open seat while there is one, so someone counted in "split 4" is counted once.
 export function claim(split: Split, itemId: string, memberIds: readonly string[]): Split {
   if (!split.items.some((item) => item.id === itemId)) throw new RangeError("No such item");
   if (memberIds.length === 0) throw new RangeError("A claim needs a member");
+  const joining = unique(memberIds).filter((id) => !split.memberIds.includes(id));
   return revise(split, {
     mode: "itemised",
     memberIds: unique([...split.memberIds, ...memberIds]),
+    openSeats: Math.max(0, split.openSeats - joining.length),
     claims: { ...split.claims, [itemId]: unique([...(split.claims[itemId] ?? []), ...memberIds]) },
   });
 }
@@ -138,16 +149,28 @@ export function setBill(split: Split, amount: bigint): Split {
   return revise(split, { items: [{ ...bill, amount }], tax: 0n, fees: 0n, tip, total: amount + tip });
 }
 
+// "it was just us": nobody else is coming, so the open seats close and the bill is split over the members named.
+export function closeSeats(split: Split): Split {
+  return revise(split, { openSeats: 0 });
+}
+
+// Applies a validated intent to the split it was read against, and only to that revision.
 export function applyIntent(split: Split, intent: Exclude<SplitIntent, { kind: "none" | "start" }>): Split {
+  if (intent.revision !== split.revision) throw new StaleSplit("The intent was read against another revision");
   switch (intent.kind) {
-    case "claim":
-      return intent.claims.reduce((next, { itemId, memberIds }) => claim(next, itemId, memberIds), split);
+    case "claim": {
+      const next = intent.claims.reduce((next, { itemId, memberIds }) => claim(next, itemId, memberIds), split);
+      return same(next, split) ? split : { ...next, revision: split.revision + 1 };
+    }
     case "tip":
       return setTip(split, intent.tip);
     case "correction": {
-      const changed = intent.add.length || intent.remove.length
+      let changed = intent.add.length || intent.remove.length
         ? changeMembers(split, { add: intent.add, remove: intent.remove }) : split;
-      return intent.total === null ? changed : setBill(changed, intent.total);
+      if (intent.total !== null) changed = setBill(changed, intent.total);
+      if (intent.close) changed = closeSeats(changed);
+      // However many steps it took, one intent is one revision.
+      return same(changed, split) ? split : { ...changed, revision: split.revision + 1 };
     }
   }
 }

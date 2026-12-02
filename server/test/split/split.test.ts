@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MICRO_PER_CENT, MICRO_PER_USD } from "../../src/basket/config.ts";
-import { matchToken, numberTokens, parseAmount, parsePercent } from "../../src/split/amount.ts";
+import { hasUnsafeNumber, matchToken, numberTokens, parseAmount, parsePercent } from "../../src/split/amount.ts";
 import { paymentRequests } from "../../src/split/pay.ts";
 import {
-  allocate, applyIntent, changeMembers, claim, largestRemainder, OverLimit, setBill, setTip, startSplit, unresolved,
+  allocate, applyIntent, changeMembers, claim, closeSeats, largestRemainder, OverLimit, setBill, setTip, StaleSplit, startSplit,
+  unresolved,
 } from "../../src/split/split.ts";
 import { tipKeptText } from "../../src/split/text.ts";
 import type { Receipt, Split, SplitIntent } from "../../src/split/types.ts";
@@ -11,6 +12,8 @@ import type { Receipt, Split, SplitIntent } from "../../src/split/types.ts";
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 const walletOf = () => wallet;
+
+type Correction = Extract<SplitIntent, { kind: "correction" }>;
 
 function start(fields: Partial<Extract<SplitIntent, { kind: "start" }>> = {}): Extract<SplitIntent, { kind: "start" }> {
   return { kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, ...fields };
@@ -159,9 +162,12 @@ describe("changing a split", () => {
   });
 
   it("applies validated intents", () => {
-    const corrected = applyIntent(even, { kind: "correction", messageIds: ["2"], add: ["kai"], remove: ["jo"], total: usd(200) });
+    const corrected = applyIntent(even, {
+      kind: "correction", messageIds: ["2"], revision: 1, add: ["kai"], remove: ["jo"], total: usd(200), close: false,
+    });
     expect(amounts(corrected)).toEqual({ sam: usd(50), maya: usd(50), dev: usd(50), kai: usd(50) });
-    expect(applyIntent(even, { kind: "tip", messageIds: ["2"], tip: { bps: 1_000n } }).total).toBe(usd(202.4));
+    expect(corrected.revision).toBe(2);
+    expect(applyIntent(even, { kind: "tip", messageIds: ["2"], revision: 1, tip: { bps: 1_000n } }).total).toBe(usd(202.4));
   });
 });
 
@@ -267,6 +273,32 @@ describe("numbers in chat", () => {
     expect(kinds("the bill was 4.50.")).toEqual(["money:4.50"]);
   });
 
+  it("gives money a role from the words around it: a tip within 3 words of \"tip\", \"tipped\" or \"gratuity\", else the bill", () => {
+    const roles = (text: string) => numberTokens(text).map((token) => `${token.kind}:${token.text}:${token.role}`);
+    expect(roles("$184 with a $20 tip")).toEqual(["money:184:bill", "money:20:tip"]);
+    expect(roles("dinner was $184, tip was $20")).toEqual(["money:184:bill", "money:20:tip"]);
+    expect(roles("tipped $15 on $90")).toEqual(["money:15:tip", "money:90:tip"]);
+    expect(roles("$90 plus $12 gratuity")).toEqual(["money:90:tip", "money:12:tip"]);
+    expect(roles("add 20%, split 4")).toEqual(["percent:20:tip", "count:4:other"]);
+    expect(roles("add 20% more time")).toEqual(["percent:20:other"]);
+    expect(roles("we went 184% over budget")).toEqual(["percent:184:other"]);
+    expect(roles("cab was 42 split 3 ways plus 15% tip")).toEqual(["money:42:bill", "count:3:other", "percent:15:tip"]);
+  });
+
+  it("keeps a spaced unit with its number, and flags negative and foreign amounts", () => {
+    expect(kinds("the bill was 184 %")).toEqual(["percent:184"]);
+    expect(kinds("184 usd split")).toEqual(["money:184"]);
+    for (const text of ["184 NZD split", "bill 184 nzd", "\u2212 $184 split", "\u2212$184 split", "- $184 split", "-$184 split",
+      "($184) split", "€184 split", "184 € split", "184€ split", "C$184 split", "$2k split", "2 grand split", "184 CAD split"]) {
+      expect(hasUnsafeNumber(text), text).toBe(true);
+    }
+    for (const text of ["$184 split 4", "split 4, 12:30 tomorrow", "4th time", "add 20%", "184 % split"]) {
+      expect(hasUnsafeNumber(text), text).toBe(false);
+    }
+    // NFKC: fullwidth digits are digits.
+    expect(kinds("split ４ ways, $１８４")).toEqual(["count:4", "money:184"]);
+  });
+
   it("matches a model field only to a token of the right kind, as written", () => {
     const tokens = numberTokens("i paid $184, split 4, add 20%");
     expect(matchToken(tokens, "money", "$184")?.value).toBe(usd(184));
@@ -280,6 +312,11 @@ describe("numbers in chat", () => {
     expect(matchToken(tokens, "percent", "4")).toBeUndefined();
     expect(matchToken(numberTokens("dinner was $4, split with maya"), "count", "4")).toBeUndefined();
     expect(matchToken(numberTokens("184% split 4"), "money", "184")).toBeUndefined();
+    expect(matchToken(numberTokens("the bill was 184 %"), "money", "184")).toBeUndefined();
+    const tipped = numberTokens("$184 with a $20 tip");
+    expect(matchToken(tipped, "money", "$20", "bill")).toBeUndefined();
+    expect(matchToken(tipped, "money", "$184", "tip")).toBeUndefined();
+    expect(matchToken(tipped, "money", "$20", "tip")?.value).toBe(usd(20));
   });
 });
 
@@ -293,8 +330,28 @@ describe("revisions", () => {
     const restated = setBill(changed, usd(50));
     const claimed = claim(restated, "1", ["maya"]);
     expect([tipped, changed, restated, claimed].map((next) => next.revision)).toEqual([2, 3, 4, 5]);
-    expect(applyIntent(claimed, { kind: "tip", messageIds: ["2"], tip: { amount: usd(5) } }).revision).toBe(6);
+    expect(applyIntent(claimed, { kind: "tip", messageIds: ["2"], revision: 5, tip: { amount: usd(5) } }).revision).toBe(6);
     expect(startSplit(start({ total: usd(100), tip: { bps: 1_000n } }), { id: "s", groupId: "g" })?.revision).toBe(1);
+  });
+
+  it("stay put on a change that changes nothing: re-adding a member who's in, restating the same bill", () => {
+    const split = startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" })!;
+    expect(changeMembers(split, { add: ["maya"] })).toBe(split);
+    expect(setBill(split, usd(100))).toBe(split);
+    expect(setTip(split, { amount: 0n })).toBe(split);
+    expect(claim(claim(split, "1", ["maya"]), "1", ["maya"]).revision).toBe(2);
+    const again: Correction = { kind: "correction", messageIds: ["2"], revision: 1, add: ["maya"], remove: [], total: usd(100), close: false };
+    expect(applyIntent(split, again)).toBe(split);
+  });
+
+  it("refuse an intent read against another revision, even one that would make a newer revision", () => {
+    const split = startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" })!;
+    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], revision: 1, add: [], remove: [], total: usd(60), close: false });
+    expect(corrected.revision).toBe(2);
+    // The reviewer's case: a delayed correction read at revision 1 re-adds maya and restates $100.
+    const delayed: Correction = { kind: "correction", messageIds: ["3"], revision: 1, add: ["maya"], remove: [], total: usd(100), close: false };
+    expect(() => applyIntent(corrected, delayed)).toThrow(StaleSplit);
+    expect(() => applyIntent(corrected, { kind: "tip", messageIds: ["3"], revision: 3, tip: { bps: 1_000n } })).toThrow(StaleSplit);
   });
 });
 
@@ -328,13 +385,37 @@ describe("nothing requested while anything is open", () => {
     expect(allocate({ ...split, memberIds: ["a", "b"] }).shares.map((share) => share.amount)).toEqual([usd(0.02), usd(0.02)]);
   });
 
-  it("keeps open seats through a claim", () => {
+  it("seats a claimant who wasn't in yet, once, and keeps the other seats open", () => {
     const base = startSplit(start({ count: 4 }), { id: "s", groupId: "g", receipt });
     if (!base) throw new Error("no split");
     const split = claim(base, "1", ["maya"]);
-    expect([split.mode, split.openSeats]).toEqual(["itemised", 3]);
+    expect([split.mode, split.openSeats]).toEqual(["itemised", 2]);
+    // sam was in from the start, and maya already has her seat.
+    expect(claim(claim(split, "2", ["sam"]), "3", ["maya"]).openSeats).toBe(2);
     expect(() => paymentRequests(split, walletOf)).toThrow("open seats");
-    expect(changeMembers(split, { add: ["dev"] }).openSeats).toBe(2);
+    expect(changeMembers(split, { add: ["dev"] }).openSeats).toBe(1);
+    // "maya was there too" after her claim: she's in, so it changes nothing.
+    expect(changeMembers(split, { add: ["maya"] })).toBe(split);
+  });
+
+  it("fills the seat of a claimant who joined, so \"jo was there too\" leaves nothing open (the reviewer's case)", () => {
+    const one: Receipt = { ...receipt, items: [{ label: "Steak", quantity: 1, amount: usd(30) }, { label: "Water", quantity: 1, amount: usd(8) }], subtotal: usd(38), tax: 0n };
+    const base = startSplit(start({ memberIds: ["maya"], count: 3 }), { id: "s", groupId: "g", receipt: one })!;
+    const guest = claim(base, "1", ["jo"]);
+    expect([guest.memberIds, guest.openSeats]).toEqual([["sam", "maya", "jo"], 0]);
+    const seated = changeMembers(claim(guest, "2", ["sam"]), { add: ["jo"] });
+    expect(seated.openSeats).toBe(0);
+    expect(paymentRequests(seated, walletOf).map((request) => [request.memberId, request.amount])).toEqual([["jo", usd(30)]]);
+  });
+
+  it("closes the open seats on \"it was just us\", so the bill splits over the members named", () => {
+    const split = startSplit(start({ total: usd(90), memberIds: ["maya"], count: 4 }), { id: "s", groupId: "g" })!;
+    const closed = closeSeats(split);
+    expect([closed.openSeats, closed.revision]).toEqual([0, 2]);
+    expect(amounts(closed)).toEqual({ sam: usd(45), maya: usd(45) });
+    expect(closeSeats(closed)).toBe(closed);
+    const intent: Correction = { kind: "correction", messageIds: ["2"], revision: 1, add: [], remove: [], total: null, close: true };
+    expect(applyIntent(split, intent)).toEqual(closed);
   });
 });
 
@@ -351,7 +432,7 @@ describe("corrections know their source", () => {
     const split = startSplit(start({ total: usd(100), memberIds: ["maya"], tip: { bps: 2_000n } }), { id: "s", groupId: "g" });
     if (!split) throw new Error("no split");
     expect(split.total).toBe(usd(120));
-    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], add: [], remove: [], total: usd(50) });
+    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], revision: 1, add: [], remove: [], total: usd(50), close: false });
     expect([corrected.tip, corrected.total]).toEqual([usd(10), usd(60)]);
     expect(tipKeptText(corrected)).toBeUndefined();
   });

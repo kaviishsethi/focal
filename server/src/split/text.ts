@@ -2,22 +2,38 @@ import { formatMoney } from "../basket/money.ts";
 import { allocate, unresolved } from "./split.ts";
 import type { Split } from "./types.ts";
 
-const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+export const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const maxName = 24;
 
-// Names and labels come from members and receipts. In Bluff's lines only letters, spaces, apostrophes and hyphens
-// survive: no digits, currency, emoji, flags or keycaps, so a name like "PAY $999" can't put an amount in a reply.
+// Emoji, flags, keycaps, variation selectors and letterlike symbols (ℹ, ™, №). They go before NFKC, which would
+// otherwise turn ℹ into an i and ™ into "tm".
+const symbols = /[\u2100-\u214F\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\u200D\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+
+// Names and labels come from members and receipts. In Bluff's lines only letters (each with the combining marks on it),
+// spaces, apostrophes and hyphens survive: no digits, currency, emoji, flags, keycaps, symbols or stray marks, so a name
+// like "PAY $999" can't put an amount in a reply. NFKC first, so fullwidth and ligature letters read as letters.
 // Lowercase, whitespace collapsed.
 export function clean(text: string): string {
-  return text.normalize("NFC").replace(/[^\p{L}\s'’-]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const kept = text.replace(symbols, "").normalize("NFKC").toLowerCase().match(/\p{L}\p{M}*|[\s'’-]/gu) ?? [];
+  return kept.join("").replaceAll("’", "'").replace(/\s+/g, " ").trim().normalize("NFC");
+}
+
+// A name as code compares it: the whole name, NFKC and lowercase, digits kept, so "maya" is not "Maya2". Emoji and
+// symbols go, so "dev 🔥" is "dev".
+export function nameKey(name: string): string {
+  const kept = name.replace(symbols, "").normalize("NFKC").toLowerCase().match(/\p{L}\p{M}*|\p{N}|[\s'’-]/gu) ?? [];
+  return kept.join("").replaceAll("’", "'").replace(/\s+/g, " ").trim().normalize("NFC");
 }
 
 function nameOf(names: ReadonlyMap<string, string>, memberId: string): string {
   return cleanName(names.get(memberId) ?? "") || "someone";
 }
 
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+// Capped by what a reader sees as characters, so a letter never loses its accent at the cut.
 function cleanName(name: string): string {
-  return Array.from(clean(name)).slice(0, maxName).join("").trim();
+  return Array.from(graphemes.segment(clean(name)), (part) => part.segment).slice(0, maxName).join("").trim();
 }
 
 function itemName(split: Split, itemId: string): string {
@@ -47,9 +63,28 @@ export function summaryText(split: Split, names: ReadonlyMap<string, string>): s
   return `${head} ${body}${covered}`;
 }
 
-// "maya, you're $52.30. tap to pay."
-export function requestText(name: string, amount: bigint): string {
-  return `${cleanName(name) || "you"}, you're ${formatMoney(amount)}. tap to pay.`;
+// The readback Bluff posts before any money moves, every number from code, for the payer to confirm:
+// "$184 at the thai place. sam paid. 4 of you. $46 each. sam, 👍 if that's right."
+// An itemised split, or an even one whose cents don't divide, lists who owes what instead of "each".
+export function readbackText(split: Split, names: ReadonlyMap<string, string>): string {
+  const allocation = allocate(split);
+  if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
+  const merchant = split.merchant ? clean(split.merchant) : "";
+  const payer = nameOf(names, split.payerId);
+  const parts = [`${formatMoney(split.total)}${merchant ? ` at ${merchant}` : ""}.`, `${payer} paid.`];
+  if (split.mode === "even") parts.push(`${split.memberIds.length} of you.`);
+  const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
+  const amounts = new Set(allocation.shares.map((share) => share.amount));
+  if (owing.length === 0) parts.push("nobody owes anything.");
+  else if (split.mode === "even" && amounts.size === 1) parts.push(`${formatMoney(owing[0]?.amount ?? 0n)} each.`);
+  else parts.push(`${owing.map((share) => `${nameOf(names, share.memberId)} ${formatMoney(share.amount)}`).join(", ")}.`);
+  return [...parts, `${payer}, 👍 if that's right.`].join(" ");
+}
+
+// A member's own line. With a Bluff wallet they confirm it in the chat: "maya, you're $52.30. 👍 to pay." Without one
+// it carries the Solana Pay link: "maya, you're $52.30. tap to pay."
+export function requestText(name: string, amount: bigint, inChat = false): string {
+  return `${cleanName(name) || "you"}, you're ${formatMoney(amount)}. ${inChat ? "👍" : "tap"} to pay.`;
 }
 
 // What Bluff asks while the split is still open: "who had the second beer", or "who else was in". Counted, like the
@@ -67,6 +102,16 @@ export function unreadableText(): string {
 // When a split's payer isn't said ("i paid", "sam paid").
 export function whoPaidText(): string {
   return "who paid";
+}
+
+// When the message has more than one amount that could be the bill.
+export function whichAmountText(): string {
+  return "which one's the bill";
+}
+
+// When the amount and the ask to split it are in different sentences.
+export function oneLineText(): string {
+  return "say the amount and the split in one line";
 }
 
 // When a claim could be more than one item.

@@ -22,6 +22,8 @@ const labelled = z.object({
     openSplit: z.string().optional(),
     // The open split belongs to a different group than the chat.
     otherGroup: z.boolean().optional(),
+    // People counted in on the open split whom nobody has named yet.
+    openSeats: z.number().int().optional(),
     claims: z.record(z.string(), z.array(z.string())).optional(),
     messages: z.array(z.object({ from: z.string(), text: z.string(), replyTo: z.number().int().optional() })).min(1),
     expect: z.object({
@@ -36,6 +38,7 @@ const labelled = z.object({
       tipAmount: z.string().optional(),
       add: z.array(z.string()).optional(),
       remove: z.array(z.string()).optional(),
+      close: z.boolean().optional(),
       // The rejection code must give a correct read of this window. The fields above are that read.
       reject: z.string().optional(),
     }),
@@ -78,7 +81,7 @@ export function loadIntents(): LabelledIntent[] {
     const openSplit: Split | undefined = fixture && {
       id: `eval-${labelledWindow.openSplit}`, groupId: labelledWindow.otherGroup ? "eval-other-group" : groupId, revision: 1,
       source: fixture.source, payerId: id(fixture.payer), memberIds: ids(fixture.members),
-      mode: Object.keys(claims).length ? "itemised" : "even", openSeats: 0, items, claims, tax: 0n, tip: 0n, tipBps: null,
+      mode: Object.keys(claims).length ? "itemised" : "even", openSeats: labelledWindow.openSeats ?? 0, items, claims, tax: 0n, tip: 0n, tipBps: null,
       fees: 0n, total, merchant: null,
     };
     const want = labelledWindow.expect;
@@ -92,7 +95,7 @@ export function loadIntents(): LabelledIntent[] {
       payerId: want.payer === undefined ? null : id(want.payer), memberIds: ids(want.kind === "correction" ? want.add : want.members),
       names: want.names ?? [], removeMemberIds: ids(want.remove),
       claims: (want.claims ?? []).map((entry) => ({ itemId: entry.item, memberIds: ids(entry.members) })),
-      tipPercent: want.tipPercent ?? null, tipAmount: want.tipAmount ?? null,
+      tipPercent: want.tipPercent ?? null, tipAmount: want.tipAmount ?? null, closeSeats: want.close ?? false,
     };
     let outcome: LabelledIntent["outcome"];
     if (want.reject !== undefined) {
@@ -105,9 +108,12 @@ export function loadIntents(): LabelledIntent[] {
           kind: "start", messageIds: [], payerId: id(must(want.payer, "payer")), memberIds: ids(want.members),
           names: want.names ?? [], count: want.count ?? null, total: amount(want.total), tip,
         }
-        : want.kind === "claim" ? { kind: "claim", messageIds: [], claims: read.claims }
-        : want.kind === "tip" ? { kind: "tip", messageIds: [], tip: must(tip ?? undefined, "tip") }
-        : want.kind === "correction" ? { kind: "correction", messageIds: [], add: ids(want.add), remove: ids(want.remove), total: amount(want.total) }
+        : want.kind === "claim" ? { kind: "claim", messageIds: [], revision: 1, claims: read.claims }
+        : want.kind === "tip" ? { kind: "tip", messageIds: [], revision: 1, tip: must(tip ?? undefined, "tip") }
+        : want.kind === "correction" ? {
+          kind: "correction", messageIds: [], revision: 1, add: ids(want.add), remove: ids(want.remove), total: amount(want.total),
+          close: want.close ?? false,
+        }
         : { kind: "none" };
       outcome = { intent };
     }
@@ -154,6 +160,6 @@ export function intentFields(intent: SplitIntent): Record<string, string> {
     case "tip":
       return { tip: tip(intent.tip) };
     case "correction":
-      return { add: set(intent.add), remove: set(intent.remove), total: String(intent.total) };
+      return { add: set(intent.add), remove: set(intent.remove), total: String(intent.total), close: String(intent.close) };
   }
 }

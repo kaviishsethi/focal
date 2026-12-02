@@ -64,6 +64,9 @@ export function toReceipt(output: unknown): { receipt: Receipt } | { rejection: 
   if (!within((printedSubtotal ?? itemSum) + taxTotal + (tip ?? 0n) + feeTotal, total ?? 0n, 1n)) {
     return { rejection: "parts_off_total" };
   }
+  // The items' part of the bill is what's left of the total after tax, tip and fees. Each cent of slack above can push
+  // it below zero (a 1¢ item, $0 subtotal, $1 tax, 99¢ total), and a negative part is no bill.
+  if ((total ?? 0n) - taxTotal - (tip ?? 0n) - feeTotal < 0n) return { rejection: "bad_amount" };
   if ((total ?? 0n) > splitConfig.maxTotal) return { rejection: "over_limit" };
   return {
     receipt: {
