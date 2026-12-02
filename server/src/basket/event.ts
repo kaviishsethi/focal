@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BPS, config, MICRO_PER_USD } from "./config.ts";
 import { abs, divideUp, formatMoney } from "./money.ts";
 import { renderClaimDescription, renderDate, renderEventDescription } from "./render.ts";
@@ -22,12 +23,19 @@ const hits = [
 
 const listedSymbol = /^(.*?)\s*\(([^()]+)\)$/;
 const corporateSuffixes = /(?:,?\s+(?:Inc\.?|plc|Corp\.?|Corporation|Holdings|Ltd\.?))+$/i;
+// Jupiter's documented event categories (prediction_events-and-markets.md), plus "finance", which the recorded catalog uses.
+const venueCategories = new Set(["crypto", "sports", "politics", "esports", "culture", "economics", "tech", "finance"]);
+const bareName = (name: string) => name.trim().replace(corporateSuffixes, "").trim().toLowerCase();
 
-// The title's asset part, without a trailing "(SYMBOL)" and corporate suffixes, must be the instrument's Phoenix name,
-// and the event's category must fit the instrument's class: a symbol alone could name a different asset (BP plc).
+// The title's asset part, without a trailing "(SYMBOL)", must be the instrument's Phoenix name once both drop corporate
+// suffixes, and the event's known category must fit the instrument's class: a symbol alone could name a different asset
+// (BP plc).
 function namesInstrument(assetPart: string | undefined, instrument: Instrument, category: string | null): boolean {
-  if (assetPart === undefined || instrument.name === null || category === null) return false;
-  if ((category.toLowerCase() === "crypto") !== (instrument.assetClass === "crypto")) return false;
+  const venueCategory = category?.trim().toLowerCase();
+  if (assetPart === undefined || instrument.name === null || !venueCategory || !venueCategories.has(venueCategory)) {
+    return false;
+  }
+  if ((venueCategory === "crypto") !== (instrument.assetClass === "crypto")) return false;
   let name = assetPart.trim();
   const listed = listedSymbol.exec(name);
   if (listed) {
@@ -36,7 +44,11 @@ function namesInstrument(assetPart: string | undefined, instrument: Instrument, 
     if (symbol === undefined || !symbols.includes(symbol)) return false;
     name = listed[1] ?? "";
   }
-  return name.replace(corporateSuffixes, "").toLowerCase() === instrument.name.toLowerCase();
+  return bareName(name) === bareName(instrument.name);
+}
+
+export function rulesHash(market: EventMarket): string | null {
+  return market.rules === null ? null : createHash("sha256").update(market.rules).digest("hex");
 }
 
 export function parseEvent(
@@ -121,7 +133,8 @@ function fill(market: EventMarket, outcome: Outcome) {
     remaining -= spend(steps);
     cost += price * steps * increment;
     estimatedContractsMicro += steps * increment;
-    if (steps < available) {
+    // Done once a level is only partly taken, or the deposit is used up exactly at the end of one.
+    if (steps < available || remaining === 0n) {
       if (estimatedContractsMicro === 0n) return null;
       const averagePrice = divideUp(cost, estimatedContractsMicro);
       if (averagePrice < minPrice || averagePrice > maxPrice) return null;
@@ -153,6 +166,7 @@ export function quoteEvent(market: EventMarket, instrument: Instrument): EventLe
     strike,
     description,
     outcome: "yes",
+    rulesHash: rulesHash(market),
     ...filled,
     closesAt: market.closesAt,
     reason: `pays about ${formatMoney(filled.estimatedPayout)} if ${reasonClause.toLowerCase()}`,
@@ -172,6 +186,7 @@ export function quoteClaim(market: EventMarket, outcome: Outcome): EventLeg | nu
     strike: null,
     description: renderClaimDescription(market.eventTitle, market.title),
     outcome,
+    rulesHash: rulesHash(market),
     ...filled,
     closesAt: market.closesAt,
     reason: `pays about ${formatMoney(filled.estimatedPayout)} if ${outcome} by ${renderDate(market.closesAt)}`,

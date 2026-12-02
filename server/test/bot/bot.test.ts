@@ -231,7 +231,7 @@ describe("offers", () => {
     await testBot.message('lowkey nvda > 160 & < 200 "easy"');
     await vi.advanceTimersByTimeAsync(58_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
-    expect(testBot.db.prepare("SELECT kind, key, side FROM offers").all()).toEqual([{ kind: "price", key: "NVDA", side: "up" }]);
+    expect(testBot.db.prepare("SELECT kind, key, side FROM offer_keys WHERE kind = 'price'").all()).toEqual([{ kind: "price", key: "NVDA", side: "up" }]);
     expect(testBot.sends().slice(0, 3)).toEqual([
       expect.objectContaining({ text: "you keep saying that" }),
       expect.objectContaining({ text: "'lowkey' is a tell. half size." }),
@@ -288,7 +288,9 @@ describe("offers", () => {
     for (const id of [-1, -2, -3, -4]) await testBot.message("a different belief", { chat: { ...group, id } });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 4 });
-    expect(testBot.db.prepare("SELECT key, status FROM offers ORDER BY groupId").all()).toEqual([
+    expect(testBot.db.prepare(
+      "SELECT key, status FROM offers JOIN offer_keys ON offerId = id WHERE kind = 'price' ORDER BY groupId",
+    ).all()).toEqual([
       { key: "NVDA", status: "open" }, { key: "BTC", status: "open" }, { key: "SOL", status: "open" },
     ]);
     expect(testBot.sends()).toHaveLength(9);
@@ -319,7 +321,7 @@ describe("event offers", () => {
       kind: "event", claim: "The November unemployment rate comes in at 4.2%", stance: "no",
       topics: JSON.stringify(["unemployment", "4.2%"]), subject: null,
     });
-    const row = testBot.db.prepare("SELECT id, kind, key, side FROM offers").get()!;
+    const row = testBot.db.prepare("SELECT offerId AS id, kind, key, side FROM offer_keys").get()!;
     expect(row).toMatchObject({ kind: "event", key: "POLY-1357780", side: "no" });
     expect(testBot.sends()).toEqual([
       expect.objectContaining({ text: "never put a dollar on it" }),
@@ -332,6 +334,25 @@ describe("event offers", () => {
     const stored = new BotStorage(testBot.db).basket(String(row.id));
     expect(stored?.legs).toMatchObject([{ outcome: "no", marketId: "POLY-6937485", deposit: 5_000_000n }]);
     expect(JSON.stringify(testBot.logger.warn.mock.calls)).not.toMatch(/unemployment/);
+  });
+
+  it("keeps two takes sharing a topic in one read, and skips a later re-read sharing a topic with a stored one", async () => {
+    const take = (window: ChatWindow, id: string, claim: string, topics: string[]): EventBelief =>
+      ({ ...eventBelief(window), id, claim, stance: "yes", topics, horizon: "months" });
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [
+      take(window, "cut", "The Fed cuts rates in December", ["Fed", "rate cut", "December"]),
+      take(window, "qe", "The Fed resumes QE next year", ["Fed", "QE", "next year"]),
+    ]);
+    await testBot.message("the fed cuts in december and resumes QE next year");
+    await vi.advanceTimersByTimeAsync(60_000);
+    // A re-read of the same message and stance, reworded, still sharing "fed" and "december".
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [
+      take(window, "cut-reworded", "The Federal Reserve lowers rates in December", ["fed", "December", "rate cuts"]),
+    ]);
+    await testBot.message("calling it now");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(testBot.readBeliefs).toHaveBeenCalledTimes(2);
+    expect(testBot.db.prepare("SELECT id FROM beliefs ORDER BY id").all()).toEqual([{ id: "cut" }, { id: "qe" }]);
   });
 
   it("skips the market read when nothing could be offered, and logs a failed read with ids only", async () => {

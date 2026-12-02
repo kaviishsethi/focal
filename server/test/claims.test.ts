@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  config, decideOffer, dropLeg, offerKey, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
+  config, decideOffer, dropLeg, offerKeys, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
 } from "../src/basket/index.ts";
 import type {
   Ask, Catalog, EventBelief, EventMarket, MarketRelation, Member, OfferDecision, Outcome, PastOffer,
@@ -71,7 +71,8 @@ function offered(result: OfferDecision) {
 
 describe("retrieval", () => {
   it("scores lowercase word overlap without punctuation, stopwords or plural s", () => {
-    expect([...words("Will the Fed's rate CUTS hit 4.2%?")]).toEqual(["fed", "rate", "cut", "hit", "4", "2"]);
+    expect([...words("Will the Fed's rate CUTS hit 4.2%?")]).toEqual(["fed", "rate", "cut", "hit", "4.2"]);
+    expect([...words("4.4% in 2026.")]).toEqual(["4.4", "2026"]);
     const ranked = retrieveMarkets(claim, recorded.events, now).map(({ marketId, title }) => `${marketId} ${title}`);
     expect(ranked[0]).toBe("POLY-6937485 4.2%");
     expect(ranked).toHaveLength(config.retrieval.candidates);
@@ -236,9 +237,9 @@ describe("event baskets", () => {
   });
 
   it("apply the daily cap, stale prices and repeats keyed on member, event and leg outcome", () => {
-    const past = (changes: Partial<PastOffer>): PastOffer => ({
-      kind: "event", eventId: "POLY-1357780", outcome: "no", status: "ignored", offeredAt: now - 30 * day, ...changes,
-    } as PastOffer);
+    const past = ({ status = "ignored", offeredAt = now - 30 * day, ...key }: Partial<
+      Pick<PastOffer, "status" | "offeredAt"> & { eventId: string; outcome: Outcome }
+    >): PastOffer => ({ keys: [{ kind: "event", eventId: "POLY-1357780", outcome: "no", ...key }], status, offeredAt });
     for (const status of ["open", "called", "ignored"] as const) {
       expect(decide({}, undefined, catalog, [past({ status })])).toEqual({ kind: "none", reason: "repeat" });
     }
@@ -252,18 +253,18 @@ describe("event baskets", () => {
     expect(decide({}, undefined, catalog, [past({ outcome: "yes", status: "ignored", offeredAt: now - hour })]).kind)
       .toBe("offer");
     expect(decide({}, undefined, catalog, [past({ eventId: "POLY-1", status: "called" })]).kind).toBe("offer");
-    const nvda: PastOffer = { kind: "price", symbol: "NVDA", direction: "up", status: "open", offeredAt: now - hour };
+    const nvda: PastOffer = { keys: [{ kind: "price", symbol: "NVDA", direction: "up" }], status: "open", offeredAt: now - hour };
     expect(decide({}, undefined, catalog, [nvda, nvda, nvda])).toEqual({ kind: "none", reason: "daily_cap" });
     expect(decide({}, undefined, { ...catalog, asOf: now - 60_001 })).toEqual({ kind: "none", reason: "stale_prices" });
   });
 
   it("key repeats on the position, not the stance", () => {
     const record = (result: OfferDecision, status: PastOffer["status"], offeredAt: number): PastOffer =>
-      ({ ...offerKey(offered(result).basket), status, offeredAt });
+      ({ keys: offerKeys(offered(result).basket), status, offeredAt });
     // "it won't be 4.2%", then "it'll be different from 4.2%": both are NO on the 4.2% market.
     const wont = decide();
     const different = { stance: "yes", claim: "The November unemployment rate comes in different from 4.2%" } as const;
-    expect(offerKey(offered(wont).basket)).toEqual({ kind: "event", eventId: "POLY-1357780", outcome: "no" });
+    expect(offerKeys(offered(wont).basket)).toEqual([{ kind: "event", eventId: "POLY-1357780", outcome: "no" }]);
     expect(offered(decide(different, [exact("POLY-6937485", "no_if_true")])).basket.legs[0])
       .toMatchObject({ marketId: "POLY-6937485", outcome: "no" });
     for (const status of ["open", "called", "ignored"] as const) {
@@ -292,7 +293,9 @@ describe("event baskets", () => {
     expect(moved({ eventTitle: "December Unemployment Rate" })).toEqual({ kind: "none", reason: "market_changed" });
     expect(moved({ closesAt: now + 8 * day + 1_001 })).toEqual({ kind: "none", reason: "market_changed" });
     expect(moved({ closesAt: now + 8 * day + 1_000 }).kind).toBe("basket");
-    expect(requote(basket, catalog, now + day + 1)).toEqual({ kind: "none", reason: "expired" });
+    // Expired at exactly the lifetime.
+    expect(requote(basket, { ...catalog, asOf: now + day - 1 }, now + day - 1).kind).toBe("basket");
+    expect(requote(basket, { ...catalog, asOf: now + day }, now + day)).toEqual({ kind: "none", reason: "expired" });
     expect(() => dropLeg(basket, 0)).toThrow("Cannot drop the last leg");
   });
 
@@ -368,5 +371,113 @@ describe("event baskets", () => {
       expect(basket.maxLoss).toBeLessThanOrEqual(basket.budget);
     }
     expect(offers).toBeGreaterThan(20);
+  });
+});
+
+describe("round-three re-check", () => {
+  it("re-quotes as market_changed when the settlement rules change under the same ids and titles", () => {
+    const initial = "Resolves to the initial November unemployment rate in the BLS Employment Situation release.";
+    const revised = "Resolves to the revised November unemployment rate in the BLS Employment Situation release.";
+    const ruled = (rules: string | null) => ({ ...catalog, events: unemployment.map((quoted) => ({ ...quoted, rules })) });
+    const offeredUnder = (rules: string | null) => offered(decide({}, undefined, ruled(rules))).basket;
+    const requoteUnder = (basket: ReturnType<typeof offeredUnder>, rules: string | null) =>
+      requote(basket, ruled(rules), now + 1_000);
+    const onInitial = offeredUnder(initial);
+    expect(onInitial.legs[0]).toMatchObject({ outcome: "no", rulesHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(requoteUnder(onInitial, initial).kind).toBe("basket");
+    expect(requoteUnder(onInitial, revised)).toEqual({ kind: "none", reason: "market_changed" });
+    expect(requoteUnder(onInitial, null)).toEqual({ kind: "none", reason: "market_changed" });
+    const unruled = offeredUnder(null);
+    expect(unruled.legs[0]).toMatchObject({ rulesHash: null });
+    expect(requoteUnder(unruled, null).kind).toBe("basket");
+    expect(requoteUnder(unruled, initial)).toEqual({ kind: "none", reason: "market_changed" });
+  });
+
+  it("never offers a market twice, whether a price basket or an event basket offered it first", () => {
+    const btcYes = withBook("POLY-7425153");
+    const prices: Catalog = { ...catalog, events: [btcYes] };
+    // A budget big enough for BTC's coarse lots beside the $5 YES leg.
+    const whale: Member = { ...member, maxLossMicro: 500_000_000n };
+    const btc = decideOffer({
+      kind: "price", id: "btc", groupId: "g", memberId: member.id, messageIds: ["1"], quote: "btc over 60k by friday",
+      subject: "Bitcoin", ticker: "BTC", assetClass: "crypto", direction: "up", horizon: "week", confidence: "high",
+      tell: null, at: now,
+    }, whale, [], prices, now);
+    const btcBasket = offered(btc).basket;
+    expect(btcBasket.legs.find((leg) => leg.kind === "event")).toMatchObject({ marketId: "POLY-7425153", outcome: "yes" });
+    expect(offerKeys(btcBasket)).toContainEqual({ kind: "event", eventId: btcYes.eventId, outcome: "yes" });
+
+    const above: EventBelief = {
+      ...claim, quote: "bitcoin is above 60k on december 5", claim: "Bitcoin is above $60,000 on December 5",
+      stance: "yes", topics: ["Bitcoin", "60,000", "December 5"],
+    };
+    const yes = (history: PastOffer[]) => decide(above, [exact("POLY-7425153")], prices, history);
+    expect(offered(yes([])).basket.legs[0]).toMatchObject({ marketId: "POLY-7425153", outcome: "yes" });
+    expect(yes([{ keys: offerKeys(btcBasket), status: "open", offeredAt: now - hour }]))
+      .toEqual({ kind: "none", reason: "repeat" });
+
+    // The other way round: an earlier event offer on the market leaves a price basket without that leg.
+    const eventFirst = { keys: offerKeys(offered(yes([])).basket), status: "ignored", offeredAt: now - 30 * day } as const;
+    const perpOnly = offered(decideOffer({ ...btcBasket.belief, id: "btc-again" }, whale, [eventFirst], prices, now));
+    expect(perpOnly.basket.legs.map(({ kind }) => kind)).toEqual(["perp"]);
+    expect(decideOffer({ ...btcBasket.belief, id: "btc-again" }, whale, [eventFirst], { ...prices, perps: [] }, now))
+      .toEqual({ kind: "none", reason: "repeat" });
+  });
+
+  it("allows the opposite offer and reports the earlier one expired at exactly the lifetime", () => {
+    const earlier = offered(decide({}, undefined, catalog)).basket;
+    const aged = { ...earlier, offeredAt: now - config.offerLifetimeMs };
+    const history: PastOffer[] = [{ keys: offerKeys(aged), status: "open", offeredAt: aged.offeredAt }];
+    expect(offered(decide({ stance: "yes" }, undefined, catalog, history)).basket.legs[0]).toMatchObject({ outcome: "yes" });
+    expect(requote(aged, catalog, now)).toEqual({ kind: "none", reason: "expired" });
+    const younger = { ...history[0]!, offeredAt: aged.offeredAt + 1 };
+    expect(decide({ stance: "yes" }, undefined, catalog, [younger])).toEqual({ kind: "none", reason: "repeat" });
+  });
+
+  it("returns the fill when the deposit is used up exactly at the end of the last level", () => {
+    // 9.66 contracts at 50¢ cost $4.83 plus a 17¢ fee: exactly $5.
+    const level = [{ price: 500_000n, contractsMicro: 9_660_000n }];
+    const quotes = { buyYesPriceUsd: 500_000n, sellYesPriceUsd: 500_000n, buyNoPriceUsd: 500_000n, sellNoPriceUsd: 500_000n };
+    for (const outcome of ["yes", "no"] as const) {
+      const book = (asks: Ask[]) => ({ ...unemployment[1]!, ...quotes, yesAsks: asks, noAsks: asks });
+      expect(quoteClaim(book(level), outcome)).toMatchObject({
+        outcome, averagePrice: 500_000n, estimatedContractsMicro: 9_660_000n, estimatedPayout: 9_660_000n,
+      });
+      expect(costWithFees(level, 9_660_000n)).toBe(config.event.deposit);
+      // 9.65 contracts leave half a cent unspent, and the book has nothing more, so there is no leg.
+      expect(quoteClaim(book([{ price: 500_000n, contractsMicro: 9_650_000n }]), outcome)).toBeNull();
+    }
+  });
+
+  it("keeps decimals whole, so a 4.4% claim reaches the exact 4.4% sibling on the recorded ladder", () => {
+    const ladder = recorded.events.filter(({ eventId }) => eventId === "POLY-1357780").map((quoted) =>
+      quoted.marketId === "POLY-6937494"
+        ? { ...quoted, buyYesPriceUsd: 450_000n, sellYesPriceUsd: 440_000n, yesAsks: depth(450_000n) }
+        : quoted);
+    expect(ladder).toHaveLength(9);
+    const prices = { ...catalog, events: ladder };
+    const fourFour: Partial<EventBelief> = {
+      quote: "unemployment prints 4.4% on friday", claim: "The November unemployment rate comes in at 4.4%",
+      stance: "yes", topics: ["unemployment", "November", "4.4%"],
+    };
+    const candidates = retrieveMarkets({ ...claim, ...fourFour }, ladder, now);
+    expect(candidates[0]).toMatchObject({ marketId: "POLY-6937494", title: "4.4%" });
+    expect(offered(decide(fourFour, [exact("POLY-6937494")], prices)).basket.legs[0])
+      .toMatchObject({ marketId: "POLY-6937494", outcome: "yes" });
+  });
+
+  it("reads settlement rules from the flat market fields first, then from metadata", () => {
+    const parse = (fields: object) => parseJupiterMarkets({ data: [{
+      eventId: "e1", category: "economics", metadata: { title: "November Unemployment Rate" },
+      markets: [{
+        marketId: "m1", title: "4.2%", status: "open", closeTime: (now + 3 * day) / 1_000, ...fields,
+        pricing: { buyYesPriceUsd: 280_000, sellYesPriceUsd: 270_000, buyNoPriceUsd: 740_000, sellNoPriceUsd: 720_000 },
+      }],
+    }] }, new Map())[0]?.rules;
+    expect(parse({ rulesPrimary: "Flat primary.", rulesSecondary: "Flat secondary." })).toBe("Flat primary.\nFlat secondary.");
+    expect(parse({ metadata: { rulesPrimary: "Nested primary.", rulesSecondary: "" } })).toBe("Nested primary.");
+    expect(parse({ rulesPrimary: "Flat primary.", metadata: { rulesPrimary: "Nested.", rulesSecondary: "Nested more." } }))
+      .toBe("Flat primary.\nNested more.");
+    expect(parse({})).toBeNull();
   });
 });

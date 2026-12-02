@@ -66,9 +66,11 @@ const jupiterEvents = z.object({
       eventId: z.string().optional(),
       title: z.string(),
       status: z.string(),
-      // Market fields are flat (prediction_events-and-markets.md, Get Market Details).
+      // Rules are flat in Get Market Details (prediction_events-and-markets.md) and under metadata in the app guide's
+      // Market type (guides_how-to-build-a-prediction-market-app-on-solana.md); the flat field wins.
       rulesPrimary: z.string().nullish(),
       rulesSecondary: z.string().nullish(),
+      metadata: z.object({ rulesPrimary: z.string().nullish(), rulesSecondary: z.string().nullish() }).nullish(),
       closeTime: z.int().nonnegative().max(8_640_000_000_000).nullish(),
       pricing: z.object({
         buyYesPriceUsd: price.nullable(),
@@ -112,7 +114,9 @@ export function parseJupiterMarkets(events: unknown, books: ReadonlyMap<string, 
       if (market.closeTime == null || seen.get(market.marketId) !== 1
         || (market.eventId !== undefined && market.eventId !== event.eventId)) return [];
       const asks = books.has(market.marketId) ? parseJupiterAsks(books.get(market.marketId)) : { yes: [], no: [] };
-      const rules = [market.rulesPrimary, market.rulesSecondary].map((text) => text?.trim()).filter(Boolean).join("\n");
+      const rules = [
+        market.rulesPrimary ?? market.metadata?.rulesPrimary, market.rulesSecondary ?? market.metadata?.rulesSecondary,
+      ].map((text) => text?.trim()).filter(Boolean).join("\n");
       return [{
         marketId: market.marketId,
         eventId: market.eventId ?? event.eventId,

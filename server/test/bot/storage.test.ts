@@ -32,7 +32,9 @@ it("purges expired messages and marks only expired open offers ignored, keeping 
     const basket = { ...decision.basket, offeredAt: now - offerLifetimeMs - 1 };
     storage.reserveOffer("expired", basket);
     storage.reserveOffer("called", basket);
+    // Expired at exactly the lifetime, the same boundary decideOffer and requote use.
     storage.reserveOffer("edge", { ...basket, offeredAt: now - offerLifetimeMs });
+    storage.reserveOffer("live", { ...basket, offeredAt: now - offerLifetimeMs + 1 });
     db.prepare("UPDATE offers SET status = 'called' WHERE id = 'called'").run();
 
     const row = db.prepare("SELECT basket FROM offers WHERE id = 'expired'").get();
@@ -45,15 +47,23 @@ it("purges expired messages and marks only expired open offers ignored, keeping 
     expect(storage.basket("expired")).toEqual(basket);
     expect(storage.basket("missing")).toBeUndefined();
 
+    // One key per position: the price offer's asset and direction, and its YES leg's event and outcome.
+    const [, yes] = basket.legs;
+    if (yes?.kind !== "event") throw new Error("Expected a YES leg");
     expect(storage.history("7")).toContainEqual({
-      kind: "price", symbol: "NVDA", direction: "up", status: "called", offeredAt: basket.offeredAt,
+      keys: [{ kind: "price", symbol: "NVDA", direction: "up" }, { kind: "event", eventId: yes.eventId, outcome: "yes" }],
+      status: "called", offeredAt: basket.offeredAt,
     });
+    expect(db.prepare("SELECT kind, key, side FROM offer_keys WHERE offerId = 'called' ORDER BY rowid").all()).toEqual([
+      { kind: "price", key: "NVDA", side: "up" }, { kind: "event", key: yes.eventId, side: "yes" },
+    ]);
 
     storage.sweep(now);
     expect(db.prepare("SELECT messageId FROM messages").all()).toEqual([{ messageId: "2" }]);
     expect(db.prepare("SELECT quote FROM beliefs").get()).toEqual({ quote: belief.quote });
     expect(db.prepare("SELECT id, status FROM offers ORDER BY id").all()).toEqual([
-      { id: "called", status: "called" }, { id: "edge", status: "open" }, { id: "expired", status: "ignored" },
+      { id: "called", status: "called" }, { id: "edge", status: "ignored" }, { id: "expired", status: "ignored" },
+      { id: "live", status: "open" },
     ]);
   } finally {
     db.close();
@@ -97,10 +107,14 @@ it("keeps an event belief and its NO basket losslessly, keyed on event and outco
     storage.reserveOffer("offer", decision.basket);
     expect(storage.basket("offer")).toEqual(decision.basket);
     expect(storage.history("7")).toEqual([
-      { kind: "event", eventId: "POLY-1357780", outcome: "no", status: "open", offeredAt: now },
+      { keys: [{ kind: "event", eventId: "POLY-1357780", outcome: "no" }], status: "open", offeredAt: now },
     ]);
     const again = decideOffer(belief, { id: "7", name: "Sam" }, storage.history("7"), catalog, now, relations);
     expect(again).toEqual({ kind: "none", reason: "repeat" });
+    // Releasing an undelivered offer releases its positions too.
+    storage.releaseOffer("offer");
+    expect(storage.history("7")).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM offer_keys").get()).toEqual({ count: 0 });
   } finally {
     db.close();
   }

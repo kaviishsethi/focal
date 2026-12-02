@@ -42,7 +42,9 @@ export function createBot(
 
     const beliefs = await readBeliefs(window, readAt);
     const now = Date.now();
-    const newBeliefs = beliefs.filter((belief) => storage.addBelief(belief, now));
+    // Re-reads are judged against beliefs stored by earlier reads, so two takes in this read can share a topic.
+    const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
+    const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
     if (pacing.stopped || newBeliefs.length === 0) return;
     const positions = new Map(window.messages.map((message, index) => [message.messageId, index]));
     const sources = new Map(newBeliefs.flatMap((belief) => {

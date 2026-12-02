@@ -4,10 +4,11 @@ import type { EventBelief, EventLeg, EventMarket, MarketRelation, Outcome } from
 
 const stopwords = new Set<string>(config.retrieval.stopwords);
 
-// Lowercase words without punctuation or stopwords; a plural "s" is folded so "cuts" meets "cut".
+// Lowercase words without punctuation or stopwords; a plural "s" is folded so "cuts" meets "cut". Decimals stay whole,
+// so "4.4%" is "4.4" and never meets "4.2".
 export function words(text: string): Set<string> {
-  return new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).flatMap((word) => {
-    if (word === "" || stopwords.has(word) || (word.length === 1 && !/\d/.test(word))) return [];
+  return new Set((text.toLowerCase().match(/\p{Nd}+(?:\.\p{Nd}+)+|[\p{L}\p{N}]+/gu) ?? []).flatMap((word) => {
+    if (stopwords.has(word) || (word.length === 1 && !/\d/.test(word))) return [];
     return [word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word];
   }));
 }

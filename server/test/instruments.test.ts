@@ -51,6 +51,20 @@ describe("instrument resolution", () => {
     expect(resolve("Apple", "MSFT", "equity")).toBeUndefined();
   });
 
+  it("gives no instrument when the ticker, name or alias path alone is ambiguous, without falling back", () => {
+    const listed = (...extra: { symbol: string; name: string | null }[]) => (read: Parameters<typeof belief>) =>
+      resolveInstrument(belief(...read), [
+        ...catalog.instruments, ...extra.map((instrument) => ({ ...instrument, assetClass: read[2] as "crypto" })),
+      ])?.symbol;
+    // Constructed: a plain BONK listed beside Phoenix's kBONK, so the ticker hits both, though the name hits only kBONK.
+    expect(listed({ symbol: "BONK", name: null })(["Bonk", "BONK", "crypto"])).toBeUndefined();
+    // Constructed: a second equity named NVIDIA, so the name path hits two even though the ticker hits one.
+    const nvidia = listed({ symbol: "NVDAX", name: "NVIDIA" });
+    expect(nvidia(["NVIDIA", "NVDA", "equity"])).toBeUndefined();
+    expect(nvidia(["NVIDIA", null, "equity"])).toBeUndefined();
+    expect(nvidia(["NVDA calls", "NVDA", "equity"])).toBe("NVDA");
+  });
+
   it("says no_price for a resolved instrument without a recorded mark", () => {
     const reads: Parameters<typeof belief>[] = [["Palantir", "PLTR", "equity"], ["Bonk", "BONK", "crypto"]];
     for (const read of reads) {
@@ -97,6 +111,13 @@ describe("generalised price templates", () => {
     expect(parseEvent({ ...bp, category: "crypto" }, instrument("BP"))).toBeUndefined();
     expect(parseEvent({ ...nvdaMarket, category: "crypto" }, instrument("NVDA"))).toBeUndefined();
     expect(parseEvent({ ...nvdaMarket, category: null }, instrument("NVDA"))).toBeUndefined();
+    // The category is trimmed and lowercased first; an empty or unknown one never matches.
+    expect(parseEvent({ ...nvdaMarket, category: " crypto" }, instrument("NVDA"))).toBeUndefined();
+    expect(parseEvent({ ...btcMarket, category: " Crypto " }, instrument("BTC"))).toMatchObject({ kind: "above" });
+    for (const category of ["", " ", "weather"]) {
+      expect(parseEvent({ ...nvdaMarket, category }, instrument("NVDA"))).toBeUndefined();
+    }
+    expect(parseEvent({ ...nvdaMarket, category: " Finance " }, instrument("NVDA"))).toBeDefined();
     expect(parseEvent({ ...btcMarket, category: "economics" }, instrument("BTC"))).toBeUndefined();
     expect(parseEvent(btcMarket, instrument("BTC"))).toMatchObject({ kind: "above" });
   });
@@ -108,6 +129,10 @@ describe("generalised price templates", () => {
     expect(parseEvent(nvdaMarket, instrument("NVDA"))).toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
     expect(parseEvent({ ...nvdaMarket, eventTitle: "What will Nvidia (NVDA) hit in December 2026?" }, instrument("NVDA")))
       .toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
+    // Corporate suffixes are stripped from the Phoenix name too.
+    const tesla = { ...instrument("TSLA"), name: "Tesla, Inc." };
+    expect(parseEvent({ ...tslaMarket, eventTitle: "What will Tesla (TSLA) hit in December 2026?" }, tesla)).toBeDefined();
+    expect(parseEvent(tslaMarket, tesla)).toBeDefined();
   });
 
   it("offer an unpriced non-curated instrument as a YES-only event basket", () => {

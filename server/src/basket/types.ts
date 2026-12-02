@@ -48,11 +48,13 @@ export type OfferKey =
   | { kind: "price"; symbol: string; direction: Direction }
   | { kind: "event"; eventId: string; outcome: Outcome };
 
-// The history passed to decideOffer is scoped to the Member across groups.
-export type PastOffer = OfferKey & {
+// The history passed to decideOffer is scoped to the Member across groups. An offer's keys are its price key, if any,
+// and one event key per event leg, whichever kind of basket offered it.
+export interface PastOffer {
+  keys: readonly OfferKey[];
   offeredAt: number;
   status: "open" | "called" | "ignored";
-};
+}
 
 export interface Instrument {
   symbol: string;
@@ -127,6 +129,8 @@ export interface EventLeg {
   strike: string | null;
   description: string;
   outcome: Outcome;
+  // A hash of the market's settlement rules when offered, or null when it gave none; any change is a different bet.
+  rulesHash: string | null;
   deposit: bigint;
   averagePrice: bigint;
   estimatedContractsMicro: bigint;
