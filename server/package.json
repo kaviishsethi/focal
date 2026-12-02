@@ -1,0 +1,16 @@
+{
+  "name": "@bluff/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "demo": "node demo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18",
+    "zod": "4.3.6"
+  }
+}

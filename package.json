@@ -1,0 +1,10 @@
+{
+  "name": "bluff",
+  "private": true,
+  "workspaces": ["server"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "typecheck": "npm run typecheck -w server",
+    "test": "npm test -w server"
+  }
+}

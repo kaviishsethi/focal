@@ -1,0 +1,56 @@
+[
+  {
+    "slot": 476375658,
+    "slotIndex": 286,
+    "symbol": "AAPL",
+    "markPrice": {
+      "price": 351.78,
+      "slot": 476375654
+    }
+  },
+  {
+    "slot": 476375656,
+    "slotIndex": 374,
+    "symbol": "BTC",
+    "markPrice": {
+      "price": 59859.0,
+      "slot": 476375654
+    }
+  },
+  {
+    "slot": 476375657,
+    "slotIndex": 298,
+    "symbol": "GOLD",
+    "markPrice": {
+      "price": 3588.9,
+      "slot": 476375654
+    }
+  },
+  {
+    "slot": 476375655,
+    "slotIndex": 302,
+    "symbol": "NVDA",
+    "markPrice": {
+      "price": 156.72,
+      "slot": 476375654
+    }
+  },
+  {
+    "slot": 476375655,
+    "slotIndex": 302,
+    "symbol": "SOL",
+    "markPrice": {
+      "price": 72.54,
+      "slot": 476375654
+    }
+  },
+  {
+    "slot": 476375658,
+    "slotIndex": 286,
+    "symbol": "TSLA",
+    "markPrice": {
+      "price": 422.88,
+      "slot": 476375654
+    }
+  }
+]
