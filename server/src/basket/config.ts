@@ -12,10 +12,12 @@ export const config = {
   perp: { limitBps: 100n, feeReserveMultiplier: 2n, leverage: 1 },
   event: {
     deposit: 5n * MICRO_PER_USD,
-    feeBps: 300n,
+    feeBps: 700n,
+    feeRounding: MICRO_PER_CENT,
     minPrice: 15n * MICRO_PER_CENT,
     maxPrice: 85n * MICRO_PER_CENT,
     targetPrice: 50n * MICRO_PER_CENT,
+    maxSpread: 10n * MICRO_PER_CENT,
     maxSlippage: 5n * MICRO_PER_CENT,
     contractScale: 1_000_000n,
     payoutPerContract: MICRO_PER_USD,

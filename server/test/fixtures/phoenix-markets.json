@@ -659,5 +659,87 @@
       "fundingStartIntervalTimestamp": "1796169600",
       "cumulativeFundingRate": "71540"
     }
+  },
+  {
+    "symbol": "PUMP",
+    "assetId": 26,
+    "marketStatus": "active",
+    "metadata": {
+      "earningsDates": [],
+      "earningsDatesV2": [],
+      "name": "Pump.fun",
+      "description": "Pump.fun is a token launchpad on Solana with social elements. New tokens trade on a bonding curve before graduating to its PumpSwap exchange. PUMP is the project's token, and Pump.fun uses part of its revenue to buy back and burn it.",
+      "classifications": [
+        "solana",
+        "defi"
+      ],
+      "assetClass": "crypto",
+      "logoUri": "https://phoenixcdn.trade/logos/PUMP/9fc5eff135f51f2a89a5108d9e739609f3f3d833b6d491d4afa76e8d78f529bf.svg",
+      "coinGeckoId": "pump-fun",
+      "coinMarketCapId": 36507,
+      "tokensXyzAssetId": null,
+      "displayColor": "#00FF7F",
+      "circulatingSupply": 467764525623.1365
+    },
+    "marketPubkey": "EwveokQBpaTiGkwCHm2yVdwogHm26PRwponFDt7EjEhz",
+    "splinePubkey": "4RaR6tfT53to2dxU9XJT9jdBoS8bPGdDau51ALZa2f3A",
+    "tickSize": 10,
+    "baseLotsDecimals": -2,
+    "takerFee": 0.00035,
+    "makerFee": 5e-05,
+    "leverageTiers": [
+      {
+        "maxLeverage": 10.0,
+        "maxSizeBaseLots": 7044238,
+        "limitOrderRiskFactor": 100.0,
+        "limitOrderRiskFactorBps": 10000
+      },
+      {
+        "maxLeverage": 1.0,
+        "maxSizeBaseLots": 7044239,
+        "limitOrderRiskFactor": 100.0,
+        "limitOrderRiskFactorBps": 10000
+      },
+      {
+        "maxLeverage": 1.0,
+        "maxSizeBaseLots": 7044240,
+        "limitOrderRiskFactor": 100.0,
+        "limitOrderRiskFactorBps": 10000
+      },
+      {
+        "maxLeverage": 1.0,
+        "maxSizeBaseLots": 7044241,
+        "limitOrderRiskFactor": 100.0,
+        "limitOrderRiskFactorBps": 10000
+      }
+    ],
+    "riskFactors": {
+      "maintenance": 50.0,
+      "maintenanceBps": 5000,
+      "backstop": 20.0,
+      "backstopBps": 2000,
+      "highRisk": 10.0,
+      "highRiskBps": 1000,
+      "upnl": 100.0,
+      "upnlBps": 10000,
+      "upnlForWithdrawals": 1.0,
+      "upnlForWithdrawalsBps": 100,
+      "cancelOrder": 75.0,
+      "cancelOrderBps": 7500
+    },
+    "fundingIntervalSeconds": 3600,
+    "fundingPeriodSeconds": 28800,
+    "maxFundingRatePerInterval": 668,
+    "maxFundingRatePerIntervalPercentage": 0.231430155210643,
+    "openInterestCapBaseLots": "7044238",
+    "maxLiquidationSizeBaseLots": "273224",
+    "isolatedOnly": false,
+    "statsSnapshot": {
+      "slot": 476375298,
+      "slotIndex": 438,
+      "openInterestBaseLots": "181089",
+      "fundingStartIntervalTimestamp": "1796169600",
+      "cumulativeFundingRate": "19739"
+    }
   }
 ]

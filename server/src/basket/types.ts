@@ -3,6 +3,7 @@ import type { AssetSymbol, config } from "./config.ts";
 export type Direction = "up" | "down";
 export type Horizon = keyof typeof config.horizons;
 export type Confidence = keyof typeof config.confidenceBps;
+export type EventKind = "above" | "below" | "close_above" | "close_below" | "hit_up" | "hit_down";
 
 export interface Belief {
   id: string;
@@ -55,6 +56,7 @@ export interface EventMarket {
   status: string;
   closesAt: number;
   buyYesPriceUsd: bigint | null;
+  sellYesPriceUsd: bigint | null;
   volume: number;
   yesAsks: readonly YesAsk[];
 }
@@ -73,17 +75,20 @@ export interface PerpLeg {
   priceLimit: bigint;
   mark: bigint;
   notional: bigint;
-  fee: bigint;
+  feeReserve: bigint;
   collateral: bigint;
   leverage: 1;
   reason: string;
 }
 
 export interface EventLeg {
-  kind: "event";
+  kind: EventKind;
   marketId: string;
   eventId: string;
+  eventTitle: string;
   title: string;
+  strike: string;
+  description: string;
   outcome: "yes";
   deposit: bigint;
   averagePrice: bigint;

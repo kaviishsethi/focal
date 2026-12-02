@@ -1,14 +1,19 @@
 import { config, MICRO_PER_CENT } from "./config.ts";
 import type { AssetSymbol } from "./config.ts";
 import { abs, divideUp, formatMoney } from "./money.ts";
-import type { Basket, OfferText } from "./types.ts";
+import type { Basket, EventKind, OfferText } from "./types.ts";
+
+export function cleanChatText(value: string): string {
+  return value.toLowerCase().replace(/[!\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu, "").trim();
+}
 
 export function renderOffer(basket: Basket): OfferText {
   const { belief, symbol, legs, maxLoss } = basket;
   const ticker = symbol.toLowerCase();
   const perp = legs.find((leg) => leg.kind === "perp");
-  const event = legs.find((leg) => leg.kind === "event");
-  const chatLines = belief.tell === null ? [] : [`'${belief.tell}' is a tell. half size.`];
+  const event = legs.find((leg) => leg.kind !== "perp");
+  const tell = cleanChatText(belief.tell ?? "");
+  const chatLines = tell ? [`'${tell}' is a tell. half size.`] : [];
   let line: string;
   if (perp) {
     line = `${formatMoney(perp.collateral)} ${perp.side} ${ticker}`;
@@ -25,20 +30,30 @@ export function renderOffer(basket: Basket): OfferText {
   const summary = [`${direction} ${symbol}`, horizon, belief.confidence].filter(Boolean).join(" · ");
   const legLines = legs.map((leg) => leg.kind === "perp"
     ? `${leg.side} ${leg.symbol} perp · ${formatMoney(leg.collateral)}`
-    : `yes · ${leg.title} · ${formatMoney(leg.deposit)}`);
+    : `yes · ${leg.description} · ${formatMoney(leg.deposit)}`);
   return {
     chatLines,
     card: { lines: [belief.quote, summary, ...legLines, `max loss ${formatMoney(maxLoss)}`], buttonLabel: "Call" },
   };
 }
 
-export function renderEventReason(payout: bigint, closesAt: number): string {
+export function renderEventDescription(
+  symbol: AssetSymbol, kind: EventKind, strike: string, closesAt: number,
+): string {
   const date = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     timeZone: config.event.dateTimeZone,
-  }).format(closesAt).toLowerCase();
-  return `pays ${formatMoney(payout)} if yes by ${date}`;
+  }).format(closesAt - 1).toLowerCase();
+  const phrases = {
+    above: `above ${strike} on`,
+    below: `below ${strike} on`,
+    close_above: `closes above ${strike} on`,
+    close_below: `closes below ${strike} on`,
+    hit_up: `hits ${strike} by`,
+    hit_down: `dips to ${strike} by`,
+  };
+  return `${symbol} ${phrases[kind]} ${date}`;
 }
 
 export function renderUpdate(
@@ -56,6 +71,6 @@ export function renderUpdate(
   const result = pnlDisplay < MICRO_PER_CENT
     ? "flat"
     : `${pnl < 0n ? "down" : "up"} ${formatMoney(pnlDisplay)}`;
-  const name = memberName.toLowerCase().replace(/[!\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu, "").trim();
+  const name = cleanChatText(memberName);
   return `${name}. ${symbol.toLowerCase()}'s ${move} since you called it. you're ${result}`;
 }

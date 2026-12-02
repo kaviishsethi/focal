@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  config, decideOffer, dropLeg, formatMoney, parseJupiterYesAsks, renderOffer, renderUpdate, requote,
+  config, decideOffer, dropLeg, formatMoney, parseJupiterMarkets, parseJupiterYesAsks, parsePhoenixMarkets,
+  renderOffer, renderUpdate, requote,
 } from "../src/basket/index.ts";
 import type { Belief, Catalog, EventMarket, Member, OfferDecision, PastOffer } from "../src/basket/index.ts";
-import { eventDirection } from "../src/basket/event.ts";
-import { loadCatalog, now } from "./fixtures/load.ts";
+import { BPS, MICRO_PER_USD } from "../src/basket/config.ts";
+import { parseEvent, quoteEvent } from "../src/basket/event.ts";
+import { divideUp } from "../src/basket/money.ts";
+import { loadCatalog, now, readFixture } from "./fixtures/load.ts";
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -39,12 +42,42 @@ function recordedEvent(marketId: string): EventMarket {
   return event;
 }
 
+describe("catalog", () => {
+  it("inherits nested Jupiter event IDs and skips markets without a close time", () => {
+    const market = {
+      marketId: "nested", title: "60,000", status: "open", closeTime: 1_796_490_000,
+      pricing: { buyYesPriceUsd: 470_000, sellYesPriceUsd: 450_000 },
+    };
+    const { closeTime, ...withoutClose } = market;
+    const parsed = parseJupiterMarkets({ data: [{
+      eventId: "parent", metadata: { title: "Bitcoin above ___ on December 5?" },
+      markets: [
+        market, { ...market, marketId: "missing-sell", pricing: { buyYesPriceUsd: 470_000 } },
+        { ...market, marketId: "null-sell", eventId: "parent", pricing: { ...market.pricing, sellYesPriceUsd: null } },
+        { ...market, marketId: "mismatched", eventId: "other" }, { ...withoutClose, marketId: "missing-close" },
+      ],
+    }] }, new Map());
+    expect(parsed).toMatchObject([
+      { marketId: "nested", eventId: "parent", closesAt: closeTime * 1_000, sellYesPriceUsd: 450_000n, volume: 0 },
+      { marketId: "missing-sell", eventId: "parent", sellYesPriceUsd: null },
+      { marketId: "null-sell", eventId: "parent", sellYesPriceUsd: null },
+    ]);
+  });
+
+  it("parses the curated Phoenix rows beside recorded PUMP with negative lot decimals", () => {
+    const markets = readFixture("phoenix-markets.json");
+    expect(markets).toContainEqual(expect.objectContaining({ symbol: "PUMP", baseLotsDecimals: -2 }));
+    expect(parsePhoenixMarkets(markets, readFixture("phoenix-marks.json")).map(({ symbol }) => symbol))
+      .toEqual(["NVDA", "SOL", "TSLA", "ETH", "GOLD", "AAPL", "BTC"]);
+  });
+});
+
 describe("offer", () => {
   it("builds and renders the Character thread from the recorded NVDA mark", () => {
     const { basket, text } = offered(decide());
     expect(basket.legs).toMatchObject([{
       kind: "perp", symbol: "NVDA", side: "long", numBaseLots: 31n, priceLimit: 158_290_000n,
-      mark: 156_720_000n, notional: 4_906_990n, fee: 3_435n, collateral: 4_920_000n, leverage: 1,
+      mark: 156_720_000n, notional: 4_906_990n, feeReserve: 3_435n, collateral: 4_920_000n, leverage: 1,
       reason: "gains if nvda goes up",
     }]);
     expect(basket.budget - basket.maxLoss).toBeLessThan(160_000n);
@@ -62,13 +95,13 @@ describe("offer", () => {
     expect(paired.basket.legs).toMatchObject([
       { kind: "perp", collateral: 4_920_000n },
       {
-        kind: "event", marketId: "POLY-7335898", title: "↑ $176", outcome: "yes", deposit: 5_000_000n,
-        averagePrice: 470_000n, estimatedContractsMicro: 10_319_148n, estimatedPayout: 10_319_148n,
-        reason: "pays $10.31 if yes by dec 31",
+        kind: "hit_up", marketId: "POLY-7335898", title: "↑ $176", outcome: "yes", deposit: 5_000_000n,
+        averagePrice: 470_000n, estimatedContractsMicro: 10_237_219n, estimatedPayout: 10_237_219n,
+        reason: "pays about $10.23 if nvda hits $176 by dec 31",
       },
     ]);
     expect(paired.text.chatLines).toEqual(["$4.92 long nvda and $5 on yes. card's below. call?"]);
-    expect(paired.text.card.lines.at(-2)).toBe("yes · ↑ $176 · $5");
+    expect(paired.text.card.lines.at(-2)).toBe("yes · NVDA hits $176 by dec 31 · $5");
     const recorded = loadCatalog(false);
     const thin = recorded.events.find((market) => market.marketId === "POLY-7405315");
     expect(thin?.yesAsks.slice(0, 3)).toEqual([
@@ -76,39 +109,59 @@ describe("offer", () => {
       { price: 460_000n, contractsMicro: 5_000_000n },
       { price: 890_000n, contractsMicro: 495_000_000n },
     ]);
+    expect(quoteEvent({ ...recordedEvent("POLY-7405315"), sellYesPriceUsd: 340_000n }, "NVDA")).toBeNull();
     expect(offered(decide({ confidence: "high" }, recorded)).basket.legs).toMatchObject([{ kind: "perp" }]);
   });
 
   it("honors BTC lot coarseness and the fixed event minimum", () => {
     const btc = { subject: "Bitcoin", horizon: "week" } as const;
     expect(offered(decide({ ...btc, confidence: "high" })).basket.legs).toMatchObject([
-      { kind: "perp", numBaseLots: 1n, collateral: 6_050_000n },
+      { kind: "perp", numBaseLots: 1n, collateral: 6_060_000n },
     ]);
     const eventOnly = offered(decide(btc));
-    expect(eventOnly.basket.legs).toMatchObject([{ kind: "event", marketId: "POLY-7425153", deposit: 5_000_000n }]);
+    expect(eventOnly.basket.legs).toMatchObject([{ kind: "above", marketId: "POLY-7425153", deposit: 5_000_000n }]);
     expect(eventOnly.text.chatLines).toEqual(["$5 yes on btc. card's below. call?"]);
     expect(decide(btc, { ...catalog, events: [] })).toEqual({ kind: "none", reason: "too_small" });
     expect(decide({ ...btc, confidence: "low" })).toEqual({ kind: "none", reason: "too_small" });
   });
 
-  it("defaults the cap, floors a hedged budget to cents and quotes the tell verbatim", () => {
-    const belief = { ...thread, tell: "Not financial advice" };
+  it("defaults the cap, floors a hedged budget to cents and cleans the tell in chat", () => {
+    const belief = { ...thread, tell: "  NFA! 👀  " };
     const defaulted = offered(decideOffer(belief, { id: member.id, name: member.name }, [], catalog, now));
     expect(defaulted.basket.budget).toBe(2_500_000n);
     const result = offered(decideOffer(belief, { ...member, maxLossMicro: 10_039_999n }, [], catalog, now));
     expect(result.basket.budget).toBe(2_500_000n);
     expect(result.text.chatLines).toEqual([
-      "'Not financial advice' is a tell. half size.", "$2.38 long nvda. card's below. call?",
+      "'nfa' is a tell. half size.", "$2.38 long nvda. card's below. call?",
     ]);
+    const blank = offered(decide({ tell: " \t  " }));
+    expect(blank.basket.budget).toBe(5_000_000n);
+    expect(blank.text.chatLines).toEqual(["$4.92 long nvda. card's below. call?"]);
   });
 
   it("normalizes a whole cashtag, sizes a short and matches only bearish YES", () => {
-    const { basket, text } = offered(decide({ direction: "down", subject: " «$NvDa!» ", confidence: "high" }));
+    const { basket, text } = offered(decide({ direction: "down", subject: " «$NvDa!» ", confidence: "high" }, {
+      ...catalog, events: catalog.events.map((market) => market.marketId === "POLY-7335902"
+        ? { ...market, sellYesPriceUsd: 650_000n } : market),
+    }));
     expect(basket.legs).toMatchObject([
-      { kind: "perp", side: "short", priceLimit: 155_150_000n, reason: "gains if nvda goes down" },
-      { kind: "event", marketId: "POLY-7335902", outcome: "yes" },
+      { kind: "perp", side: "short", priceLimit: 155_150_000n, reason: "gains if nvda goes down",
+        numBaseLots: 31n, notional: 4_906_990n, feeReserve: 3_435n, collateral: 4_920_000n },
+      { kind: "hit_down", marketId: "POLY-7335902", outcome: "yes" },
     ]);
     expect(text.card.lines[1]).toBe("bearish NVDA · a few weeks · high");
+  });
+
+  it.each([
+    ["BTC", 60_458_000_000n, 59_260_000_000n],
+    ["GOLD", 3_624_800_000n, 3_553_000_000n],
+    ["NVDA", 158_290_000n, 155_150_000n],
+  ] as const)("rounds both %s price limits to the Phoenix tick grid", (subject, upper, lower) => {
+    const prices = { ...catalog, events: [] };
+    const long = offered(decide({ subject, direction: "up", confidence: "high" }, prices)).basket.legs[0];
+    const short = offered(decide({ subject, direction: "down", confidence: "high" }, prices)).basket.legs[0];
+    expect(long).toMatchObject({ kind: "perp", priceLimit: upper });
+    expect(short).toMatchObject({ kind: "perp", priceLimit: lower });
   });
 
   it("distinguishes unknown subjects, unavailable markets and stale prices", () => {
@@ -124,7 +177,7 @@ describe("offer", () => {
     expect(decide({}, { ...catalog, asOf: now - 60_000 }).kind).toBe("offer");
   });
 
-  it("counts all statuses in the trailing 24 hours and keys repeats by asset and direction forever", () => {
+  it("counts all recent offers including future timestamps against the daily cap", () => {
     const history: PastOffer[] = [
       { symbol: "BTC", direction: "up", status: "open", offeredAt: now - hour },
       { symbol: "SOL", direction: "down", status: "ignored", offeredAt: now - 2 * hour },
@@ -136,11 +189,19 @@ describe("offer", () => {
     ];
     expect(decide({}, catalog, ageFirst(24)).kind).toBe("offer");
     expect(decide({}, catalog, ageFirst(25)).kind).toBe("offer");
+    expect(decide({}, catalog, ageFirst(-1))).toEqual({ kind: "none", reason: "daily_cap" });
+  });
+
+  it("blocks same-direction repeats and opposite-direction repeats for open or called offers", () => {
     for (const status of ["open", "called", "ignored"] as const) {
       const earlier: PastOffer = { symbol: "NVDA", direction: "up", status, offeredAt: now - 25 * hour };
       expect(decide({ subject: "nvda" }, catalog, [earlier])).toEqual({ kind: "none", reason: "repeat" });
-      expect(decide({ direction: "down" }, catalog, [earlier]).kind).toBe("offer");
+      const opposite = decide({ direction: "down" }, catalog, [earlier]);
+      if (status === "ignored") expect(opposite.kind).toBe("offer");
+      else expect(opposite).toEqual({ kind: "none", reason: "repeat" });
     }
+    expect(decide({}, catalog, [{ symbol: "NVDA", direction: "up", status: "ignored", offeredAt: now + hour }]))
+      .toEqual({ kind: "none", reason: "repeat" });
   });
 });
 
@@ -152,16 +213,54 @@ describe("event matching", () => {
     offered(decide(override, { ...catalog, perps: [], events })).basket.legs[0];
 
   it("parses recorded thresholds and arrow strikes, and rejects unrelated venue titles", () => {
-    expect(eventDirection(weekly, "BTC")).toBe("up");
-    expect(eventDirection(monthly, "BTC")).toBe("up");
-    expect(eventDirection(recordedEvent("POLY-7494887"), "BTC")).toBe("down");
-    expect(eventDirection(recordedEvent("POLY-7405315"), "NVDA")).toBe("up");
-    expect(eventDirection(recordedEvent("POLY-7335902"), "NVDA")).toBe("down");
-    expect(eventDirection(recordedEvent("POLY-7500987"), "NVDA")).toBeUndefined();
-    expect(eventDirection({ ...weekly, eventTitle: "Bitcoin Up or Down - December 5" }, "BTC")).toBeUndefined();
-    expect(eventDirection({ ...weekly, eventTitle: "Bitcoin price on December 5?" }, "BTC")).toBeUndefined();
-    expect(eventDirection({ ...weekly, title: "60,000-62,000" }, "BTC")).toBeUndefined();
-    expect(eventDirection({ ...weekly, eventTitle: "Bitcoin below ___ on December 5?" }, "BTC")).toBe("down");
+    expect(parseEvent(weekly, "BTC")).toEqual({ direction: "up", kind: "above", strike: "$60,000" });
+    expect(parseEvent(monthly, "BTC")).toEqual({ direction: "up", kind: "hit_up", strike: "$65,000" });
+    expect(parseEvent(recordedEvent("POLY-7494887"), "BTC")).toEqual({
+      direction: "down", kind: "hit_down", strike: "$55,000",
+    });
+    expect(parseEvent(recordedEvent("POLY-7500987"), "NVDA")).toBeUndefined();
+    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin Up or Down - December 5" }, "BTC")).toBeUndefined();
+    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin price on December 5?" }, "BTC")).toBeUndefined();
+    expect(parseEvent({ ...weekly, title: "60,000-62,000" }, "BTC")).toBeUndefined();
+  });
+
+  it("accepts the recorded hit title without a question mark", () => {
+    expect(parseEvent({ ...monthly, eventTitle: "What price will Bitcoin hit November 30-December 6" }, "BTC"))
+      .toEqual({ direction: "up", kind: "hit_up", strike: "$65,000" });
+    expect(parseEvent({
+      ...recordedEvent("POLY-7335898"), eventTitle: "What will NVIDIA (NVDA) hit in December 2026",
+    }, "NVDA")).toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
+  });
+
+  const nvdaClose = recordedEvent("POLY-7405315");
+  it.each([
+    [weekly, "BTC", "up", "week", "above", "$60,000", "BTC above $60,000 on dec 5"],
+    [{ ...weekly, eventTitle: "Bitcoin below ___ on December 5?" },
+      "BTC", "down", "week", "below", "$60,000", "BTC below $60,000 on dec 5"],
+    [nvdaClose, "NVDA", "up", "weeks", "close_above", "$170", "NVDA closes above $170 on dec 31"],
+    [{ ...nvdaClose, eventTitle: "Will NVIDIA (NVDA) close below ___ end of December?" },
+      "NVDA", "down", "weeks", "close_below", "$170", "NVDA closes below $170 on dec 31"],
+    [recordedEvent("POLY-7335898"), "NVDA", "up", "weeks", "hit_up", "$176", "NVDA hits $176 by dec 31"],
+    [recordedEvent("POLY-7335902"), "NVDA", "down", "weeks", "hit_down", "$144", "NVDA dips to $144 by dec 31"],
+    [monthly, "BTC", "up", "weeks", "hit_up", "$65,000", "BTC hits $65,000 by dec 31"],
+  ] as const)("describes the YES leg as %s", (market, subject, direction, horizon, kind, strike, description) => {
+    const quoted = {
+      ...market, buyYesPriceUsd: 470_000n, sellYesPriceUsd: 400_000n,
+      yesAsks: [{ price: 470_000n, contractsMicro: 100_000_000n }],
+    };
+    const { basket, text } = offered(decide({ subject, direction, horizon }, {
+      ...catalog, perps: [], events: [quoted],
+    }));
+    expect(basket.legs).toMatchObject([{
+      kind, title: market.title, eventTitle: market.eventTitle, strike, description,
+      reason: `pays about $10.23 if ${description.toLowerCase()}`,
+    }]);
+    expect(text.card.lines[2]).toBe(`yes · ${description} · $5`);
+  });
+
+  it("uses the last day of the window for a midnight New York close", () => {
+    expect(monthly.closesAt).toBe(Date.parse("2027-01-01T05:00:00Z"));
+    expect(quoteEvent(monthly, "BTC")?.description).toBe("BTC hits $65,000 by dec 31");
   });
 
   it("selects the closest eligible YES price inside the requested horizon", () => {
@@ -210,20 +309,52 @@ describe("event matching", () => {
       });
     }
     for (const buyYesPriceUsd of [150_000n, 850_000n]) {
-      expect(eventFor([{ ...weekly, buyYesPriceUsd }])).toMatchObject({ kind: "event" });
+      expect(eventFor([{
+        ...weekly, buyYesPriceUsd, sellYesPriceUsd: buyYesPriceUsd - 10_000n,
+        yesAsks: [{ price: buyYesPriceUsd, contractsMicro: 100_000_000n }],
+      }])).toMatchObject({ kind: "above", averagePrice: buyYesPriceUsd });
     }
   });
 
-  it("uses fractional book depth and permits a marginal fill exactly five cents above best", () => {
+  it("accepts a 10¢ spread and rejects 10.01¢ or a missing sell quote", () => {
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 370_000n }, "BTC")).not.toBeNull();
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 369_900n }, "BTC")).toBeNull();
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: null }, "BTC")).toBeNull();
+  });
+
+  it("rejects an out-of-band best ask or average even with an in-band buy quote", () => {
+    for (const price of [149_999n, 900_000n]) {
+      expect(quoteEvent({ ...weekly, yesAsks: [{ price, contractsMicro: 100_000_000n }] }, "BTC")).toBeNull();
+    }
+    expect(quoteEvent({
+      ...weekly, buyYesPriceUsd: 850_000n, sellYesPriceUsd: 800_000n,
+      yesAsks: [{ price: 850_000n, contractsMicro: 1_000_000n }, { price: 890_000n, contractsMicro: 100_000_000n }],
+    }, "BTC")).toBeNull();
+  });
+
+  it("sorts fractional book depth and caps consumed asks five cents above the lower price", () => {
     const yesAsks = parseJupiterYesAsks({
       no_dollars: [["0.95", 0], ["0.50", 100], ["0.55", 5.5]],
       yes_dollars: [["0.11", 50]],
     });
-    const leg = eventFor([{ ...weekly, buyYesPriceUsd: 450_000n, yesAsks }]);
+    const leg = eventFor([{ ...weekly, buyYesPriceUsd: 450_000n, yesAsks: [...yesAsks].reverse() }]);
     expect(leg).toMatchObject({
-      averagePrice: 473_171n, estimatedContractsMicro: 10_250_000n, estimatedPayout: 10_250_000n,
+      averagePrice: 472_934n, estimatedContractsMicro: 10_160_014n, estimatedPayout: 10_160_014n,
     });
+    expect(quoteEvent({ ...weekly, buyYesPriceUsd: 449_999n, yesAsks }, "BTC")).toBeNull();
+    expect(quoteEvent({ ...weekly, yesAsks: [yesAsks[0]!, { ...yesAsks[1]!, price: 500_001n }] }, "BTC"))
+      .toBeNull();
   });
+
+  it.each([[250_000n, 1_320_000n], [400_000n, 1_680_000n]])(
+    "reproduces Jupiter's documented fee for 100 contracts at %s micro-USD", (price, expectedFee) => {
+      const { feeBps, feeRounding } = config.event;
+      const fee = divideUp(
+        100n * feeBps * price * (MICRO_PER_USD - price), BPS * MICRO_PER_USD * feeRounding,
+      ) * feeRounding;
+      expect(fee).toBe(expectedFee);
+    },
+  );
 });
 
 describe("Call", () => {
@@ -302,52 +433,58 @@ describe("money and text", () => {
     expect(text.chatLines.at(-1)).toMatch(/call\?$/);
   });
 
-  it("keeps the max-loss invariant and maximizes whole lots across seeded prices, decimals and budgets", () => {
-    let state = 42;
-    const random = () => (state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0);
-    for (let trial = 0; trial < 600; trial++) {
-      const mark = 1n + BigInt(random() % 100_000_000) * BigInt(trial % 2 === 0 ? 1 : 10_000);
-      const baseLotsDecimals = random() % 17;
-      const takerFee = BigInt(random() % 5_000);
-      const maxLossMicro = BigInt(random() % 30_000_000);
-      const direction = (random() >>> 16) % 2 ? "up" : "down";
-      const confidence = (["high", "medium", "low"] as const)[random() % 3]!;
-      const tell = (random() >>> 16) % 2 ? "idk" : null;
-      const prices: Catalog = {
-        ...catalog,
-        perps: [{ symbol: "NVDA", marketStatus: "active", baseLotsDecimals, tickSize: 10,
-          takerFee, isolatedOnly: false, mark }],
-      };
-      const belief = { ...thread, direction, confidence, tell } as const;
-      const result = decideOffer(belief, { ...member, maxLossMicro }, [], prices, now);
-      const factor = confidence === "high" ? 1n : confidence === "medium" ? 2n : 4n;
-      const budget = maxLossMicro / (factor * (tell === null ? 1n : 2n)) / 10_000n * 10_000n;
-      const limit = direction === "up"
-        ? (mark * 101n + 999_999n) / 1_000_000n * 10_000n
-        : mark * 99n / 1_000_000n * 10_000n;
-      const denominator = 10n ** BigInt(baseLotsDecimals) * 1_000_000n;
-      const numerator = limit * (1_000_000n + 2n * takerFee);
-      if (result.kind === "none") {
-        expect(result.reason).toBe("too_small");
-        expect(limit === 0n || numerator > budget * denominator).toBe(true);
-        continue;
+  it.each(["up", "down"] as const)(
+    "keeps the max-loss invariant and maximizes whole lots for %s across seeded prices, decimals and budgets",
+    (direction) => {
+      let state = 42;
+      const random = () => (state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0);
+      for (let trial = 0; trial < 600; trial++) {
+        const mark = 1n + BigInt(random() % 100_000_000) * BigInt(trial % 2 === 0 ? 1 : 10_000);
+        const baseLotsDecimals = random() % 17;
+        const takerFee = BigInt(random() % 5_000);
+        const maxLossMicro = BigInt(random() % 30_000_000);
+        const tickSize = 1 + (random() >>> 16) % 100;
+        const confidence = (["high", "medium", "low"] as const)[random() % 3]!;
+        const tell = (random() >>> 16) % 2 ? "idk" : null;
+        const prices: Catalog = {
+          ...catalog,
+          perps: [{ symbol: "NVDA", marketStatus: "active", baseLotsDecimals, tickSize,
+            takerFee, isolatedOnly: false, mark }],
+        };
+        const belief = { ...thread, direction, confidence, tell } as const;
+        const result = decideOffer(belief, { ...member, maxLossMicro }, [], prices, now);
+        const factor = confidence === "high" ? 1n : confidence === "medium" ? 2n : 4n;
+        const budget = maxLossMicro / (factor * (tell === null ? 1n : 2n)) / 10_000n * 10_000n;
+        const lotsPerBase = 10n ** BigInt(baseLotsDecimals);
+        const tick = BigInt(tickSize) * lotsPerBase;
+        const upperPrice = (mark * 101n + 100n * tick - 1n) / (100n * tick) * tick;
+        const limit = direction === "up" ? upperPrice : mark * 99n / (100n * tick) * tick;
+        const denominator = lotsPerBase * 1_000_000n;
+        const numerator = upperPrice * (1_000_000n + 2n * takerFee);
+        if (result.kind === "none") {
+          expect(result.reason).toBe("too_small");
+          expect(limit === 0n || numerator > budget * denominator).toBe(true);
+          continue;
+        }
+        const { basket } = result;
+        expect(basket.budget).toBe(budget);
+        expect(basket.budget).toBeLessThanOrEqual(maxLossMicro);
+        expect(basket.maxLoss).toBeLessThanOrEqual(basket.budget);
+        const perp = basket.legs.find((leg) => leg.kind === "perp");
+        const deposit = basket.legs.find((leg) => leg.kind !== "perp")?.deposit ?? 0n;
+        expect(basket.maxLoss).toBe((perp?.collateral ?? 0n) + deposit);
+        if (!perp) {
+          expect(limit === 0n || numerator > budget * denominator).toBe(true);
+          continue;
+        }
+        expect(perp.priceLimit).toBe(limit);
+        expect(perp.numBaseLots).toBeGreaterThanOrEqual(1n);
+        expect(perp.notional * lotsPerBase).toBeGreaterThanOrEqual(perp.numBaseLots * upperPrice);
+        expect((perp.notional - 1n) * lotsPerBase).toBeLessThan(perp.numBaseLots * upperPrice);
+        expect(perp.numBaseLots * numerator).toBeLessThanOrEqual(perp.collateral * denominator);
+        expect(perp.numBaseLots * numerator).toBeGreaterThan((perp.collateral - 10_000n) * denominator);
+        expect((perp.numBaseLots + 1n) * numerator).toBeGreaterThan((budget - deposit) * denominator);
       }
-      const { basket } = result;
-      expect(basket.budget).toBe(budget);
-      expect(basket.budget).toBeLessThanOrEqual(maxLossMicro);
-      expect(basket.maxLoss).toBeLessThanOrEqual(basket.budget);
-      const perp = basket.legs.find((leg) => leg.kind === "perp");
-      const deposit = basket.legs.find((leg) => leg.kind === "event")?.deposit ?? 0n;
-      expect(basket.maxLoss).toBe((perp?.collateral ?? 0n) + deposit);
-      if (!perp) {
-        expect(limit === 0n || numerator > budget * denominator).toBe(true);
-        continue;
-      }
-      expect(perp.priceLimit).toBe(limit);
-      expect(perp.numBaseLots).toBeGreaterThanOrEqual(1n);
-      expect(perp.numBaseLots * numerator).toBeLessThanOrEqual(perp.collateral * denominator);
-      expect(perp.numBaseLots * numerator).toBeGreaterThan((perp.collateral - 10_000n) * denominator);
-      expect((perp.numBaseLots + 1n) * numerator).toBeGreaterThan((budget - deposit) * denominator);
-    }
-  });
+    },
+  );
 });

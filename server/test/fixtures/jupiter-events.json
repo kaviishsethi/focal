@@ -12,7 +12,6 @@
       "markets": [
         {
           "marketId": "POLY-7425143",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "50,000",
           "status": "open",
@@ -26,7 +25,6 @@
         },
         {
           "marketId": "POLY-7425145",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "52,000",
           "status": "open",
@@ -40,7 +38,6 @@
         },
         {
           "marketId": "POLY-7425147",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "54,000",
           "status": "open",
@@ -54,7 +51,6 @@
         },
         {
           "marketId": "POLY-7425149",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "56,000",
           "status": "open",
@@ -68,7 +64,6 @@
         },
         {
           "marketId": "POLY-7425151",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "58,000",
           "status": "open",
@@ -82,7 +77,6 @@
         },
         {
           "marketId": "POLY-7425153",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "60,000",
           "status": "open",
@@ -96,7 +90,6 @@
         },
         {
           "marketId": "POLY-7425155",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "62,000",
           "status": "open",
@@ -110,7 +103,6 @@
         },
         {
           "marketId": "POLY-7425157",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "64,000",
           "status": "open",
@@ -124,7 +116,6 @@
         },
         {
           "marketId": "POLY-7425159",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "66,000",
           "status": "open",
@@ -138,7 +129,6 @@
         },
         {
           "marketId": "POLY-7425161",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "68,000",
           "status": "open",
@@ -152,7 +142,6 @@
         },
         {
           "marketId": "POLY-7425163",
-          "eventId": "POLY-1473863",
           "provider": "polymarket",
           "title": "70,000",
           "status": "open",
@@ -178,7 +167,6 @@
       "markets": [
         {
           "marketId": "POLY-7494886",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 57,500",
           "status": "open",
@@ -192,7 +180,6 @@
         },
         {
           "marketId": "POLY-7494884",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 62,500",
           "status": "open",
@@ -206,7 +193,6 @@
         },
         {
           "marketId": "POLY-7494887",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 55,000",
           "status": "open",
@@ -220,7 +206,6 @@
         },
         {
           "marketId": "POLY-7494883",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 65,000",
           "status": "open",
@@ -234,7 +219,6 @@
         },
         {
           "marketId": "POLY-7494888",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 52,500",
           "status": "open",
@@ -248,7 +232,6 @@
         },
         {
           "marketId": "POLY-7494882",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 67,500",
           "status": "open",
@@ -262,7 +245,6 @@
         },
         {
           "marketId": "POLY-7494889",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 50,000",
           "status": "open",
@@ -276,7 +258,6 @@
         },
         {
           "marketId": "POLY-7494881",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 70,000",
           "status": "open",
@@ -290,7 +271,6 @@
         },
         {
           "marketId": "POLY-7494890",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 47,500",
           "status": "open",
@@ -304,7 +284,6 @@
         },
         {
           "marketId": "POLY-7494880",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 72,500",
           "status": "open",
@@ -318,7 +297,6 @@
         },
         {
           "marketId": "POLY-7494891",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 45,000",
           "status": "open",
@@ -332,7 +310,6 @@
         },
         {
           "marketId": "POLY-7494879",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 75,000",
           "status": "open",
@@ -346,7 +323,6 @@
         },
         {
           "marketId": "POLY-7494892",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 42,500",
           "status": "open",
@@ -360,7 +336,6 @@
         },
         {
           "marketId": "POLY-7494893",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 40,000",
           "status": "open",
@@ -374,7 +349,6 @@
         },
         {
           "marketId": "POLY-7494894",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 37,500",
           "status": "open",
@@ -388,7 +362,6 @@
         },
         {
           "marketId": "POLY-7494878",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 77,500",
           "status": "open",
@@ -402,7 +375,6 @@
         },
         {
           "marketId": "POLY-7494877",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 80,000",
           "status": "open",
@@ -416,7 +388,6 @@
         },
         {
           "marketId": "POLY-7494876",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 82,500",
           "status": "open",
@@ -430,7 +401,6 @@
         },
         {
           "marketId": "POLY-7494875",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↑ 100,000",
           "status": "open",
@@ -444,7 +414,6 @@
         },
         {
           "marketId": "POLY-7494885",
-          "eventId": "POLY-1488034",
           "provider": "polymarket",
           "title": "↓ 60,000",
           "status": "open",
@@ -470,7 +439,6 @@
       "markets": [
         {
           "marketId": "POLY-7335901",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $152",
           "status": "open",
@@ -484,7 +452,6 @@
         },
         {
           "marketId": "POLY-7335900",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $160",
           "status": "open",
@@ -498,7 +465,6 @@
         },
         {
           "marketId": "POLY-7335903",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $136",
           "status": "open",
@@ -512,7 +478,6 @@
         },
         {
           "marketId": "POLY-7335902",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $144",
           "status": "open",
@@ -526,7 +491,6 @@
         },
         {
           "marketId": "POLY-7335899",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $168",
           "status": "open",
@@ -540,7 +504,6 @@
         },
         {
           "marketId": "POLY-7335898",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $176",
           "status": "open",
@@ -554,7 +517,6 @@
         },
         {
           "marketId": "POLY-7335897",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $184",
           "status": "open",
@@ -568,7 +530,6 @@
         },
         {
           "marketId": "POLY-7335905",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $120",
           "status": "open",
@@ -582,7 +543,6 @@
         },
         {
           "marketId": "POLY-7335904",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $128",
           "status": "open",
@@ -596,7 +556,6 @@
         },
         {
           "marketId": "POLY-7335896",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $192",
           "status": "open",
@@ -610,7 +569,6 @@
         },
         {
           "marketId": "POLY-7335895",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $200",
           "status": "open",
@@ -624,7 +582,6 @@
         },
         {
           "marketId": "POLY-7351171",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $96",
           "status": "open",
@@ -638,7 +595,6 @@
         },
         {
           "marketId": "POLY-7335894",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↑ $208",
           "status": "open",
@@ -652,7 +608,6 @@
         },
         {
           "marketId": "POLY-7335906",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $112",
           "status": "open",
@@ -666,7 +621,6 @@
         },
         {
           "marketId": "POLY-7335907",
-          "eventId": "POLY-1456669",
           "provider": "polymarket",
           "title": "↓ $104",
           "status": "open",
@@ -692,7 +646,6 @@
       "markets": [
         {
           "marketId": "POLY-7510743",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $352",
           "status": "open",
@@ -706,7 +659,6 @@
         },
         {
           "marketId": "POLY-7335776",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $344",
           "status": "open",
@@ -720,7 +672,6 @@
         },
         {
           "marketId": "POLY-7335772",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $360",
           "status": "open",
@@ -734,7 +685,6 @@
         },
         {
           "marketId": "POLY-7335778",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $336",
           "status": "open",
@@ -748,7 +698,6 @@
         },
         {
           "marketId": "POLY-7335782",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $320",
           "status": "open",
@@ -762,7 +711,6 @@
         },
         {
           "marketId": "POLY-7335770",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $368",
           "status": "open",
@@ -776,7 +724,6 @@
         },
         {
           "marketId": "POLY-7335784",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $312",
           "status": "open",
@@ -790,7 +737,6 @@
         },
         {
           "marketId": "POLY-7335768",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $376",
           "status": "open",
@@ -804,7 +750,6 @@
         },
         {
           "marketId": "POLY-7335780",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $328",
           "status": "open",
@@ -818,7 +763,6 @@
         },
         {
           "marketId": "POLY-7335762",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $400",
           "status": "open",
@@ -832,7 +776,6 @@
         },
         {
           "marketId": "POLY-7335766",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $384",
           "status": "open",
@@ -846,7 +789,6 @@
         },
         {
           "marketId": "POLY-7335761",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $408",
           "status": "open",
@@ -860,7 +802,6 @@
         },
         {
           "marketId": "POLY-7335786",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $304",
           "status": "open",
@@ -874,7 +815,6 @@
         },
         {
           "marketId": "POLY-7335764",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↑ $392",
           "status": "open",
@@ -888,7 +828,6 @@
         },
         {
           "marketId": "POLY-7335774",
-          "eventId": "POLY-1456660",
           "provider": "polymarket",
           "title": "↓ $352",
           "status": "closed",
@@ -914,7 +853,6 @@
       "markets": [
         {
           "marketId": "POLY-7405289",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$90",
           "status": "open",
@@ -928,7 +866,6 @@
         },
         {
           "marketId": "POLY-7405291",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$100",
           "status": "open",
@@ -942,7 +879,6 @@
         },
         {
           "marketId": "POLY-7405295",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$110",
           "status": "open",
@@ -956,7 +892,6 @@
         },
         {
           "marketId": "POLY-7405298",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$120",
           "status": "open",
@@ -970,7 +905,6 @@
         },
         {
           "marketId": "POLY-7405301",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$130",
           "status": "open",
@@ -984,7 +918,6 @@
         },
         {
           "marketId": "POLY-7405312",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$160",
           "status": "open",
@@ -998,7 +931,6 @@
         },
         {
           "marketId": "POLY-7405304",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$140",
           "status": "open",
@@ -1012,7 +944,6 @@
         },
         {
           "marketId": "POLY-7405321",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$190",
           "status": "open",
@@ -1026,7 +957,6 @@
         },
         {
           "marketId": "POLY-7405308",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$150",
           "status": "open",
@@ -1040,7 +970,6 @@
         },
         {
           "marketId": "POLY-7405318",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$180",
           "status": "open",
@@ -1054,7 +983,6 @@
         },
         {
           "marketId": "POLY-7405315",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$170",
           "status": "open",
@@ -1068,7 +996,6 @@
         },
         {
           "marketId": "POLY-7405323",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$200",
           "status": "open",
@@ -1082,7 +1009,6 @@
         },
         {
           "marketId": "POLY-7405327",
-          "eventId": "POLY-1470387",
           "provider": "polymarket",
           "title": "$210",
           "status": "open",
@@ -1108,7 +1034,6 @@
       "markets": [
         {
           "marketId": "POLY-7501000",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$715",
           "status": "open",
@@ -1122,7 +1047,6 @@
         },
         {
           "marketId": "POLY-7501002",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$710",
           "status": "open",
@@ -1136,7 +1060,6 @@
         },
         {
           "marketId": "POLY-7500999",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$720",
           "status": "open",
@@ -1150,7 +1073,6 @@
         },
         {
           "marketId": "POLY-7500998",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$725",
           "status": "open",
@@ -1164,7 +1086,6 @@
         },
         {
           "marketId": "POLY-7500993",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$730",
           "status": "open",
@@ -1178,7 +1099,6 @@
         },
         {
           "marketId": "POLY-7500962",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$760",
           "status": "open",
@@ -1192,7 +1112,6 @@
         },
         {
           "marketId": "POLY-7500988",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$735",
           "status": "open",
@@ -1206,7 +1125,6 @@
         },
         {
           "marketId": "POLY-7500987",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$740",
           "status": "open",
@@ -1220,7 +1138,6 @@
         },
         {
           "marketId": "POLY-7500982",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$745",
           "status": "open",
@@ -1234,7 +1151,6 @@
         },
         {
           "marketId": "POLY-7500975",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$750",
           "status": "open",
@@ -1248,7 +1164,6 @@
         },
         {
           "marketId": "POLY-7500973",
-          "eventId": "POLY-1489640",
           "provider": "polymarket",
           "title": "$755",
           "status": "open",

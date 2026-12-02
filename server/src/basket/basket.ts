@@ -1,7 +1,7 @@
 import { BPS, config, MICRO_PER_CENT } from "./config.ts";
 import { findAsset, isOpenEvent, matchEvent, quoteEvent } from "./event.ts";
 import { isEligiblePerp, sizePerp } from "./perp.ts";
-import { renderOffer } from "./render.ts";
+import { cleanChatText, renderOffer } from "./render.ts";
 import type { Basket, Belief, Catalog, Leg, Member, OfferDecision, PastOffer, RequoteDecision } from "./types.ts";
 
 function maxLossOf(legs: readonly Leg[]): bigint {
@@ -13,17 +13,18 @@ export function decideOffer(
 ): OfferDecision {
   const symbol = findAsset(belief.subject);
   if (!symbol) return { kind: "none", reason: "unknown_subject" };
-  const pastOffers = history.filter((offer) => offer.offeredAt <= now);
-  if (pastOffers.filter((offer) => offer.offeredAt > now - config.dailyWindowMs).length >= config.dailyCap) {
+  if (history.filter((offer) => offer.offeredAt > now - config.dailyWindowMs).length >= config.dailyCap) {
     return { kind: "none", reason: "daily_cap" };
   }
-  if (pastOffers.some((offer) => offer.symbol === symbol && offer.direction === belief.direction)) {
+  // Phoenix keeps one isolated position per asset, so opposite legs would net against each other.
+  if (history.some((offer) => offer.symbol === symbol
+    && (offer.direction === belief.direction || offer.status === "open" || offer.status === "called"))) {
     return { kind: "none", reason: "repeat" };
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
   const maxLoss = member.maxLossMicro ?? config.defaultMaxLossMicro;
-  const tellBps = belief.tell === null ? BPS : config.tellBps;
+  const tellBps = cleanChatText(belief.tell ?? "") ? config.tellBps : BPS;
   const budget = maxLoss * config.confidenceBps[belief.confidence] * tellBps
     / (BPS * BPS * MICRO_PER_CENT) * MICRO_PER_CENT;
   const perpMarket = catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
@@ -51,7 +52,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
   if (now - basket.offeredAt > config.offerLifetimeMs) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
-  const event = basket.legs.find((leg) => leg.kind === "event");
+  const event = basket.legs.find((leg) => leg.kind !== "perp");
   const perpBudget = basket.budget - (event?.deposit ?? 0n);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
@@ -66,7 +67,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
         (market) => market.marketId === leg.marketId && market.eventId === leg.eventId,
       );
       if (!market || !isOpenEvent(market, now)) return { kind: "none", reason: "market_closed" };
-      const repriced = quoteEvent(market);
+      const repriced = quoteEvent(market, basket.symbol);
       if (!repriced) return { kind: "none", reason: "price_moved" };
       legs.push(repriced);
     }
@@ -81,6 +82,6 @@ export function dropLeg(basket: Basket, index: number): Basket {
 
   const legs = basket.legs.filter((_, legIndex) => legIndex !== index);
   const maxLoss = maxLossOf(legs);
-  const budget = dropped.kind === "event" ? basket.budget - dropped.deposit : maxLoss;
+  const budget = dropped.kind !== "perp" ? basket.budget - dropped.deposit : maxLoss;
   return { ...basket, legs, budget, maxLoss };
 }

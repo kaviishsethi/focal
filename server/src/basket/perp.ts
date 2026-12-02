@@ -13,23 +13,21 @@ export function sizePerp(
 ): PerpLeg | null {
   const long = direction === "up";
   const { limitBps, feeReserveMultiplier, leverage } = config.perp;
-  const limitNumerator = market.mark * (long ? BPS + limitBps : BPS - limitBps);
-  const limitDenominator = BPS * MICRO_PER_CENT;
-  const priceLimit = MICRO_PER_CENT * (long
-    ? divideUp(limitNumerator, limitDenominator)
-    : limitNumerator / limitDenominator);
+  const lotsPerBase = 10n ** BigInt(market.baseLotsDecimals);
+  const tick = BigInt(market.tickSize) * lotsPerBase;
+  const upperPrice = divideUp(market.mark * (BPS + limitBps), BPS * tick) * tick;
+  const priceLimit = long ? upperPrice : market.mark * (BPS - limitBps) / (BPS * tick) * tick;
   if (priceLimit <= 0n || budget < MICRO_PER_CENT) return null;
 
-  const lotsPerBase = 10n ** BigInt(market.baseLotsDecimals);
   const feeFactor = market.takerFee * feeReserveMultiplier;
-  const collateralNumerator = priceLimit * (MICRO_PER_USD + feeFactor);
+  const collateralNumerator = upperPrice * (MICRO_PER_USD + feeFactor);
   const collateralDenominator = lotsPerBase * MICRO_PER_USD;
   const spendable = budget / MICRO_PER_CENT * MICRO_PER_CENT;
   // The budget is a whole number of cents, so the inverse also bounds cent-rounded collateral.
   const numBaseLots = spendable * collateralDenominator / collateralNumerator;
   if (numBaseLots < 1n) return null;
 
-  const notionalNumerator = numBaseLots * priceLimit;
+  const notionalNumerator = numBaseLots * upperPrice;
   // A loss beyond collateral would need a gap past liquidation, roughly a 95%+ move at 1x.
   const collateral = divideUp(numBaseLots * collateralNumerator, collateralDenominator * MICRO_PER_CENT)
     * MICRO_PER_CENT;
@@ -41,7 +39,7 @@ export function sizePerp(
     priceLimit,
     mark: market.mark,
     notional: divideUp(notionalNumerator, lotsPerBase),
-    fee: divideUp(notionalNumerator * feeFactor, collateralDenominator),
+    feeReserve: divideUp(notionalNumerator * feeFactor, collateralDenominator),
     collateral,
     leverage,
     reason: `gains if ${market.symbol.toLowerCase()} goes ${direction}`,
