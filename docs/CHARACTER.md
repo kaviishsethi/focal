@@ -91,7 +91,8 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | An event leg placed, not filled yet | "yes on fed cuts in december $5 is in, waiting to fill." |
 | A leg's outcome still unknown | "not sure about long sol $3.90 yet. checking." |
 
-What triggers an update, and how often, is decided later.
+Bluff posts an update when a basket moves 10% or more since the call or its last update, at most once per basket per
+day, and when an event market resolves. Nothing between 11pm and 9am.
 
 ## 8. A sample thread (the demo's spine)
 

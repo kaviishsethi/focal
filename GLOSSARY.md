@@ -87,8 +87,8 @@ _Avoid_: proof, log
 ## Tracking
 
 **Update**:
-A message Bluff posts in the group about how a member's basket is doing. What triggers one, and how often, is decided
-later.
+A message Bluff posts in the group about how a member's basket is doing: on a move of 10% or more since the call or
+the last update (at most once a day per basket), and when an event market resolves. Never between 11pm and 9am.
 _Avoid_: alert, notification, report
 
 ## Venues

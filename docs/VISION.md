@@ -75,7 +75,10 @@ tracks it in the chat.
    - A member whose chat account isn't their phone number (Telegram, or iMessage by email) gets the link privately,
      and the setup page asks them to confirm which chat account it links before anything is linked.
 6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
-   posts updates in the chat. What triggers an update, and how often, is decided later.
+   posts updates in the chat:
+   - when a basket moves 10% or more since the call, or since its last update, at most once per basket per day
+   - when an event market resolves, win or lose
+   - nothing between 11pm and 9am
 7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
 
 ## 3. Money in the group
@@ -83,7 +86,8 @@ tracks it in the chat.
 Bluff also splits bills, because the group's money already lives in the chat.
 
 1. **The payer posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt. Whoever posts the
-   amount is the payer. If the message says someone else paid ("sam paid"), Bluff starts nothing and asks them: "sam,
+   amount is the payer. When nobody is named and the count matches the people who've spoken in the chat in the last
+   day, Bluff seats them; otherwise it asks who was in. If the message says someone else paid ("sam paid"), Bluff starts nothing and asks them: "sam,
    if you paid, say the amount and i'll split it." Only the payer can correct the amount ("wait it was $194").
 2. **Bluff reads it back in its own words, with every number from code.** It replies to the bill's own message, so
    everyone sees the exact words next to Bluff's numbers. The readback names who paid and everyone in the split:
