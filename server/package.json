@@ -7,6 +7,7 @@
     "test": "vitest run",
     "demo": "node demo.ts",
     "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
+    "eval:split": "node --env-file-if-exists=../.env test/split/eval.ts",
     "eval:markets": "node --env-file-if-exists=../.env test/markets/eval.ts",
     "convert": "node --env-file-if-exists=../.env src/convert.ts",
     "privy:init": "node --env-file-if-exists=../.env src/wallets/init.ts",
@@ -15,6 +16,7 @@
     "linq:replay": "node src/imessage/replay.ts"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/debug": "4.1.13",
     "@types/node": "22.15.3",
     "@types/node-fetch": "2.6.13",

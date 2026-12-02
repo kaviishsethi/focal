@@ -69,8 +69,10 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | "what should i buy?" | "i don't do picks. say what you think and i'll back it." |
 | "what do you think of tsla?" | "i don't have takes. you do." |
 | First call, no wallet yet | "one link, once. then it's all in here." |
-| Bill posted | "$184 at the thai place. sam paid. 4 of you. $46 each. sam, 👍 if that's right." |
-| Share owed | "maya, you're $46. 👍 to pay." |
+| Bill posted (a reply to the bill's own message) | "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right." / from a receipt: "$184 at harbor grill. sam paid. …" |
+| Share owed (a reply to the bill's own message) | "maya, you're $46 to sam. 👍 to pay." |
+| Share owed, two mayas in the group | "jo, you're $30 to maya …5678. 👍 to pay." |
+| Someone else said to have paid | "sam, if you paid, say the amount and i'll split it." / "whoever paid, say the amount and i'll split it." |
 | Share paid | a 👀 reaction |
 | Call for more than they have | "that's more than you've got. add money or call less." |
 
