@@ -1,0 +1,72 @@
+{
+  "POLY-3380923": {
+    "marketId": "POLY-3380923",
+    "status": "closed",
+    "result": "yes",
+    "marketResultPubkey": "",
+    "title": "Shenzhen NINJAS IN PYJAMAS",
+    "openTime": 1786031219,
+    "closeTime": 1796101140,
+    "resolveAt": "2026-12-02T13:16:14.860Z",
+    "pricing": {
+      "buyYesPriceUsd": 0,
+      "sellYesPriceUsd": 0,
+      "sellNoPriceUsd": 0,
+      "buyNoPriceUsd": 0,
+      "volume": 1530
+    }
+  },
+  "POLY-7484430": {
+    "marketId": "POLY-7484430",
+    "eventId": "POLY-1485795",
+    "status": "closed",
+    "result": "no",
+    "marketResultPubkey": "",
+    "title": "Ninjas in Pyjamas",
+    "openTime": 1796067390,
+    "closeTime": 1799816340,
+    "resolveAt": "2026-12-02T17:10:09.354Z",
+    "pricing": {
+      "buyYesPriceUsd": 0,
+      "sellYesPriceUsd": 0,
+      "sellNoPriceUsd": 0,
+      "buyNoPriceUsd": 0,
+      "volume": 563
+    }
+  },
+  "POLY-3380921": {
+    "marketId": "POLY-3380921",
+    "eventId": "POLY-806410",
+    "status": "open",
+    "result": null,
+    "marketResultPubkey": null,
+    "title": "THUNDER TALK GAMING",
+    "openTime": 1786031214,
+    "closeTime": 1796101140,
+    "resolveAt": null,
+    "pricing": {
+      "buyYesPriceUsd": 799000,
+      "sellYesPriceUsd": 0,
+      "sellNoPriceUsd": 201000,
+      "buyNoPriceUsd": 1000000,
+      "volume": 482
+    }
+  },
+  "POLY-3215006": {
+    "marketId": "POLY-3215006",
+    "status": "open",
+    "result": null,
+    "marketResultPubkey": null,
+    "title": "25 bps decrease",
+    "openTime": 1785373126,
+    "closeTime": 1796860740,
+    "resolveAt": null,
+    "pricing": {
+      "buyYesPriceUsd": 1000,
+      "sellYesPriceUsd": 0,
+      "sellNoPriceUsd": 999000,
+      "buyNoPriceUsd": 1000000,
+      "volume": 18251368
+    }
+  }
+}

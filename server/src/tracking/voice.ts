@@ -37,26 +37,52 @@ function moveWords(inMicros: bigint, valueMicros: bigint): string {
   return percent === 0n ? "flat" : `${change < 0n ? "down" : "up"} ${percent}%`;
 }
 
-/** The card's name for its basket: the ticker for a price take ("nvda"), else the event leg as the card shows it. */
-export function basketName(basket: Basket): string {
-  const event = basket.legs.find((leg) => leg.kind === "event");
-  const name = basket.instrument?.symbol ?? (event ? event.description : basket.legs[0]?.kind === "perp" ? basket.legs[0].symbol : "");
-  return cleanChatText(name).replaceAll("?", "").replace(/\s+/g, " ").trim();
+/** What a move is about: a ticker ("nvda") for a basket with a perp, else the bet on an outcome ("25 bps decrease"). */
+export type Subject = { ticker: string } | { bet: string };
+
+const labelLength = 40;
+
+/** Cut to 40 characters at the last word boundary, or at 40 when one word runs past it. */
+function cut(text: string): string {
+  if (text.length <= labelLength) return text;
+  const head = text.slice(0, labelLength + 1);
+  const space = head.lastIndexOf(" ");
+  return (space > 0 ? head.slice(0, space) : head.slice(0, labelLength)).trim();
+}
+
+const tidy = (text: string) => cleanChatText(text).replace(/["?]/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * The card's name for its basket. All events: the outcome the market names ("25 bps decrease"), or a
+ * price market's condition as the card shows it ("nvda above $200 on dec 20"). Otherwise the ticker.
+ */
+export function basketSubject(basket: Basket): Subject {
+  const [event] = basket.legs;
+  if (event?.kind === "event" && basket.legs.every((leg) => leg.kind === "event")) {
+    return { bet: cut(tidy(event.condition === null ? event.title : event.description)) };
+  }
+  const perp = basket.legs.find((leg) => leg.kind === "perp");
+  return { ticker: tidy(basket.instrument?.symbol ?? perp?.symbol ?? "") };
+}
+
+/** "nvda's", or "your "25 bps decrease" bet is" (bets are, for several members). */
+function subjectWords(subject: Subject, several: boolean): string {
+  return "ticker" in subject ? `${subject.ticker}'s` : `your "${subject.bet}" ${several ? "bets are" : "bet is"}`;
 }
 
 /**
- * A move, since the call. One member: "sam. nvda's up 12% since you called it. you're up $0.60".
- * Several on one card: "nvda's up 12% since the call. sam +$0.60, maya +$1.20", the percent on their
- * baskets together.
+ * A move, since the call. One member: "sam. nvda's up 12% since you called it. you're up $0.60", or
+ * "sam. your "25 bps decrease" bet is down 10% since you called it. you're down $0.50". Several on one
+ * card: "nvda's up 12% since the call. sam +$0.60, maya +$1.20", the percent on their baskets together.
  */
-export function moveLine(subject: string, results: readonly Result[]): string {
+export function moveLine(subject: Subject, results: readonly Result[]): string {
   const [only] = results;
   if (only && results.length === 1) {
-    return `${cleanChatText(only.name)}. ${subject}'s ${moveWords(only.inMicros, only.valueMicros)} since you called it. `
+    return `${cleanChatText(only.name)}. ${subjectWords(subject, false)} ${moveWords(only.inMicros, only.valueMicros)} since you called it. `
       + `you're ${resultWords(only.valueMicros - only.inMicros)}`;
   }
   const total = (key: "inMicros" | "valueMicros") => results.reduce((sum, result) => sum + result[key], 0n);
-  return `${subject}'s ${moveWords(total("inMicros"), total("valueMicros"))} since the call. `
+  return `${subjectWords(subject, true)} ${moveWords(total("inMicros"), total("valueMicros"))} since the call. `
     + results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ");
 }
 

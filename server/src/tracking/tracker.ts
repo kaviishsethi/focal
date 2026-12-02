@@ -1,15 +1,18 @@
 // Tracking: Bluff posts in the group how members' baskets are doing.
 //
-// - A move: a basket's value is 10% or more of what went in away from its reference (what went in,
-//   then its value at each update), and its last update was a day or more ago, or it never had one.
+// - A move: a basket's value is 10% or more of what went in away from its reference, and its last
+//   update was a day or more ago, or it never had one. The reference starts at what went in, its open
+//   event legs at what they're worth when the basket is first valued (the spread and fee paid to get
+//   in aren't a move), and is its value at each update after.
 // - A resolution: an event leg's market resolved, win or lose. Said once, whenever the last update was.
 // - Quiet hours: nothing from 11pm to 9am on this Mac's clock. What's due waits, and is judged again
 //   at 9am on the prices then.
 //
 // Each minute it values every held basket from the cached Phoenix marks and one Jupiter read per
-// event market still unresolved in a held basket. A basket it can't value (a stale mark, a closed but
-// unresolved market, no bid) is skipped that tick. Each card gets one message a tick, its tailers
-// together, as a reply to the card through the chat loop's pacing.
+// event market still unresolved in a held basket, an open event leg at its side's mid. A basket it
+// can't value (a stale mark, a closed but unresolved market, a side without both a bid and an ask) is
+// skipped that tick. Each card gets one message a tick, its tailers together, as a reply to the card
+// through the chat loop's pacing.
 //
 // Never twice: an update is recorded (new reference, when, the resolution said) before it's sent, so
 // a restart can't send it again, and a failed or ambiguous send is logged and never retried.
@@ -25,9 +28,11 @@ import { groupBy, openHoldings, spendOf } from "./holdings.ts";
 import type { HeldEvent, Holding } from "./holdings.ts";
 import { eventValue, parseMarketState, perpValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
-import { basketName, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
+import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
 
 const day = 24 * 60 * 60_000;
+/** A seeded basket's `updated_at`: no update has been said. */
+const neverUpdated = 0;
 export const trackingConfig = {
   tickMs: 60_000,
   /** A move is due at this share of what went in, in basis points. */
@@ -52,7 +57,7 @@ export interface TrackerQuotes {
 export function liveQuotes(catalog: Pick<CatalogProvider, "forTime">, jupiter: Pick<JupiterClient, "market">): TrackerQuotes {
   return {
     perps: (now) => catalog.forTime(now).perps,
-    market: async (marketId) => parseMarketState(await jupiter.market(marketId), marketId),
+    market: async (marketId) => parseMarketState(await jupiter.market(marketId), marketId, Date.now()),
   };
 }
 
@@ -74,6 +79,8 @@ export function isQuiet(at: number): boolean {
 interface Valued {
   holding: Holding;
   value: bigint;
+  /** What its open event legs are worth less what went into them. */
+  eventGap: bigint;
   /** The leg whose market resolved this tick and hasn't been said. */
   resolved?: { leg: HeldEvent; won: boolean; value: bigint };
 }
@@ -129,10 +136,18 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
     });
   }
 
+  /** A basket first valued: its reference starts there for its open event legs. Not an update. */
+  function seed({ holding, eventGap }: Valued): void {
+    if (tracked(holding.confirmationId)) return;
+    db.prepare("INSERT INTO basket_tracking (confirmation_id, in_micros, reference_micros, updated_at) VALUES (?, ?, ?, ?)")
+      .run(holding.confirmationId, holding.amountMicros, holding.amountMicros + eventGap, neverUpdated);
+  }
+
   /** A basket's worth now, or undefined when any leg can't be valued. */
   function value(holding: Holding, perps: ReadonlyMap<string, PerpMarket>, markets: ReadonlyMap<string, MarketState>,
     already: ReadonlyMap<string, boolean> | undefined): Valued | undefined {
     let total = 0n;
+    let eventGap = 0n;
     let resolved: Valued["resolved"];
     for (const leg of holding.legs) {
       let worth: bigint | undefined;
@@ -144,6 +159,7 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
           ? markets.get(leg.marketId) ?? { kind: "unknown" }
           : { kind: "resolved", result: won === (leg.outcome === "yes") ? "yes" : "no" };
         worth = eventValue(leg, state);
+        if (state.kind === "open" && worth !== undefined) eventGap += worth - leg.deposit;
         if (won === undefined && state.kind === "resolved" && worth !== undefined && !resolved) {
           resolved = { leg, won: state.result === leg.outcome, value: worth };
         }
@@ -151,7 +167,7 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
       if (worth === undefined) return undefined;
       total += worth;
     }
-    return { holding, value: total, resolved };
+    return { holding, value: total, eventGap, resolved };
   }
 
   function moveDue({ holding, value }: Valued, at: number): boolean {
@@ -181,7 +197,7 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
     } else {
       valued = card.filter((v) => moveDue(v, at));
       if (!valued.length) return undefined;
-      text = moveLine(basketName(first.basket), valued.map(({ holding, value }) => ({
+      text = moveLine(basketSubject(first.basket), valued.map(({ holding, value }) => ({
         name: name(holding), inMicros: holding.amountMicros, valueMicros: value,
       })));
     }
@@ -205,6 +221,7 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
     if (isQuiet(at)) return;
     const perps = new Map(quotes.perps(at).map((market) => [market.symbol, market]));
     const valued = holdings.flatMap((holding) => value(holding, perps, markets, resolutions.get(holding.confirmationId)) ?? []);
+    for (const basket of valued) seed(basket);
     const cards = groupBy(valued, ({ holding }) => `${holding.mode}:${holding.offerId}`);
     for (const card of cards.values()) {
       const { groupId, cardId, offerId, app } = card[0]!.holding;

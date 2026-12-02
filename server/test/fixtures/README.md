@@ -17,6 +17,14 @@
   not printed, so it defaults to zero. Event `category` is recorded. The crawl did not print the markets'
   settlement rules (`rulesPrimary`, `rulesSecondary`), so every market's rules are null.
 - `jupiter-thin-book.json` reconstructs the documented book shape from the recorded levels for `POLY-7405315`.
+- `jupiter-resolved-markets.json` holds four markets read from Jupiter's public prediction API on 2 Dec 2026 at about
+  19:12 UTC, without a key, keyed by market ID and trimmed to marketId, eventId (only `GET /markets/{id}` returns
+  it), status, result, marketResultPubkey, title, openTime, closeTime, resolveAt and pricing. `POLY-7484430` (resolved
+  no, before its close time) and `POLY-3380921` (still "open" with a null result, a day past its close time) are
+  `GET /markets/{id}` replies. `POLY-3380923` (resolved yes) and `POLY-3215006` (open, a one-sided book on each side)
+  are rows of `GET /events?includeMarkets=true` for esports and economics. Every resolved market read that day had
+  status "closed", a lowercase "yes" or "no" result and all prices zero; an empty ask reads $1, the mirror of a $0 bid
+  on the other side.
 
 ## Constructed
 

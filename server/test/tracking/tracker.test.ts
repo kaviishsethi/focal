@@ -13,11 +13,18 @@ import { createTracker, isQuiet } from "../../src/tracking/tracker.ts";
 import type { Poster } from "../../src/tracking/tracker.ts";
 import { eventValue, parseMarketState, perpValue } from "../../src/tracking/value.ts";
 import type { MarketState } from "../../src/tracking/value.ts";
-import { resolutionPhrase } from "../../src/tracking/voice.ts";
+import { basketSubject, resolutionPhrase } from "../../src/tracking/voice.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
+import { readFixture } from "../fixtures/load.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 1_000_000));
+/** An open market from each side's [bid, ask] in dollars; null for a side without both. */
+const book = (yes: [number, number] | null, no: [number, number] | null = null): MarketState => ({
+  kind: "open",
+  yes: yes && { bid: usd(yes[0]), ask: usd(yes[1]) },
+  no: no && { bid: usd(no[0]), ask: usd(no[1]) },
+});
 const hour = 3_600_000;
 const day = 24 * hour;
 const paper = "paper mode. no real money moves.";
@@ -70,7 +77,8 @@ function harness() {
     },
   };
   let mark = usd(100);
-  const markets = new Map<string, MarketState>([["POLY-1", { kind: "open", yesBid: usd(0.5), noBid: usd(0.45) }]]);
+  // The card's 50¢ ask is the mid here, so a basket starts at what went in.
+  const markets = new Map<string, MarketState>([["POLY-1", book([0.49, 0.51], [0.49, 0.51])]]);
   const market = vi.fn(async (id: string) => markets.get(id) ?? { kind: "unknown" as const });
   const boot = (posterFor = poster) => createTracker({
     db, members, quotes: { perps: () => [nvda(mark)], market }, posters: () => posterFor, logger: { warn: vi.fn() },
@@ -136,34 +144,57 @@ describe("valuation", () => {
     expect(perpValue({ ...tiny, side: "short" }, { mark: 15n, baseLotsDecimals: 1 })).toBe(98n);
     // 0.333333 contracts at 50¢: 166,666.5 micro-USD rounds down.
     expect(eventValue({ kind: "event", marketId: "m", outcome: "yes", contractsMicro: 333_333n, deposit: 0n },
-      { kind: "open", yesBid: 500_000n, noBid: null })).toBe(166_666n);
+      book([0.5, 0.5]))).toBe(166_666n);
   });
 
-  it("values an event leg at the held side's bid, never the mid or the ask", () => {
-    const state = parseMarketState({
-      marketId: "POLY-1", status: "open",
+  it("values an open event leg at the mid of its side's best bid and best ask", () => {
+    const market = {
+      marketId: "POLY-1", status: "open", result: null, closeTime: noon / 1_000 + 3_600,
       pricing: { buyYesPriceUsd: 520_000, sellYesPriceUsd: 400_000, buyNoPriceUsd: 600_000, sellNoPriceUsd: 480_000 },
-    }, "POLY-1");
+    };
+    const state = parseMarketState(market, "POLY-1", noon);
     const leg = { kind: "event" as const, marketId: "POLY-1", contractsMicro: 10_000_000n, deposit: usd(5) };
-    expect(eventValue({ ...leg, outcome: "yes" }, state)).toBe(usd(4));
-    expect(eventValue({ ...leg, outcome: "no" }, state)).toBe(usd(4.8));
+    expect(eventValue({ ...leg, outcome: "yes" }, state)).toBe(usd(4.6));
+    expect(eventValue({ ...leg, outcome: "no" }, state)).toBe(usd(5.4));
+    // A side with no bid ($0) or no ask ($1, the mirror of no bid on the other side) can't value a leg.
+    const oneSided = parseMarketState({ ...market, pricing: { ...market.pricing, sellYesPriceUsd: 0, buyNoPriceUsd: 1_000_000 } }, "POLY-1", noon);
+    expect(oneSided).toEqual({ kind: "open", yes: null, no: null });
+    expect(eventValue({ ...leg, outcome: "yes" }, oneSided)).toBeUndefined();
   });
 
-  it("values a resolved leg at $1 a contract if its side won and $0 if it lost", () => {
-    const leg = { kind: "event" as const, marketId: "POLY-1", contractsMicro: 10_000_000n, deposit: usd(5) };
-    const resolved = parseMarketState({ marketId: "POLY-1", status: "closed", result: "Yes", pricing: {} }, "POLY-1");
-    expect(resolved).toEqual({ kind: "resolved", result: "yes" });
-    expect(eventValue({ ...leg, outcome: "yes" }, resolved)).toBe(usd(10));
-    expect(eventValue({ ...leg, outcome: "no" }, resolved)).toBe(0n);
+  it("can't value another market's reply, or no reply", () => {
+    expect(parseMarketState({ marketId: "POLY-2", status: "closed", result: "yes" }, "POLY-1", noon)).toEqual({ kind: "unknown" });
+    expect(parseMarketState(undefined, "POLY-1", noon)).toEqual({ kind: "unknown" });
+  });
+});
+
+// Recorded from Jupiter on 2 Dec 2026 at 19:12 UTC (fixtures/README.md).
+describe("Jupiter's recorded markets", () => {
+  const recorded = readFixture("jupiter-resolved-markets.json") as Record<string, unknown>;
+  const recordedAt = Date.parse("2026-12-02T19:12:00Z");
+  const state = (id: string) => parseMarketState(recorded[id], id, recordedAt);
+  const leg = (marketId: string, outcome: "yes" | "no") =>
+    ({ kind: "event" as const, marketId, outcome, contractsMicro: 10_000_000n, deposit: usd(5) });
+
+  it("reads a market resolved yes: the yes side won $1 a contract, the no side lost", () => {
+    expect(state("POLY-3380923")).toEqual({ kind: "resolved", result: "yes" });
+    expect(eventValue(leg("POLY-3380923", "yes"), state("POLY-3380923"))).toBe(usd(10));
+    expect(eventValue(leg("POLY-3380923", "no"), state("POLY-3380923"))).toBe(0n);
   });
 
-  it("can't value a closed unresolved market, a missing bid, or another market's reply", () => {
-    const leg = { kind: "event" as const, marketId: "POLY-1", outcome: "yes" as const, contractsMicro: 1n, deposit: 1n };
-    const closed = { marketId: "POLY-1", status: "closed", result: "", pricing: { sellYesPriceUsd: 0, sellNoPriceUsd: 0 } };
-    expect(eventValue(leg, parseMarketState(closed, "POLY-1"))).toBeUndefined();
-    expect(eventValue(leg, parseMarketState({ ...closed, status: "open" }, "POLY-1"))).toBeUndefined();
-    expect(parseMarketState({ ...closed, marketId: "POLY-2" }, "POLY-1")).toEqual({ kind: "unknown" });
-    expect(parseMarketState(undefined, "POLY-1")).toEqual({ kind: "unknown" });
+  it("reads a market resolved no, before its close time: the no side won, the yes side lost", () => {
+    expect(state("POLY-7484430")).toEqual({ kind: "resolved", result: "no" });
+    expect(eventValue(leg("POLY-7484430", "no"), state("POLY-7484430"))).toBe(usd(10));
+    expect(eventValue(leg("POLY-7484430", "yes"), state("POLY-7484430"))).toBe(0n);
+  });
+
+  it("can't value a market past its close time that hasn't resolved, though it still reads open with prices", () => {
+    expect(state("POLY-3380921")).toEqual({ kind: "unknown" });
+    expect(eventValue(leg("POLY-3380921", "no"), state("POLY-3380921"))).toBeUndefined();
+  });
+
+  it("reads an open market with one-sided books as open, with neither side able to value a leg", () => {
+    expect(state("POLY-3215006")).toEqual({ kind: "open", yes: null, no: null });
   });
 });
 
@@ -233,9 +264,11 @@ describe("triggers", () => {
     const h = harness();
     await h.card("event", [[sam, 5]]);
     const tracker = h.boot();
-    h.setMarket("POLY-1", { kind: "open", yesBid: usd(0.45), noBid: usd(0.5) });
     await tracker.tick();
-    expect(h.posts.at(-1)?.text).toBe(`sam. fed decision in december — 25 bps decrease's down 10% since you called it. you're down $0.50\n${paper}`);
+    vi.setSystemTime(noon + 60_000);
+    h.setMarket("POLY-1", book([0.44, 0.46]));
+    await tracker.tick();
+    expect(h.posts.at(-1)?.text).toBe(`sam. your "25 bps decrease" bet is down 10% since you called it. you're down $0.50\n${paper}`);
     vi.setSystemTime(noon + hour);
     h.setMarket("POLY-1", { kind: "resolved", result: "yes" });
     await tracker.tick();
@@ -246,6 +279,38 @@ describe("triggers", () => {
     expect(h.posts).toHaveLength(2);
     // A resolved basket's market isn't read again.
     expect(h.market).not.toHaveBeenCalled();
+  });
+
+  it("doesn't count the spread paid to get in as a move, and posts a true 10% move of the mid", async () => {
+    const h = harness();
+    // Ten contracts bought at the 50¢ ask, with a 10¢ spread: the mid is 45¢, already 10% under.
+    h.setMarket("POLY-1", book([0.4, 0.5]));
+    await h.card("event", [[sam, 5]]);
+    const tracker = h.boot();
+    await tracker.tick();
+    vi.setSystemTime(noon + 5 * 60_000);
+    await tracker.tick();
+    expect(h.posts).toEqual([]);
+    vi.setSystemTime(noon + 10 * 60_000);
+    h.setMarket("POLY-1", book([0.35, 0.45]));
+    await tracker.tick();
+    expect(h.posts.map(({ text }) => text)).toEqual([`sam. your "25 bps decrease" bet is down 20% since you called it. you're down $1\n${paper}`]);
+  });
+
+  it("skips a basket while its side is missing a bid or an ask", async () => {
+    const h = harness();
+    await h.card("event", [[sam, 5]]);
+    const tracker = h.boot();
+    await tracker.tick();
+    // Valued at nothing, this would be down 100%.
+    h.setMarket("POLY-1", book(null, [0.49, 0.51]));
+    vi.setSystemTime(noon + 60_000);
+    await tracker.tick();
+    expect(h.posts).toEqual([]);
+    h.setMarket("POLY-1", book([0.44, 0.46]));
+    vi.setSystemTime(noon + 2 * 60_000);
+    await tracker.tick();
+    expect(h.posts).toHaveLength(1);
   });
 
   it("holds everything from 11pm to 9am on the Mac's own time zone", async () => {
@@ -297,6 +362,28 @@ describe("messages", () => {
     h.setMark(112);
     await h.boot().tick();
     expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `nvda's up 12% since the call. sam +$0.60, maya +$1.20\n${paper}` }]);
+  });
+
+  it("names an all-event basket by its outcome in quotes, for several members too", async () => {
+    const h = harness();
+    await h.card("event", [[sam, 5], [maya, 10]]);
+    const tracker = h.boot();
+    await tracker.tick();
+    vi.setSystemTime(noon + 60_000);
+    h.setMarket("POLY-1", book([0.55, 0.57]));
+    await tracker.tick();
+    expect(h.posts.map(({ text }) => text)).toEqual([`your "25 bps decrease" bets are up 12% since the call. sam +$0.60, maya +$1.20\n${paper}`]);
+  });
+
+  it("cuts a bet's name at 40 characters on a word, and keeps the ticker for a basket with a perp", () => {
+    const event = (leg: Partial<EventLeg>): Basket => ({ ...basket("event", noon), legs: [{ ...eventLeg, ...leg }] });
+    const question = "Will Predict.fun launch a token by November 30, 2026?";
+    expect(basketSubject(event({ title: question, eventTitle: question }))).toEqual({ bet: "will predict.fun launch a token by" });
+    expect(basketSubject(event({ title: "x".repeat(45) }))).toEqual({ bet: "x".repeat(40) });
+    // A price market's title is its strike: the card's condition names the bet.
+    expect(basketSubject(event({ condition: "above", title: "$200", description: "NVDA above $200 on Dec 20" })))
+      .toEqual({ bet: "nvda above $200 on dec 20" });
+    expect(basketSubject({ ...basket("price", noon), legs: [perpLeg, eventLeg] })).toEqual({ ticker: "nvda" });
   });
 
   it("says one member's move down, rounding the loss up to the cent", async () => {
