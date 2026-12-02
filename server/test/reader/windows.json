@@ -1,0 +1,637 @@
+{
+  "members": {
+    "sam": "1001", "maya": "1002", "dev": "1003", "jo": "1004",
+    "rin": "1005", "kai": "1006", "priya": "1007", "leo": "1008"
+  },
+  "windows": [
+    {
+      "id": "demo-jensen", "split": "train", "covers": "CHARACTER.md demo thread",
+      "messages": [
+        { "from": "sam", "text": "lol jensen's cooking again, i'm not selling" },
+        { "from": "maya", "text": "he says that every quarter", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "plain-sol-up", "split": "train", "covers": "plain bullish",
+      "messages": [
+        { "from": "dev", "text": "sol is going higher this week" },
+        { "from": "jo", "text": "ok" }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 1, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "plain-tsla-down", "split": "train", "covers": "plain bearish",
+      "messages": [
+        { "from": "jo", "text": "tesla earnings next week" },
+        { "from": "maya", "text": "tsla dumps after earnings", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 2, "subject": "Tesla", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-cooked", "split": "train", "covers": "slang: cooked",
+      "messages": [
+        { "from": "rin", "text": "eth gas is basically free now" },
+        { "from": "jo", "text": "eth is cooked tbh" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 2, "subject": "Ethereum", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-rips", "split": "train", "covers": "slang: rips; high confidence",
+      "messages": [
+        { "from": "kai", "text": "btc rips tomorrow, mark my words" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-send-it", "split": "train", "covers": "slang: send it",
+      "messages": [
+        { "from": "priya", "text": "gold chart looks insane" },
+        { "from": "rin", "text": "gold's breaking out. send it", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "rin", "message": 2, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-ngmi", "split": "train", "covers": "slang: ngmi",
+      "messages": [
+        { "from": "leo", "text": "apple event was so boring" },
+        { "from": "priya", "text": "anyone still holding aapl is ngmi", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "priya", "message": 2, "subject": "Apple", "direction": "down", "horizon": "unspecified", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "hedge-lowkey", "split": "train", "covers": "hedge: lowkey; reply resolves subject",
+      "messages": [
+        { "from": "dev", "text": "anyone watching sol" },
+        { "from": "sam", "text": "lowkey think it pumps this week", "replyTo": 1 },
+        { "from": "dev", "text": "we'll see" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 2, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "low", "tell": "lowkey" }
+      ]
+    },
+    {
+      "id": "hedge-idk", "split": "train", "covers": "hedge: idk; horizon by christmas",
+      "messages": [
+        { "from": "maya", "text": "idk man, btc probably dumps before christmas" },
+        { "from": "kai", "text": "why", "replyTo": 1 },
+        { "from": "maya", "text": "vibes" }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "weeks", "confidence": "low", "tell": "idk" }
+      ]
+    },
+    {
+      "id": "hedge-could-be-wrong", "split": "train", "covers": "hedge: could be wrong",
+      "messages": [
+        { "from": "dev", "text": "nvda makes new highs this month, could be wrong" }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "low", "tell": "could be wrong" }
+      ]
+    },
+    {
+      "id": "hedge-nfa-caps", "split": "train", "covers": "hedge: nfa; caps and rockets",
+      "messages": [
+        { "from": "jo", "text": "TSLA TO 500 BY FRIDAY 🚀🚀 nfa" },
+        { "from": "sam", "text": "lmao" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "medium", "tell": "nfa" }
+      ]
+    },
+    {
+      "id": "hedge-not-financial-advice", "split": "train", "covers": "hedge: not financial advice; months",
+      "messages": [
+        { "from": "rin", "text": "apple gets crushed over the next few months. not financial advice" }
+      ],
+      "beliefs": [
+        { "from": "rin", "message": 1, "subject": "Apple", "direction": "down", "horizon": "months", "confidence": "low", "tell": "not financial advice" }
+      ]
+    },
+    {
+      "id": "multi-btc-cycle", "split": "train", "covers": "several members; opposing views; off-topic aside",
+      "messages": [
+        { "from": "sam", "text": "btc's going to 150k this cycle, mark my words" },
+        { "from": "maya", "text": "nah it's topping. we go lower from here", "replyTo": 1 },
+        { "from": "dev", "text": "who's coming to the thing on friday" },
+        { "from": "jo", "text": "me", "replyTo": 3 }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "high", "tell": null },
+        { "from": "maya", "message": 2, "subject": "Bitcoin", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "multi-positions", "split": "train", "covers": "several members; positions; today",
+      "messages": [
+        { "from": "kai", "text": "loading up on nvda before earnings, all in" },
+        { "from": "jo", "text": "i'm shorting tesla into the close" },
+        { "from": "leo", "text": "you two are degenerates" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null },
+        { "from": "jo", "message": 2, "subject": "Tesla", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "retracted-joke", "split": "train", "covers": "a reply that changes the meaning: retraction",
+      "messages": [
+        { "from": "sam", "text": "eth to 10k this month" },
+        { "from": "maya", "text": "you said that in may lmao", "replyTo": 1 },
+        { "from": "sam", "text": "ok fine i was kidding", "replyTo": 2 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "reply-resolves-nvda", "split": "train", "covers": "reply resolves the subject; today",
+      "messages": [
+        { "from": "maya", "text": "nvda earnings tonight" },
+        { "from": "dev", "text": "it's going way higher tonight", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 2, "subject": "NVIDIA", "direction": "up", "horizon": "today", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "questions-only", "split": "train", "covers": "questions",
+      "messages": [
+        { "from": "leo", "text": "what do you guys think of tsla?" },
+        { "from": "priya", "text": "is sol going to 300?" },
+        { "from": "rin", "text": "no idea tbh" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "quoted-uncle", "split": "train", "covers": "someone else's view, reported",
+      "messages": [
+        { "from": "maya", "text": "my uncle swears gold hits 5k this year lol" },
+        { "from": "jo", "text": "boomers love gold" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "sarcasm-eth", "split": "train", "covers": "sarcasm",
+      "messages": [
+        { "from": "kai", "text": "oh yeah eth is definitely going to 20k next week 🙄" },
+        { "from": "rin", "text": "lmaooo" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "joke-dog", "split": "train", "covers": "obvious joke",
+      "messages": [
+        { "from": "rin", "text": "my dog sat on the keyboard and bought doge. we're going to the moon" },
+        { "from": "leo", "text": "best trader in the group" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "past-nvda", "split": "train", "covers": "past tense",
+      "messages": [
+        { "from": "dev", "text": "nvda ripped yesterday" },
+        { "from": "maya", "text": "my whole portfolio is green" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "past-and-forward", "split": "train", "covers": "past move plus a forward view",
+      "messages": [
+        { "from": "dev", "text": "nvda ripped yesterday and it's not done" }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "hypothetical-boat", "split": "train", "covers": "hypotheticals",
+      "messages": [
+        { "from": "sam", "text": "if btc breaks 100k i'm buying a boat" },
+        { "from": "kai", "text": "if the fed cuts, gold would fly" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "offtopic-lunch", "split": "train", "covers": "off-topic chatter",
+      "messages": [
+        { "from": "leo", "text": "lunch?" },
+        { "from": "priya", "text": "thai place again?", "replyTo": 1 },
+        { "from": "leo", "text": "yes. 12:30" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "nontradable-fed", "split": "train", "covers": "non-tradable subject: the Fed",
+      "messages": [
+        { "from": "priya", "text": "fed cuts rates next week, no chance they hold" }
+      ],
+      "beliefs": [
+        { "from": "priya", "message": 1, "subject": "Fed funds rate", "alsoSubject": ["fed", "interest rate", "rates"], "direction": "down", "horizon": "week", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "nontradable-rent", "split": "train", "covers": "non-tradable subject: rent",
+      "messages": [
+        { "from": "leo", "text": "landlord just sent the renewal" },
+        { "from": "leo", "text": "rent in this city is only going up" }
+      ],
+      "beliefs": [
+        { "from": "leo", "message": 2, "subject": "Rent", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "horizon-today", "split": "train", "covers": "horizon: today",
+      "messages": [
+        { "from": "kai", "text": "sol dumps today" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Solana", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "horizon-summer", "split": "train", "covers": "horizon: months",
+      "messages": [
+        { "from": "jo", "text": "eth is going way higher by summer" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "cashtag-tsla", "split": "train", "covers": "cashtag; rockets",
+      "messages": [
+        { "from": "sam", "text": "$TSLA 🚀🚀🚀 this week" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "caps-sol", "split": "train", "covers": "ticker in caps",
+      "messages": [
+        { "from": "kai", "text": "SOL TO 300 THIS MONTH" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Solana", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "holding-eth", "split": "train", "covers": "holding talk",
+      "messages": [
+        { "from": "rin", "text": "everyone's panic selling eth" },
+        { "from": "maya", "text": "not touching my eth bag, it's going higher", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 2, "subject": "Ethereum", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "no-direction", "split": "train", "covers": "a view with no direction",
+      "messages": [
+        { "from": "dev", "text": "tsla is going to be wild this week" },
+        { "from": "jo", "text": "always is" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "bare-agreement", "split": "train", "covers": "bare agreement is not a belief",
+      "messages": [
+        { "from": "kai", "text": "btc dumps this week" },
+        { "from": "leo", "text": "this", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "agreement-own-words", "split": "train", "covers": "agreement in the member's own words",
+      "messages": [
+        { "from": "priya", "text": "gold's heading higher" },
+        { "from": "dev", "text": "agreed, gold goes up from here", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "priya", "message": 1, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
+        { "from": "dev", "message": 2, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "changed-mind", "split": "train", "covers": "changed mind in one message",
+      "messages": [
+        { "from": "sam", "text": "i was bullish on sol but honestly it's going lower from here" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Solana", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "two-subjects", "split": "train", "covers": "two subjects in one message",
+      "messages": [
+        { "from": "rin", "text": "btc up eth down this week" }
+      ],
+      "beliefs": [
+        { "from": "rin", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null },
+        { "from": "rin", "message": 1, "subject": "Ethereum", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-dumping", "split": "train", "covers": "slang: dumping",
+      "messages": [
+        { "from": "leo", "text": "apple's gonna keep dumping all month" }
+      ],
+      "beliefs": [
+        { "from": "leo", "message": 1, "subject": "Apple", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "cooking-pasta", "split": "train", "covers": "slang trap: literal cooking",
+      "messages": [
+        { "from": "maya", "text": "cooking pasta tonight if anyone wants to come" },
+        { "from": "sam", "text": "i'm in", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "nontradable-odds", "split": "train", "covers": "non-tradable subject: election odds",
+      "messages": [
+        { "from": "jo", "text": "newsom's odds only go up from here" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 1, "subject": "Newsom's election odds", "alsoSubject": ["newsom"], "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "demo-elon", "split": "heldout", "covers": "demo thread shape with a nickname",
+      "messages": [
+        { "from": "rin", "text": "lol elon's cooking again, not selling my shares" },
+        { "from": "jo", "text": "he says that every year", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "rin", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "plain-gold-down", "split": "heldout", "covers": "plain bearish",
+      "messages": [
+        { "from": "priya", "text": "gold's heading lower this week" }
+      ],
+      "beliefs": [
+        { "from": "priya", "message": 1, "subject": "Gold", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-rip-weekend", "split": "heldout", "covers": "slang: rip",
+      "messages": [
+        { "from": "dev", "text": "eth rips into the weekend" },
+        { "from": "kai", "text": "source?", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-so-cooked", "split": "heldout", "covers": "slang: cooked",
+      "messages": [
+        { "from": "sam", "text": "tesla is so cooked this month" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Tesla", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "hedge-lowkey-down", "split": "heldout", "covers": "hedge: lowkey",
+      "messages": [
+        { "from": "maya", "text": "lowkey nvda dumps tomorrow" }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 1, "subject": "NVIDIA", "direction": "down", "horizon": "week", "confidence": "low", "tell": "lowkey" }
+      ]
+    },
+    {
+      "id": "hedge-nfa-caps-btc", "split": "heldout", "covers": "hedge: not financial advice; caps",
+      "messages": [
+        { "from": "kai", "text": "BTC 200K NEXT YEAR. not financial advice" }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "medium", "tell": "not financial advice" }
+      ]
+    },
+    {
+      "id": "hedge-could-be-wrong-sol", "split": "heldout", "covers": "hedge: could be wrong; tentative",
+      "messages": [
+        { "from": "leo", "text": "sol might bounce today, could be wrong" }
+      ],
+      "beliefs": [
+        { "from": "leo", "message": 1, "subject": "Solana", "direction": "up", "horizon": "today", "confidence": "low", "tell": "could be wrong" }
+      ]
+    },
+    {
+      "id": "hedge-idk-apple", "split": "heldout", "covers": "hedge: idk",
+      "messages": [
+        { "from": "jo", "text": "idk apple feels like it goes higher" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 1, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "low", "tell": "idk" }
+      ]
+    },
+    {
+      "id": "multi-sol-three", "split": "heldout", "covers": "several members; a question among views",
+      "messages": [
+        { "from": "sam", "text": "sol's going higher, i'm long" },
+        { "from": "maya", "text": "it's going lower next week, the unlock hits", "replyTo": 1 },
+        { "from": "dev", "text": "wait is there really an unlock?", "replyTo": 2 },
+        { "from": "maya", "text": "yes", "replyTo": 3 }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Solana", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
+        { "from": "maya", "message": 2, "subject": "Solana", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "reply-answers-question", "split": "heldout", "covers": "a reply that carries the subject",
+      "messages": [
+        { "from": "maya", "text": "who's buying apple here?" },
+        { "from": "kai", "text": "me, it's going higher", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 2, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "retracted-jk", "split": "heldout", "covers": "a reply that changes the meaning: jk",
+      "messages": [
+        { "from": "dev", "text": "nvda to 300 this week" },
+        { "from": "maya", "text": "lol", "replyTo": 1 },
+        { "from": "dev", "text": "jk obviously", "replyTo": 2 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "question-sell", "split": "heldout", "covers": "question",
+      "messages": [
+        { "from": "priya", "text": "should i sell my eth before christmas?" },
+        { "from": "leo", "text": "ask bluff lol", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "quoted-cnbc", "split": "heldout", "covers": "someone else's view, quoted",
+      "messages": [
+        { "from": "leo", "text": "cnbc guy says nvda hits 250 by spring" },
+        { "from": "rin", "text": "cnbc guy is always wrong" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "sarcasm-gold", "split": "heldout", "covers": "sarcasm",
+      "messages": [
+        { "from": "jo", "text": "gold hits 10k?" },
+        { "from": "sam", "text": "sure, gold to 10k, and i'm the pope", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "past-sol", "split": "heldout", "covers": "past tense",
+      "messages": [
+        { "from": "kai", "text": "sol dumped 10% today, brutal" },
+        { "from": "dev", "text": "rip" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "hypothetical-tsla", "split": "heldout", "covers": "hypothetical",
+      "messages": [
+        { "from": "rin", "text": "if tsla misses earnings it'll tank" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "offtopic-football", "split": "heldout", "covers": "off-topic chatter",
+      "messages": [
+        { "from": "leo", "text": "did you see that goal last night" },
+        { "from": "sam", "text": "unreal. keeper was cooked", "replyTo": 1 },
+        { "from": "leo", "text": "rematch is on saturday" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "nontradable-oil", "split": "heldout", "covers": "non-tradable subject: oil",
+      "messages": [
+        { "from": "dev", "text": "oil's going to 120 by summer" }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 1, "subject": "Oil", "alsoSubject": ["crude"], "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "cashtag-puts", "split": "heldout", "covers": "cashtag; puts",
+      "messages": [
+        { "from": "maya", "text": "$AAPL puts printing tomorrow" }
+      ],
+      "beliefs": [
+        { "from": "maya", "message": 1, "subject": "Apple", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "horizon-grind-months", "split": "heldout", "covers": "horizon: months",
+      "messages": [
+        { "from": "priya", "text": "btc grinds higher over the next few months" }
+      ],
+      "beliefs": [
+        { "from": "priya", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "mocked-apple", "split": "heldout", "covers": "someone else's view, mocked, beside the real one",
+      "messages": [
+        { "from": "sam", "text": "apple's going higher into the new year" },
+        { "from": "jo", "text": "sam really thinks apple is going up 😂", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Apple", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "slang-ngmi-bears", "split": "heldout", "covers": "slang: ngmi",
+      "messages": [
+        { "from": "rin", "text": "eth bears ngmi, we're going way up this month" }
+      ],
+      "beliefs": [
+        { "from": "rin", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "long-banter-meant", "split": "train", "covers": "long window; a reply confirms the view was meant",
+      "messages": [
+        { "from": "leo", "text": "morning" },
+        { "from": "priya", "text": "gm" },
+        { "from": "dev", "text": "anyone else's train delayed" },
+        { "from": "leo", "text": "always", "replyTo": 3 },
+        { "from": "jo", "text": "gold is going higher this week" },
+        { "from": "kai", "text": "you're joking right", "replyTo": 5 },
+        { "from": "jo", "text": "dead serious", "replyTo": 6 },
+        { "from": "priya", "text": "jo and gold, name a better duo" },
+        { "from": "dev", "text": "lol" },
+        { "from": "leo", "text": "did anyone book the restaurant" },
+        { "from": "priya", "text": "doing it now", "replyTo": 10 },
+        { "from": "leo", "text": "ty" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 5, "subject": "Gold", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "long-mixed", "split": "heldout", "covers": "long interleaved window: question, sarcasm, quoted view, past move, a hedged view",
+      "messages": [
+        { "from": "maya", "text": "what's everyone doing for nye" },
+        { "from": "sam", "text": "nothing lol" },
+        { "from": "dev", "text": "anyone looking at nvda here?" },
+        { "from": "kai", "text": "it ran 8% last week", "replyTo": 3 },
+        { "from": "rin", "text": "my brother says it goes to 300" },
+        { "from": "kai", "text": "your brother also bought luna", "replyTo": 5 },
+        { "from": "maya", "text": "lmao" },
+        { "from": "dev", "text": "could be wrong but i think it pulls back this month", "replyTo": 3 },
+        { "from": "sam", "text": "oh yeah it's definitely going to zero 🙄", "replyTo": 8 },
+        { "from": "maya", "text": "back to nye. house party at mine?" },
+        { "from": "rin", "text": "yes", "replyTo": 10 },
+        { "from": "kai", "text": "i'm in", "replyTo": 10 },
+        { "from": "leo", "text": "same" },
+        { "from": "maya", "text": "bring snacks" }
+      ],
+      "beliefs": [
+        { "from": "dev", "message": 8, "subject": "NVIDIA", "direction": "down", "horizon": "weeks", "confidence": "low", "tell": "could be wrong" }
+      ]
+    },
+    {
+      "id": "long-reversal", "split": "heldout", "covers": "long window; a member flips their view later",
+      "messages": [
+        { "from": "sam", "text": "tsla is going higher, i'm long" },
+        { "from": "maya", "text": "the deliveries number was bad tho", "replyTo": 1 },
+        { "from": "sam", "text": "doesn't matter", "replyTo": 2 },
+        { "from": "jo", "text": "lunch anyone" },
+        { "from": "leo", "text": "pizza?", "replyTo": 4 },
+        { "from": "jo", "text": "yes", "replyTo": 5 },
+        { "from": "maya", "text": "tsla down 4% sam", "replyTo": 1 },
+        { "from": "sam", "text": "ok i sold. it's going lower from here", "replyTo": 7 },
+        { "from": "maya", "text": "lmao" },
+        { "from": "jo", "text": "pizza at 1" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 8, "subject": "Tesla", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    }
+  ]
+}

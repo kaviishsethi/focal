@@ -1,0 +1,190 @@
+{
+  "access_programs": {
+    "cyber": "standard"
+  },
+  "background": false,
+  "billing": {
+    "payer": "openai"
+  },
+  "completed_at": 1796190874,
+  "created_at": 1796190872,
+  "error": null,
+  "frequency_penalty": 0,
+  "id": "resp_0d433354c8ad6dcf016b0fb298541887d2b981e4805bcf7386",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "max_output_tokens": 4000,
+  "max_tool_calls": null,
+  "model": "gpt-6.2-sol",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [
+        {
+          "annotations": [],
+          "logprobs": [],
+          "text": "{\"beliefs\":[{\"memberId\":\"1001\",\"quoteMessageId\":\"1\",\"threadMessageIds\":[\"2\"],\"quote\":\"lol jensen's cooking again, i'm not selling\",\"subject\":\"NVIDIA\",\"direction\":\"up\",\"horizon\":\"weeks\",\"confidence\":\"medium\",\"tell\":null}]}",
+          "type": "output_text"
+        }
+      ],
+      "id": "msg_0d433354c8ad6dcf016b0fb299cf4c87d285a9fe1f1e878c14",
+      "phase": "final_answer",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0,
+  "previous_response_id": null,
+  "prompt_cache_key": "bluff-belief-reader",
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "low",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1,
+  "text": {
+    "format": {
+      "description": null,
+      "name": "beliefs",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "beliefs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "memberId": {
+                  "type": "string"
+                },
+                "quoteMessageId": {
+                  "type": "string"
+                },
+                "threadMessageIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "quote": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down"
+                  ]
+                },
+                "horizon": {
+                  "type": "string",
+                  "enum": [
+                    "today",
+                    "week",
+                    "weeks",
+                    "months",
+                    "unspecified"
+                  ]
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "tell": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "memberId",
+                "quoteMessageId",
+                "threadMessageIds",
+                "quote",
+                "subject",
+                "direction",
+                "horizon",
+                "confidence",
+                "tell"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "beliefs"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true,
+      "type": "json_schema"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [],
+  "top_logprobs": 0,
+  "top_p": 1,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 1951,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 68,
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "total_tokens": 2019
+  },
+  "user": null,
+  "metadata": {},
+  "output_text": "{\"beliefs\":[{\"memberId\":\"1001\",\"quoteMessageId\":\"1\",\"threadMessageIds\":[\"2\"],\"quote\":\"lol jensen's cooking again, i'm not selling\",\"subject\":\"NVIDIA\",\"direction\":\"up\",\"horizon\":\"weeks\",\"confidence\":\"medium\",\"tell\":null}]}"
+}

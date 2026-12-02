@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "demo": "node demo.ts"
+    "demo": "node demo.ts",
+    "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
@@ -13,6 +14,7 @@
     "vitest": "4.0.18"
   },
   "dependencies": {
+    "openai": "7.57.0",
     "zod": "4.3.6"
   }
 }
