@@ -18,8 +18,8 @@ const correction = (revision: number, fields: Partial<Correction>): Correction =
   ({ kind: "correction", messageIds: ["9"], revision, add: [], remove: [], total: null, close: false, ...fields });
 
 function hundred(id = "s"): Split {
-  const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya"], names: [], count: null, total: usd(100), tip: null, label: null },
-    { id, groupId: "g" });
+  const split = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: "1", payerId: "sam", memberIds: ["maya"], names: [], count: null,
+    total: usd(100), tip: null }, { id, groupId: "g" });
   if (!split) throw new Error("no split");
   return split;
 }
@@ -95,7 +95,7 @@ describe("round-4 blockers", () => {
     const read = (text: string, memberIds: string[]) => {
       const window: ChatWindow = { groupId: "g", messages: [{ messageId: "1", memberId: "1001", memberName: "sam", text, at: 0 }] };
       const intent: ModelIntent = {
-        kind: "start", messageIds: ["1"], total: "$100", count: null, payerId: null, memberIds, names: [], removeMemberIds: [],
+        kind: "start", messageIds: ["1"], total: "$100", count: null, memberIds, names: [], removeMemberIds: [],
         claims: [], tipPercent: null, tipAmount: null, closeSeats: false,
       };
       return toIntent({ intent }, window, undefined, names);
@@ -116,7 +116,7 @@ describe("round-4 blockers", () => {
 
 const roster = new Map([["1001", "sam"], ["1002", "maya"], ["1003", "dev"], ["1004", "jo"], ["1005", "rin"]]);
 const blank: ModelIntent = {
-  kind: "start", messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [],
+  kind: "start", messageIds: [], total: null, count: null, memberIds: [], names: [], removeMemberIds: [],
   claims: [], tipPercent: null, tipAmount: null, closeSeats: false,
 };
 type Said = { from: string; text: string; replyTo?: string; secondsAgo?: number };
@@ -167,13 +167,13 @@ describe("round-4 minor findings", () => {
   });
 });
 
-describe("decision 1: the amount anywhere in the message, the payer tied to the amount", () => {
+describe("decision 1: the amount anywhere in the message, the payer its author", () => {
   it("takes the one bill amount from any sentence of the newest message", () => {
     expect(readChat([{ from: "1004", text: "brunch came to $96. split four ways" }], { total: "$96", count: "four" }))
       .toMatchObject({ intent: { total: usd(96), count: 4, payerId: "1004" } });
-    // Round 5: who paid counts only in the amount's own clause, so here the author paid.
+    // Round 6: a message saying someone else paid starts nothing, in any clause; sam is asked to say the amount.
     expect(readChat([{ from: "1003", text: "sam paid for groceries, $57.80. split 3 ways" }], { total: "$57.80", count: "3" }))
-      .toMatchObject({ intent: { total: usd(57.8), count: 3, payerId: "1003" } });
+      .toEqual({ rejection: "other_payer", paidBy: "1001" });
     expect(readChat([{ from: "1005", text: "ok the bill was $212.40. i paid. split 6" }], { total: "$212.40", count: "6" }))
       .toMatchObject({ intent: { total: usd(212.4), count: 6, payerId: "1005" } });
     expect(readChat([{ from: "1001", text: "dinner was $184. drinks were $40. split 4" }], { total: "$184", count: "4" }))
@@ -196,25 +196,13 @@ describe("decision 1: the amount anywhere in the message, the payer tied to the 
       .toEqual({ rejection: "amount_not_in_message" });
   });
 
-  it("never makes maya the payer of the $60 dinner when she paid for parking", () => {
-    const parking = (payerId: string | null) => readChat([{ from: "1001", text: "maya paid for parking. dinner was $60, split with jo" }],
-      { total: "$60", payerId, memberIds: ["1004"] });
-    expect(parking("1002")).toEqual({ rejection: "payer_not_stated" });
-    expect(parking(null)).toMatchObject({ intent: { payerId: "1001", memberIds: ["1004"], total: usd(60) } });
-    // Said across two messages, the author of the amount's message paid.
+  it("never makes maya the payer of the $60 dinner when she paid for parking: it asks her instead", () => {
+    const maya = { rejection: "other_payer", paidBy: "1002" };
+    expect(readChat([{ from: "1001", text: "maya paid for parking. dinner was $60, split with jo" }], { total: "$60", memberIds: ["1004"] }))
+      .toEqual(maya);
     expect(readChat([{ from: "1001", text: "maya paid for parking. dinner was $60" }, { from: "1001", text: "split with jo" }],
-      { messageIds: ["1", "2"], total: "$60", payerId: "1002", memberIds: ["1004"] })).toEqual({ rejection: "payer_not_stated" });
-    // A stated payer counts in the amount's sentence.
-    expect(readChat([{ from: "1003", text: "maya paid $60 for dinner. split with jo" }], { total: "$60", memberIds: ["1004"] }))
-      .toHaveProperty("intent.payerId", "1002");
-  });
-
-  it("reads what the bill was for from the amount's own clause", () => {
-    const label = (text: string) => readChat([{ from: "1001", text }], { total: "$60", count: "4" });
-    expect(label("$60 at the thai place, split 4")).toHaveProperty("intent.label", "the thai place");
-    expect(label("Dinner was $60, split 4")).toHaveProperty("intent.label", "dinner");
-    expect(label("maya paid for parking. dinner was $60, split 4")).toHaveProperty("intent.label", "dinner");
-    expect(label("dinner was $60 for the bill, split 4")).toHaveProperty("intent.label", "dinner");
+      { messageIds: ["1", "2"], total: "$60", memberIds: ["1004"] })).toEqual(maya);
+    expect(readChat([{ from: "1003", text: "maya paid $60 for dinner. split with jo" }], { total: "$60", memberIds: ["1004"] })).toEqual(maya);
   });
 });
 
@@ -224,8 +212,8 @@ describe("decision 2: units of one receipt line are interchangeable", () => {
     items: [{ label: "Salmon roll", quantity: 1, amount: usd(9.5) }, { label: "Tuna roll", quantity: 1, amount: usd(10) },
       { label: "Miso soup", quantity: 2, amount: usd(10.01) }, { label: "Beer", quantity: 1, amount: usd(5) }, { label: "Beer", quantity: 1, amount: usd(5) }],
   };
-  const sushi = { ...startSplit({ kind: "start", messageIds: ["1"], payerId: "1005", memberIds: ["1002", "1003"], names: [], count: null,
-    total: null, tip: null, label: null }, { id: "sushi", groupId: "g", receipt })!, groupId: "g" };
+  const sushi = { ...startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: null, payerId: "1005", memberIds: ["1002", "1003"], names: [],
+    count: null, total: null, tip: null }, { id: "sushi", groupId: "g", receipt: { receipt, messageId: "r", memberId: "1005" } })!, groupId: "g" };
   const had = (text: string, from: string, itemIds: string[], split: Split = sushi) =>
     readChat([{ from, text }], { kind: "claim", claims: itemIds.map((itemId) => ({ itemId, memberIds: [from] })) }, split);
 
@@ -244,8 +232,8 @@ describe("decision 2: units of one receipt line are interchangeable", () => {
   it("shares a line's total, so claim order never decides who pays the odd cent: dev always pays $5.01 of $10.01", () => {
     const line: Receipt = { merchant: null, subtotal: usd(10.01), tax: 0n, tip: 0n, fees: 0n, total: usd(10.01),
       items: [{ label: "Miso soup", quantity: 2, amount: usd(10.01) }] };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya", "dev"], names: [], count: null,
-      total: null, tip: null, label: null }, { id: "s", groupId: "g", receipt: line })!;
+    const base = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: null, payerId: "sam", memberIds: ["maya", "dev"], names: [],
+      count: null, total: null, tip: null }, { id: "s", groupId: "g", receipt: { receipt: line, messageId: "r", memberId: "sam" } })!;
     const shares = (split: Split) => Object.fromEntries(allocate(split).shares.map((share) => [share.memberId, share.amount]));
     const mayaFirst = claim(claim(base, "1", ["maya"]), "2", ["dev"]);
     const devFirst = claim(claim(base, "1", ["dev"]), "2", ["maya"]);

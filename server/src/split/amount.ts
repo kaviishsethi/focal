@@ -2,7 +2,7 @@ import { MICRO_PER_CENT } from "../basket/config.ts";
 
 const dollars = /^\$?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
 const percent = /^(\d{1,3})(?:\.(\d{1,2}))?%?$/;
-export const countWords = [
+const countWords = [
   "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
 ];
 
@@ -35,28 +35,27 @@ export function normalizeText(text: string): string {
 }
 
 // One word of a message, lowercase, with leading and trailing punctuation removed ("$184," is "$184"). `sentence` and
-// `clause` number the sentence (ended by . ! ? ; or a line break) and the clause (also ended by , or :) it is in.
+// `clause` number the sentence (ended by . ! ? ; or a line break) and the clause (also ended by , or :) it is in. A ",",
+// ";" or ":" ends its word even with no space after it ("parking,dinner"), unless it sits between two digits, inside a
+// number ("$1,184.50", "12:30").
 export interface Word {
   text: string;
   sentence: number;
   clause: number;
   // Wrapped in parentheses, as in "($184)".
   bracketed: boolean;
-  // Written with a colon after it, as in "dinner:".
-  colon: boolean;
 }
 
 export function wordsOf(text: string): Word[] {
   const words: Word[] = [];
   let sentence = 0;
   let clause = 0;
-  for (const line of normalizeText(text).split(/\n+/)) {
+  for (const written of normalizeText(text).split(/\n+/)) {
+    const line = written.replace(/[,;:](?=\S)/g, (mark, at: number) =>
+      (/\d/.test(written[at - 1] ?? "") && /\d/.test(written[at + 1] ?? "") ? mark : `${mark} `));
     for (const raw of line.split(/\s+/).filter(Boolean)) {
       const stripped = raw.replace(/^[("'“[]+/, "").replace(/[.,!?;:)\]}"'”…]+$/, "");
-      if (stripped) {
-        words.push({ text: stripped.toLowerCase(), sentence, clause, bracketed: /^\(/.test(raw) && /\)[.,!?;:]*$/.test(raw),
-          colon: /:["'”)\]]*$/.test(raw) });
-      }
+      if (stripped) words.push({ text: stripped.toLowerCase(), sentence, clause, bracketed: /^\(/.test(raw) && /\)[.,!?;:]*$/.test(raw) });
       if (/[.!?;…]["'”)\]]*$/.test(raw)) {
         sentence += 1;
         clause += 1;
@@ -87,7 +86,7 @@ export interface NumberToken {
 }
 
 const numeral = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
-export const moneyWords = new Set(["dollars", "dollar", "bucks", "buck", "usd"]);
+const moneyWords = new Set(["dollars", "dollar", "bucks", "buck", "usd"]);
 // Words after a number that make it something other than US dollars: another currency, or a multiplier.
 const otherUnits = new Set([
   "k", "m", "mm", "bn", "mil", "grand", "thousand", "million", "billion", "euro", "euros", "pound", "pounds", "quid",

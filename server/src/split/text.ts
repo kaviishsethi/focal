@@ -2,6 +2,11 @@ import { formatMoney } from "../basket/money.ts";
 import { allocate, unresolved } from "./split.ts";
 import type { MemberRecord, Split } from "./types.ts";
 
+// Bluff's lines for a split. They never say what the chat said the bill was for, or who it said paid: a receipt's
+// merchant is the only label. The chat layer posts the readback and every share line as a reply to the split's
+// sourceMessageId (the message the amount came from, the receipt's message, or the payer's correction), so everyone
+// sees the exact words the bill came from next to every number Bluff computed.
+
 export const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const maxName = 24;
 
@@ -65,7 +70,7 @@ function itemName(split: Split, itemId: string): string {
   return same.length > 1 && ordinal ? `${ordinal} ${label}` : label;
 }
 
-// "$184 at the thai place. $46 each. sam's covered." Only for a split with nothing open or unclaimed. The shares are
+// "$184 at harbor grill. $46 each. sam's covered." Only for a split with nothing open or unclaimed. The shares are
 // computed here from the split as it is now.
 export function summaryText(split: Split, members: ReadonlyMap<string, MemberRecord>): string {
   const nameOf = namesOf(members);
@@ -84,25 +89,18 @@ export function summaryText(split: Split, members: ReadonlyMap<string, MemberRec
   return `${head} ${body}${covered}`;
 }
 
-// What the bill was for, as Bluff says it: " at harbor grill" for a receipt's merchant, " for dinner" for what the chat
-// named, or nothing.
-function expense(split: Split, preposition: boolean): string {
-  const merchant = split.merchant ? clean(split.merchant) : "";
-  const label = split.label ? clean(split.label) : "";
-  if (merchant) return ` ${preposition ? "at " : "for "}${merchant}`;
-  return label ? ` for ${label}` : "";
-}
-
-// The readback Bluff posts before any money moves, for the payer to confirm. Every number is from code and every name
-// from Bluff's member record, and it names everyone in the split. `members` is that record for the whole group:
-// "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right."
-// An itemised split, or an even one whose cents don't divide, lists who owes what instead of "each".
+// The readback Bluff posts before any money moves, for the payer to confirm, as a reply to split.sourceMessageId. Every
+// number is from code and every name from Bluff's member record, and it names everyone in the split. `members` is that
+// record for the whole group: "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.", or with a
+// receipt's merchant, "$184 at harbor grill. sam paid. …". An itemised split, or an even one whose cents don't divide,
+// lists who owes what instead of "each".
 export function readbackText(split: Split, members: ReadonlyMap<string, MemberRecord>): string {
   const nameOf = namesOf(members);
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
   const payer = nameOf(split.payerId);
-  const parts = [`${formatMoney(split.total)}${expense(split, true)}.`, `${payer} paid.`,
+  const merchant = split.merchant ? clean(split.merchant) : "";
+  const parts = [`${formatMoney(split.total)}${merchant ? ` at ${merchant}` : ""}.`, `${payer} paid.`,
     `${split.memberIds.map((memberId) => nameOf(memberId)).join(", ")}.`];
   const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
   const amounts = new Set(allocation.shares.map((share) => share.amount));
@@ -112,17 +110,17 @@ export function readbackText(split: Split, members: ReadonlyMap<string, MemberRe
   return [...parts, `${payer}, 👍 if that's right.`].join(" ");
 }
 
-// A member's own line, naming who they pay and what for. With a Bluff wallet they confirm it in the chat:
-// "maya, you're $46 to sam for the thai place. 👍 to pay." Without one it carries the Solana Pay link:
-// "dev, you're $46 to sam for the thai place. tap to pay."
+// A member's own line, naming them and who they pay, posted as a reply to split.sourceMessageId like the readback.
+// Both names are said as in the readback, the end of a handle included. With a Bluff wallet they confirm it in the
+// chat: "maya, you're $46 to sam. 👍 to pay." Without one it carries the Solana Pay link: "dev, you're $46 to sam. tap
+// to pay."
 export function requestText(
   split: Split,
   members: ReadonlyMap<string, MemberRecord>,
   request: { memberId: string; amount: bigint; inChat: boolean },
 ): string {
   const nameOf = namesOf(members);
-  const member = cleanName(members.get(request.memberId)?.name ?? "") ? nameOf(request.memberId) : "you";
-  return `${member}, you're ${formatMoney(request.amount)} to ${nameOf(split.payerId)}${expense(split, false)}. `
+  return `${nameOf(request.memberId)}, you're ${formatMoney(request.amount)} to ${nameOf(split.payerId)}. `
     + `${request.inChat ? "👍" : "tap"} to pay.`;
 }
 
@@ -138,9 +136,13 @@ export function unreadableText(): string {
   return "can't read that receipt. what was the total";
 }
 
-// When a split's payer isn't said ("i paid", "sam paid").
-export function whoPaidText(): string {
-  return "who paid";
+// When a message says someone other than its author paid ("sam paid", "maya covered it"), or a correction names another
+// payer. Bluff starts nothing; whoever paid says the amount themselves, and becomes the payer by saying it: "sam, if you
+// paid, say the amount and i'll split it." `paidBy` is null when the name isn't exactly one member of the group.
+export function otherPayerText(paidBy: string | null, members: ReadonlyMap<string, MemberRecord>): string {
+  return paidBy !== null && members.has(paidBy)
+    ? `${namesOf(members)(paidBy)}, if you paid, say the amount and i'll split it.`
+    : "whoever paid, say the amount and i'll split it.";
 }
 
 // When the message has more than one amount that could be the bill.

@@ -37,7 +37,7 @@
         { "from": "maya", "text": "that place was so good" },
         { "from": "sam", "text": "dinner was $184, split 4" }
       ],
-      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam", "label": "dinner" }
+      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam" }
     },
     {
       "id": "named-with-guest", "split": "train", "covers": "even split with names, one not in the window",
@@ -104,14 +104,14 @@
         { "from": "dev", "text": "me" },
         { "from": "sam", "text": "ok pizza was $64.20, split with maya and dev" }
       ],
-      "expect": { "kind": "start", "total": "$64.20", "members": ["maya", "dev"], "payer": "sam", "label": "pizza" }
+      "expect": { "kind": "start", "total": "$64.20", "members": ["maya", "dev"], "payer": "sam" }
     },
     {
       "id": "start-with-tip", "split": "train", "covers": "start with a count and a tip",
       "messages": [
         { "from": "leo", "text": "cab was 42 split 3 ways plus 15% tip" }
       ],
-      "expect": { "kind": "start", "total": "42", "count": 3, "tipPercent": "15", "payer": "leo", "label": "cab" }
+      "expect": { "kind": "start", "total": "42", "count": 3, "tipPercent": "15", "payer": "leo" }
     },
     {
       "id": "hypothetical-menu", "split": "train", "covers": "hypothetical cost",
@@ -135,15 +135,15 @@
       "messages": [
         { "from": "jo", "text": "brunch came to $96. split four ways" }
       ],
-      "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "jo", "label": "brunch" }
+      "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "jo" }
     },
     {
-      "id": "paid-by-other", "split": "heldout", "covers": "payer is someone else, said in the amount's clause",
+      "id": "paid-by-other", "split": "heldout", "covers": "someone else said to have paid: nothing starts, and they are asked to say the amount",
       "messages": [
         { "from": "sam", "text": "grabbed everything on the list" },
         { "from": "dev", "text": "sam paid $57.80 for groceries. split 3 ways" }
       ],
-      "expect": { "kind": "start", "total": "$57.80", "count": 3, "payer": "sam", "label": "groceries" }
+      "expect": { "kind": "start", "total": "$57.80", "count": 3, "reject": "other_payer", "paidBy": "sam" }
     },
     {
       "id": "split-with-names", "split": "heldout", "covers": "even split with names",
@@ -152,7 +152,7 @@
         { "from": "kai", "text": "the ending tho" },
         { "from": "priya", "text": "the tickets were 54, split with leo and kai" }
       ],
-      "expect": { "kind": "start", "total": "54", "members": ["leo", "kai"], "payer": "priya", "label": "the tickets" }
+      "expect": { "kind": "start", "total": "54", "members": ["leo", "kai"], "payer": "priya" }
     },
     {
       "id": "claim-shared-heldout", "split": "heldout", "covers": "shared item",
@@ -287,7 +287,7 @@
       "messages": [
         { "from": "jo", "text": "SPLIT IT 3 WAYS 😭 dinner was $75" }
       ],
-      "expect": { "kind": "start", "total": "$75", "count": 3, "payer": "jo", "label": "dinner" }
+      "expect": { "kind": "start", "total": "$75", "count": 3, "payer": "jo" }
     },
     {
       "id": "payer-got-it", "split": "train", "covers": "payer in the first person, one member named",
@@ -316,7 +316,7 @@
       "messages": [
         { "from": "priya", "text": "i paid $80 for dinner, split 4" }
       ],
-      "expect": { "kind": "start", "total": "$80", "count": 4, "payer": "priya", "label": "dinner" }
+      "expect": { "kind": "start", "total": "$80", "count": 4, "payer": "priya" }
     },
     {
       "id": "claim-ambiguous", "split": "train", "covers": "a word two different items share",
@@ -412,11 +412,11 @@
       "expect": { "kind": "start", "payer": "jo", "members": ["maya"] }
     },
     {
-      "id": "parking-payer", "split": "train", "covers": "a payer in another clause than the bill is not its payer; no label pattern, no label",
+      "id": "parking-payer", "split": "train", "covers": "someone else said to have paid, in another sentence than the bill: nothing starts",
       "messages": [
         { "from": "sam", "text": "maya paid for parking. split the $184 dinner with sam" }
       ],
-      "expect": { "kind": "start", "total": "$184", "payer": "sam" }
+      "expect": { "kind": "start", "total": "$184", "reject": "other_payer", "paidBy": "maya" }
     },
     {
       "id": "negated-claim", "split": "train", "covers": "what someone didn't have is no claim",
@@ -493,7 +493,7 @@
       "messages": [
         { "from": "kai", "text": "brunch came to $96. split four ways" }
       ],
-      "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "kai", "label": "brunch" }
+      "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "kai" }
     },
     {
       "id": "two-messages", "split": "heldout", "covers": "amount in the same member's message just before \"split 4\"",
@@ -501,7 +501,7 @@
         { "from": "sam", "text": "dinner was $184" },
         { "from": "sam", "text": "split 4" }
       ],
-      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam", "label": "dinner" }
+      "expect": { "kind": "start", "total": "$184", "count": 4, "payer": "sam" }
     },
     {
       "id": "two-messages-interrupted", "split": "heldout", "covers": "someone spoke between the amount and \"split 4\": no amount carries over",
@@ -521,11 +521,27 @@
       "expect": { "kind": "start", "count": 4, "payer": "sam" }
     },
     {
-      "id": "parking-then-dinner", "split": "heldout", "covers": "maya paid for parking, not the dinner: sam wrote the amount, so sam paid",
+      "id": "parking-then-dinner", "split": "heldout", "covers": "maya said to have paid for parking: nothing starts, and maya is asked",
       "messages": [
         { "from": "sam", "text": "maya paid for parking. dinner was $60, split with jo" }
       ],
-      "expect": { "kind": "start", "total": "$60", "payer": "sam", "members": ["jo"], "label": "dinner" }
+      "expect": { "kind": "start", "total": "$60", "members": ["jo"], "reject": "other_payer", "paidBy": "maya" }
+    },
+    {
+      "id": "correction-other-payer", "split": "heldout", "covers": "a correction naming another payer changes nothing",
+      "openSplit": "pizza",
+      "messages": [
+        { "from": "sam", "text": "Actually Maya paid $100 for parking" }
+      ],
+      "expect": { "kind": "correction", "total": "$100", "reject": "other_payer", "paidBy": "maya" }
+    },
+    {
+      "id": "correction-not-payer", "split": "heldout", "covers": "only the payer restates the amount",
+      "openSplit": "pizza",
+      "messages": [
+        { "from": "maya", "text": "wait it was $70" }
+      ],
+      "expect": { "kind": "correction", "total": "$70", "reject": "not_payer" }
     },
     {
       "id": "not-jo", "split": "heldout", "covers": "\"not jo\" leaves jo out",

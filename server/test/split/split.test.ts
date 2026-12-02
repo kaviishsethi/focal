@@ -7,7 +7,7 @@ import {
   unresolved,
 } from "../../src/split/split.ts";
 import { tipKeptText } from "../../src/split/text.ts";
-import type { Receipt, Split, SplitIntent } from "../../src/split/types.ts";
+import type { PostedReceipt, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -16,9 +16,14 @@ const walletsOf = (split: Split) => new Map([split.payerId, ...split.memberIds].
 
 type Correction = Extract<SplitIntent, { kind: "correction" }>;
 
+// A chat amount comes from message 1.
 function start(fields: Partial<Extract<SplitIntent, { kind: "start" }>> = {}): Extract<SplitIntent, { kind: "start" }> {
-  return { kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null, ...fields };
+  return { kind: "start", messageIds: ["1"], sourceMessageId: fields.total == null ? null : "1", payerId: "sam", memberIds: [], names: [],
+    count: null, total: null, tip: null, ...fields };
 }
+
+// A receipt sam posted in message "r".
+const posted = (read: Receipt, memberId = "sam"): PostedReceipt => ({ receipt: read, messageId: "r", memberId });
 
 const receipt: Receipt = {
   merchant: "Taqueria",
@@ -80,14 +85,14 @@ describe("even split", () => {
   });
 
   it("splits a whole receipt evenly, tax included", () => {
-    const split = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt });
+    const split = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: posted(receipt) });
     if (!split) throw new Error("no split");
     expect(amounts(split)).toEqual({ sam: usd(19), maya: usd(19) });
   });
 });
 
 describe("itemised split", () => {
-  const base = startSplit(start({ memberIds: ["maya", "dev"] }), { id: "s", groupId: "g", receipt });
+  const base = startSplit(start({ memberIds: ["maya", "dev"] }), { id: "s", groupId: "g", receipt: posted(receipt) });
   if (!base) throw new Error("no split");
 
   it("gives each unit of a quantity line its own item, splitting the price to the cent", () => {
@@ -147,7 +152,7 @@ describe("changing a split", () => {
   });
 
   it("gives a removed member's items back to unassigned", () => {
-    const base = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt });
+    const base = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: posted(receipt) });
     if (!base) throw new Error("no split");
     const split = changeMembers(claim(claim(base, "1", ["maya"]), "2", ["maya", "sam"]), { remove: ["maya"] });
     expect(split.claims).toEqual({ "2": ["sam"] });
@@ -155,11 +160,11 @@ describe("changing a split", () => {
   });
 
   it("restates the bill of a split said in the chat, keeping the tip", () => {
-    const restated = setBill(setTip(even, { amount: usd(20) }), usd(194));
+    const restated = setBill(setTip(even, { amount: usd(20) }), usd(194), "9");
     expect(restated.total).toBe(usd(214));
-    const base = startSplit(start(), { id: "s", groupId: "g", receipt });
+    const base = startSplit(start(), { id: "s", groupId: "g", receipt: posted(receipt) });
     if (!base) throw new Error("no split");
-    expect(() => setBill(base, usd(40))).toThrow();
+    expect(() => setBill(base, usd(40), "9")).toThrow();
   });
 
   it("applies validated intents", () => {
@@ -199,7 +204,7 @@ describe("invariant", () => {
       const total = itemSum + (tax ?? 0n) + (tip ?? 0n) + (fees ?? 0n);
       let split = startSplit(start({ payerId, memberIds: people.slice(1, 1 + int(people.length)), count: null }), {
         id: "s", groupId: "g",
-        receipt: { merchant: null, items: lines, subtotal: itemSum, tax: tax ?? 0n, tip: tip ?? 0n, fees: fees ?? 0n, total },
+        receipt: posted({ merchant: null, items: lines, subtotal: itemSum, tax: tax ?? 0n, tip: tip ?? 0n, fees: fees ?? 0n, total }, payerId),
       });
       if (!split) throw new Error("no split");
       if (next() < 0.7) {
@@ -328,7 +333,7 @@ describe("revisions", () => {
     expect(split.revision).toBe(1);
     const tipped = setTip(split, { bps: 2_000n });
     const changed = changeMembers(tipped, { add: ["dev"] });
-    const restated = setBill(changed, usd(50));
+    const restated = setBill(changed, usd(50), "9");
     const claimed = claim(restated, "1", ["maya"]);
     expect([tipped, changed, restated, claimed].map((next) => next.revision)).toEqual([2, 3, 4, 5]);
     expect(applyIntent(claimed, { kind: "tip", messageIds: ["2"], revision: 5, tip: { amount: usd(5) } }).revision).toBe(6);
@@ -338,7 +343,7 @@ describe("revisions", () => {
   it("stay put on a change that changes nothing: re-adding a member who's in, restating the same bill", () => {
     const split = startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" })!;
     expect(changeMembers(split, { add: ["maya"] })).toBe(split);
-    expect(setBill(split, usd(100))).toBe(split);
+    expect(setBill(split, usd(100), "9")).toBe(split);
     expect(setTip(split, { amount: 0n })).toBe(split);
     expect(claim(claim(split, "1", ["maya"]), "1", ["maya"]).revision).toBe(2);
     const again: Correction = { kind: "correction", messageIds: ["2"], revision: 1, add: ["maya"], remove: [], total: usd(100), close: false };
@@ -368,7 +373,7 @@ describe("nothing requested while anything is open", () => {
 
   it("refuses while a free item is unclaimed", () => {
     const free: Receipt = { ...receipt, items: [...receipt.items, { label: "Water", quantity: 1, amount: 0n }] };
-    const base = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: free });
+    const base = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: posted(free) });
     if (!base) throw new Error("no split");
     const split = claim(claim(claim(claim(base, "1", ["maya"]), "2", ["maya"]), "3", ["sam"]), "4", ["sam"]);
     const allocation = allocate(split);
@@ -387,7 +392,7 @@ describe("nothing requested while anything is open", () => {
   });
 
   it("seats a claimant who wasn't in yet, once, and keeps the other seats open", () => {
-    const base = startSplit(start({ count: 4 }), { id: "s", groupId: "g", receipt });
+    const base = startSplit(start({ count: 4 }), { id: "s", groupId: "g", receipt: posted(receipt) });
     if (!base) throw new Error("no split");
     const split = claim(base, "1", ["maya"]);
     expect([split.mode, split.openSeats]).toEqual(["itemised", 2]);
@@ -401,7 +406,7 @@ describe("nothing requested while anything is open", () => {
 
   it("fills the seat of a claimant who joined, so \"jo was there too\" leaves nothing open (the reviewer's case)", () => {
     const one: Receipt = { ...receipt, items: [{ label: "Steak", quantity: 1, amount: usd(30) }, { label: "Water", quantity: 1, amount: usd(8) }], subtotal: usd(38), tax: 0n };
-    const base = startSplit(start({ memberIds: ["maya"], count: 3 }), { id: "s", groupId: "g", receipt: one })!;
+    const base = startSplit(start({ memberIds: ["maya"], count: 3 }), { id: "s", groupId: "g", receipt: posted(one) })!;
     const guest = claim(base, "1", ["jo"]);
     expect([guest.memberIds, guest.openSeats]).toEqual([["sam", "maya", "jo"], 0]);
     const seated = changeMembers(claim(guest, "2", ["sam"]), { add: ["jo"] });
@@ -423,10 +428,10 @@ describe("nothing requested while anything is open", () => {
 describe("corrections know their source", () => {
   it("never restates a receipt's total, even a one-item receipt", () => {
     const one: Receipt = { merchant: null, items: [{ label: "Pizza", quantity: 1, amount: usd(30) }], subtotal: usd(30), tax: 0n, tip: 0n, fees: 0n, total: usd(30) };
-    const split = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: one });
+    const split = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: posted(one) });
     if (!split) throw new Error("no split");
     expect(split.source).toBe("receipt");
-    expect(() => setBill(split, usd(20))).toThrow("chat");
+    expect(() => setBill(split, usd(20), "9")).toThrow("chat");
   });
 
   it("recomputes a percent tip on the corrected bill: $100 + 20% corrected to $50 is $60", () => {
@@ -440,7 +445,7 @@ describe("corrections know their source", () => {
 
   it("keeps a fixed tip, and says so", () => {
     const split = setTip(startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" })!, { amount: usd(20) });
-    const corrected = setBill(split, usd(50));
+    const corrected = setBill(split, usd(50), "9");
     expect(corrected.total).toBe(usd(70));
     expect(tipKeptText(corrected)).toBe("the $20 tip stays.");
   });

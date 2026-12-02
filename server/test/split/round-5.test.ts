@@ -1,4 +1,5 @@
-// Round 5: the correctness check of c40890d. Each test is written to fail on c40890d.
+// Round 5: the correctness check of c40890d. Each test is written to fail on c40890d. Round 6 deleted what the chat
+// said the bill was for and who it said paid, so those tests are gone or now expect a refusal.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,8 +23,8 @@ const correction = (revision: number, fields: Partial<Correction>): Correction =
   ({ kind: "correction", messageIds: ["9"], revision, add: [], remove: [], total: null, close: false, ...fields });
 
 function hundred(): Split {
-  const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya"], names: [], count: null,
-    total: usd(100), tip: null, label: null }, { id: "s", groupId: "g" });
+  const split = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: "1", payerId: "sam", memberIds: ["maya"], names: [], count: null,
+    total: usd(100), tip: null }, { id: "s", groupId: "g" });
   if (!split) throw new Error("no split");
   return split;
 }
@@ -39,7 +40,7 @@ const group: [string, MemberRecord][] = [
 const records = new Map(group);
 const names = new Map(group.map(([memberId, member]) => [memberId, member.name]));
 const blank: ModelIntent = {
-  kind: "start", messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [],
+  kind: "start", messageIds: [], total: null, count: null, memberIds: [], names: [], removeMemberIds: [],
   claims: [], tipPercent: null, tipAmount: null, closeSeats: false,
 };
 type Said = { from: string; text: string; replyTo?: string };
@@ -172,73 +173,21 @@ describe("round-5 blockers 1 and 4, minor 2: only this build's schema opens", ()
   });
 });
 
-describe("round-5 blocker 2: the label is the amount's own expense, read by code", () => {
-  it("labels sam's $50 parking, not the dinner the next message names", () => {
-    const messages = [{ from: "1001", text: "I paid $50 for parking after dinner." }, { from: "1001", text: "Split dinner with Maya." }];
-    const result = readChat(messages, { messageIds: ["1", "2"], total: "$50", memberIds: ["1002"] }, { label: "dinner" });
-    expect(result).toMatchObject({ intent: { label: "parking", total: usd(50), payerId: "1001", memberIds: ["1002"] } });
-    const split = started(result);
-    // A group with one maya.
-    const trio = new Map(group.slice(0, 3));
-    expect(readbackText(split, trio)).toBe("$50 for parking. sam paid. sam, maya. $25 each. sam, 👍 if that's right.");
-    expect(requestText(split, trio, { memberId: "1002", amount: usd(25), inChat: true })).toBe("maya, you're $25 to sam for parking. 👍 to pay.");
-  });
-
-  it("reads only the fixed patterns, 1 to 4 letter-only words in the amount's clause", () => {
-    const label = (text: string, total: string, fields: Partial<ModelIntent> = {}) => {
-      const result = readChat([{ from: "1001", text }], { total, ...fields });
-      if (!("intent" in result) || result.intent.kind !== "start") throw new Error(`${text}: ${JSON.stringify(result)}`);
-      return result.intent.label;
-    };
-    const cases: [string, string, Partial<ModelIntent>, string | null][] = [
-      ["dinner was $184, split 4", "$184", { count: "4" }, "dinner"],
-      ["$184 at the thai place, split 4", "$184", { count: "4" }, "the thai place"],
-      ["brunch came to $96. split four ways", "$96", { count: "four" }, "brunch"],
-      ["the tickets were 54, split with maya", "54", { memberIds: ["1002"] }, "the tickets"],
-      ["lunch is $40, split with maya", "$40", { memberIds: ["1002"] }, "lunch"],
-      ["the cab cost $42, split with maya", "$42", { memberIds: ["1002"] }, "the cab"],
-      ["$30 on gas, split with maya", "$30", { memberIds: ["1002"] }, "gas"],
-      ["dinner: $184, split 4", "$184", { count: "4" }, "dinner"],
-      ["i paid 40 dollars for pizza, split with maya", "40", { memberIds: ["1002"] }, "pizza"],
-      ["ok pizza was $64.20, split with maya", "$64.20", { memberIds: ["1002"] }, "pizza"],
-      // No pattern, no label.
-      ["split $184 four ways", "$184", { count: "four" }, null],
-      ["i paid $184, dinner. split 4", "$184", { count: "4" }, null],
-      ["for dinner, i paid $184. split 4", "$184", { count: "4" }, null],
-      // "the" alone, or words that say nothing, are no label.
-      ["$60 for the bill, split with maya", "$60", { memberIds: ["1002"] }, null],
-      ["the bill was $60, split with maya", "$60", { memberIds: ["1002"] }, null],
-      // A number, a name, a stop word or a non-letter word ends it.
-      ["$60 for two pizzas, split with maya", "$60", { memberIds: ["1002"] }, null],
-      ["i paid $60 for maya, split with maya", "$60", { memberIds: ["1002"] }, null],
-      ["$60 for drinks and dinner, split with maya", "$60", { memberIds: ["1002"] }, "drinks"],
-      ["$60 for joe's, split with maya", "$60", { memberIds: ["1002"] }, null],
-      // More than 4 words, or two patterns with two labels: none.
-      ["$184 at the big fancy thai place, split 4", "$184", { count: "4" }, null],
-      ["dinner was $60 for drinks, split with maya", "$60", { memberIds: ["1002"] }, null],
-    ];
-    for (const [text, total, fields, want] of cases) expect(label(text, total, fields), text).toBe(want);
-  });
-});
-
 describe("round-5 blocker 3: the payer and the names tell the truth", () => {
-  const maya2 = [{ from: "2002", text: "Maya1 paid for parking, dinner was $60, split with Jo." }];
-
-  it("makes Maya2, the author, the payer: Maya1's payment is in another clause", () => {
-    expect(readChat(maya2, { total: "$60", payerId: "2001", memberIds: ["1004"] })).toEqual({ rejection: "payer_not_stated" });
-    expect(readChat(maya2, { total: "$60", memberIds: ["1004"] })).toMatchObject({ intent: { payerId: "2002", label: "dinner" } });
-    // Said in the amount's own clause, it counts.
+  it("never makes Maya2 the payer when she says Maya1 paid for parking: Maya1 is asked to say the amount (round 6)", () => {
+    const said = [{ from: "2002", text: "Maya1 paid for parking, dinner was $60, split with Jo." }];
+    expect(readChat(said, { total: "$60", memberIds: ["1004"] })).toEqual({ rejection: "other_payer", paidBy: "2001" });
     expect(readChat([{ from: "2002", text: "Maya1 paid $60 for dinner, split with Jo." }], { total: "$60", memberIds: ["1004"] }))
-      .toHaveProperty("intent.payerId", "2001");
+      .toEqual({ rejection: "other_payer", paidBy: "2001" });
   });
 
   it("says two members with the same name with the end of their handle, in every line", () => {
-    const split = started(readChat(maya2, { total: "$60", memberIds: ["1004"] }));
-    expect(readbackText(split, records)).toBe("$60 for dinner. maya …5678 paid. maya …5678, jo. $30 each. maya …5678, 👍 if that's right.");
-    expect(requestText(split, records, { memberId: "1004", amount: usd(30), inChat: true })).toBe("jo, you're $30 to maya …5678 for dinner. 👍 to pay.");
+    const split = started(readChat([{ from: "2002", text: "dinner was $60, split with Jo." }], { total: "$60", memberIds: ["1004"] }));
+    expect(readbackText(split, records)).toBe("$60. maya …5678 paid. maya …5678, jo. $30 each. maya …5678, 👍 if that's right.");
+    expect(requestText(split, records, { memberId: "1004", amount: usd(30), inChat: true })).toBe("jo, you're $30 to maya …5678. 👍 to pay.");
     const toMaya1 = { ...split, payerId: "2001", memberIds: ["2001", "2002"] };
     expect(requestText(toMaya1, records, { memberId: "2002", amount: usd(30), inChat: false }))
-      .toBe("maya …5678, you're $30 to maya …1234 for dinner. tap to pay.");
+      .toBe("maya …5678, you're $30 to maya …1234. tap to pay.");
     expect(summaryText(toMaya1, records)).toBe("$60. $30 each. maya …1234's covered.");
     // "Maya" (1002) reads as "maya" too, so she is told apart as well, by her record and nothing else.
     expect(readbackText({ ...split, memberIds: ["2002", "1002"] }, records)).toContain("maya …5678, maya …0002.");

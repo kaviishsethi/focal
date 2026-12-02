@@ -17,7 +17,8 @@ export interface Split {
   revision: number;
   // Where the bill came from, recorded at the start and never inferred.
   source: "chat" | "receipt";
-  // The member who paid the bill and gets paid back.
+  // The member who paid the bill and gets paid back: the author of the message the amount came from, or the member who
+  // posted the receipt. Never read from what the chat says about who paid.
   payerId: string;
   memberIds: string[];
   // "even": every item is shared by every member and open seat. "itemised": each member pays the items they claimed.
@@ -33,10 +34,12 @@ export interface Split {
   tipBps: bigint | null;
   fees: bigint;
   total: bigint;
-  // The merchant printed on the receipt.
+  // The merchant printed on the receipt: the only thing Bluff ever says the bill was for.
   merchant: string | null;
-  // What the chat said the bill was for ("the thai place", "dinner"), read by code from the amount's own clause.
-  label: string | null;
+  // The message the amount came from: the chat message with the amount, the receipt's message, or the payer's latest
+  // correction of the amount. Bluff posts the readback and every share line as a reply to it, so everyone sees the exact
+  // words the bill came from instead of Bluff's reading of them.
+  sourceMessageId: string;
 }
 
 // Bluff's record of a member of the group: the display name it says, and the handle (phone number or email) the
@@ -76,6 +79,14 @@ export interface Receipt {
   total: bigint;
 }
 
+// A receipt as it was posted in the chat: the read, the message carrying the photo and the member who posted it, who
+// is the split's payer.
+export interface PostedReceipt {
+  receipt: Receipt;
+  messageId: string;
+  memberId: string;
+}
+
 export type ReceiptRejection =
   | "unreadable" | "not_usd" | "bad_amount" | "no_items" | "no_total" | "items_off_subtotal" | "parts_off_total" | "over_limit";
 
@@ -85,20 +96,31 @@ export type Tip = { bps: bigint } | { amount: bigint };
 // revision, so an intent read from an older snapshot is refused (stale_split) instead of replayed onto a newer one.
 export type SplitIntent =
   | { kind: "none" }
-  // names: people said to be in the split who have no member id in the window yet; they hold open seats.
-  | { kind: "start"; messageIds: string[]; payerId: string; memberIds: string[]; names: string[]; count: number | null;
-      total: bigint | null; tip: Tip | null; label: string | null }
+  // payerId: the author of sourceMessageId, the message the amount came from, or of the newest message when the chat
+  // says no amount (a receipt then supplies it). names: people said to be in the split who have no member id in the
+  // window yet; they hold open seats.
+  | { kind: "start"; messageIds: string[]; sourceMessageId: string | null; payerId: string; memberIds: string[];
+      names: string[]; count: number | null; total: bigint | null; tip: Tip | null }
   | { kind: "claim"; messageIds: string[]; revision: number; claims: { itemId: string; memberIds: string[] }[] }
   | { kind: "tip"; messageIds: string[]; revision: number; tip: Tip }
-  // close: "it was just us" or "that's everyone" closes the open seats.
+  // close: "it was just us" or "that's everyone" closes the open seats. messageIds is the correction's one message, which
+  // becomes the split's sourceMessageId when it restates the amount.
   | { kind: "correction"; messageIds: string[]; revision: number; add: string[]; remove: string[]; total: bigint | null;
       close: boolean };
 
+// other_payer: the message says someone other than the payer paid. not_payer: someone other than the split's payer
+// restated its amount.
 export type IntentRejection =
   | "malformed" | "unknown_message" | "not_newest" | "no_action" | "negated" | "unknown_member" | "member_not_named"
-  | "payer_not_stated" | "amount_not_in_message" | "ambiguous_amount" | "number_omitted"
+  | "other_payer" | "not_payer" | "amount_not_in_message" | "ambiguous_amount" | "number_omitted"
   | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item" | "item_not_named"
   | "ambiguous_item" | "receipt_total" | "nothing_to_do" | "stale_split";
+
+// A refused read. other_payer carries who the message says paid, when that is exactly one member (else null), so
+// Bluff can ask them to say the amount themselves.
+export type IntentRefusal =
+  | { rejection: Exclude<IntentRejection, "other_payer"> }
+  | { rejection: "other_payer"; paidBy: string | null };
 
 // draft: Bluff has posted its readback of this revision. confirmed: the payer confirmed that readback. settling: the
 // shares are open. settled: every share is paid. Any change to the split returns it to draft.
@@ -138,7 +160,6 @@ export const modelIntent = z.object({
   messageIds: z.array(z.string()),
   total: z.string().nullable(),
   count: z.string().nullable(),
-  payerId: z.string().nullable(),
   memberIds: z.array(z.string()),
   names: z.array(z.string()),
   removeMemberIds: z.array(z.string()),

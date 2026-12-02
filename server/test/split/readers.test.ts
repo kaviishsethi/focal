@@ -139,18 +139,18 @@ describe("intent validation", () => {
   };
   const roster = get("count-not-tip").names;
   const blank: Omit<ModelIntent, "kind"> = {
-    messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
+    messageIds: [], total: null, count: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
     tipPercent: null, tipAmount: null, closeSeats: false,
   };
   // priya: "i paid $80 for dinner, split 4"
   const countNotTip = get("count-not-tip");
-  const start: ModelIntent = { ...blank, kind: "start", messageIds: ["1"], total: "$80", count: "4", payerId: "1007" };
+  const start: ModelIntent = { ...blank, kind: "start", messageIds: ["1"], total: "$80", count: "4" };
   const read = (intent: Partial<ModelIntent>, entry = countNotTip, split: Split | null = entry.openSplit ?? null) =>
     toIntent({ intent: { ...start, ...intent } }, entry.window, split ?? undefined, entry.names);
   // One message from `from` in group "g", read as `intent`.
   const say = (text: string, from: string, intent: Partial<ModelIntent>, split?: Split) => {
     const window: ChatWindow = { groupId: "g", messages: [{ messageId: "1", memberId: from, memberName: roster.get(from) ?? "", text, at: 0 }] };
-    return toIntent({ intent: { ...start, payerId: from, ...intent } }, window, split, roster);
+    return toIntent({ intent: { ...start, ...intent } }, window, split, roster);
   };
 
   it.each(all.map((entry) => [entry.id, entry] as const))("a correct read of %s gives its labelled outcome", (_id, entry) => {
@@ -166,51 +166,47 @@ describe("intent validation", () => {
 
   it("keeps a start whose payer and numbers are in the message", () => {
     expect(read({})).toEqual({
-      intent: { kind: "start", messageIds: ["1"], payerId: "1007", memberIds: [], names: [], count: 4, total: usd(80), tip: null, label: "dinner" },
+      intent: { kind: "start", messageIds: ["1"], sourceMessageId: "1", payerId: "1007", memberIds: [], names: [], count: 4, total: usd(80), tip: null },
     });
   });
 
-  describe("the payer comes from what was said, never from the model", () => {
-    it("rejects the model's pick of the member named when the speaker said \"i paid\"", () => {
-      const misread = get("payer-misread"); // sam: "i paid $184, split with maya"
-      const asStart: Partial<ModelIntent> = { messageIds: ["2"], total: "$184", count: null, memberIds: ["1001"] };
-      expect(read({ ...asStart, payerId: "1002" }, misread)).toEqual({ rejection: "payer_not_stated" });
-      expect(read({ ...asStart, payerId: "1001", memberIds: ["1002"] }, misread)).toHaveProperty("intent.payerId", "1001");
-    });
-
-    it("takes the payer said in the bill's sentence, else the author of the message", () => {
+  describe("the payer is whoever posted the amount; a message saying someone else paid starts nothing", () => {
+    it("makes the author of the amount's message the payer", () => {
       // sam: "dinner was $184, split 4". Nobody said who paid, so it is sam, who will confirm the readback.
-      expect(read({ messageIds: ["2"], total: "$184", payerId: null }, get("even-count"))).toHaveProperty("intent.payerId", "1001");
-      expect(read({ messageIds: ["2"], total: "$184", payerId: "1001" }, get("even-count"))).toHaveProperty("intent.payerId", "1001");
-      for (const text of ["i got it, $50 split 2", "venmo me, $50 split 2", "$50 split 2"]) {
-        expect(say(text, "1001", { total: "$50", count: "2", payerId: null }), text).toHaveProperty("intent.payerId", "1001");
+      expect(read({ messageIds: ["2"], total: "$184" }, get("even-count"))).toHaveProperty("intent.payerId", "1001");
+      // sam: "i paid $184, split with maya". Maya is only in it.
+      expect(read({ messageIds: ["2"], total: "$184", count: null, memberIds: ["1002"] }, get("payer-misread"))).toHaveProperty("intent.payerId", "1001");
+      for (const text of ["i got it, $50 split 2", "venmo me, $50 split 2", "$50 split 2", "i just paid $50, split 2", "paid $50, split 2",
+        "$50 paid by me, split 2", "sam paid $50, split 2"]) {
+        expect(say(text, "1001", { total: "$50", count: "2" }), text).toHaveProperty("intent.payerId", "1001");
       }
-      const byOther = say("sam paid $57.80 for groceries, split 3 ways", "1003", { total: "$57.80", count: "3", payerId: null });
-      expect(byOther).toHaveProperty("intent.payerId", "1001");
-      expect(say("sam paid $57.80 for groceries, split 3 ways", "1003", { total: "$57.80", count: "3", payerId: "1003" }))
-        .toEqual({ rejection: "payer_not_stated" });
-      expect(say("zed paid, $50 split 2", "1001", { total: "$50", count: "2", payerId: "9999" })).toEqual({ rejection: "payer_not_stated" });
-      expect(say("samuel paid, $50 split 2", "1002", { total: "$50", count: "2", payerId: "1001" })).toEqual({ rejection: "payer_not_stated" });
     });
 
-    it("ignores a payer said in another sentence than the bill: maya paid for parking, not for the $184 dinner", () => {
-      const text = "maya paid for parking. split the $184 dinner with sam";
-      expect(say(text, "1001", { total: "$184", count: null, payerId: "1002", memberIds: ["1001"] })).toEqual({ rejection: "payer_not_stated" });
-      expect(say(text, "1001", { total: "$184", count: null, payerId: null })).toHaveProperty("intent.payerId", "1001");
+    it("asks the member the message says paid, in any clause, and never makes them the payer", () => {
+      for (const text of ["sam paid $57.80 for groceries, split 3 ways", "sam got it, $57.80 split 3 ways", "sam covered it. $57.80, split 3 ways",
+        "$57.80 paid by sam, split 3 ways", "sam picked up groceries; $57.80, split 3 ways"]) {
+        expect(say(text, "1003", { total: "$57.80", count: "3" }), text).toEqual({ rejection: "other_payer", paidBy: "1001" });
+      }
+      expect(say("maya paid for parking. split the $184 dinner with sam", "1001", { total: "$184", count: null }))
+        .toEqual({ rejection: "other_payer", paidBy: "1002" });
+      expect(say("i paid $50 and maya paid, split 2", "1001", { total: "$50", count: "2" })).toEqual({ rejection: "other_payer", paidBy: "1002" });
+    });
+
+    it("asks whoever paid when the name isn't exactly one member", () => {
+      for (const text of ["zed paid, $50 split 2", "he paid, $50 split 2", "samuel paid, $50 split 2", "$50 paid by, split 2"]) {
+        expect(say(text, "1002", { total: "$50", count: "2" }), text).toEqual({ rejection: "other_payer", paidBy: null });
+      }
+      expect(say("sam paid and dev covered tip, $50 split 2", "1002", { total: "$50", count: "2" })).toEqual({ rejection: "other_payer", paidBy: null });
     });
 
     it("matches whole names: maya is not Maya2", () => {
       const window = (text: string): ChatWindow => ({ groupId: "g", messages: [{ messageId: "1", memberId: "1001", memberName: "sam", text, at: 0 }] });
       const names = new Map([["1001", "Sam"], ["1002", "Maya2"]]);
-      const asStart = { ...start, total: "$184", count: null, payerId: "1002" };
-      expect(toIntent({ intent: asStart }, window("maya paid $184, split with sam"), undefined, names)).toEqual({ rejection: "payer_not_stated" });
-      expect(toIntent({ intent: asStart }, window("maya2 paid $184, split with sam"), undefined, names)).toHaveProperty("intent.payerId", "1002");
-      expect(toIntent({ intent: { ...start, total: "$184", count: null, payerId: null, memberIds: ["1002"] } },
+      const asStart = { ...start, total: "$184", count: null, memberIds: ["1001"] };
+      expect(toIntent({ intent: asStart }, window("maya paid $184, split with sam"), undefined, names)).toEqual({ rejection: "other_payer", paidBy: null });
+      expect(toIntent({ intent: asStart }, window("maya2 paid $184, split with sam"), undefined, names)).toEqual({ rejection: "other_payer", paidBy: "1002" });
+      expect(toIntent({ intent: { ...start, total: "$184", count: null, memberIds: ["1002"] } },
         window("i paid $184, split with maya"), undefined, names)).toEqual({ rejection: "member_not_named" });
-    });
-
-    it("rejects a message that says two people paid the bill", () => {
-      expect(say("i paid $50 and maya paid, split 2", "1001", { total: "$50", count: "2" })).toEqual({ rejection: "payer_not_stated" });
     });
 
     it("reads \"on me\" and \"my treat\" as no split at all", () => {
@@ -221,7 +217,7 @@ describe("intent validation", () => {
 
     it("needs every member in the split named", () => {
       const misread = get("payer-misread");
-      expect(read({ messageIds: ["2"], total: "$184", count: null, payerId: "1001", memberIds: ["1002", "1003"] }, misread))
+      expect(read({ messageIds: ["2"], total: "$184", count: null, memberIds: ["1002", "1003"] }, misread))
         .toEqual({ rejection: "member_not_named" });
     });
   });
@@ -280,7 +276,7 @@ describe("intent validation", () => {
 
     it("never picks up an old $184 from a newest \"nice, thanks\"", () => {
       const stale = get("stale-amount");
-      const old: Partial<ModelIntent> = { total: "$184", count: "4", payerId: "1001" };
+      const old: Partial<ModelIntent> = { total: "$184", count: "4" };
       expect(read({ ...old, messageIds: ["1", "3"] }, stale)).toEqual({ rejection: "no_action" });
       expect(read({ ...old, messageIds: ["1"] }, stale)).toEqual({ rejection: "not_newest" });
       // Even replying to the request, "nice, thanks" asks for nothing.
@@ -306,12 +302,15 @@ describe("intent validation", () => {
         { messageId: "1", memberId: "1002", memberName: "maya", text: "dinner was $90", at: 0 },
         { messageId: "2", memberId: "1001", memberName: "sam", text: "i paid. split with maya", at: 1 },
       ] };
-      const intent = { ...start, messageIds: ["1", "2"], total: "$90", count: null, payerId: null, memberIds: ["1002"] };
+      const intent = { ...start, messageIds: ["1", "2"], total: "$90", count: null, memberIds: ["1002"] };
       expect(toIntent({ intent }, window, undefined, roster)).toEqual({ rejection: "amount_not_in_message" });
-      // Replying to maya's message, the amount is hers, and so is the payment: sam's "i paid" isn't in its sentence.
+      // Replying to maya's message, the amount is hers, and so is the payment: sam saying "i paid" is asked to say the
+      // amount himself.
       const replying = { ...window, messages: [window.messages[0]!, { ...window.messages[1]!, replyTo: "1" }] };
-      expect(toIntent({ intent }, replying, undefined, roster)).toMatchObject({ intent: { total: usd(90), payerId: "1002" } });
-      expect(toIntent({ intent: { ...intent, payerId: "1001" } }, replying, undefined, roster)).toEqual({ rejection: "payer_not_stated" });
+      expect(toIntent({ intent }, replying, undefined, roster)).toEqual({ rejection: "other_payer", paidBy: "1001" });
+      const asking = { ...replying, messages: [window.messages[0]!, { ...window.messages[1]!, replyTo: "1", text: "split it with me" }] };
+      expect(toIntent({ intent: { ...intent, memberIds: ["1001"] } }, asking, undefined, roster))
+        .toMatchObject({ intent: { total: usd(90), payerId: "1002", sourceMessageId: "1", memberIds: ["1001"] } });
     });
 
     it("rejects a bill over $10,000, a $40 trillion one included", () => {
@@ -332,7 +331,7 @@ describe("intent validation", () => {
   });
 
   describe("claims match the claimant's words", () => {
-    const claim = (claims: ModelIntent["claims"]): Partial<ModelIntent> => ({ kind: "claim", total: null, count: null, payerId: null, claims });
+    const claim = (claims: ModelIntent["claims"]): Partial<ModelIntent> => ({ kind: "claim", total: null, count: null, claims });
 
     it("rejects an item the message doesn't name: \"i had water\" can't claim the ribeye steak", () => {
       expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }]) }, get("claim-not-on-bill"))).toEqual({ rejection: "item_not_named" });
@@ -392,7 +391,7 @@ describe("intent validation", () => {
 
   it("validates tips against the newest message", () => {
     const tip = get("tip-percent"); // sam: "add 20% for the tip"
-    const asTip: Partial<ModelIntent> = { kind: "tip", messageIds: ["1"], total: null, count: null, payerId: null };
+    const asTip: Partial<ModelIntent> = { kind: "tip", messageIds: ["1"], total: null, count: null };
     expect(read({ ...asTip, tipPercent: "20" }, tip)).toEqual({ intent: { kind: "tip", messageIds: ["1"], revision: 1, tip: { bps: 2_000n } } });
     expect(read({ ...asTip, tipPercent: "20", tipAmount: "20" }, tip)).toEqual({ rejection: "malformed" });
     expect(read({ ...asTip, tipPercent: "2" }, tip)).toEqual({ rejection: "amount_not_in_message" });
@@ -410,7 +409,7 @@ describe("intent validation", () => {
 
   it("validates corrections against the newest message and the split's source", () => {
     const fix = get("correction-total"); // sam: "wait it was $194 not 184"
-    const asFix: Partial<ModelIntent> = { kind: "correction", messageIds: ["1"], count: null, payerId: null };
+    const asFix: Partial<ModelIntent> = { kind: "correction", messageIds: ["1"], count: null };
     expect(read({ ...asFix, total: "$194" }, fix)).toHaveProperty("intent.total", usd(194));
     expect(read({ ...asFix, total: "184" }, fix)).toEqual({ rejection: "amount_not_in_message" });
     expect(read({ ...asFix, total: null, removeMemberIds: ["1008"] }, fix)).toEqual({ rejection: "unknown_member" });
@@ -425,7 +424,7 @@ describe("intent validation", () => {
   it("needs a correction to say it is one: an unrelated amount, or a name with no change, corrects nothing", () => {
     const thai = { ...get("tip-percent").openSplit!, groupId: "g" }; // sam, maya, dev, jo; $184
     const fix = (text: string, from: string, fields: Partial<ModelIntent>) =>
-      say(text, from, { kind: "correction", count: null, payerId: null, total: null, ...fields }, thai);
+      say(text, from, { kind: "correction", count: null, total: null, ...fields }, thai);
     // The reviewer's jacket.
     expect(fix("the jacket was $300, maya likes it", "1001", { total: "$300" })).toEqual({ rejection: "no_action" });
     expect(fix("actually it was $194", "1001", { total: "$194" })).toHaveProperty("intent.total", usd(194));
@@ -438,7 +437,7 @@ describe("intent validation", () => {
 
   it("closes the open seats only on \"it was just us\" or \"that's everyone\"", () => {
     const pizza = { ...get("just-us").openSplit!, groupId: "g" }; // sam and maya, two open seats
-    const close = (text: string) => say(text, "1002", { kind: "correction", count: null, payerId: null, total: null, closeSeats: true }, pizza);
+    const close = (text: string) => say(text, "1002", { kind: "correction", count: null, total: null, closeSeats: true }, pizza);
     expect(close("it was just us")).toEqual({
       intent: { kind: "correction", messageIds: ["1"], revision: 1, add: [], remove: [], total: null, close: true },
     });
@@ -449,7 +448,7 @@ describe("intent validation", () => {
 
   it("records the revision it was read against, so an older read can't be applied to a newer split", () => {
     const thai = { ...get("tip-percent").openSplit!, groupId: "g", revision: 4 };
-    expect(say("add 20% tip", "1001", { kind: "tip", total: null, count: null, payerId: null, tipPercent: "20" }, thai))
+    expect(say("add 20% tip", "1001", { kind: "tip", total: null, count: null, tipPercent: "20" }, thai))
       .toHaveProperty("intent.revision", 4);
   });
 

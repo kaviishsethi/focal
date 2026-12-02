@@ -77,12 +77,16 @@ tracks it in the chat.
 
 Bluff also splits bills, because the group's money already lives in the chat.
 
-1. **Someone posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt.
-2. **Bluff reads it back in its own words, with every number from code.** It names who paid, everyone in the split,
-   and what it was for. For example: "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each." The payer
-   confirms that readback. Two members with the same name are told apart by the end of their number: "maya …5678".
-3. **Each member pays their share.** Each line names who it's to and what for: "maya, you're $46 to sam for the thai
-   place." A member confirms their own line, and Bluff pays exactly that share in USDC from their wallet. Members
+1. **The payer posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt. Whoever posts the
+   amount is the payer. If the message says someone else paid ("sam paid"), Bluff starts nothing and asks them: "sam,
+   if you paid, say the amount and i'll split it." Only the payer can correct the amount ("wait it was $194").
+2. **Bluff reads it back in its own words, with every number from code.** It replies to the bill's own message, so
+   everyone sees the exact words next to Bluff's numbers. The readback names who paid and everyone in the split:
+   "$184. sam paid. sam, maya, dev, jo. $46 each." Only a receipt's merchant says what it was for: "$184 at harbor
+   grill." The payer confirms that readback. Two members with the same name are told apart by the end of their number:
+   "maya …5678".
+3. **Each member pays their share.** Each line, also a reply to the bill's message, names who it's to: "maya, you're
+   $46 to sam." A member confirms their own line, and Bluff pays exactly that share in USDC from their wallet. Members
    without a Bluff wallet get a Solana Pay link instead.
 
 Itemised receipts work the same way: members claim what they had ("i had the tacos"), and tax and tip are shared in

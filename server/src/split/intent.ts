@@ -1,6 +1,6 @@
 import type { ResponseUsage } from "openai/resources/responses/responses";
 import type { ChatMessage, ChatWindow } from "../reader/types.ts";
-import { countWords, hasUnsafeNumber, matchToken, moneyWords, normalizeText, numberTokens, wordsOf } from "./amount.ts";
+import { hasUnsafeNumber, matchToken, normalizeText, numberTokens, wordsOf } from "./amount.ts";
 import type { NumberToken, Word } from "./amount.ts";
 import { splitConfig } from "./config.ts";
 import { readStructured } from "./model.ts";
@@ -8,7 +8,10 @@ import { applyIntent, OverLimit, startSplit } from "./split.ts";
 import { clean, nameKey, ordinals } from "./text.ts";
 import type { ModelDeps } from "./model.ts";
 import { modelIntentOutput } from "./types.ts";
-import type { IntentRejection, ModelIntent, Split, SplitIntent, Tip } from "./types.ts";
+import type { IntentRefusal, IntentRejection, ModelIntent, Split, SplitIntent, Tip } from "./types.ts";
+
+// A rejection that carries nothing but its reason.
+type Rejection = Exclude<IntentRejection, "other_payer">;
 
 interface PromptMessage {
   id: string;
@@ -48,7 +51,7 @@ export function renderInput(window: ChatWindow, split: Split | undefined, names:
 }
 
 const none: Omit<ModelIntent, "kind" | "messageIds"> = {
-  total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [], tipPercent: null, tipAmount: null,
+  total: null, count: null, memberIds: [], names: [], removeMemberIds: [], claims: [], tipPercent: null, tipAmount: null,
   closeSeats: false,
 };
 
@@ -70,7 +73,7 @@ export const examples: { windowId: string; input: string; intent: ModelIntent }[
       { id: "1", member: "dev", memberId: "1003", text: "that uber was wild" },
       { id: "2", member: "maya", memberId: "1002", replyTo: "1", text: "i got it. 38.60, split with dev and priya" },
     ].map((line) => JSON.stringify(line)).join("\n"),
-    intent: { ...none, kind: "start", messageIds: ["2"], total: "38.60", payerId: "1002", memberIds: ["1003"], names: ["priya"] },
+    intent: { ...none, kind: "start", messageIds: ["2"], total: "38.60", memberIds: ["1003"], names: ["priya"] },
   },
   {
     windowId: "claim-shared",
@@ -110,7 +113,6 @@ Fields. Leave the ones a kind doesn't use null or [].
 - messageIds: the newest message's id, plus the id of the message it replies to when something you return comes from there, plus, for a start whose newest message says no amount, the id of the same member's message just before it when the amount is there ("dinner was $184", then "split 4"). Nothing else counts.
 - total (start, correction): the bill amount copied character for character as written, with any sign, currency or suffix: "$184", "184", "$1,184.50", "-$184", "€184", "184 CAD", "2k". It may be in any sentence of the newest message ("brunch came to $96. split four ways"); when the newest message has none, it is the one in the message it replies to or in the same member's message just before it. Never add or drop cents, and never turn words or per-person amounts into a total; then it is null.
 - count (start): how many ways, copied as written ("4", "four"), whenever the message says "split 4", "4 ways", "4 of us" or "between 4"; else null.
-- payerId (start): the memberId of who paid, only when the amount's own clause (up to the nearest comma, period, semicolon, colon or line break) says so: "i paid $100" is the speaker; "sam paid $60" is sam. Otherwise null: the payer is whoever wrote the message with the amount, and Bluff asks them to confirm. In "maya paid for parking, dinner was $60, split with jo" maya paid for parking, not for the dinner, so it is null.
 - memberIds: for start, the ids of the other members named as being in it, without the payer; "split 4" names no one, and "not jo", "without jo" or "except jo" leaves jo out. For correction, the members to add.
 - names (start): people named as being in it who have no memberId in the window, copied as written.
 - removeMemberIds (correction): the members to take out.
@@ -124,7 +126,7 @@ Examples:
 
 ${examples.map((example) => `Input:\n${example.input}\nOutput:\n${JSON.stringify({ intent: example.intent })}`).join("\n\n")}`;
 
-export type IntentReading = ({ intent: SplitIntent } | { rejection: IntentRejection }) & { usage: ResponseUsage | null };
+export type IntentReading = ({ intent: SplitIntent } | IntentRefusal) & { usage: ResponseUsage | null };
 
 type Phrase = readonly string[];
 const phrases = (...texts: string[]): Phrase[] => texts.map((text) => text.split(" "));
@@ -140,27 +142,15 @@ const removeCues = phrases("out", "left", "remove", "drop", "skip", "minus", "wi
 const closeCues = phrases("just us", "only us", "that's everyone", "thats everyone", "that's all of us", "nobody else", "no one else");
 // "on me" and "my treat" mean nobody owes anything: no split at all.
 const noSplit = phrases("on me", "my treat", "my shout", "i got this", "on the house");
-// Who paid, said in the sentence with the bill: the speaker ("i paid", "venmo me"), or a member by name ("sam paid").
-const speakerPaid = phrases("i paid", "i got it", "i covered", "i picked up", "i've paid", "venmo me", "pay me", "send it to me",
-  "owe me");
+// A message saying who paid. It never picks the payer; one saying someone else paid starts or changes nothing.
 const paidBy = phrases("paid", "got it", "covered", "picked up");
+// Words between who paid and the phrase: "i just paid".
+const paidAdverbs = new Set(["just", "already", "also", "actually", "finally"]);
 const firstPerson = new Set(["i", "me", "my", "mine", "i'm", "im", "i've", "i'd", "i'll", "myself"]);
 const claimVerbs = new Set(["had", "have", "has", "got", "get", "ate", "eat", "ordered", "order", "drank", "drink", "shared",
   "share", "split", "took", "mine"]);
-// The longest label Bluff repeats, in characters, and words that alone say nothing about what the bill was for.
-const maxLabel = 32;
-const maxLabelWords = 4;
-const emptyLabelWords = new Set(["the", "a", "an", "bill", "total", "check", "tab", "it", "this", "that"]);
+// Words that alone name no item.
 const fillerWords = new Set(["the", "and", "with", "for", "side", "extra", "add", "large", "small", "regular", "half"]);
-// The patterns that say what an amount was for, in its own clause: "$50 for parking", "$184 at the thai place", "$30 on
-// gas" after it; "dinner was $184", "the tickets were 54", "brunch came to $96", "lunch is $40", "the cab cost $42" and
-// "dinner: $184" before it.
-const labelAfter = new Set(["for", "at", "on"]);
-const labelBefore = phrases("was", "were", "came to", "is", "cost");
-// Words a label never runs into: "$50 for parking after dinner" is for parking, "ok pizza was $64.20" for pizza.
-const labelStops = new Set(["after", "before", "and", "but", "with", "split", "so", "then", "one", ...countWords, ...fillerWords,
-  ...emptyLabelWords, ...firstPerson, "we", "us", "our", "you", "your", "he", "him", "his", "she", "her", "they", "them", "their",
-  "ok", "okay", "k", "yeah", "yes", "oh", "well", "also", "just", "actually", "wait", "sorry", "oops", "anyway", "alright"]);
 
 // The places of `phrase` in `words`, all in one sentence.
 function find(words: readonly Word[], phrase: Phrase): number[] {
@@ -175,42 +165,6 @@ function find(words: readonly Word[], phrase: Phrase): number[] {
 
 function findAny(words: readonly Word[], list: readonly Phrase[]): number[] {
   return list.flatMap((phrase) => find(words, phrase));
-}
-
-// What the bill was for, read by code from the amount's own clause (it runs to the nearest , ; . : or line break), or
-// null. Only the fixed patterns count (labelAfter, labelBefore, "<label>: $X"). The label is 1 to 4 letter-only words, and
-// ends at the first word that isn't part of it: a stop word, a number, a member's name (`blocked`), or the clause's end.
-// A leading "the" belongs to a longer label; "the" alone is none. Two patterns giving two labels is none.
-function expenseLabel(words: readonly Word[], token: NumberToken, blocked: ReadonlySet<string>): string | null {
-  const at = token.index;
-  const amount = words[at];
-  if (!amount) return null;
-  const part = (word: Word | undefined, clause: number) => word !== undefined && word.clause === clause
-    && /^\p{L}+$/u.test(word.text) && !labelStops.has(word.text) && !blocked.has(word.text);
-  // The label's words from `start`, read forward or backward.
-  const run = (start: number, step: 1 | -1, clause: number): string | null => {
-    const the = (index: number) => words[index]?.text === "the" && words[index]?.clause === clause;
-    let index = step === 1 && the(start) ? start + 1 : start;
-    const taken: string[] = [];
-    for (; part(words[index], clause); index += step) taken.push(words[index]?.text ?? "");
-    if (step === -1) taken.reverse();
-    if ((step === 1 && the(start)) || (step === -1 && taken.length && the(index))) taken.unshift("the");
-    const label = taken.join(" ");
-    return taken.some((word) => word !== "the") && taken.length <= maxLabelWords && label.length <= maxLabel ? label : null;
-  };
-  const found: (string | null)[] = [];
-  const after = moneyWords.has(words[at + 1]?.text ?? "") && words[at + 1]?.clause === amount.clause ? at + 2 : at + 1;
-  if (labelAfter.has(words[after]?.text ?? "") && words[after]?.clause === amount.clause) found.push(run(after + 1, 1, amount.clause));
-  for (const verb of labelBefore) {
-    const start = at - verb.length;
-    if (start > 0 && verb.every((text, offset) => words[start + offset]?.text === text && words[start + offset]?.clause === amount.clause)) {
-      found.push(run(start - 1, -1, amount.clause));
-    }
-  }
-  const before = words[at - 1];
-  if (before?.colon && before.sentence === amount.sentence) found.push(run(at - 1, -1, before.clause));
-  const labels = new Set(found.filter((label) => label !== null));
-  return labels.size === 1 ? [...labels][0] ?? null : null;
 }
 
 // Negated or hypothetical: "not", "don't", "do not", "never" or "no" within 3 words before it in its clause, or "if"
@@ -271,12 +225,14 @@ function ordinalWords(place: number): string[] {
 // - The bill amount is the newest message's one bill amount, in any sentence. When the newest message says none, it is
 //   the one bill amount of the message it replies to, or of the same author's message just before it (nobody else in
 //   between, at most two minutes earlier). A negated or hypothetical amount ("if it's $300") is no bill.
-// - The payer is whoever the amount's own clause says paid ("i paid $100", "sam paid $60"), else the author of the
-//   message the amount came from: in "maya paid for parking, dinner was $60" maya didn't pay for the dinner. The model's
-//   pick, if any, must agree.
+// - The payer is the author of the message the amount came from (with no amount, of the newest message; a receipt's
+//   poster then pays). Nothing said about who paid picks a payer: a start or correction whose message says someone
+//   else paid ("sam paid", "maya covered it", in any clause) is refused with who that is, so they can say the amount.
+//   Only the payer restates the amount, and a restatement changes the amount and the message it came from, nothing
+//   else.
 // - Every member is the speaker saying "i" or "me", or named in a source by their whole name, and not left out by the
 //   newest message: "split with maya, not jo" names maya only, even in reply to "jo was there".
-// - What the bill was for is read by code from the amount's own clause (expenseLabel), never taken from the model.
+// - Nothing is read as what the bill was for. Bluff quotes the source message instead (Split.sourceMessageId).
 // - A claimed item is named by a word no other item shares. Units of one receipt line are interchangeable: "a miso
 //   soup" takes the first unclaimed one. Items with the same label on different lines, or any said place, need the
 //   place: "the first beer" claims the first one only.
@@ -286,7 +242,7 @@ export function toIntent(
   window: ChatWindow,
   split?: Split,
   names: ReadonlyMap<string, string> = new Map(),
-): { intent: SplitIntent } | { rejection: IntentRejection } {
+): { intent: SplitIntent } | IntentRefusal {
   const parsed = modelIntentOutput.safeParse(output);
   if (!parsed.success) throw new Error("Split intent read returned the wrong shape");
   const read = parsed.data.intent;
@@ -331,27 +287,47 @@ export function toIntent(
     const words = wordsOf(message.text);
     return named(message, memberId).filter((index) => !excluded(words, index));
   };
-  // The members a clause says paid.
-  const payersIn = (message: ChatMessage, clauses: ReadonlySet<number>): Set<string> => {
+  // Who a message says paid, by the paid-by phrases in any clause: "i paid" or "i just paid" is its author; "sam paid",
+  // "sam got it", "maya covered it" and "paid by sam" are that member. Any other word there ("he paid", "zed paid",
+  // "maya paid" with two mayas) is someone Bluff can't name: null. A phrase opening its clause ("paid parking
+  // separately") names nobody.
+  const payersSaid = (message: ChatMessage): (string | null)[] => {
     const words = wordsOf(message.text);
-    const inScope = (index: number) => clauses.has(words[index]?.clause ?? -1) && !negated(words, index);
-    const payers = new Set<string>();
-    if (findAny(words, speakerPaid).some(inScope)) payers.add(message.memberId);
-    for (const id of members) {
-      const key = keyOf(id).split(" ");
-      const said = nameIn(words, id).some((index) => inScope(index) && paidBy.some((verb) =>
-        verb.every((part, offset) => words[index + key.length + offset]?.text === part)))
-        || find(words, ["paid", "by", ...key]).some(inScope);
-      if (said && keys.get(keyOf(id)) === 1) payers.add(id);
-    }
-    return payers;
+    // The subject running back from `at` (or forward, after "paid by"), in `clause`: undefined when there is none.
+    const subject = (at: number, step: 1 | -1, clause: number): string | null | undefined => {
+      let index = at;
+      while (step === -1 && paidAdverbs.has(words[index]?.text ?? "") && words[index]?.clause === clause) index -= 1;
+      const word = words[index];
+      if (!word || word.clause !== clause) return step === 1 ? null : undefined;
+      if (firstPerson.has(word.text)) return message.memberId;
+      const ids = [...members].filter((id) => {
+        const key = keyOf(id);
+        const parts = key.split(" ");
+        const from = step === 1 ? index : index - parts.length + 1;
+        return key !== "" && parts.every((part, offset) => words[from + offset]?.text === part && words[from + offset]?.clause === clause);
+      });
+      const [only] = ids;
+      return ids.length === 1 && only !== undefined && keys.get(keyOf(only)) === 1 ? only : null;
+    };
+    return findAny(words, paidBy).flatMap((at) => {
+      const clause = words[at]?.clause ?? -1;
+      const byWhom = words[at]?.text === "paid" && words[at + 1]?.text === "by" && words[at + 1]?.clause === clause;
+      const who = byWhom ? subject(at + 2, 1, clause) : subject(at - 1, -1, clause);
+      return who === undefined ? [] : [who];
+    });
+  };
+  // Refuses a message that says someone other than `payerId` paid, with who, when that is exactly one member.
+  const otherPayer = (messages: readonly ChatMessage[], payerId: string): IntentRefusal | undefined => {
+    const said = new Set(messages.flatMap(payersSaid).filter((who) => who !== payerId));
+    const [only] = said;
+    return said.size === 0 ? undefined : { rejection: "other_payer", paidBy: said.size === 1 ? only ?? null : null };
   };
 
   // The numbers: those of the newest message, which must all be read, and those of the other sources.
   const theirs = others.flatMap((message) => numberTokens(message.text));
   const ofKind = (tokens: readonly NumberToken[], kind: NumberToken["kind"], role?: NumberToken["role"]) =>
     tokens.filter((token) => token.kind === kind && (role === undefined || token.role === role));
-  const numbersChecked = (fields: { bill: boolean; tip: boolean; count: boolean }): IntentRejection | undefined => {
+  const numbersChecked = (fields: { bill: boolean; tip: boolean; count: boolean }): Rejection | undefined => {
     if (sources.some((message) => hasUnsafeNumber(message.text))) return "bad_amount";
     const [bills, tips, tipPercents, counts] = [ofKind(own, "money", "bill"), ofKind(own, "money", "tip"),
       ofKind(own, "percent", "tip"), ofKind(own, "count")];
@@ -369,12 +345,12 @@ export function toIntent(
     const supplied = role === "tip" ? [...ofKind(own, "money", "tip"), ...ofKind(own, "percent", "tip")] : ofKind(own, kind, role);
     return supplied.length ? own : [...theirs, ...own];
   };
-  const money = (token: NumberToken | undefined): bigint | IntentRejection => {
+  const money = (token: NumberToken | undefined): bigint | Rejection => {
     if (!token) return "amount_not_in_message";
     if (token.value === 0n) return "bad_amount";
     return token.value > splitConfig.maxTotal ? "over_limit" : token.value;
   };
-  const tipOf = (): Tip | null | IntentRejection => {
+  const tipOf = (): Tip | null | Rejection => {
     if (read.tipPercent !== null && read.tipAmount !== null) return "malformed";
     if (read.tipPercent !== null) {
       const token = matchToken(tokensFor("percent", "tip"), "percent", read.tipPercent, "tip");
@@ -391,7 +367,6 @@ export function toIntent(
     const actions = findAny(trigger, startActions);
     if (actions.length === 0) return { rejection: "no_action" };
     if (actions.some((index) => negated(trigger, index))) return { rejection: "negated" };
-    const actionClauses = new Set(actions.map((index) => trigger[index]?.clause ?? -1));
     const numbers = numbersChecked({ bill: read.total !== null, tip: read.tipAmount !== null || read.tipPercent !== null, count: read.count !== null });
     if (numbers) return { rejection: numbers };
 
@@ -415,13 +390,11 @@ export function toIntent(
     const total = bill ? money(bill.token) : null;
     if (typeof total === "string") return { rejection: total };
 
-    // Who paid is said in the amount's own clause, or in the clause asking for the split when there is no amount.
-    const billWords = bill && wordsOf(bill.message.text);
-    const stated = bill && billWords ? payersIn(bill.message, new Set([billWords[bill.token.index]?.clause ?? -1]))
-      : payersIn(newest, actionClauses);
-    if (stated.size > 1) return { rejection: "payer_not_stated" };
-    const payerId = [...stated][0] ?? (bill?.message ?? newest).memberId;
-    if (read.payerId !== null && read.payerId !== payerId) return { rejection: "payer_not_stated" };
+    // The payer wrote the amount, or with no amount asked for the split. The amount's message and the newest one must
+    // not say anyone else paid.
+    const payerId = (bill?.message ?? newest).memberId;
+    const refused = otherPayer(bill && bill.message !== newest ? [bill.message, newest] : [newest], payerId);
+    if (refused) return refused;
 
     const memberIds = [...new Set(read.memberIds)].filter((id) => id !== payerId);
     if (!known(memberIds)) return { rejection: "unknown_member" };
@@ -440,9 +413,6 @@ export function toIntent(
     })) {
       return { rejection: "member_not_named" };
     }
-    // What it was for, read by code from the amount's own clause. A name is never a label: "$60 for maya" isn't dinner.
-    const blocked = new Set([...[...members].map(keyOf), ...read.names.map(nameKey)].flatMap((key) => key.split(" ")));
-    const label = bill && billWords ? expenseLabel(billWords, bill.token, blocked) : null;
     const tip = tipOf();
     if (typeof tip === "string") return { rejection: tip };
     let count: number | null = null;
@@ -453,7 +423,10 @@ export function toIntent(
       const seated = 1 + memberIds.length + read.names.length;
       if (count < Math.max(2, seated) || count > splitConfig.maxSeats) return { rejection: "bad_count" };
     }
-    const intent: SplitIntent = { kind: "start", messageIds, payerId, memberIds, names: read.names, count, total, tip, label };
+    const intent: SplitIntent = {
+      kind: "start", messageIds, sourceMessageId: bill?.message.messageId ?? null, payerId, memberIds, names: read.names, count,
+      total, tip,
+    };
     try {
       startSplit(intent, { id: "check", groupId: window.groupId });
     } catch (error) {
@@ -529,6 +502,10 @@ export function toIntent(
       return { rejection: "unknown_member" };
     }
     if (read.total !== null && split.source !== "chat") return { rejection: "receipt_total" };
+    // A correction never names another payer, and only the payer restates the amount.
+    const refused = otherPayer([newest], split.payerId);
+    if (refused) return refused;
+    if (read.total !== null && newest.memberId !== split.payerId) return { rejection: "not_payer" };
     // Everything a correction says is in the newest message itself.
     const numbers = numbersChecked({ bill: read.total !== null, tip: false, count: false });
     if (numbers) return { rejection: numbers };

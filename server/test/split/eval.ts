@@ -7,7 +7,7 @@ import { readSplitIntent } from "../../src/split/intent.ts";
 import { readReceipt, toReceipt } from "../../src/split/receipt.ts";
 import type { IntentReading } from "../../src/split/intent.ts";
 import type { ReceiptReading } from "../../src/split/receipt.ts";
-import type { Receipt, SplitIntent } from "../../src/split/types.ts";
+import type { IntentRefusal, Receipt, SplitIntent } from "../../src/split/types.ts";
 import { intentFields, loadIntents } from "./intents.ts";
 import type { LabelledIntent } from "./intents.ts";
 import { receipts, renderReceipt, truth } from "./receipts.ts";
@@ -134,14 +134,16 @@ for (const split of splits) {
 }
 
 // Chat intents. A window is right when code ends up where its label says: the same validated intent, or the same
-// rejection (which is what Bluff asks from). What the bill was for is read by code, not the model, so it follows from the
-// rest. A wrong accept is an intent code let through that the label doesn't have.
+// rejection (which is what Bluff asks from), with who it asks when someone else is said to have paid. The payer is the
+// amount's author, set by code, not the model, so it follows from the rest. A wrong accept is an intent code let through
+// that the label doesn't have.
 const intentRuns = await runAll<LabelledIntent, IntentReading>(loadIntents(), (labelled) =>
   readSplitIntent(labelled.window, labelled.openSplit, labelled.names, { model }));
 const intentRows: string[] = [];
 const intentNotes: string[] = [];
-const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }) =>
-  ("rejection" in result ? `rejected ${result.rejection}` : `${result.intent.kind} ${JSON.stringify(intentFields(result.intent))}`);
+const outcomeOf = (result: { intent: SplitIntent } | IntentRefusal) =>
+  ("rejection" in result ? `rejected ${result.rejection}${"paidBy" in result ? ` ${result.paidBy}` : ""}`
+    : `${result.intent.kind} ${JSON.stringify(intentFields(result.intent))}`);
 for (const split of splits) {
   const runs = intentRuns.filter((run) => run.item.split === split);
   let right = 0, rejections = 0, wrongAccepts = 0, failed = 0;

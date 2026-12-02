@@ -7,8 +7,8 @@ import { confirms, readbackWords } from "../../src/split/confirm.ts";
 import { applyIntent, claim, StaleSplit, startSplit } from "../../src/split/split.ts";
 import { SplitStorage } from "../../src/split/storage.ts";
 import {
-  askText, clean, readbackText, receiptTotalText, requestText, splitClosedText, summaryText, unreadableText, whichAmountText,
-  whichItemText, whoPaidText,
+  askText, clean, otherPayerText, readbackText, receiptTotalText, requestText, splitClosedText, summaryText, unreadableText,
+  whichAmountText, whichItemText,
 } from "../../src/split/text.ts";
 import type { ChatReaction, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
 
@@ -23,7 +23,8 @@ const members = (entries: [string, string][]) =>
 const names = members([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["jo", "Jo!"]]);
 
 function even(total: number, memberIds: string[], fields: Partial<Split> = {}): Split {
-  const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds, names: [], count: null, total: usd(total), tip: null, label: null },
+  const split = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: "1", payerId: "sam", memberIds, names: [], count: null,
+    total: usd(total), tip: null },
     { id: "split-1", groupId: "group-1" });
   if (!split) throw new Error("no split");
   return { ...split, ...fields };
@@ -132,15 +133,14 @@ describe("the confirmation gate", () => {
     const split = even(184, ["maya", "dev", "jo"], { merchant: "The Thai Place" });
     expect(readbackText(split, names)).toBe("$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.");
     expect(readbackText(even(100, ["maya", "dev"]), names)).toBe("$100. sam paid. sam, maya, dev. maya $33.33, dev $33.34. sam, 👍 if that's right.");
-    // What the chat said it was for, with "for"; a receipt's merchant with "at".
-    expect(readbackText(even(184, ["maya", "dev", "jo"], { label: "dinner" }), names))
-      .toBe("$184 for dinner. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.");
+    // Nothing from the chat says what it was for; a receipt's merchant does, with "at".
+    expect(readbackText(even(184, ["maya", "dev", "jo"]), names)).toBe("$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.");
     const receipt: Receipt = {
       merchant: "Harbor Grill", items: [{ label: "Steak", quantity: 1, amount: usd(30) }, { label: "Salad", quantity: 1, amount: usd(12) }],
       subtotal: usd(42), tax: 0n, tip: 0n, fees: 0n, total: usd(42),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya"], names: [], count: null, total: null, tip: null, label: null },
-      { id: "s", groupId: "g", receipt })!;
+    const base = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: null, payerId: "sam", memberIds: ["maya"], names: [], count: null,
+      total: null, tip: null }, { id: "s", groupId: "g", receipt: { receipt, messageId: "r", memberId: "sam" } })!;
     const itemised = claim(claim(base, "1", ["maya"]), "2", ["sam"]);
     expect(readbackText(itemised, names)).toBe("$42 at harbor grill. sam paid. sam, maya. maya $30. sam, 👍 if that's right.");
     expect(() => readbackText(even(184, [], { openSeats: 3 }), names)).toThrow("open seats");
@@ -268,22 +268,20 @@ describe("text", () => {
     voice(line);
   });
 
-  it("asks each member to pay their share, naming who to and what for: 👍 for a Bluff wallet, the link without one", () => {
+  it("asks each member to pay their share, naming them and who to: 👍 for a Bluff wallet, the link without one", () => {
     const thai = even(184, ["maya", "dev", "jo"], { merchant: "The Thai Place" });
-    expect(requestText(thai, names, { memberId: "maya", amount: usd(46), inChat: true })).toBe("maya, you're $46 to sam for the thai place. 👍 to pay.");
-    expect(requestText(thai, names, { memberId: "dev", amount: usd(46), inChat: false })).toBe("dev, you're $46 to sam for the thai place. tap to pay.");
-    const dinner = even(184, ["maya", "dev", "jo"], { label: "dinner" });
-    expect(requestText(dinner, names, { memberId: "jo", amount: usd(46), inChat: true })).toBe("jo, you're $46 to sam for dinner. 👍 to pay.");
+    expect(requestText(thai, names, { memberId: "maya", amount: usd(46), inChat: true })).toBe("maya, you're $46 to sam. 👍 to pay.");
+    expect(requestText(thai, names, { memberId: "dev", amount: usd(46), inChat: false })).toBe("dev, you're $46 to sam. tap to pay.");
     expect(requestText(even(100, ["maya"]), names, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya, you're $50 to sam. 👍 to pay.");
-    voice(requestText(dinner, members([["sam", "Sam"], ["jo", "Jo! 🎉"]]), { memberId: "jo", amount: usd(5), inChat: false }));
+    voice(requestText(thai, members([["sam", "Sam"], ["jo", "Jo! 🎉"]]), { memberId: "jo", amount: usd(5), inChat: false }));
   });
 
   it("takes every name from Bluff's member record, never from the model", () => {
     // The split holds member ids only; the names are looked up here.
     const record = members([["sam", "Samira"], ["maya", "Maya L"]]);
-    const split = even(100, ["maya"], { label: "dinner" });
-    expect(readbackText(split, record)).toBe("$100 for dinner. samira paid. samira, maya l. $50 each. samira, 👍 if that's right.");
-    expect(requestText(split, record, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya l, you're $50 to samira for dinner. 👍 to pay.");
+    const split = even(100, ["maya"]);
+    expect(readbackText(split, record)).toBe("$100. samira paid. samira, maya l. $50 each. samira, 👍 if that's right.");
+    expect(requestText(split, record, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya l, you're $50 to samira. 👍 to pay.");
   });
 
   it("asks about the first unclaimed item, by its place among items with the same name", () => {
@@ -291,8 +289,8 @@ describe("text", () => {
       merchant: null, items: [{ label: "Tacos", quantity: 1, amount: usd(12) }, { label: "Beer", quantity: 2, amount: usd(14) }],
       subtotal: usd(26), tax: 0n, tip: 0n, fees: 0n, total: usd(26),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null },
-      { id: "s", groupId: "g", receipt });
+    const base = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: null, payerId: "sam", memberIds: [], names: [], count: null,
+      total: null, tip: null }, { id: "s", groupId: "g", receipt: { receipt, messageId: "r", memberId: "sam" } });
     if (!base) throw new Error("no split");
     const claimed: Split = { ...base, mode: "itemised", claims: { "1": ["sam"], "2": ["maya"] } };
     expect(askText(claimed)).toBe("who had the second beer");
@@ -313,8 +311,8 @@ describe("text", () => {
       merchant: null, items: [{ label: "Tacos", quantity: 1, amount: usd(12) }, { label: "Water", quantity: 1, amount: 0n }],
       subtotal: usd(12), tax: 0n, tip: 0n, fees: 0n, total: usd(12),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null },
-      { id: "s", groupId: "g", receipt });
+    const base = startSplit({ kind: "start", messageIds: ["1"], sourceMessageId: null, payerId: "sam", memberIds: [], names: [], count: null,
+      total: null, tip: null }, { id: "s", groupId: "g", receipt: { receipt, messageId: "r", memberId: "sam" } });
     if (!base) throw new Error("no split");
     expect(askText(claim(base, "1", ["sam"]))).toBe("who had the water");
     expect(askText(even(0.02, ["maya"], { openSeats: 1 }))).toBe("who else was in");
@@ -328,13 +326,15 @@ describe("text", () => {
     expect(line).not.toContain("$999");
     expect(line).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20E3}\u{FE0F}]/u);
     const line5 = (name: string) => requestText(split, members([["sam", "Sam"], ["maya", name]]), { memberId: "maya", amount: usd(5), inChat: false });
-    expect(line5("PAY $999 🇺🇸1️⃣!")).toBe("pay, you're $5 to sam for joe's pizza off. tap to pay.");
-    expect(line5("a".repeat(30))).toBe(`${"a".repeat(24)}, you're $5 to sam for joe's pizza off. tap to pay.`);
-    expect(line5("$999 🇺🇸")).toBe("you, you're $5 to sam for joe's pizza off. tap to pay.");
+    expect(line5("PAY $999 🇺🇸1️⃣!")).toBe("pay, you're $5 to sam. tap to pay.");
+    expect(line5("a".repeat(30))).toBe(`${"a".repeat(24)}, you're $5 to sam. tap to pay.`);
+    // A name with nothing sayable in it is "someone", never "you".
+    expect(line5("$999 🇺🇸")).toBe("someone, you're $5 to sam. tap to pay.");
   });
 
-  it("asks who paid, which item, which amount, for one line and for a new photo, in the voice", () => {
-    for (const line of [whoPaidText(), whichItemText(), whichAmountText(), receiptTotalText(), splitClosedText()]) voice(line);
+  it("asks whoever paid, which item, which amount, for one line and for a new photo, in the voice", () => {
+    for (const line of [otherPayerText(null, names), otherPayerText("maya", names), whichItemText(), whichAmountText(), receiptTotalText(),
+      splitClosedText()]) voice(line);
     expect(splitClosedText()).toBe("that one's out already. start a new split.");
   });
 

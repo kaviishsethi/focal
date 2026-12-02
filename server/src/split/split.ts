@@ -1,6 +1,6 @@
 import { BPS, MICRO_PER_CENT } from "../basket/config.ts";
 import { splitConfig } from "./config.ts";
-import type { Allocation, Item, Receipt, Split, SplitIntent, Tip } from "./types.ts";
+import type { Allocation, Item, PostedReceipt, Receipt, Split, SplitIntent, Tip } from "./types.ts";
 
 type Start = Extract<SplitIntent, { kind: "start" }>;
 
@@ -9,6 +9,10 @@ export class OverLimit extends RangeError {}
 
 // An intent read against an older revision of the split than the one it would change. It is refused whole.
 export class StaleSplit extends Error {}
+
+// A start with a bill amount said in the chat and a receipt too. Which one is the bill isn't known, so nothing starts;
+// callers reply with whichAmountText.
+export class TwoAmounts extends RangeError {}
 
 function unique(ids: readonly string[]): string[] {
   return [...new Set(ids)];
@@ -72,25 +76,29 @@ function receiptItems(receipt: Receipt): Item[] {
   return items;
 }
 
-// Starts an even split at revision 1: the payer plus whoever was named. The rest of the count, or anyone named who has
-// no member id yet, holds an open seat. The bill is the receipt when there is one, else the amount said in the chat.
-export function startSplit(intent: Start, at: { id: string; groupId: string; receipt?: Receipt }): Split | undefined {
-  const memberIds = unique([intent.payerId, ...intent.memberIds]);
+// Starts an even split at revision 1. Its bill comes from one source: the amount said in the chat, or a receipt, never
+// both (TwoAmounts). Its payer is that source's author: the author of the amount's message, or the member who posted
+// the receipt. The payer, whoever asked, and whoever was named are in; the rest of the count, or anyone named who has
+// no member id yet, holds an open seat.
+export function startSplit(intent: Start, at: { id: string; groupId: string; receipt?: PostedReceipt }): Split | undefined {
+  if ((intent.total === null) !== (intent.sourceMessageId === null)) throw new RangeError("A chat amount needs its message");
+  if (at.receipt && intent.total !== null) throw new TwoAmounts("A start takes its amount from the chat or a receipt");
+  const payerId = at.receipt ? at.receipt.memberId : intent.payerId;
+  const memberIds = unique([payerId, intent.payerId, ...intent.memberIds]);
   const openSeats = intent.count === null ? intent.names.length : intent.count - memberIds.length;
   if (openSeats < intent.names.length) throw new RangeError("The count is smaller than the people named");
-  const base = {
-    id: at.id, groupId: at.groupId, revision: 1, payerId: intent.payerId, memberIds, mode: "even" as const, openSeats,
-    claims: {}, tipBps: null, label: intent.label,
-  };
+  const base = { id: at.id, groupId: at.groupId, revision: 1, payerId, memberIds, mode: "even" as const, openSeats, claims: {},
+    tipBps: null };
   let split: Split;
   if (at.receipt) {
-    const { merchant, tax, tip, fees, total } = at.receipt;
-    split = { ...base, source: "receipt", items: receiptItems(at.receipt), tax, tip, fees, total, merchant };
-  } else if (intent.total !== null) {
+    const { receipt, messageId } = at.receipt;
+    const { merchant, tax, tip, fees, total } = receipt;
+    split = { ...base, source: "receipt", items: receiptItems(receipt), tax, tip, fees, total, merchant, sourceMessageId: messageId };
+  } else if (intent.total !== null && intent.sourceMessageId !== null) {
     assertCents(intent.total, "The total");
     split = {
       ...base, source: "chat", items: [{ id: "1", line: 0, label: "bill", amount: intent.total }], tax: 0n, tip: 0n, fees: 0n,
-      total: intent.total, merchant: null,
+      total: intent.total, merchant: null, sourceMessageId: intent.sourceMessageId,
     };
   } else {
     return undefined;
@@ -141,15 +149,18 @@ export function changeMembers(split: Split, change: { add?: readonly string[]; r
   return revise(split, { memberIds: [...kept, ...added], openSeats: Math.max(0, split.openSeats - added.length), claims });
 }
 
-// Re-bases a split said in the chat ("it was $194") on a new amount. A percent tip is recomputed on the new bill; a
-// fixed tip is kept as it was. A receipt's total is what was printed, so it is never restated.
-export function setBill(split: Split, amount: bigint): Split {
+// Re-bases a split said in the chat ("it was $194") on a new amount, said in `messageId`, which becomes the message the
+// amount came from. Nothing else changes: not the payer, not who's in. A percent tip is recomputed on the new bill; a
+// fixed tip is kept as it was. A receipt's total is what was printed, so it is never restated. The same amount again
+// changes nothing, so the split keeps quoting the message it came from.
+export function setBill(split: Split, amount: bigint, messageId: string): Split {
   if (split.source !== "chat") throw new RangeError("Only a bill said in the chat can be restated");
   const [bill, ...rest] = split.items;
   if (!bill || rest.length) throw new RangeError("A chat bill has exactly one item");
   assertCents(amount, "The bill");
+  if (amount === bill.amount) return split;
   const tip = split.tipBps === null ? split.tip : tipOn(amount, split.tipBps);
-  return revise(split, { items: [{ ...bill, amount }], tax: 0n, fees: 0n, tip, total: amount + tip });
+  return revise(split, { items: [{ ...bill, amount }], tax: 0n, fees: 0n, tip, total: amount + tip, sourceMessageId: messageId });
 }
 
 // "it was just us": nobody else is coming, so the open seats close and the bill is split over the members named.
@@ -170,7 +181,11 @@ export function applyIntent(split: Split, intent: Exclude<SplitIntent, { kind: "
     case "correction": {
       let changed = intent.add.length || intent.remove.length
         ? changeMembers(split, { add: intent.add, remove: intent.remove }) : split;
-      if (intent.total !== null) changed = setBill(changed, intent.total);
+      if (intent.total !== null) {
+        const [messageId, ...more] = intent.messageIds;
+        if (messageId === undefined || more.length) throw new RangeError("A restated amount comes from one message");
+        changed = setBill(changed, intent.total, messageId);
+      }
       if (intent.close) changed = closeSeats(changed);
       // However many steps it took, one intent is one revision.
       return same(changed, split) ? split : { ...changed, revision: split.revision + 1 };
