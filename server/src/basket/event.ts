@@ -47,8 +47,8 @@ function namesInstrument(assetPart: string | undefined, instrument: Instrument, 
   return bareName(name) === bareName(instrument.name);
 }
 
-export function rulesHash(market: EventMarket): string | null {
-  return market.rules === null ? null : createHash("sha256").update(market.rules).digest("hex");
+export function rulesHash({ rulesPrimary, rulesSecondary }: EventMarket): string {
+  return createHash("sha256").update(JSON.stringify([rulesPrimary, rulesSecondary])).digest("hex");
 }
 
 export function parseEvent(

@@ -9,7 +9,7 @@ import { createBot } from "./bot.ts";
 import { recordedCatalog } from "./catalog.ts";
 import { botConfig } from "./config.ts";
 import { telegramAbortController } from "./pacing.ts";
-import { BotStorage } from "./storage.ts";
+import { BotStorage, UnknownBotSchemaError } from "./storage.ts";
 
 async function run(): Promise<void> {
   // grammY polling debug output can include a failed request URL.
@@ -24,10 +24,11 @@ async function run(): Promise<void> {
   mkdirSync(dirname(botConfig.databasePath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(botConfig.databasePath);
   try {
+    const storage = new BotStorage(db);
     const startup = telegramAbortController();
     const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
     const service = createBot(token, {
-      storage: new BotStorage(db),
+      storage,
       catalog: recordedCatalog(),
       readBeliefs: (window, now) => readBeliefs(window, now, { client }),
       readMarkets: async (belief, candidates, now) => {
@@ -62,7 +63,9 @@ async function run(): Promise<void> {
 
 try {
   await run();
-} catch {
-  console.error("Bluff bot stopped after a startup or polling failure");
+} catch (error) {
+  console.error(error instanceof UnknownBotSchemaError
+    ? error.message
+    : "Bluff bot stopped after a startup or polling failure");
   process.exitCode = 1;
 }

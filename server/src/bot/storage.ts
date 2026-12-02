@@ -14,42 +14,132 @@ const basketBigints = new Set([
   "deposit", "averagePrice", "estimatedContractsMicro", "estimatedPayout",
 ]);
 
+const offerColumns = "id beliefId groupId memberId offeredAt status basket messageId";
+const legacyOfferColumns = "id beliefId groupId memberId kind key side offeredAt status basket messageId";
+
+const sharedTables = new Set(["linq_webhook_events", "imessage_members", "linq_line_messages", "linq_pair_messages"]);
+const botColumns = {
+  messages: "groupId messageId memberId memberName text at replyTo topicId",
+  beliefs: "id groupId memberId messageIds quote kind subject ticker assetClass direction claim stance topics horizon confidence tell at createdAt",
+  offers: offerColumns,
+  offer_keys: "offerId kind key side",
+};
+
+export class UnknownBotSchemaError extends Error {
+  constructor() {
+    super("Unknown Bluff SQLite schema. Move data/bluff.sqlite aside before starting the bot.");
+  }
+}
+
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 {
+  const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
+  const tables = new Set<string>();
+  for (const { name, type } of objects) {
+    if (type !== "table" || typeof name !== "string") throw new UnknownBotSchemaError();
+    if (sharedTables.has(name)) continue;
+    if (!Object.hasOwn(botColumns, name)) throw new UnknownBotSchemaError();
+    tables.add(name);
+  }
+  if (version === 0 && tables.size === 0) return 0;
+  const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
+  const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
+    columns.all(table).map(({ name }) => name).join(" ") === expected;
+  if (matches("messages") && matches("beliefs")) {
+    if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
+    if ((version === 0 || version === 2) && tables.size === 4 && matches("offers") && matches("offer_keys")) return 2;
+  }
+  throw new UnknownBotSchemaError();
+}
+
+function initializeSchema(db: DatabaseSync): void {
+  // Suspend FK actions during the rebuild so dropping the old offers table preserves the backfilled keys.
+  db.exec("PRAGMA secure_delete = ON; PRAGMA foreign_keys = OFF;");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const { user_version: version } = db.prepare("PRAGMA user_version").get()!;
+      const schema = schemaVersion(db, version);
+      if (schema === 0) db.exec(`
+        CREATE TABLE messages (
+          groupId TEXT NOT NULL, messageId TEXT NOT NULL, memberId TEXT NOT NULL, memberName TEXT NOT NULL,
+          text TEXT NOT NULL, at INTEGER NOT NULL, replyTo TEXT, topicId INTEGER,
+          PRIMARY KEY (groupId, messageId)
+        ) STRICT;
+        CREATE INDEX messages_window ON messages (groupId, at);
+        CREATE INDEX messages_retention ON messages (at);
+        CREATE TABLE beliefs (
+          id TEXT PRIMARY KEY, groupId TEXT NOT NULL, memberId TEXT NOT NULL, messageIds TEXT NOT NULL,
+          quote TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('price', 'event')),
+          subject TEXT, ticker TEXT, assetClass TEXT, direction TEXT, claim TEXT, stance TEXT, topics TEXT,
+          horizon TEXT NOT NULL, confidence TEXT NOT NULL, tell TEXT, at INTEGER NOT NULL, createdAt INTEGER NOT NULL
+        ) STRICT;
+      `);
+      if (schema < 2) {
+        db.exec(`
+          -- One row per position, so an event held by either kind of basket counts in offer history.
+          CREATE TABLE offer_keys (
+            offerId TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('price', 'event')), key TEXT NOT NULL, side TEXT NOT NULL,
+            PRIMARY KEY (offerId, kind, key, side)
+          ) STRICT;
+        `);
+        if (schema === 1) db.exec(`
+          INSERT INTO offer_keys (offerId, kind, key, side)
+            SELECT id, kind, key, side FROM offers;
+        `);
+        db.exec(`
+          CREATE TABLE offers_v2 (
+            id TEXT PRIMARY KEY, beliefId TEXT NOT NULL REFERENCES beliefs(id),
+            groupId TEXT NOT NULL, memberId TEXT NOT NULL,
+            offeredAt INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('open', 'called', 'ignored')),
+            basket TEXT NOT NULL, messageId TEXT
+          ) STRICT;
+        `);
+        if (schema === 1) db.exec(`
+          INSERT INTO offers_v2 (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId)
+            SELECT id, beliefId, groupId, memberId, offeredAt, status, basket, messageId FROM offers;
+          DROP TABLE offers;
+        `);
+        db.exec(`
+          ALTER TABLE offers_v2 RENAME TO offers;
+          CREATE INDEX offers_member ON offers (memberId);
+        `);
+      }
+      if (version !== 2) db.exec(`
+        UPDATE offers SET status = 'ignored' WHERE status = 'open' AND CASE
+          WHEN NOT json_valid(basket) THEN 1
+          WHEN json_type(basket, '$.legs') IS NOT 'array' OR json_array_length(basket, '$.legs') = 0 THEN 1
+          ELSE EXISTS (
+            SELECT 1 FROM json_each(basket, '$.legs') AS leg WHERE CASE
+              WHEN leg.type <> 'object' THEN 1
+              WHEN json_extract(leg.value, '$.kind') = 'perp' THEN 0
+              WHEN json_extract(leg.value, '$.kind') = 'event' THEN json_type(leg.value, '$.rulesHash') IS NULL
+              ELSE 1
+            END
+          )
+        END;
+        PRAGMA user_version = 2;
+      `);
+      if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
+        || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {
+        throw new UnknownBotSchemaError();
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
+  }
+}
+
 export class BotStorage {
   readonly db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      PRAGMA secure_delete = ON;
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE IF NOT EXISTS messages (
-        groupId TEXT NOT NULL, messageId TEXT NOT NULL, memberId TEXT NOT NULL, memberName TEXT NOT NULL,
-        text TEXT NOT NULL, at INTEGER NOT NULL, replyTo TEXT, topicId INTEGER,
-        PRIMARY KEY (groupId, messageId)
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS messages_window ON messages (groupId, at);
-      CREATE INDEX IF NOT EXISTS messages_retention ON messages (at);
-      CREATE TABLE IF NOT EXISTS beliefs (
-        id TEXT PRIMARY KEY, groupId TEXT NOT NULL, memberId TEXT NOT NULL, messageIds TEXT NOT NULL,
-        quote TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('price', 'event')),
-        subject TEXT, ticker TEXT, assetClass TEXT, direction TEXT, claim TEXT, stance TEXT, topics TEXT,
-        horizon TEXT NOT NULL, confidence TEXT NOT NULL, tell TEXT, at INTEGER NOT NULL, createdAt INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS offers (
-        id TEXT PRIMARY KEY, beliefId TEXT NOT NULL REFERENCES beliefs(id),
-        groupId TEXT NOT NULL, memberId TEXT NOT NULL,
-        offeredAt INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('open', 'called', 'ignored')),
-        basket TEXT NOT NULL, messageId TEXT
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS offers_member ON offers (memberId);
-      -- One row per position an offer holds: a price offer's asset and direction, and every event leg's event and
-      -- outcome, so a market offered by either kind of basket is never offered twice.
-      CREATE TABLE IF NOT EXISTS offer_keys (
-        offerId TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
-        kind TEXT NOT NULL CHECK (kind IN ('price', 'event')), key TEXT NOT NULL, side TEXT NOT NULL,
-        PRIMARY KEY (offerId, kind, key, side)
-      ) STRICT;
-    `);
+    initializeSchema(db);
   }
 
   addMessage(groupId: string, message: GroupMessage): boolean {

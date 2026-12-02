@@ -86,6 +86,8 @@ export interface EventMarket {
   title: string;
   // The venue's settlement rules (rulesPrimary, then rulesSecondary); null when it gave none.
   rules: string | null;
+  rulesPrimary: string | null;
+  rulesSecondary: string | null;
   status: string;
   closesAt: number;
   buyYesPriceUsd: bigint | null;

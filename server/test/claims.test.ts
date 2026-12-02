@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   config, decideOffer, dropLeg, offerKeys, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
@@ -13,6 +14,8 @@ const hour = 3_600_000;
 const day = 24 * hour;
 const recorded = loadCatalog("recorded");
 const member: Member = { id: "sam", name: "Sam" };
+const hashRules = (primary: string | null, secondary: string | null) =>
+  createHash("sha256").update(JSON.stringify([primary, secondary])).digest("hex");
 const depth = (price: bigint): Ask[] => [{ price, contractsMicro: 100_000_000n }];
 
 function market(marketId: string): EventMarket {
@@ -378,7 +381,7 @@ describe("round-three re-check", () => {
   it("re-quotes as market_changed when the settlement rules change under the same ids and titles", () => {
     const initial = "Resolves to the initial November unemployment rate in the BLS Employment Situation release.";
     const revised = "Resolves to the revised November unemployment rate in the BLS Employment Situation release.";
-    const ruled = (rules: string | null) => ({ ...catalog, events: unemployment.map((quoted) => ({ ...quoted, rules })) });
+    const ruled = (rules: string | null) => ({ ...catalog, events: unemployment.map((quoted) => ({ ...quoted, rules, rulesPrimary: rules })) });
     const offeredUnder = (rules: string | null) => offered(decide({}, undefined, ruled(rules))).basket;
     const requoteUnder = (basket: ReturnType<typeof offeredUnder>, rules: string | null) =>
       requote(basket, ruled(rules), now + 1_000);
@@ -388,9 +391,45 @@ describe("round-three re-check", () => {
     expect(requoteUnder(onInitial, revised)).toEqual({ kind: "none", reason: "market_changed" });
     expect(requoteUnder(onInitial, null)).toEqual({ kind: "none", reason: "market_changed" });
     const unruled = offeredUnder(null);
-    expect(unruled.legs[0]).toMatchObject({ rulesHash: null });
+    expect(unruled.legs[0]).toMatchObject({ rulesHash: hashRules(null, null) });
     expect(requoteUnder(unruled, null).kind).toBe("basket");
     expect(requoteUnder(unruled, initial)).toEqual({ kind: "none", reason: "market_changed" });
+  });
+
+  it("rejects re-quote when identical displayed rules move between fields", () => {
+    const primary = "Use the initial unemployment release.";
+    const secondary = "Ignore subsequent revisions.";
+    const quoted = unemployment[1]!;
+    const prices = (fields: object) => ({
+      ...catalog,
+      events: parseJupiterMarkets({ data: [{
+        eventId: quoted.eventId, category: quoted.category, metadata: { title: quoted.eventTitle },
+        markets: [{
+          marketId: quoted.marketId, title: quoted.title, status: "open", closeTime: quoted.closesAt / 1_000,
+          pricing: { buyYesPriceUsd: 500_000, sellYesPriceUsd: 490_000, buyNoPriceUsd: 510_000, sellNoPriceUsd: 500_000 },
+          ...fields,
+        }],
+      }] }, new Map([[quoted.marketId, { yes_dollars: [["0.49", 100]], no_dollars: [["0.50", 100]] }]])),
+    });
+    const split = prices({ rulesPrimary: ` ${primary} `, rulesSecondary: ` ${secondary} ` });
+    const merged = prices({ rulesPrimary: `${primary}\n${secondary}` });
+    expect(split.events[0]?.rules).toBe(merged.events[0]?.rules);
+    const splitOffer = offered(decide({}, undefined, split)).basket;
+    expect(splitOffer.legs[0]).toMatchObject({ rulesHash: hashRules(primary, secondary) });
+    expect(offered(decide({}, undefined, merged)).basket.legs[0])
+      .toMatchObject({ rulesHash: hashRules(`${primary}\n${secondary}`, null) });
+    expect(requote(splitOffer, merged, now)).toEqual({ kind: "none", reason: "market_changed" });
+  });
+
+  it("rejects re-quote for a legacy event leg without a rules fingerprint", () => {
+    const { basket } = offered(decide());
+    const leg = basket.legs[0];
+    if (leg?.kind !== "event") throw new Error("Expected an event leg");
+    const { rulesHash, ...legacyLeg } = leg;
+    expect(rulesHash).toBe(hashRules(null, null));
+    // Old stored JSON predates the required property in EventLeg.
+    const legacy = { ...basket, legs: [legacyLeg] } as unknown as typeof basket;
+    expect(requote(legacy, catalog, now)).toEqual({ kind: "none", reason: "market_changed" });
   });
 
   it("never offers a market twice, whether a price basket or an event basket offered it first", () => {

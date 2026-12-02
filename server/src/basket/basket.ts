@@ -152,6 +152,8 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       if (!repriced) return { kind: "none", reason: "too_small" };
       legs.push(repriced);
     } else {
+      // Storage expires legacy open offers without fingerprints during migration. Reject any that still reach requote.
+      if (leg.rulesHash === undefined) return { kind: "none", reason: "market_changed" };
       const market = freshCatalog.events.find(
         (market) => market.marketId === leg.marketId && market.eventId === leg.eventId,
       );

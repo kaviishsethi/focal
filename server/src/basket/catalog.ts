@@ -114,16 +114,17 @@ export function parseJupiterMarkets(events: unknown, books: ReadonlyMap<string, 
       if (market.closeTime == null || seen.get(market.marketId) !== 1
         || (market.eventId !== undefined && market.eventId !== event.eventId)) return [];
       const asks = books.has(market.marketId) ? parseJupiterAsks(books.get(market.marketId)) : { yes: [], no: [] };
-      const rules = [
-        market.rulesPrimary ?? market.metadata?.rulesPrimary, market.rulesSecondary ?? market.metadata?.rulesSecondary,
-      ].map((text) => text?.trim()).filter(Boolean).join("\n");
+      const rulesPrimary = (market.rulesPrimary ?? market.metadata?.rulesPrimary)?.trim() ?? null;
+      const rulesSecondary = (market.rulesSecondary ?? market.metadata?.rulesSecondary)?.trim() ?? null;
       return [{
         marketId: market.marketId,
         eventId: market.eventId ?? event.eventId,
         category: event.category ?? null,
         eventTitle: event.metadata.title,
         title: market.title,
-        rules: rules || null,
+        rules: [rulesPrimary, rulesSecondary].filter(Boolean).join("\n") || null,
+        rulesPrimary,
+        rulesSecondary,
         status: market.status,
         closesAt: market.closeTime * 1_000,
         buyYesPriceUsd: toPrice(market.pricing.buyYesPriceUsd),
