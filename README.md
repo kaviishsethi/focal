@@ -29,6 +29,7 @@ Planning lives in Notion under **Bluff HQ**.
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
 | **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
+| **Execution** | Real Phoenix 1x perps, Jupiter YES or NO orders, the first-trade USDC→SOL swap and USDC share payments, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.
@@ -38,7 +39,8 @@ Two rules hold everywhere:
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
 Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
-`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Until real orders land, every call is in paper mode.
+`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and payments stay in paper mode unless `BLUFF_LIVE=1` and the
+signer's keys and an RPC URL are present.
 `npm run linq:replay -w server <fixture-dir>` plays recorded iMessage webhooks through the whole loop, with no Linq
 account.
 

@@ -86,6 +86,10 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | Unsure whether it went through | "not sure that went through. checking." |
 | "call me sam" | a 👍 reaction |
 | Any card or reply before real orders exist | "paper mode. no real money moves." |
+| First trade, after the SOL swap | "about $1.48 of that went to sol for network fees. it stays yours." (the real figure) |
+| Part of a basket went in | "long sol $3.90 went in." then "yes on fed cuts in december $5 didn't go through. nothing moved on it." |
+| An event leg placed, not filled yet | "yes on fed cuts in december $5 is in, waiting to fill." |
+| A leg's outcome still unknown | "not sure about long sol $3.90 yet. checking." |
 
 What triggers an update, and how often, is decided later.
 
