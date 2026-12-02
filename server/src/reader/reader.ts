@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseUsage } from "openai/resources/responses/responses";
 import { z } from "zod";
+import { findAsset } from "../basket/event.ts";
 import type { Belief, Direction } from "../basket/types.ts";
 import { readerConfig } from "./config.ts";
 import { instructions, renderMessages, toPromptMessages } from "./prompt.ts";
@@ -24,8 +25,9 @@ export interface Reading {
 
 let defaultClient: OpenAI | undefined;
 
+// Known assets key on their symbol, so a re-read that says "NVDA" instead of "NVIDIA" keeps the same id.
 export function beliefId(groupId: string, quoteMessageId: string, subject: string, direction: Direction): string {
-  const key = JSON.stringify([groupId, quoteMessageId, subject.trim().toLowerCase(), direction]);
+  const key = JSON.stringify([groupId, quoteMessageId, findAsset(subject) ?? subject.trim().toLowerCase(), direction]);
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
 }
 

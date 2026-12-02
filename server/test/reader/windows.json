@@ -81,7 +81,7 @@
         { "from": "dev", "text": "we'll see" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 2, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "low", "tell": "lowkey" }
+        { "from": "sam", "message": 2, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
       ]
     },
     {
@@ -92,7 +92,7 @@
         { "from": "maya", "text": "vibes" }
       ],
       "beliefs": [
-        { "from": "maya", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "weeks", "confidence": "low", "tell": "idk" }
+        { "from": "maya", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "idk" }
       ]
     },
     {
@@ -101,7 +101,7 @@
         { "from": "dev", "text": "nvda makes new highs this month, could be wrong" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "low", "tell": "could be wrong" }
+        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
       ]
     },
     {
@@ -111,7 +111,7 @@
         { "from": "sam", "text": "lmao" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "medium", "tell": "nfa" }
+        { "from": "jo", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "high", "tell": "nfa" }
       ]
     },
     {
@@ -120,7 +120,7 @@
         { "from": "rin", "text": "apple gets crushed over the next few months. not financial advice" }
       ],
       "beliefs": [
-        { "from": "rin", "message": 1, "subject": "Apple", "direction": "down", "horizon": "months", "confidence": "low", "tell": "not financial advice" }
+        { "from": "rin", "message": 1, "subject": "Apple", "direction": "down", "horizon": "months", "confidence": "medium", "tell": "not financial advice" }
       ]
     },
     {
@@ -417,7 +417,7 @@
         { "from": "maya", "text": "lowkey nvda dumps tomorrow" }
       ],
       "beliefs": [
-        { "from": "maya", "message": 1, "subject": "NVIDIA", "direction": "down", "horizon": "week", "confidence": "low", "tell": "lowkey" }
+        { "from": "maya", "message": 1, "subject": "NVIDIA", "direction": "down", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
       ]
     },
     {
@@ -426,7 +426,7 @@
         { "from": "kai", "text": "BTC 200K NEXT YEAR. not financial advice" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "medium", "tell": "not financial advice" }
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "high", "tell": "not financial advice" }
       ]
     },
     {
@@ -444,7 +444,7 @@
         { "from": "jo", "text": "idk apple feels like it goes higher" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "low", "tell": "idk" }
+        { "from": "jo", "message": 1, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": "idk" }
       ]
     },
     {
@@ -612,7 +612,7 @@
         { "from": "maya", "text": "bring snacks" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 8, "subject": "NVIDIA", "direction": "down", "horizon": "weeks", "confidence": "low", "tell": "could be wrong" }
+        { "from": "dev", "message": 8, "subject": "NVIDIA", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
       ]
     },
     {

@@ -140,6 +140,10 @@ describe("belief ids", () => {
     ]).size).toBe(5);
   });
 
+  it("key known assets on their symbol, so a ticker and a name give the same id", () => {
+    expect(beliefId("group-1", "10", "NVIDIA", "up")).toBe(beliefId("group-1", "10", "nvda", "up"));
+  });
+
   it("do not change when the same window is read again", () => {
     expect(validate({ ...read, horizon: "unspecified", confidence: "high" }).beliefs[0]?.id)
       .toBe(validate(read).beliefs[0]?.id);
