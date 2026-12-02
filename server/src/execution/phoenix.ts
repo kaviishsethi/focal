@@ -7,12 +7,15 @@
 //   P1 open, one sponsored transaction per leg: register the isolated child when the slot is new,
 //      sync it from the cross account, create the PhUsd account, Ember-deposit exactly the leg's
 //      collateral straight into the child, then a fill-or-kill market order at the leg's limit.
+//   P2 close (live test T7 only, for now): a reduce-only fill-or-kill order for the whole position,
+//      then sweep the child's collateral back to the cross account. Withdrawing to USDC is left out.
 import {
   baseLots,
   buildDepositIxsResolved,
   buildPlaceMarketOrderIx,
   buildRegisterTraderIx,
   buildSyncParentToChildIx,
+  buildTransferCollateralChildToParentIx,
   decodeTrader,
   EMBER_STATE_ADDRESS,
   getEmberVaultAddress,
@@ -219,3 +222,49 @@ export async function openInstructions(options: {
   }) as Instruction);
   return instructions;
 }
+
+/** P2: close a child's whole position at `priceLimit` or better, then sweep its collateral to cross. */
+export async function closeInstructions(options: {
+  member: string;
+  keys: PhoenixKeys;
+  market: PhoenixMarket;
+  childIndex: number;
+  /** The child's signed position: positive long, negative short. */
+  positionLots: bigint;
+  priceLimit: bigint;
+}): Promise<Instruction[]> {
+  const { member, keys, market, childIndex, positionLots, priceLimit } = options;
+  if (positionLots === 0n) throw new Error("Nothing to close");
+  const authority = address(member) as never;
+  const as = <T>(value: unknown) => value as T;
+  const [cross, childAccount] = await Promise.all([traderAccount(member, 0), traderAccount(member, childIndex)]);
+  const lots = baseLots(positionLots < 0n ? -positionLots : positionLots);
+  const arrays = {
+    activeTraderBuffer: as<never>(keys.activeTraderBuffer.map((a) => address(a))),
+    globalTraderIndex: as<never>(keys.globalTraderIndex.map((a) => address(a))),
+  };
+  return [
+    buildPlaceMarketOrderIx({
+      trader: authority, traderAccount: as(childAccount), perpAssetMap: as(address(keys.perpAssetMap)),
+      orderbook: as(address(market.marketPubkey)), splineCollection: as(address(market.splinePubkey)), ...arrays,
+      orderPacket: {
+        side: positionLots > 0n ? Side.Ask : Side.Bid,
+        priceInTicks: ticks(priceInTicks({ priceLimit }, market)),
+        numBaseLots: lots,
+        numQuoteLots: null,
+        minBaseLotsToFill: lots,
+        minQuoteLotsToFill: quoteLots(1),
+        selfTradeBehavior: SelfTradeBehavior.Abort,
+        matchLimit: null,
+        clientOrderId: 0n,
+        lastValidSlot: null,
+        orderFlags: OrderFlags.ReduceOnly,
+        cancelExisting: false,
+      },
+    }) as Instruction,
+    buildTransferCollateralChildToParentIx({
+      trader: authority, childTraderAccount: as(childAccount), parentTraderAccount: as(cross), perpAssetMap: as(address(keys.perpAssetMap)), ...arrays,
+    }) as Instruction,
+  ];
+}
+

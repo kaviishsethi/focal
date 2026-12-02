@@ -12,8 +12,8 @@ export const executionConfig = {
     /** The same without the position account, when the member already holds that side. */
     eventExistingPosition: 4_182_940n,
     /**
-     * Phoenix onboarding: the cross trader account's rent plus about 10,000 of fees. Measured at 128
-     * positions (8,371,840); 32 positions costs less, unmeasured until T5, so this is the worst case.
+     * Phoenix onboarding: the cross trader account's rent plus about 10,000 of fees. T0 simulated
+     * it: at 32 positions the account is 1,520 bytes, 8,371,840 lamports (128 would be 27,879,040).
      */
     phoenixOnboarding: 8_381_840n,
     /** A new isolated child (280 bytes) and the PhUsd token account, when the member pays the rent. */

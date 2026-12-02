@@ -363,6 +363,24 @@ describe("calls", () => {
     await expect(h.message(maya, "call")).rejects.toThrow("stopped");
   });
 
+  it("says a live call's own lines: after the 👀 when it went in, in place of the usual line when it didn't", async () => {
+    const gas = "about $1.79 of that went to sol for network fees. it stays yours.";
+    const outcomes: ExecutorOutcome[] = [
+      { kind: "done", lines: ["long nvda $4.92 went in.", "yes on nvda hits $176 $5 didn't go through. nothing moved on it.", gas] },
+      { kind: "failed", lines: ["didn't go through.", gas, "nothing else moved."] },
+    ];
+    for (const outcome of outcomes) {
+      const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => outcome);
+      h = harness({ executor: () => ({ callBasket, payShare: vi.fn() }) });
+      await h.offer();
+      h.fund(maya);
+      await h.message(maya, "call");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(h.sends().slice(-outcome.lines!.length)).toEqual(outcome.lines);
+      expect(h.posted.some((p) => p.kind === "react" && p.emoji === "👀")).toBe(outcome.kind === "done");
+    }
+  });
+
   it("treats an executor that throws as ambiguous", async () => {
     h = harness({ executor: () => ({ callBasket: async () => { throw new Error("boom"); }, payShare: vi.fn() }) });
     await h.offer();

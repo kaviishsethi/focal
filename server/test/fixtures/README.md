@@ -28,3 +28,12 @@
   contracts of depth at its quoted buy prices on both sides. This is demo depth only; real fills need live books.
 
 Re-check the Jupiter shapes against live responses before integration.
+
+## Execution (`execution/`)
+
+- `recorded-transactions.json` holds four mainnet transactions as raw base64, read from public RPC on 2 Dec 2026, with
+  the fee payer of each: three Jupiter `CreateOrder2` orders (`Q46gxg8i…` deposits 93,000,000, `5MEKBFa8…` 50,000,000,
+  `nW4oEAAb…` 35,821,039, all in JupUSD) and Phoenix's app's sponsored deposit `59e2Wkcf…`, whose Ember deposit
+  (160,000) loads its mints from Phoenix's lookup table.
+- `swap-v2-build.json` is Jupiter's recorded `GET /swap/v2/build` response for $0.50 of USDC to SOL for a random taker,
+  as the execution design note recorded it. The execution tests re-amount it and use its taker as the member.

@@ -105,8 +105,8 @@ export function basketLines(gasMicros: bigint, legs: readonly { name: string; re
     ...partial && landed.length ? [`${joined(landed)} went in.`] : [],
     ...waiting.length ? [`${joined(waiting)} is in, waiting to fill.`] : [],
     ...unfilled.length ? [`${joined(unfilled)} didn't fill.`] : [],
-    ...missed.length ? [`${joined(missed)} didn't go through. nothing moved on ${missed.length > 1 ? "those" : "it"}.`] : [],
     ...unsure.length ? [`not sure about ${joined(unsure)} yet. checking.`] : [],
+    ...missed.length ? [`${joined(missed)} didn't go through. nothing moved on ${missed.length > 1 ? "those" : "it"}.`] : [],
     ...gas ? [gas] : [],
   ];
 }
