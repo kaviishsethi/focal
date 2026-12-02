@@ -1,6 +1,12 @@
 // What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through Linq
 // (imessage/transport.ts) each provide one.
 
+/** A photo or file on a message. `url` is where the transport fetches it: a URL on Linq, a file ID on Telegram. */
+export interface InboundMedia {
+  url: string;
+  mimeType: string;
+}
+
 export interface InboundMessage {
   kind: "message";
   /** Unique per chat event and stable across redelivery: confirmations are recorded under it. */
@@ -12,7 +18,7 @@ export interface InboundMessage {
   /** What the transport knows to call the member until Bluff's record has a name. */
   fallbackName: string;
   text: string;
-  media: readonly { url: string; mimeType: string }[];
+  media: readonly InboundMedia[];
   at: number;
   replyTo?: string;
   topicId?: number;
@@ -72,6 +78,13 @@ export interface ChatTransport {
   react(groupId: string, messageId: string, emoji: string): Promise<void>;
   /** Best effort. */
   typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
+  /** Fetches a message's media within the cap and timeout. Throws an error that carries no URL. */
+  download(media: InboundMedia, limits: MediaLimits): Promise<Uint8Array>;
+}
+
+export interface MediaLimits {
+  maxBytes: number;
+  timeoutMs: number;
 }
 
 /** A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept. */

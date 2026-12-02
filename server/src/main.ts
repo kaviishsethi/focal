@@ -11,6 +11,8 @@ import { PaperExecutor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
 import { ChatMembers } from "./bot/members.ts";
+import { createSplitHandler, splitReads } from "./bot/split-chat.ts";
+import type { SplitReads } from "./bot/split-chat.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
@@ -23,6 +25,7 @@ import { IMessageStorage } from "./imessage/storage.ts";
 import { createLinqTransport } from "./imessage/transport.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
+import { SplitStorage } from "./split/index.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { createSetupApi } from "./wallets/api.ts";
 import { createPrivy, loadSignerIds } from "./wallets/privy.ts";
@@ -45,6 +48,7 @@ async function run(): Promise<void> {
     const members = new ChatMembers(db, wallets);
     const executor = new PaperExecutor(db);
     const catalog = new LiveCatalogProvider(db);
+    const splitStorage = new SplitStorage(db);
 
     const privy = createPrivy();
     const ids = loadSignerIds();
@@ -52,8 +56,10 @@ async function run(): Promise<void> {
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
+    let reads: SplitReads | undefined;
     if (env.OPENAI_API_KEY) {
       const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
+      reads = splitReads(client);
       reader = {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
@@ -62,8 +68,9 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
+    const splits = createSplitHandler({ splits: splitStorage, messages: storage, reads, logger: console });
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
-      transport, storage, members, wallets, executor, catalog, ...reader,
+      transport, storage, members, wallets, executor, splits, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
     });
 

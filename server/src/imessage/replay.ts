@@ -8,7 +8,11 @@
 //   members  [{ handle, name?, wallet }]: wallet true gives the member a wallet with Bluff's signer on
 //   beliefs  [{ messageId, subject, assetClass, direction, horizon, confidence, tell? }]: what the
 //            reader would find in that message
-// Prices are the recorded test prices, and calls go to the paper executor.
+//   splits   [{ messageId, intent }]: what the split reader's model would return for that message as the
+//            newest (the engine still checks it); any other message reads as no split
+// Prices are the recorded test prices, and calls and share payments go to the paper executor. Each
+// member's wallet address is made from their handle.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,9 +23,12 @@ import { recordedCatalog } from "../bot/catalog.ts";
 import { PaperExecutor } from "../bot/executor.ts";
 import { createChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
+import { createSplitHandler } from "../bot/split-chat.ts";
 import { BotStorage } from "../bot/storage.ts";
 import { handleFallback } from "../bot/transport.ts";
 import type { ChatWindow } from "../reader/types.ts";
+import { modelIntent, SplitStorage, toIntent } from "../split/index.ts";
+import { base58 } from "../split/pay.ts";
 import { WalletStorage } from "../wallets/storage.ts";
 import { envelope, parseEvent } from "./events.ts";
 import { LinqInbox } from "./inbox.ts";
@@ -41,7 +48,11 @@ const scenario = z.object({
     confidence: z.enum(["high", "medium", "low"]),
     tell: z.string().nullable().default(null),
   })),
+  splits: z.array(z.object({ messageId: z.string(), intent: modelIntent })).default([]),
 });
+
+/** A replay member's wallet address: a valid Solana public key made from their handle. */
+export const replayAddress = (handle: string) => base58(createHash("sha256").update(`replay:${handle}`).digest());
 
 /** Moves time forward to `at`, running every timer due on the way. */
 export type AdvanceTo = (at: number) => Promise<void>;
@@ -65,7 +76,7 @@ export async function replay(dir: string, advanceTo: AdvanceTo, print: (line: st
   const members = new ChatMembers(db, wallets);
   for (const member of setup.members) {
     if (!member.wallet) continue;
-    wallets.saveMember({ handle: member.handle, privyUserId: `replay-${member.handle}`, walletId: `replay-${member.handle}`, address: "replay" }, first);
+    wallets.saveMember({ handle: member.handle, privyUserId: `replay-${member.handle}`, walletId: `replay-${member.handle}`, address: replayAddress(member.handle) }, first);
     wallets.setSigner(member.handle, "active", first);
     if (member.name) wallets.setDisplayName(member.handle, member.name, first);
   }
@@ -116,9 +127,18 @@ export async function replay(dir: string, advanceTo: AdvanceTo, print: (line: st
   if (previousToken === undefined) delete process.env.LINQ_API_TOKEN;
   else process.env.LINQ_API_TOKEN = previousToken;
   const quiet = { info: () => {}, warn: (message: string) => print(`${clock()}  (log: ${message})`) };
+  const splits = createSplitHandler({
+    splits: new SplitStorage(db), messages: storage, logger: quiet, reads: {
+      intent: async (window, split, names) => {
+        const found = setup.splits.find((read) => read.messageId === window.messages.at(-1)?.messageId);
+        return { ...found ? toIntent({ intent: found.intent }, window, split, names) : { intent: { kind: "none" } }, usage: null };
+      },
+      receipt: async () => ({ rejection: "unreadable", usage: null }),
+    },
+  });
   const loop = createChatLoop({
-    transport: linq.transport, storage, members, wallets, executor: new PaperExecutor(db), catalog: recordedCatalog(),
-    readBeliefs, readMarkets: async () => [], setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
+    transport: linq.transport, storage, members, wallets, executor: new PaperExecutor(db), splits,
+    catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [], setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
   });
   const inbox = new LinqInbox(imessage, async (event, eventId) => {
     const inbound = linq.inbound(event, eventId);
