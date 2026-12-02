@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { ChatWindow } from "../../src/reader/types.ts";
-import { parseAmount, parsePercent } from "../../src/split/amount.ts";
-import type { Split, SplitIntent } from "../../src/split/types.ts";
+import { numberTokens, parseAmount, parsePercent } from "../../src/split/amount.ts";
+import type { IntentRejection, ModelIntent, Split, SplitIntent } from "../../src/split/types.ts";
 
 const now = Date.parse("2026-12-02T15:00:00Z");
 
 const labelled = z.object({
   members: z.record(z.string(), z.string()),
   splits: z.record(z.string(), z.object({
+    source: z.enum(["chat", "receipt"]),
     payer: z.string(),
     members: z.array(z.string()),
     items: z.array(z.tuple([z.string(), z.string()])),
@@ -19,6 +20,8 @@ const labelled = z.object({
     split: z.enum(["train", "heldout"]),
     covers: z.string(),
     openSplit: z.string().optional(),
+    // The open split belongs to a different group than the chat.
+    otherGroup: z.boolean().optional(),
     claims: z.record(z.string(), z.array(z.string())).optional(),
     messages: z.array(z.object({ from: z.string(), text: z.string(), replyTo: z.number().int().optional() })).min(1),
     expect: z.object({
@@ -33,6 +36,8 @@ const labelled = z.object({
       tipAmount: z.string().optional(),
       add: z.array(z.string()).optional(),
       remove: z.array(z.string()).optional(),
+      // The rejection code must give a correct read of this window. The fields above are that read.
+      reject: z.string().optional(),
     }),
   })),
 });
@@ -44,8 +49,10 @@ export interface LabelledIntent {
   window: ChatWindow;
   openSplit?: Split;
   names: Map<string, string>;
-  // The validated intent a perfect read gives, without messageIds.
-  expected: SplitIntent;
+  // What a correct read of the window is, as the model returns it.
+  read: ModelIntent;
+  // What code must make of that read: the validated intent (messageIds aside), or the rejection Bluff asks from.
+  outcome: { intent: SplitIntent } | { rejection: IntentRejection };
 }
 
 function must<T>(value: T | undefined, what: string): T {
@@ -67,29 +74,50 @@ export function loadIntents(): LabelledIntent[] {
     const claims = Object.fromEntries(Object.entries(labelledWindow.claims ?? fixture?.claims ?? {}).map(([item, names]) => [item, ids(names)]));
     const items = (fixture?.items ?? []).map(([label, price], index) => ({ id: String(index + 1), label, amount: must(parseAmount(price), price) }));
     const total = items.reduce((sum, item) => sum + item.amount, 0n);
+    const groupId = `eval-${labelledWindow.id}`;
     const openSplit: Split | undefined = fixture && {
-      id: `eval-${labelledWindow.openSplit}`, groupId: `eval-${labelledWindow.id}`, payerId: id(fixture.payer), memberIds: ids(fixture.members),
-      mode: Object.keys(claims).length ? "itemised" : "even", openSeats: 0, items, claims, tax: 0n, tip: 0n, fees: 0n, total, merchant: null,
+      id: `eval-${labelledWindow.openSplit}`, groupId: labelledWindow.otherGroup ? "eval-other-group" : groupId, revision: 1,
+      source: fixture.source, payerId: id(fixture.payer), memberIds: ids(fixture.members),
+      mode: Object.keys(claims).length ? "itemised" : "even", openSeats: 0, items, claims, tax: 0n, tip: 0n, tipBps: null,
+      fees: 0n, total, merchant: null,
     };
     const want = labelledWindow.expect;
-    const tip = want.tipPercent !== undefined ? { bps: must(parsePercent(want.tipPercent), "tip") }
-      : want.tipAmount !== undefined ? { amount: must(parseAmount(want.tipAmount), "tip") } : null;
-    const expected: SplitIntent =
-      want.kind === "start" ? {
-        kind: "start", messageIds: [], payerId: id(must(want.payer, "payer")), memberIds: ids(want.members),
-        names: want.names ?? [], count: want.count ?? null, total: amount(want.total), tip,
-      }
-      : want.kind === "claim" ? { kind: "claim", messageIds: [], claims: must(want.claims, "claims").map((entry) => ({ itemId: entry.item, memberIds: ids(entry.members) })) }
-      : want.kind === "tip" ? { kind: "tip", messageIds: [], tip: must(tip ?? undefined, "tip") }
-      : want.kind === "correction" ? { kind: "correction", messageIds: [], add: ids(want.add), remove: ids(want.remove), total: amount(want.total) }
-      : { kind: "none" };
+    const newest = labelledWindow.messages.at(-1);
+    const sources = [String(count), ...(newest?.replyTo === undefined ? [] : [String(newest.replyTo)])];
+    const countText = want.count === undefined ? null
+      : labelledWindow.messages.flatMap((message) => numberTokens(message.text))
+        .find((token) => token.kind === "count" && token.value === BigInt(want.count ?? 0))?.text ?? String(want.count);
+    const read: ModelIntent = {
+      kind: want.kind, messageIds: want.kind === "none" ? [] : sources, total: want.total ?? null, count: countText,
+      payerId: want.payer === undefined ? null : id(want.payer), memberIds: ids(want.kind === "correction" ? want.add : want.members),
+      names: want.names ?? [], removeMemberIds: ids(want.remove),
+      claims: (want.claims ?? []).map((entry) => ({ itemId: entry.item, memberIds: ids(entry.members) })),
+      tipPercent: want.tipPercent ?? null, tipAmount: want.tipAmount ?? null,
+    };
+    let outcome: LabelledIntent["outcome"];
+    if (want.reject !== undefined) {
+      outcome = { rejection: want.reject as IntentRejection };
+    } else {
+      const tip = want.tipPercent !== undefined ? { bps: must(parsePercent(want.tipPercent), "tip") }
+        : want.tipAmount !== undefined ? { amount: must(parseAmount(want.tipAmount), "tip") } : null;
+      const intent: SplitIntent =
+        want.kind === "start" ? {
+          kind: "start", messageIds: [], payerId: id(must(want.payer, "payer")), memberIds: ids(want.members),
+          names: want.names ?? [], count: want.count ?? null, total: amount(want.total), tip,
+        }
+        : want.kind === "claim" ? { kind: "claim", messageIds: [], claims: read.claims }
+        : want.kind === "tip" ? { kind: "tip", messageIds: [], tip: must(tip ?? undefined, "tip") }
+        : want.kind === "correction" ? { kind: "correction", messageIds: [], add: ids(want.add), remove: ids(want.remove), total: amount(want.total) }
+        : { kind: "none" };
+      outcome = { intent };
+    }
 
     return {
       id: labelledWindow.id,
       split: labelledWindow.split,
       covers: labelledWindow.covers,
       window: {
-        groupId: `eval-${labelledWindow.id}`,
+        groupId,
         messages: labelledWindow.messages.map((message, index) => ({
           messageId: String(index + 1),
           memberId: id(message.from),
@@ -101,7 +129,8 @@ export function loadIntents(): LabelledIntent[] {
       },
       ...(openSplit ? { openSplit } : {}),
       names,
-      expected,
+      read,
+      outcome,
     };
   });
 }

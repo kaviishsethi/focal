@@ -7,7 +7,7 @@ import { readSplitIntent } from "../../src/split/intent.ts";
 import { readReceipt, toReceipt } from "../../src/split/receipt.ts";
 import type { IntentReading } from "../../src/split/intent.ts";
 import type { ReceiptReading } from "../../src/split/receipt.ts";
-import type { Receipt } from "../../src/split/types.ts";
+import type { Receipt, SplitIntent } from "../../src/split/types.ts";
 import { intentFields, loadIntents } from "./intents.ts";
 import type { LabelledIntent } from "./intents.ts";
 import { receipts, renderReceipt, truth } from "./receipts.ts";
@@ -19,7 +19,8 @@ const prices: Record<string, { input: number; cached: number; output: number }> 
   "gpt-5.4-mini": { input: 0.75, cached: 0.075, output: 4.5 },
   "gpt-5.6-luna": { input: 0.2, cached: 0.02, output: 1.2 },
 };
-const maxSpendUsd = 0.9;
+// Stops starting calls past this, so with calls in flight the run stays under $1.
+const maxSpendUsd = 0.8;
 const concurrency = 4;
 const splits = ["train", "heldout"] as const;
 
@@ -132,42 +133,36 @@ for (const split of splits) {
     + ` | ${failed} | ${median(runs)} | ${perCall(runs)} |`);
 }
 
-// Chat intents.
+// Chat intents. A window is right when code ends up where its label says: the same validated intent, or the same
+// rejection (which is what Bluff asks from). A wrong accept is an intent code let through that the label doesn't have.
 const intentRuns = await runAll<LabelledIntent, IntentReading>(loadIntents(), (labelled) =>
   readSplitIntent(labelled.window, labelled.openSplit, labelled.names, { model }));
 const intentRows: string[] = [];
 const intentNotes: string[] = [];
+const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }) =>
+  "rejection" in result ? `rejected ${result.rejection}` : `${result.intent.kind} ${JSON.stringify(intentFields(result.intent))}`;
 for (const split of splits) {
   const runs = intentRuns.filter((run) => run.item.split === split);
-  let kindRight = 0, allRight = 0, actionable = 0, falseActions = 0, noneExpected = 0, rejections = 0, failed = 0;
+  let right = 0, rejections = 0, wrongAccepts = 0, failed = 0;
   for (const run of runs) {
     const { item } = run;
     const id = `${split}/${item.id}`;
-    if (item.expected.kind === "none") noneExpected += 1;
     if (run.failed || !run.reading) {
       failed += 1;
       intentNotes.push(`${id}: read failed (${run.failed})`);
       continue;
     }
-    const got = "intent" in run.reading ? run.reading.intent : { kind: "none" as const };
-    if ("rejection" in run.reading) {
-      rejections += 1;
-      intentNotes.push(`${id}: rejected ${run.reading.rejection} (expected ${item.expected.kind})`);
-    }
-    if (got.kind !== "none") actionable += 1;
-    if (got.kind !== "none" && item.expected.kind === "none") falseActions += 1;
-    if (got.kind !== item.expected.kind) {
-      if (!("rejection" in run.reading)) intentNotes.push(`${id}: kind ${got.kind} (want ${item.expected.kind})`);
+    const [got, want] = [outcomeOf(run.reading), outcomeOf(item.outcome)];
+    if ("rejection" in run.reading) rejections += 1;
+    if (got === want) {
+      right += 1;
       continue;
     }
-    kindRight += 1;
-    const [gotFields, wantFields] = [intentFields(got), intentFields(item.expected)];
-    const wrong = Object.keys(wantFields).filter((field) => gotFields[field] !== wantFields[field]);
-    if (wrong.length === 0) allRight += 1;
-    else intentNotes.push(`${id}: ${wrong.map((field) => `${field} ${gotFields[field]} (want ${wantFields[field]})`).join(", ")}`);
+    if ("intent" in run.reading && run.reading.intent.kind !== "none") wrongAccepts += 1;
+    intentNotes.push(`${id}: ${got} (want ${want})`);
   }
-  intentRows.push(`| ${split} | ${runs.length} | ${percent(kindRight, runs.length)} | ${percent(allRight, runs.length)} | `
-    + `${percent(actionable - falseActions, actionable)} | ${falseActions}/${noneExpected} | ${rejections} | ${failed} | ${median(runs)} | ${perCall(runs)} |`);
+  intentRows.push(`| ${split} | ${runs.length} | ${percent(right, runs.length)} | ${rejections} | ${wrongAccepts} | ${failed} | `
+    + `${median(runs)} | ${perCall(runs)} |`);
 }
 
 console.log(`model ${model}, reasoning effort ${splitConfig.reasoningEffort}. The intent prompt's examples come from train, so read heldout for accuracy; the receipt prompt has none.`);
@@ -177,7 +172,7 @@ console.log("\n| split | receipts | accepted (should accept) | rejected (should 
 console.log(`| ${Array(receiptFields.length + 8).fill("---").join(" | ")} |`);
 console.log(receiptRows.join("\n"));
 console.log(`\nintent notes:\n${intentNotes.sort().join("\n") || "none"}`);
-console.log("\n| split | windows | kind right | all fields right | precision (acted on, should have) | false actions / none windows | rejected by code | failed | median latency | cost per call |");
-console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+console.log("\n| split | windows | right | rejected by code | wrong accepts | failed | median latency | cost per call |");
+console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
 console.log(intentRows.join("\n"));
 console.log(`\ntotal spent: $${spent.usd.toFixed(4)}`);

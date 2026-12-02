@@ -5,6 +5,7 @@ import { splitConfig } from "../../src/split/config.ts";
 import { examples, readSplitIntent, renderInput, toIntent } from "../../src/split/intent.ts";
 import type { SplitClient } from "../../src/split/model.ts";
 import { readReceipt, toReceipt } from "../../src/split/receipt.ts";
+import type { ChatWindow } from "../../src/reader/types.ts";
 import type { ModelIntent, ModelReceipt, Split } from "../../src/split/types.ts";
 import { intentFields, loadIntents } from "./intents.ts";
 import { receipts, renderReceipt, truth } from "./receipts.ts";
@@ -43,12 +44,23 @@ describe("receipt validation", () => {
     });
   });
 
-  it("allows a cent per item between the items and the subtotal, and a cent on the total, and no more", () => {
-    // 4 items: 50.50 can be read as anything from 50.46 to 50.54.
-    expect(toReceipt({ ...thai, subtotal: "50.54", total: "65.12" })).toHaveProperty("receipt");
-    expect(toReceipt({ ...thai, subtotal: "50.55", total: "65.13" })).toEqual({ rejection: "items_off_subtotal" });
+  it("allows a cent in all between the items and the subtotal, and a cent on the total, and no more", () => {
+    // The items add up to 50.50.
+    expect(toReceipt({ ...thai, subtotal: "50.51", total: "65.09" })).toHaveProperty("receipt");
+    expect(toReceipt({ ...thai, subtotal: "50.52", total: "65.10" })).toEqual({ rejection: "items_off_subtotal" });
     expect(toReceipt({ ...thai, total: "65.09" })).toHaveProperty("receipt");
     expect(toReceipt({ ...thai, total: "65.10" })).toEqual({ rejection: "parts_off_total" });
+  });
+
+  it("rejects 11 lines of $0.10 under a printed $0.99 subtotal, which a cent per line would let through", () => {
+    const items = Array.from({ length: 11 }, (_, index) => ({ label: `Mint ${index + 1}`, quantity: 1, amount: "0.10" }));
+    expect(toReceipt({ ...thai, items, subtotal: "0.99", tax: [], tip: null, fees: [], total: "0.99" })).toEqual({ rejection: "items_off_subtotal" });
+    expect(toReceipt({ ...thai, items, subtotal: "1.10", tax: [], tip: null, fees: [], total: "1.10" })).toHaveProperty("receipt");
+  });
+
+  it("rejects a receipt over the $10,000 limit", () => {
+    const items = [{ label: "Wine", quantity: 1, amount: "10000.01" }];
+    expect(toReceipt({ ...thai, items, subtotal: "10000.01", tax: [], tip: null, fees: [], total: "10000.01" })).toEqual({ rejection: "over_limit" });
   });
 
   it("keeps the printed total as the bill, never a repaired one", () => {
@@ -111,75 +123,197 @@ describe("reading a receipt", () => {
 });
 
 describe("intent validation", () => {
-  const labelled = new Map(loadIntents().map((entry) => [entry.id, entry]));
+  const all = loadIntents();
+  const labelled = new Map(all.map((entry) => [entry.id, entry]));
   const get = (id: string) => {
     const entry = labelled.get(id);
     if (!entry) throw new Error(`${id} is missing`);
     return entry;
   };
+  const roster = get("count-not-tip").names;
   const blank: Omit<ModelIntent, "kind"> = {
     messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
     tipPercent: null, tipAmount: null,
   };
-  const evenCount = get("even-count");
-  const start: ModelIntent = { ...blank, kind: "start", messageIds: ["2"], total: "$184", count: "4", payerId: "1001" };
-  const read = (intent: Partial<ModelIntent>, entry = evenCount, split: Split | null = entry.openSplit ?? null) =>
-    toIntent({ intent: { ...start, ...intent } }, entry.window, split ?? undefined);
+  // priya: "i paid $80 for dinner, split 4"
+  const countNotTip = get("count-not-tip");
+  const start: ModelIntent = { ...blank, kind: "start", messageIds: ["1"], total: "$80", count: "4", payerId: "1007" };
+  const read = (intent: Partial<ModelIntent>, entry = countNotTip, split: Split | null = entry.openSplit ?? null) =>
+    toIntent({ intent: { ...start, ...intent } }, entry.window, split ?? undefined, entry.names);
+  // One message from `from` in group "g", read as `intent`.
+  const say = (text: string, from: string, intent: Partial<ModelIntent>, split?: Split) => {
+    const window: ChatWindow = { groupId: "g", messages: [{ messageId: "1", memberId: from, memberName: roster.get(from) ?? "", text, at: 0 }] };
+    return toIntent({ intent: { ...start, payerId: from, ...intent } }, window, split, roster);
+  };
 
-  it("keeps a start whose numbers are in the message", () => {
+  it.each(all.map((entry) => [entry.id, entry] as const))("a correct read of %s gives its labelled outcome", (_id, entry) => {
+    const result = toIntent({ intent: entry.read }, entry.window, entry.openSplit, entry.names);
+    if ("rejection" in entry.outcome) {
+      expect(result).toEqual(entry.outcome);
+      return;
+    }
+    if (!("intent" in result)) throw new Error(`rejected: ${result.rejection}`);
+    expect(result.intent.kind).toBe(entry.outcome.intent.kind);
+    expect(intentFields(result.intent)).toEqual(intentFields(entry.outcome.intent));
+  });
+
+  it("keeps a start whose payer and numbers are in the message", () => {
     expect(read({})).toEqual({
-      intent: { kind: "start", messageIds: ["2"], payerId: "1001", memberIds: [], names: [], count: 4, total: usd(184), tip: null },
+      intent: { kind: "start", messageIds: ["1"], payerId: "1007", memberIds: [], names: [], count: 4, total: usd(80), tip: null },
     });
   });
 
-  it("rejects amounts, counts and names that aren't verbatim in the messages it cites, never repairing them", () => {
-    expect(read({ total: "$184.00" })).toEqual({ rejection: "amount_not_in_message" });
-    expect(read({ total: "184" })).toEqual({ intent: expect.objectContaining({ total: usd(184) }) });
-    expect(read({ total: "$18" })).toEqual({ rejection: "amount_not_in_message" });
-    expect(read({ total: "$46" })).toEqual({ rejection: "amount_not_in_message" });
-    expect(read({ count: "four" })).toEqual({ rejection: "amount_not_in_message" });
-    expect(read({ names: ["priya"] })).toEqual({ rejection: "unknown_member" });
-    expect(read({ tipPercent: "20" })).toEqual({ rejection: "amount_not_in_message" });
-    expect(read({ messageIds: ["1", "2"], total: "$184" })).toHaveProperty("intent");
+  describe("the payer comes from what was said, never from the model", () => {
+    it("rejects the model's pick of the member named when the speaker said \"i paid\"", () => {
+      const misread = get("payer-misread"); // sam: "i paid $184, split with maya"
+      const asStart: Partial<ModelIntent> = { messageIds: ["2"], total: "$184", count: null, memberIds: ["1001"] };
+      expect(read({ ...asStart, payerId: "1002" }, misread)).toEqual({ rejection: "payer_not_stated" });
+      expect(read({ ...asStart, payerId: "1001", memberIds: ["1002"] }, misread)).toHaveProperty("intent.payerId", "1001");
+    });
+
+    it("needs the speaker in the first person, or a member of the group by name with \"paid\"", () => {
+      expect(read({ messageIds: ["2"], total: "$184", payerId: "1001" }, get("even-count"))).toEqual({ rejection: "payer_not_stated" });
+      for (const text of ["i got it. $50, split 2", "on me. $50, split 2", "venmo me, $50 split 2"]) {
+        expect(say(text, "1001", { total: "$50", count: "2" }), text).toHaveProperty("intent.payerId", "1001");
+      }
+      const paidByOther = get("paid-by-other"); // dev: "sam paid for groceries, $57.80. split 3 ways"
+      const asStart: Partial<ModelIntent> = { messageIds: ["2"], total: "$57.80", count: "3" };
+      expect(read({ ...asStart, payerId: "1001" }, paidByOther)).toHaveProperty("intent.payerId", "1001");
+      expect(read({ ...asStart, payerId: "1003" }, paidByOther)).toEqual({ rejection: "payer_not_stated" });
+      expect(say("zed paid, $50 split 2", "1001", { total: "$50", count: "2", payerId: "9999" })).toEqual({ rejection: "payer_not_stated" });
+      expect(say("samuel paid, $50 split 2", "1002", { total: "$50", count: "2", payerId: "1001" })).toEqual({ rejection: "payer_not_stated" });
+    });
+
+    it("rejects a message that says two people paid", () => {
+      expect(say("i paid, maya paid the tip. $50 split 2", "1001", { total: "$50", count: "2" })).toEqual({ rejection: "payer_not_stated" });
+    });
+
+    it("needs every member in the split named", () => {
+      const misread = get("payer-misread");
+      expect(read({ messageIds: ["2"], total: "$184", count: null, payerId: "1001", memberIds: ["1002", "1003"] }, misread))
+        .toEqual({ rejection: "member_not_named" });
+    });
   });
 
-  it("rejects members, messages and counts that aren't there", () => {
-    expect(read({ payerId: "1007" })).toEqual({ rejection: "unknown_member" });
-    expect(read({ memberIds: ["1003"] })).toEqual({ rejection: "unknown_member" });
-    expect(read({ messageIds: ["9"] })).toEqual({ rejection: "unknown_message" });
-    expect(read({ messageIds: ["1"] })).toEqual({ rejection: "not_newest" });
-    expect(read({ messageIds: [] })).toEqual({ rejection: "unknown_message" });
-    expect(read({ memberIds: ["1002"], count: "4" })).toHaveProperty("intent");
-    const window = { ...evenCount.window, messages: [...evenCount.window.messages.slice(0, 1), { ...evenCount.window.messages[1]!, text: "dinner was $184, split 1" }] };
-    expect(toIntent({ intent: { ...start, count: "1" } }, window)).toEqual({ rejection: "bad_count" });
+  describe("numbers keep their meaning", () => {
+    const i = (text: string, intent: Partial<ModelIntent>) => say(text, "1001", { count: null, ...intent });
+
+    it("rejects a negative, another currency, a percent or a multiplier read as a total", () => {
+      for (const [text, totals] of [
+        ["i paid -$184, split with maya", ["-$184", "$184", "184"]],
+        ["i paid €184, split with maya", ["€184", "184"]],
+        ["i paid 184 CAD, split with maya", ["184 CAD", "184"]],
+        ["i paid, split with maya. it was 184%", ["184%", "184"]],
+        ["i paid $2k, split with maya", ["$2k", "2k", "$2", "2"]],
+        ["i paid $184.50, split with maya", ["$184", "184", "184.5"]],
+      ] as const) {
+        for (const total of totals) expect(i(text, { total, memberIds: ["1002"] }), `${text} / ${total}`).toEqual({ rejection: "amount_not_in_message" });
+      }
+    });
+
+    it("rejects \"split 4\" read as a 4% tip, and \"$4\" read as a 4-way split", () => {
+      expect(i("i paid $80, split 4", { total: "$80", count: "4", tipPercent: "4" })).toEqual({ rejection: "amount_not_in_message" });
+      expect(i("i paid $80, split 4", { total: "$80", count: "4" })).toHaveProperty("intent.count", 4);
+      expect(i("i paid $4 a coffee, $12 split with maya", { total: "$12", count: "4", memberIds: ["1002"] })).toEqual({ rejection: "amount_not_in_message" });
+      expect(i("i paid, split 4, add 20%", { total: null, count: "20" })).toEqual({ rejection: "amount_not_in_message" });
+    });
+
+    it("never picks up an old $184 from a newest \"nice, thanks\"", () => {
+      const stale = get("stale-amount");
+      const old: Partial<ModelIntent> = { total: "$184", count: "4", payerId: "1001" };
+      expect(read({ ...old, messageIds: ["1", "3"] }, stale)).toEqual({ rejection: "no_action" });
+      expect(read({ ...old, messageIds: ["1"] }, stale)).toEqual({ rejection: "not_newest" });
+      // Even replying to the request, "nice, thanks" asks for nothing.
+      expect(read({ ...old, messageIds: ["1", "2"] }, get("thanks-reply"))).toEqual({ rejection: "no_action" });
+    });
+
+    it("takes amounts only from the newest message and the one it replies to", () => {
+      const window: ChatWindow = { groupId: "g", messages: [
+        { messageId: "1", memberId: "1002", memberName: "maya", text: "dinner was $90", at: 0 },
+        { messageId: "2", memberId: "1001", memberName: "sam", text: "i paid. split with maya", at: 1 },
+      ] };
+      const intent = { ...start, messageIds: ["1", "2"], total: "$90", count: null, payerId: "1001", memberIds: ["1002"] };
+      expect(toIntent({ intent }, window, undefined, roster)).toEqual({ rejection: "amount_not_in_message" });
+      const replying = { ...window, messages: [window.messages[0]!, { ...window.messages[1]!, replyTo: "1" }] };
+      expect(toIntent({ intent }, replying, undefined, roster)).toHaveProperty("intent.total", usd(90));
+    });
+
+    it("rejects a bill over $10,000, a $40 trillion one included", () => {
+      expect(i("i paid $40,000,000,000,000, split 4", { total: "$40,000,000,000,000", count: "4" })).toEqual({ rejection: "over_limit" });
+      expect(i("i paid $10,000.01, split 4", { total: "$10,000.01", count: "4" })).toEqual({ rejection: "over_limit" });
+      expect(i("i paid $9,000, split 4, add 20%", { total: "$9,000", count: "4", tipPercent: "20" })).toEqual({ rejection: "over_limit" });
+      expect(i("i paid $10,000, split 4", { total: "$10,000", count: "4" })).toHaveProperty("intent.total", usd(10_000));
+    });
+
+    it("rejects members, messages and counts that aren't there", () => {
+      expect(read({ memberIds: ["9999"] })).toEqual({ rejection: "unknown_member" });
+      expect(read({ messageIds: ["9"] })).toEqual({ rejection: "unknown_message" });
+      expect(read({ messageIds: [] })).toEqual({ rejection: "unknown_message" });
+      expect(read({ count: "four" })).toEqual({ rejection: "amount_not_in_message" });
+      expect(read({ names: ["jo"] })).toEqual({ rejection: "member_not_named" });
+      expect(i("i paid $80, split 1 way", { total: "$80", count: "1" })).toEqual({ rejection: "bad_count" });
+    });
   });
 
-  it("needs an open split for claims, tips and corrections, and real items on it", () => {
-    const claimShared = get("claim-shared");
-    const claim: Partial<ModelIntent> = { kind: "claim", total: null, count: null, payerId: null, claims: [{ itemId: "2", memberIds: ["1003", "1002"] }] };
-    expect(read(claim, claimShared)).toHaveProperty("intent.kind", "claim");
-    expect(read({ ...claim, claims: [{ itemId: "9", memberIds: ["1003"] }] }, claimShared)).toEqual({ rejection: "unknown_item" });
-    expect(read({ ...claim, claims: [{ itemId: "2", memberIds: [] }] }, claimShared)).toEqual({ rejection: "unknown_member" });
-    expect(read({ ...claim, claims: [] }, claimShared)).toEqual({ rejection: "nothing_to_do" });
-    expect(read(claim, claimShared, null)).toEqual({ rejection: "no_open_split" });
+  describe("claims match the claimant's words", () => {
+    const claim = (claims: ModelIntent["claims"]): Partial<ModelIntent> => ({ kind: "claim", total: null, count: null, payerId: null, claims });
+
+    it("rejects an item the message doesn't name: \"i had water\" can't claim the ribeye steak", () => {
+      expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }]) }, get("claim-not-on-bill"))).toEqual({ rejection: "item_not_named" });
+      expect(read({ ...claim([{ itemId: "6", memberIds: ["1002"] }]), messageIds: ["2"] }, get("same-claim"))).toEqual({ rejection: "item_not_named" });
+    });
+
+    it("rejects a word two different items share, so Bluff asks which", () => {
+      expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }]) }, get("claim-ambiguous"))).toEqual({ rejection: "ambiguous_item" });
+      // Two units of the same line are the same thing: "a miso soup" can be either.
+      expect(read({ ...claim([{ itemId: "1", memberIds: ["1003"] }, { itemId: "5", memberIds: ["1003"] }]) }, get("claim-two-items")))
+        .toHaveProperty("intent.kind", "claim");
+    });
+
+    it("rejects a claimant who isn't the speaker in the first person or named", () => {
+      expect(read({ ...claim([{ itemId: "1", memberIds: ["1002"] }]) }, get("claim-two-items"))).toEqual({ rejection: "member_not_named" });
+      expect(read({ ...claim([{ itemId: "2", memberIds: ["1003", "1002"] }]), messageIds: ["2"] }, get("claim-shared"))).toHaveProperty("intent.kind", "claim");
+    });
+
+    it("rejects a claim from another group's chat", () => {
+      expect(read({ ...claim([{ itemId: "6", memberIds: ["1005"] }]) }, get("claim-other-group"))).toEqual({ rejection: "wrong_group" });
+    });
+
+    it("needs an open split and real items on it", () => {
+      const claimShared = get("claim-shared");
+      const shared = claim([{ itemId: "2", memberIds: ["1003", "1002"] }]);
+      expect(read({ ...shared, messageIds: ["2"], claims: [{ itemId: "9", memberIds: ["1003"] }] }, claimShared)).toEqual({ rejection: "unknown_item" });
+      expect(read({ ...shared, messageIds: ["2"], claims: [{ itemId: "2", memberIds: [] }] }, claimShared)).toEqual({ rejection: "unknown_member" });
+      expect(read({ ...shared, messageIds: ["2"], claims: [] }, claimShared)).toEqual({ rejection: "nothing_to_do" });
+      expect(read({ ...shared, messageIds: ["2"] }, claimShared, null)).toEqual({ rejection: "no_open_split" });
+    });
   });
 
-  it("validates tips and corrections against the message and the open split", () => {
-    const tip = get("tip-percent");
+  it("validates tips against the newest message", () => {
+    const tip = get("tip-percent"); // sam: "add 20% for the tip"
     const asTip: Partial<ModelIntent> = { kind: "tip", messageIds: ["1"], total: null, count: null, payerId: null };
     expect(read({ ...asTip, tipPercent: "20" }, tip)).toEqual({ intent: { kind: "tip", messageIds: ["1"], tip: { bps: 2_000n } } });
     expect(read({ ...asTip, tipPercent: "20", tipAmount: "20" }, tip)).toEqual({ rejection: "malformed" });
     expect(read({ ...asTip, tipPercent: "2" }, tip)).toEqual({ rejection: "amount_not_in_message" });
+    expect(read({ ...asTip, tipAmount: "20" }, tip)).toEqual({ rejection: "amount_not_in_message" });
     expect(read(asTip, tip)).toEqual({ rejection: "nothing_to_do" });
+    expect(read({ ...asTip, tipAmount: "30" }, get("tip-amount"))).toEqual({ rejection: "amount_not_in_message" });
+    const thai = tip.openSplit!;
+    expect(say("20%", "1001", { ...asTip, tipPercent: "20" }, { ...thai, groupId: "g" })).toEqual({ rejection: "no_action" });
+  });
 
-    const fix = get("correction-total");
+  it("validates corrections against the newest message and the split's source", () => {
+    const fix = get("correction-total"); // sam: "wait it was $194 not 184"
     const asFix: Partial<ModelIntent> = { kind: "correction", messageIds: ["1"], count: null, payerId: null };
     expect(read({ ...asFix, total: "$194" }, fix)).toHaveProperty("intent.total", usd(194));
-    expect(read({ ...asFix, total: "$195" }, fix)).toEqual({ rejection: "amount_not_in_message" });
+    expect(read({ ...asFix, total: "184" }, fix)).toEqual({ rejection: "amount_not_in_message" });
     expect(read({ ...asFix, total: null, removeMemberIds: ["1008"] }, fix)).toEqual({ rejection: "unknown_member" });
     expect(read({ ...asFix, total: null }, fix)).toEqual({ rejection: "nothing_to_do" });
-    const sushi = get("correction-self-remove");
-    expect(read({ ...asFix, total: null, removeMemberIds: ["1005"] }, sushi)).toHaveProperty("intent.remove", ["1005"]);
+    expect(read({ ...asFix, total: null, removeMemberIds: ["1003"] }, get("correction-remove"))).toEqual({ rejection: "member_not_named" });
+    expect(read({ ...asFix, total: null, removeMemberIds: ["1005"] }, get("correction-self-remove"))).toHaveProperty("intent.remove", ["1005"]);
+    // A receipt's total is what was printed: restating it is rejected, so Bluff asks for a new photo or a chat split.
+    const sushi = get("claim-two-items").openSplit!;
+    expect(say("wait it was $40", "1002", { ...asFix, total: "$40" }, { ...sushi, groupId: "g" })).toEqual({ rejection: "receipt_total" });
   });
 
   it("passes none through", () => {
@@ -187,7 +321,7 @@ describe("intent validation", () => {
   });
 
   it("throws when the output has the wrong shape", () => {
-    expect(() => toIntent({ intent: { kind: "start" } }, evenCount.window)).toThrow("wrong shape");
+    expect(() => toIntent({ intent: { kind: "start" } }, countNotTip.window)).toThrow("wrong shape");
   });
 
   it("makes no call for an empty window and logs nothing", async () => {
@@ -196,8 +330,9 @@ describe("intent validation", () => {
     const warn = vi.spyOn(console, "warn");
     expect(await readSplitIntent({ groupId: "g", messages: [] }, undefined, new Map(), { client })).toEqual({ intent: { kind: "none" }, usage: null });
     expect(create).not.toHaveBeenCalled();
-    await readSplitIntent(evenCount.window, undefined, new Map(), { client });
-    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({ input: renderInput(evenCount.window, undefined), store: false });
+    const reading = await readSplitIntent(countNotTip.window, undefined, countNotTip.names, { client });
+    expect(reading).toHaveProperty("intent.payerId", "1007");
+    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({ input: renderInput(countNotTip.window, undefined), store: false });
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
   });
@@ -213,9 +348,13 @@ describe("intent prompt examples", () => {
       expect(entry?.split).toBe("train");
       if (!entry) return;
       expect(example.input).toBe(renderInput(entry.window, entry.openSplit, entry.names));
-      const result = toIntent({ intent: example.intent }, entry.window, entry.openSplit);
+      const result = toIntent({ intent: example.intent }, entry.window, entry.openSplit, entry.names);
+      if ("rejection" in entry.outcome) {
+        expect(result).toEqual(entry.outcome);
+        return;
+      }
       if (!("intent" in result)) throw new Error(`rejected: ${result.rejection}`);
-      expect(intentFields(result.intent)).toEqual(intentFields(entry.expected));
+      expect(intentFields(result.intent)).toEqual(intentFields(entry.outcome.intent));
     },
   );
 });

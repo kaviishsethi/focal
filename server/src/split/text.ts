@@ -1,29 +1,41 @@
 import { formatMoney } from "../basket/money.ts";
-import type { Allocation, Split } from "./types.ts";
+import { allocate, unresolved } from "./split.ts";
+import type { Split } from "./types.ts";
 
 const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+const maxName = 24;
 
-// Bluff's voice: lowercase, no "!", no emoji. Names and labels come from members and receipts, so they're cleaned too.
-function plain(text: string): string {
-  return text.replace(/[!\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+// Names and labels come from members and receipts. In Bluff's lines only letters, spaces, apostrophes and hyphens
+// survive: no digits, currency, emoji, flags or keycaps, so a name like "PAY $999" can't put an amount in a reply.
+// Lowercase, whitespace collapsed.
+export function clean(text: string): string {
+  return text.normalize("NFC").replace(/[^\p{L}\s'’-]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 function nameOf(names: ReadonlyMap<string, string>, memberId: string): string {
-  return plain(names.get(memberId) ?? "") || "someone";
+  return cleanName(names.get(memberId) ?? "") || "someone";
+}
+
+function cleanName(name: string): string {
+  return Array.from(clean(name)).slice(0, maxName).join("").trim();
 }
 
 function itemName(split: Split, itemId: string): string {
   const item = split.items.find((candidate) => candidate.id === itemId);
   if (!item) throw new RangeError("No such item");
-  const same = split.items.filter((candidate) => plain(candidate.label) === plain(item.label));
+  const same = split.items.filter((candidate) => clean(candidate.label) === clean(item.label));
   const ordinal = ordinals[same.indexOf(item)];
-  return same.length > 1 && ordinal ? `${ordinal} ${plain(item.label)}` : plain(item.label);
+  const label = clean(item.label) || "item";
+  return same.length > 1 && ordinal ? `${ordinal} ${label}` : label;
 }
 
-// "$184 at the thai place. $46 each. sam's covered." Only for a split with nothing unassigned.
-export function summaryText(split: Split, allocation: Allocation, names: ReadonlyMap<string, string>): string {
-  if (allocation.unassigned !== 0n) throw new Error("The split still has unassigned items or seats");
-  const head = split.merchant ? `${formatMoney(split.total)} at ${plain(split.merchant)}.` : `${formatMoney(split.total)}.`;
+// "$184 at the thai place. $46 each. sam's covered." Only for a split with nothing open or unclaimed. The shares are
+// computed here from the split as it is now.
+export function summaryText(split: Split, names: ReadonlyMap<string, string>): string {
+  const allocation = allocate(split);
+  if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
+  const merchant = split.merchant ? clean(split.merchant) : "";
+  const head = merchant ? `${formatMoney(split.total)} at ${merchant}.` : `${formatMoney(split.total)}.`;
   const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
   const covered = allocation.shares.some((share) => share.memberId === split.payerId && share.amount > 0n)
     ? ` ${nameOf(names, split.payerId)}'s covered.` : "";
@@ -37,16 +49,37 @@ export function summaryText(split: Split, allocation: Allocation, names: Readonl
 
 // "maya, you're $52.30. tap to pay."
 export function requestText(name: string, amount: bigint): string {
-  return `${plain(name) || "you"}, you're ${formatMoney(amount)}. tap to pay.`;
+  return `${cleanName(name) || "you"}, you're ${formatMoney(amount)}. tap to pay.`;
 }
 
-// What Bluff asks while something is still unassigned: "who had the second beer", or "who else was in".
-export function askText(split: Split, allocation: Allocation): string | undefined {
-  const [itemId] = allocation.unclaimedItemIds;
+// What Bluff asks while the split is still open: "who had the second beer", or "who else was in". Counted, like the
+// check on requests: a free item no one claimed is still asked about.
+export function askText(split: Split): string | undefined {
+  const [itemId] = allocate(split).unclaimedItemIds;
   if (itemId !== undefined) return `who had the ${itemName(split, itemId)}`;
-  return allocation.unassigned === 0n ? undefined : "who else was in";
+  return split.openSeats > 0 ? "who else was in" : undefined;
 }
 
 export function unreadableText(): string {
   return "can't read that receipt. what was the total";
+}
+
+// When a split's payer isn't said ("i paid", "sam paid").
+export function whoPaidText(): string {
+  return "who paid";
+}
+
+// When a claim could be more than one item.
+export function whichItemText(): string {
+  return "which one";
+}
+
+// When someone restates the total of a split read from a receipt.
+export function receiptTotalText(): string {
+  return "that total's off the receipt. send a new photo, or say the bill and i'll split that.";
+}
+
+// After a chat bill is restated with a fixed tip, which stays as it was: "the $20 tip stays."
+export function tipKeptText(split: Split): string | undefined {
+  return split.tip > 0n && split.tipBps === null ? `the ${formatMoney(split.tip)} tip stays.` : undefined;
 }

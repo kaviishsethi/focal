@@ -10,18 +10,24 @@ export interface Item {
 export interface Split {
   id: string;
   groupId: string;
+  // Goes up by one on every change, so requests from an older state can be told apart and refused.
+  revision: number;
+  // Where the bill came from, recorded at the start and never inferred.
+  source: "chat" | "receipt";
   // The member who paid the bill and gets paid back.
   payerId: string;
   memberIds: string[];
   // "even": every item is shared by every member and open seat. "itemised": each member pays the items they claimed.
   mode: "even" | "itemised";
-  // Even splits only: people counted in ("split 4") whom nobody has named yet.
+  // People counted in ("split 4") whom nobody has named yet. Each holds a seat like a member's; a claim never fills one.
   openSeats: number;
   items: Item[];
   // Item id to the members who had it; one item can be shared by several.
   claims: Record<string, string[]>;
   tax: bigint;
   tip: bigint;
+  // A percent tip, kept so a corrected bill recomputes it; null when the tip is a fixed amount or none.
+  tipBps: bigint | null;
   fees: bigint;
   total: bigint;
   merchant: string | null;
@@ -34,7 +40,9 @@ export interface Share {
 
 export interface Allocation {
   shares: Share[];
-  // Unclaimed items and open seats, with their part of tax, tip and fees. Never spread over the members.
+  // Each open seat's share, in seat order.
+  seats: bigint[];
+  // Open seats plus unclaimed items, with their part of tax, tip and fees. Never spread over the members.
   unassigned: bigint;
   unclaimedItemIds: string[];
 }
@@ -56,7 +64,7 @@ export interface Receipt {
 }
 
 export type ReceiptRejection =
-  | "unreadable" | "not_usd" | "bad_amount" | "no_items" | "no_total" | "items_off_subtotal" | "parts_off_total";
+  | "unreadable" | "not_usd" | "bad_amount" | "no_items" | "no_total" | "items_off_subtotal" | "parts_off_total" | "over_limit";
 
 export type Tip = { bps: bigint } | { amount: bigint };
 
@@ -70,8 +78,9 @@ export type SplitIntent =
   | { kind: "correction"; messageIds: string[]; add: string[]; remove: string[]; total: bigint | null };
 
 export type IntentRejection =
-  | "malformed" | "unknown_message" | "not_newest" | "unknown_member" | "amount_not_in_message" | "bad_amount"
-  | "bad_count" | "no_open_split" | "unknown_item" | "nothing_to_do";
+  | "malformed" | "unknown_message" | "not_newest" | "no_action" | "unknown_member" | "member_not_named" | "payer_not_stated"
+  | "amount_not_in_message" | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item"
+  | "item_not_named" | "ambiguous_item" | "receipt_total" | "nothing_to_do";
 
 // What the model returns, before code validates it. Amounts are copied as written and parsed by code.
 export const modelReceipt = z.object({

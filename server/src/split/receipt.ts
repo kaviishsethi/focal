@@ -1,6 +1,7 @@
 import type { ResponseUsage } from "openai/resources/responses/responses";
 import { MICRO_PER_CENT } from "../basket/config.ts";
 import { parseAmount } from "./amount.ts";
+import { splitConfig } from "./config.ts";
 import { readStructured } from "./model.ts";
 import type { ModelDeps } from "./model.ts";
 import { modelReceipt } from "./types.ts";
@@ -57,13 +58,13 @@ export function toReceipt(output: unknown): { receipt: Receipt } | { rejection: 
   if (itemSum === 0n) return { rejection: "no_items" };
   const within = (a: bigint, b: bigint, cents: bigint) => (a > b ? a - b : b - a) <= cents * MICRO_PER_CENT;
   const printedSubtotal = read.subtotal === null ? null : (subtotal ?? 0n);
-  if (printedSubtotal !== null && !within(itemSum, printedSubtotal, BigInt(items.length))) {
-    return { rejection: "items_off_subtotal" };
-  }
+  // One cent in all, however many lines: a cent per line would let an 11-line receipt be off by 11 cents.
+  if (printedSubtotal !== null && !within(itemSum, printedSubtotal, 1n)) return { rejection: "items_off_subtotal" };
   const [taxTotal, feeTotal] = [sum(tax), sum(fees)];
   if (!within((printedSubtotal ?? itemSum) + taxTotal + (tip ?? 0n) + feeTotal, total ?? 0n, 1n)) {
     return { rejection: "parts_off_total" };
   }
+  if ((total ?? 0n) > splitConfig.maxTotal) return { rejection: "over_limit" };
   return {
     receipt: {
       merchant: read.merchant?.trim() || null,

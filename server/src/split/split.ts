@@ -1,7 +1,11 @@
 import { BPS, MICRO_PER_CENT } from "../basket/config.ts";
+import { splitConfig } from "./config.ts";
 import type { Allocation, Item, Receipt, Split, SplitIntent, Tip } from "./types.ts";
 
 type Start = Extract<SplitIntent, { kind: "start" }>;
+
+// A bill over splitConfig.maxTotal. Callers turn it into a rejection; it is never clamped.
+export class OverLimit extends RangeError {}
 
 function unique(ids: readonly string[]): string[] {
   return [...new Set(ids)];
@@ -13,6 +17,18 @@ function byId(a: string, b: string): number {
 
 function assertCents(amount: bigint, what: string): void {
   if (amount < 0n || amount % MICRO_PER_CENT !== 0n) throw new RangeError(`${what} must be whole, nonnegative cents`);
+}
+
+function assertTotal(total: bigint): void {
+  assertCents(total, "The total");
+  if (total > splitConfig.maxTotal) throw new OverLimit("The total is over the limit");
+}
+
+// Every change goes through here, so the revision always moves forward.
+function revise(split: Split, change: Partial<Split>): Split {
+  const next = { ...split, ...change, revision: split.revision + 1 };
+  assertTotal(next.total);
+  return next;
 }
 
 // Divides `total` in proportion to `weights` so the parts add up to it exactly. Remainders go to the largest
@@ -46,49 +62,59 @@ function receiptItems(receipt: Receipt): Item[] {
   return items;
 }
 
-// Starts an even split: the payer plus whoever was named. The rest of the count, or anyone named who has no member
-// id yet, holds an open seat. The bill is the receipt when there is one, else the amount said in the chat.
+// Starts an even split at revision 1: the payer plus whoever was named. The rest of the count, or anyone named who has
+// no member id yet, holds an open seat. The bill is the receipt when there is one, else the amount said in the chat.
 export function startSplit(intent: Start, at: { id: string; groupId: string; receipt?: Receipt }): Split | undefined {
   const memberIds = unique([intent.payerId, ...intent.memberIds]);
   const openSeats = intent.count === null ? intent.names.length : intent.count - memberIds.length;
   if (openSeats < intent.names.length) throw new RangeError("The count is smaller than the people named");
-  const base = { id: at.id, groupId: at.groupId, payerId: intent.payerId, memberIds, mode: "even" as const, openSeats, claims: {} };
+  const base = {
+    id: at.id, groupId: at.groupId, revision: 1, payerId: intent.payerId, memberIds, mode: "even" as const, openSeats,
+    claims: {}, tipBps: null,
+  };
   let split: Split;
   if (at.receipt) {
     const { merchant, tax, tip, fees, total } = at.receipt;
-    split = { ...base, items: receiptItems(at.receipt), tax, tip, fees, total, merchant };
+    split = { ...base, source: "receipt", items: receiptItems(at.receipt), tax, tip, fees, total, merchant };
   } else if (intent.total !== null) {
     assertCents(intent.total, "The total");
-    split = { ...base, items: [{ id: "1", label: "bill", amount: intent.total }], tax: 0n, tip: 0n, fees: 0n, total: intent.total, merchant: null };
+    split = {
+      ...base, source: "chat", items: [{ id: "1", label: "bill", amount: intent.total }], tax: 0n, tip: 0n, fees: 0n,
+      total: intent.total, merchant: null,
+    };
   } else {
     return undefined;
   }
-  return intent.tip === null ? split : setTip(split, intent.tip);
+  assertTotal(split.total);
+  return intent.tip === null ? split : { ...setTip(split, intent.tip), revision: 1 };
 }
 
-// Claimants join the split; the split becomes itemised once anyone claims anything.
+// Claimants join the split; the split becomes itemised once anyone claims anything. Open seats stay open: a claim
+// never says who the uncounted people were.
 export function claim(split: Split, itemId: string, memberIds: readonly string[]): Split {
   if (!split.items.some((item) => item.id === itemId)) throw new RangeError("No such item");
   if (memberIds.length === 0) throw new RangeError("A claim needs a member");
-  return {
-    ...split,
+  return revise(split, {
     mode: "itemised",
-    openSeats: 0,
     memberIds: unique([...split.memberIds, ...memberIds]),
     claims: { ...split.claims, [itemId]: unique([...(split.claims[itemId] ?? []), ...memberIds]) },
-  };
+  });
+}
+
+function tipOn(subtotal: bigint, bps: bigint): bigint {
+  return ((cents(subtotal) * bps * 2n + BPS) / (2n * BPS)) * MICRO_PER_CENT;
 }
 
 // Sets the tip, replacing any earlier one. A percent is of the subtotal before tax, rounded half up to the cent.
 export function setTip(split: Split, tip: Tip): Split {
   const subtotal = split.total - split.tax - split.tip - split.fees;
-  const amount = "amount" in tip ? tip.amount : ((cents(subtotal) * tip.bps * 2n + BPS) / (2n * BPS)) * MICRO_PER_CENT;
+  const amount = "amount" in tip ? tip.amount : tipOn(subtotal, tip.bps);
   assertCents(amount, "The tip");
-  return { ...split, tip: amount, total: subtotal + split.tax + amount + split.fees };
+  return revise(split, { tip: amount, tipBps: "bps" in tip ? tip.bps : null, total: subtotal + split.tax + amount + split.fees });
 }
 
 // Changes who's in. Removed members lose their claims, so their items go back to unassigned, never spread.
-// In an even split, someone added fills an open seat before the split grows.
+// Someone added fills an open seat before the split grows.
 export function changeMembers(split: Split, change: { add?: readonly string[]; remove?: readonly string[] }): Split {
   const removed = new Set(change.remove ?? []);
   const kept = split.memberIds.filter((id) => !removed.has(id));
@@ -98,16 +124,18 @@ export function changeMembers(split: Split, change: { add?: readonly string[]; r
     const left = ids.filter((id) => !removed.has(id));
     if (left.length) claims[itemId] = left;
   }
-  const openSeats = split.mode === "even" ? Math.max(0, split.openSeats - added.length) : 0;
-  return { ...split, memberIds: [...kept, ...added], openSeats, claims };
+  return revise(split, { memberIds: [...kept, ...added], openSeats: Math.max(0, split.openSeats - added.length), claims });
 }
 
-// Re-bases a split said in the chat ("it was $194") on a new amount, keeping any tip already added.
+// Re-bases a split said in the chat ("it was $194") on a new amount. A percent tip is recomputed on the new bill; a
+// fixed tip is kept as it was. A receipt's total is what was printed, so it is never restated.
 export function setBill(split: Split, amount: bigint): Split {
+  if (split.source !== "chat") throw new RangeError("Only a bill said in the chat can be restated");
   const [bill, ...rest] = split.items;
-  if (!bill || rest.length) throw new RangeError("Only a one-item bill can be restated");
+  if (!bill || rest.length) throw new RangeError("A chat bill has exactly one item");
   assertCents(amount, "The bill");
-  return { ...split, items: [{ ...bill, amount }], tax: 0n, fees: 0n, total: amount + split.tip };
+  const tip = split.tipBps === null ? split.tip : tipOn(amount, split.tipBps);
+  return revise(split, { items: [{ ...bill, amount }], tax: 0n, fees: 0n, tip, total: amount + tip });
 }
 
 export function applyIntent(split: Split, intent: Exclude<SplitIntent, { kind: "none" | "start" }>): Split {
@@ -117,34 +145,39 @@ export function applyIntent(split: Split, intent: Exclude<SplitIntent, { kind: "
     case "tip":
       return setTip(split, intent.tip);
     case "correction": {
-      const changed = changeMembers(split, { add: intent.add, remove: intent.remove });
+      const changed = intent.add.length || intent.remove.length
+        ? changeMembers(split, { add: intent.add, remove: intent.remove }) : split;
       return intent.total === null ? changed : setBill(changed, intent.total);
     }
   }
 }
 
-// Every share is whole cents, and the shares plus what's unassigned add up to the total exactly.
+// Every share is whole cents, and the shares, the seats and what's unclaimed add up to the total exactly. Each open
+// seat weighs what a member does, so the cents a seat would pay are never pushed onto the members.
 export function allocate(split: Split): Allocation {
-  assertCents(split.total, "The total");
+  assertTotal(split.total);
   const memberIds = [...split.memberIds].sort(byId);
+  const seatCount = split.openSeats;
   let weights: bigint[];
-  let unassignedWeight: bigint;
+  let seatWeight: bigint;
+  let unclaimedWeight = 0n;
   const unclaimedItemIds: string[] = [];
 
   if (split.mode === "even") {
     weights = memberIds.map(() => 1n);
-    unassignedWeight = BigInt(split.openSeats);
+    seatWeight = 1n;
   } else {
+    // An open seat has claimed nothing, so in an itemised split it weighs nothing; it still blocks requests.
+    seatWeight = 0n;
     const counts = split.items.map((item) => BigInt(split.claims[item.id]?.length ?? 0));
     const scale = counts.reduce((lcm, count) => (count === 0n ? lcm : (lcm * count) / gcd(lcm, count)), 1n);
     const weightOf = new Map(memberIds.map((id) => [id, 0n]));
-    unassignedWeight = 0n;
     split.items.forEach((item, index) => {
       const claimants = split.claims[item.id] ?? [];
       const count = counts[index] ?? 0n;
       if (count === 0n) {
         unclaimedItemIds.push(item.id);
-        unassignedWeight += cents(item.amount) * scale;
+        unclaimedWeight += cents(item.amount) * scale;
         return;
       }
       for (const id of claimants) weightOf.set(id, (weightOf.get(id) ?? 0n) + (cents(item.amount) * scale) / count);
@@ -152,15 +185,25 @@ export function allocate(split: Split): Allocation {
     weights = memberIds.map((id) => weightOf.get(id) ?? 0n);
   }
 
-  // With nothing to weigh by (no one in, or only free items), the whole bill stays unassigned.
-  if (weights.every((weight) => weight === 0n) && unassignedWeight === 0n) unassignedWeight = 1n;
-  const parts = largestRemainder(cents(split.total), [...weights, unassignedWeight]);
-  const amountOf = new Map(memberIds.map((id, index) => [id, (parts[index] ?? 0n) * MICRO_PER_CENT]));
+  const seatWeights = Array<bigint>(seatCount).fill(seatWeight);
+  // With nothing to weigh by (no one in, or only free items), the whole bill stays unclaimed.
+  if ([...weights, ...seatWeights].every((weight) => weight === 0n) && unclaimedWeight === 0n) unclaimedWeight = 1n;
+  const parts = largestRemainder(cents(split.total), [...weights, ...seatWeights, unclaimedWeight]).map((part) => part * MICRO_PER_CENT);
+  const amountOf = new Map(memberIds.map((id, index) => [id, parts[index] ?? 0n]));
+  const seats = parts.slice(memberIds.length, memberIds.length + seatCount);
+  const unclaimed = parts[memberIds.length + seatCount] ?? 0n;
   return {
     shares: split.memberIds.map((memberId) => ({ memberId, amount: amountOf.get(memberId) ?? 0n })),
-    unassigned: (parts[memberIds.length] ?? 0n) * MICRO_PER_CENT,
+    seats,
+    unassigned: seats.reduce((a, b) => a + b, 0n) + unclaimed,
     unclaimedItemIds,
   };
+}
+
+// True while anyone is still to be named or anything is still to be claimed. Counted, never judged by amounts: a seat
+// whose share rounds to nothing, or a free item no one claimed, still holds the split open.
+export function unresolved(split: Split, allocation: Allocation): boolean {
+  return split.openSeats > 0 || allocation.unclaimedItemIds.length > 0 || allocation.unassigned !== 0n;
 }
 
 function gcd(a: bigint, b: bigint): bigint {

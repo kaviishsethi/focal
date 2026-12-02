@@ -1,7 +1,8 @@
 import { generateKeyPairSync } from "node:crypto";
 import { MICRO_PER_USD } from "../basket/config.ts";
 import { splitConfig } from "./config.ts";
-import type { Allocation, Split } from "./types.ts";
+import { allocate, unresolved } from "./split.ts";
+import type { Split } from "./types.ts";
 
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -53,6 +54,8 @@ export function usdcAmount(micro: bigint): string {
 
 export interface PaymentRequest {
   splitId: string;
+  // The split's revision these requests were computed from. Storage only accepts a newer revision than it has.
+  revision: number;
   groupId: string;
   memberId: string;
   recipient: string;
@@ -61,13 +64,26 @@ export interface PaymentRequest {
   url: string;
 }
 
+const maxU64 = 2n ** 64n - 1n;
+
 // One Solana Pay transfer request per member who owes, paid to the payer's wallet. The payer is never asked.
-export function paymentRequests(split: Split, allocation: Allocation, payerWallet: string): PaymentRequest[] {
-  if (allocation.unassigned !== 0n) throw new Error("The split still has unassigned items or seats");
-  if (!isPublicKey(payerWallet)) throw new TypeError("The payer's wallet is not a Solana public key");
+// The shares are computed here from the split as it is now, never taken from the caller, and nothing is requested
+// while any seat is open or any item unclaimed. The wallet comes from Bluff's own record of the payer, looked up by
+// member id, never from an address someone typed.
+export function paymentRequests(split: Split, walletOf: (memberId: string) => string | undefined): PaymentRequest[] {
+  const allocation = allocate(split);
+  if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
+  const wallet = walletOf(split.payerId);
+  if (wallet === undefined) throw new Error("The payer has no wallet on record");
+  if (!isPublicKey(wallet)) throw new TypeError("The payer's wallet is not a Solana public key");
+  // On-chain checks of who owns the recipient (a wallet, not a token account or program) come later.
+  if (wallet === splitConfig.usdcMint || (splitConfig.programIds as readonly string[]).includes(wallet)) {
+    throw new TypeError("The payer's wallet is a mint or program address");
+  }
   return allocation.shares
     .filter((share) => share.memberId !== split.payerId && share.amount > 0n)
     .map((share) => {
+      if (share.amount > maxU64) throw new RangeError("The amount does not fit in a token transfer");
       const reference = newReference();
       const query = [
         `amount=${usdcAmount(share.amount)}`,
@@ -78,12 +94,13 @@ export function paymentRequests(split: Split, allocation: Allocation, payerWalle
       ].join("&");
       return {
         splitId: split.id,
+        revision: split.revision,
         groupId: split.groupId,
         memberId: share.memberId,
-        recipient: payerWallet,
+        recipient: wallet,
         amount: share.amount,
         reference,
-        url: `solana:${payerWallet}?${query}`,
+        url: `solana:${wallet}?${query}`,
       };
     });
 }

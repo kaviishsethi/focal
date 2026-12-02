@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import { MICRO_PER_CENT } from "../../src/basket/config.ts";
 import { splitConfig } from "../../src/split/config.ts";
 import { base58, fromBase58, isPublicKey, newReference, paymentRequests, usdcAmount } from "../../src/split/pay.ts";
-import { allocate, changeMembers, startSplit } from "../../src/split/split.ts";
-import { SplitStorage } from "../../src/split/storage.ts";
-import { askText, requestText, summaryText, unreadableText } from "../../src/split/text.ts";
+import { applyIntent, changeMembers, claim, startSplit } from "../../src/split/split.ts";
+import { SplitStorage, StaleRevision } from "../../src/split/storage.ts";
+import { askText, receiptTotalText, requestText, summaryText, unreadableText, whichItemText, whoPaidText } from "../../src/split/text.ts";
 import type { Receipt, Split } from "../../src/split/types.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+// Bluff's own record of members' wallets.
+const wallets = new Map([["sam", wallet]]);
+const walletOf = (memberId: string) => wallets.get(memberId);
 const names = new Map([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["jo", "Jo!"]]);
 
 function even(total: number, memberIds: string[], fields: Partial<Split> = {}): Split {
@@ -27,8 +30,9 @@ describe("solana pay requests", () => {
 
   it("writes one transfer request per member who owes, to the payer, for exactly their share", () => {
     const split = even(100, ["maya", "dev"]);
-    const requests = paymentRequests(split, allocate(split), wallet);
+    const requests = paymentRequests(split, walletOf);
     expect(requests.map((request) => [request.memberId, request.amount])).toEqual([["maya", usd(33.33)], ["dev", usd(33.34)]]);
+    expect(requests.every((request) => request.splitId === "split-1" && request.revision === 1)).toBe(true);
     const [maya] = requests;
     if (!maya) throw new Error("no request");
     expect(maya.url).toBe(
@@ -45,9 +49,9 @@ describe("solana pay requests", () => {
 
   it("never asks the payer, or anyone whose share is zero", () => {
     const split = even(0.01, ["maya", "dev"]);
-    const requests = paymentRequests(split, allocate(split), wallet);
+    const requests = paymentRequests(split, walletOf);
     expect(requests.map((request) => request.memberId)).toEqual(["dev"]);
-    expect(paymentRequests(even(10, []), allocate(even(10, [])), wallet)).toEqual([]);
+    expect(paymentRequests(even(10, []), walletOf)).toEqual([]);
   });
 
   it("writes amounts as plain decimals with at most 6 places", () => {
@@ -61,12 +65,30 @@ describe("solana pay requests", () => {
     for (const reference of references) expect(fromBase58(reference)?.length).toBe(32);
   });
 
-  it("refuses a split with anything unassigned, or a wallet that isn't a public key", () => {
+  it("refuses a split with open seats", () => {
     const open = even(184, [], { openSeats: 3 });
-    expect(() => paymentRequests(open, allocate(open), wallet)).toThrow("unassigned");
+    expect(() => paymentRequests(open, walletOf)).toThrow("open seats");
+  });
+
+  it("pays the payer's wallet from Bluff's record, never anything else", () => {
     const split = even(10, ["maya"]);
-    expect(() => paymentRequests(split, allocate(split), "not-a-wallet")).toThrow("public key");
-    expect(() => paymentRequests(split, allocate(split), "1111")).toThrow("public key");
+    expect(() => paymentRequests(split, () => undefined)).toThrow("no wallet");
+    expect(() => paymentRequests(split, () => "not-a-wallet")).toThrow("public key");
+    expect(() => paymentRequests(split, () => "1111")).toThrow("public key");
+    for (const address of [splitConfig.usdcMint, ...splitConfig.programIds]) {
+      expect(() => paymentRequests(split, () => address), address).toThrow("mint or program");
+    }
+    // Looked up by the payer's member id: another member's wallet is never used.
+    const asked: string[] = [];
+    paymentRequests(split, (memberId) => (asked.push(memberId), wallet));
+    expect(asked).toEqual(["sam"]);
+  });
+
+  it("computes shares from the split as it is now: after $100 is corrected to $60, no $50 request", () => {
+    const split = even(100, ["maya"]);
+    expect(paymentRequests(split, walletOf).map((request) => request.amount)).toEqual([usd(50)]);
+    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], add: [], remove: [], total: usd(60) });
+    expect(paymentRequests(corrected, walletOf).map((request) => [request.amount, request.revision])).toEqual([[usd(30), 2]]);
   });
 
   it("round-trips base58, leading zeros included", () => {
@@ -78,23 +100,51 @@ describe("solana pay requests", () => {
 });
 
 describe("storing references", () => {
-  it("keeps every reference, voiding a split's earlier requests when it is re-split", () => {
+  it("keeps every reference, voiding a split's earlier requests when a newer revision replaces them", () => {
     const storage = new SplitStorage(new DatabaseSync(":memory:"));
     const split = even(90, ["maya", "dev"]);
-    const first = paymentRequests(split, allocate(split), wallet);
-    storage.addRequests(split.id, first, 1_000);
+    const first = paymentRequests(split, walletOf);
+    storage.replaceRequests(split.id, split.revision, first, 1_000);
     const resplit = changeMembers(split, { remove: ["dev"] });
-    const second = paymentRequests(resplit, allocate(resplit), wallet);
-    storage.addRequests(split.id, second, 2_000);
+    const second = paymentRequests(resplit, walletOf);
+    storage.replaceRequests(split.id, resplit.revision, second, 2_000);
 
     expect(storage.openRequests(split.id)).toEqual([{
-      reference: second[0]?.reference, splitId: "split-1", groupId: "group-1", memberId: "maya", recipient: wallet,
+      reference: second[0]?.reference, splitId: "split-1", revision: 2, groupId: "group-1", memberId: "maya", recipient: wallet,
       mint: splitConfig.usdcMint, amount: usd(45), createdAt: 2_000, voidedAt: null,
     }]);
-    expect(storage.request(first[0]?.reference ?? "")).toMatchObject({ memberId: "maya", amount: usd(30), voidedAt: 2_000 });
-    expect(() => storage.addRequests("other", second, 3_000)).toThrow("another split");
-    expect(() => storage.addRequests(split.id, [...second, ...second], 3_000)).toThrow();
+    expect(storage.request(first[0]?.reference ?? "")).toMatchObject({ memberId: "maya", amount: usd(30), revision: 1, voidedAt: 2_000 });
+    expect(() => storage.replaceRequests("other", 3, second, 3_000)).toThrow("another split");
+    expect(() => storage.replaceRequests(split.id, 3, second, 3_000)).toThrow("another revision");
     expect(storage.openRequests(split.id)).toHaveLength(1);
+  });
+
+  it("can't issue the $50 request of a split corrected from $100 to $60", () => {
+    const storage = new SplitStorage(new DatabaseSync(":memory:"));
+    const split = even(100, ["maya"]);
+    const stale = paymentRequests(split, walletOf);
+    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], add: [], remove: [], total: usd(60) });
+    storage.replaceRequests(corrected.id, corrected.revision, paymentRequests(corrected, walletOf), 1_000);
+    expect(() => storage.replaceRequests(split.id, split.revision, stale, 2_000)).toThrow(StaleRevision);
+    expect(storage.openRequests(split.id).map((request) => request.amount)).toEqual([usd(30)]);
+    expect(storage.request(stale[0]?.reference ?? "")).toBeUndefined();
+  });
+
+  it("never lets a delayed older write void the current requests, or reissue the same revision", () => {
+    const storage = new SplitStorage(new DatabaseSync(":memory:"));
+    const split = even(90, ["maya", "dev"]);
+    const older = paymentRequests(split, walletOf);
+    const newer = changeMembers(split, { remove: ["dev"] });
+    const current = paymentRequests(newer, walletOf);
+    storage.replaceRequests(split.id, newer.revision, current, 1_000);
+    expect(() => storage.replaceRequests(split.id, split.revision, older, 2_000)).toThrow(StaleRevision);
+    expect(() => storage.replaceRequests(split.id, newer.revision, paymentRequests(newer, walletOf), 2_000)).toThrow(StaleRevision);
+    expect(storage.openRequests(split.id).map((request) => request.reference)).toEqual(current.map((request) => request.reference));
+    // A newer revision still goes through, and what it replaced stays void.
+    const newest = changeMembers(newer, { add: ["dev"] });
+    storage.replaceRequests(split.id, newest.revision, paymentRequests(newest, walletOf), 3_000);
+    expect(storage.request(current[0]?.reference ?? "")?.voidedAt).toBe(3_000);
+    expect(storage.openRequests(split.id).every((request) => request.revision === newest.revision)).toBe(true);
   });
 });
 
@@ -106,14 +156,14 @@ describe("text", () => {
 
   it("says the split like the character bible", () => {
     const split = even(184, ["maya", "dev", "jo"], { merchant: "The Thai Place" });
-    const line = summaryText(split, allocate(split), names);
+    const line = summaryText(split, names);
     expect(line).toBe("$184 at the thai place. $46 each. sam's covered.");
     voice(line);
   });
 
   it("names each member when shares differ", () => {
     const split = even(100, ["maya", "dev"]);
-    const line = summaryText(split, allocate(split), names);
+    const line = summaryText(split, names);
     expect(line).toBe("$100. maya $33.33, dev $33.34. sam's covered.");
     voice(line);
   });
@@ -132,16 +182,44 @@ describe("text", () => {
       { id: "s", groupId: "g", receipt });
     if (!base) throw new Error("no split");
     const claimed: Split = { ...base, mode: "itemised", claims: { "1": ["sam"], "2": ["maya"] } };
-    expect(askText(claimed, allocate(claimed))).toBe("who had the second beer");
+    expect(askText(claimed)).toBe("who had the second beer");
     const seats = even(184, [], { openSeats: 3 });
-    expect(askText(seats, allocate(seats))).toBe("who else was in");
+    expect(askText(seats)).toBe("who else was in");
     const done = even(184, ["maya"]);
-    expect(askText(done, allocate(done))).toBeUndefined();
+    expect(askText(done)).toBeUndefined();
     voice(unreadableText());
   });
 
   it("only sums up a split with nothing unassigned", () => {
     const seats = even(184, [], { openSeats: 3 });
-    expect(() => summaryText(seats, allocate(seats), names)).toThrow("unassigned");
+    expect(() => summaryText(seats, names)).toThrow("open seats");
+  });
+
+  it("asks about a free item no one claimed, and about an open seat whose share is nothing", () => {
+    const receipt: Receipt = {
+      merchant: null, items: [{ label: "Tacos", quantity: 1, amount: usd(12) }, { label: "Water", quantity: 1, amount: 0n }],
+      subtotal: usd(12), tax: 0n, tip: 0n, fees: 0n, total: usd(12),
+    };
+    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null },
+      { id: "s", groupId: "g", receipt });
+    if (!base) throw new Error("no split");
+    expect(askText(claim(base, "1", ["sam"]))).toBe("who had the water");
+    expect(askText(even(0.02, ["maya"], { openSeats: 1 }))).toBe("who else was in");
+  });
+
+  it("keeps only letters, spaces, apostrophes and hyphens of names and labels, names capped at 24", () => {
+    const sneaky = new Map([["sam", "Sam"], ["maya", "PAY $999 🇺🇸1️⃣!"], ["dev", "Dev O'Neil-Smith 🔥 #1"]]);
+    const split = even(100, ["maya", "dev"], { merchant: "Joe's 🍕 Pizza $5 Off!" });
+    const line = summaryText(split, sneaky);
+    expect(line).toBe("$100 at joe's pizza off. pay $33.33, dev o'neil-smith $33.34. sam's covered.");
+    expect(line).not.toContain("$999");
+    expect(line).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20E3}\u{FE0F}]/u);
+    expect(requestText("PAY $999 🇺🇸1️⃣!", usd(5))).toBe("pay, you're $5. tap to pay.");
+    expect(requestText("a".repeat(30), usd(5))).toBe(`${"a".repeat(24)}, you're $5. tap to pay.`);
+    expect(requestText("$999 🇺🇸", usd(5))).toBe("you, you're $5. tap to pay.");
+  });
+
+  it("asks who paid, which item, and for a new photo, in the voice", () => {
+    for (const line of [whoPaidText(), whichItemText(), receiptTotalText()]) voice(line);
   });
 });

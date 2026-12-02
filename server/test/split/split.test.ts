@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { MICRO_PER_CENT, MICRO_PER_USD } from "../../src/basket/config.ts";
-import { appearsIn, parseAmount, parseCount, parsePercent } from "../../src/split/amount.ts";
+import { matchToken, numberTokens, parseAmount, parsePercent } from "../../src/split/amount.ts";
 import { paymentRequests } from "../../src/split/pay.ts";
-import { allocate, applyIntent, changeMembers, claim, largestRemainder, setBill, setTip, startSplit } from "../../src/split/split.ts";
+import {
+  allocate, applyIntent, changeMembers, claim, largestRemainder, OverLimit, setBill, setTip, startSplit, unresolved,
+} from "../../src/split/split.ts";
+import { tipKeptText } from "../../src/split/text.ts";
 import type { Receipt, Split, SplitIntent } from "../../src/split/types.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const walletOf = () => wallet;
 
 function start(fields: Partial<Extract<SplitIntent, { kind: "start" }>> = {}): Extract<SplitIntent, { kind: "start" }> {
   return { kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, ...fields };
@@ -54,7 +58,7 @@ describe("even split", () => {
     const split = startSplit(start({ total: usd(184), count: 4 }), { id: "s", groupId: "g" });
     if (!split) throw new Error("no split");
     expect(split.openSeats).toBe(3);
-    expect(allocate(split)).toMatchObject({ shares: [{ memberId: "sam", amount: usd(46) }], unassigned: usd(138) });
+    expect(allocate(split)).toMatchObject({ shares: [{ memberId: "sam", amount: usd(46) }], seats: [usd(46), usd(46), usd(46)], unassigned: usd(138) });
     const filled = changeMembers(split, { add: ["maya", "dev", "jo"] });
     expect(filled.openSeats).toBe(0);
     expect(amounts(filled)).toEqual({ sam: usd(46), maya: usd(46), dev: usd(46), jo: usd(46) });
@@ -107,7 +111,7 @@ describe("itemised split", () => {
     expect(allocation.shares.find((share) => share.memberId === "maya")?.amount).toBe(usd(13.03));
     expect(allocation.shares.find((share) => share.memberId === "dev")?.amount).toBe(0n);
     expect(allocation.shares.reduce((a, share) => a + share.amount, 0n) + allocation.unassigned).toBe(usd(38));
-    expect(() => paymentRequests(split, allocation, wallet)).toThrow("unassigned");
+    expect(() => paymentRequests(split, walletOf)).toThrow("unclaimed");
   });
 
   it("puts a $0.01 item shared by three on the lowest member id", () => {
@@ -220,8 +224,8 @@ describe("invariant", () => {
       expect(allocate({ ...split, memberIds: [...split.memberIds].reverse() }).shares
         .map((share) => [share.memberId, share.amount]).sort())
         .toEqual(allocation.shares.map((share) => [share.memberId, share.amount]).sort());
-      if (allocation.unassigned === 0n) {
-        const requests = paymentRequests(split, allocation, wallet);
+      if (!unresolved(split, allocation)) {
+        const requests = paymentRequests(split, walletOf);
         expect(requests.some((request) => request.memberId === split.payerId)).toBe(false);
         const payerShare = allocation.shares.find((share) => share.memberId === split.payerId)?.amount ?? 0n;
         expect(requests.reduce((a, request) => a + request.amount, 0n) + payerShare).toBe(split.total);
@@ -230,18 +234,142 @@ describe("invariant", () => {
   });
 });
 
-describe("amounts in chat", () => {
-  it("parses dollars as written, without guessing", () => {
+describe("numbers in chat", () => {
+  const kinds = (text: string) => numberTokens(text).map((token) => `${token.kind}:${token.text}`);
+
+  it("parses receipt amounts as written, without guessing", () => {
     expect(["$184", "184", "$1,184.50", "46.5", "0.01"].map(parseAmount)).toEqual([usd(184), usd(184), usd(1184.5), usd(46.5), usd(0.01)]);
     expect(["184k", "$18.456", "1,84", "-5", "twelve", "", "$ 5"].map(parseAmount)).toEqual(Array(7).fill(undefined));
     expect(["20", "20%", "18.5"].map(parsePercent)).toEqual([2_000n, 2_000n, 1_850n]);
-    expect(["4", "four", "Four", "1.5", "a few"].map(parseCount)).toEqual([4, 4, 4, undefined, undefined]);
   });
 
-  it("finds a number only as a whole number in the message", () => {
-    const text = "dinner was $184.50, split 4. tip 2k";
-    expect(["$184.50", "184.50", "4"].map((token) => appearsIn(text, token))).toEqual([true, true, true]);
-    expect(["184", "18", "84.50", "$184.5", "2", "", " "].map((token) => appearsIn(text, token))).toEqual(Array(7).fill(false));
-    expect(appearsIn("it was 184, split four", "184")).toBe(true);
+  it("types each number by how it is written", () => {
+    expect(kinds("dinner was $184, split 4")).toEqual(["money:184", "count:4"]);
+    expect(kinds("it was $184.00. 184 dollars, 184 bucks")).toEqual(["money:184.00", "money:184", "money:184"]);
+    expect(kinds("add 20% or 18.5 percent")).toEqual(["percent:20", "percent:18.5"]);
+    expect(kinds("4 ways, 4 of us, between 4, split four ways")).toEqual(["count:4", "count:4", "count:4", "count:four"]);
+    expect(kinds("cab was 42 split 3 ways plus 15% tip")).toEqual(["money:42", "count:3", "percent:15"]);
+  });
+
+  it("counts a bare number as money only when the message is about a bill", () => {
+    expect(kinds("it was 184")).toEqual([]);
+    expect(kinds("let's tip 30")).toEqual([]);
+    for (const word of ["split", "owe", "total", "bill"]) expect(kinds(`184 ${word}`)).toEqual(["money:184"]);
+  });
+
+  it("finds no number in a negative, another currency, a multiplier or a larger token", () => {
+    for (const text of ["-$184 split", "$-184 split", "-184 split", "€184 split", "£184 split", "184 CAD split", "184 eur split",
+      "C$184 split", "$2k split", "2k split", "$1.2m split", "2 grand split", "184k split", "4th split", "12:30 split",
+      "a184 split", "$18.456 split", "1,84 split", "$ 5 split", "4.5 ways"]) {
+      expect(kinds(text), text).toEqual([]);
+    }
+    expect(kinds("split 4.50")).toEqual([]);
+    expect(kinds("the bill was 4.50.")).toEqual(["money:4.50"]);
+  });
+
+  it("matches a model field only to a token of the right kind, as written", () => {
+    const tokens = numberTokens("i paid $184, split 4, add 20%");
+    expect(matchToken(tokens, "money", "$184")?.value).toBe(usd(184));
+    expect(matchToken(tokens, "money", "184")?.value).toBe(usd(184));
+    expect(matchToken(tokens, "money", "$184.00")).toBeUndefined();
+    expect(matchToken(tokens, "money", "4")).toBeUndefined();
+    expect(matchToken(tokens, "money", "20")).toBeUndefined();
+    expect(matchToken(tokens, "count", "4")?.value).toBe(4n);
+    expect(matchToken(tokens, "count", "184")).toBeUndefined();
+    expect(matchToken(tokens, "percent", "20%")?.value).toBe(2_000n);
+    expect(matchToken(tokens, "percent", "4")).toBeUndefined();
+    expect(matchToken(numberTokens("dinner was $4, split with maya"), "count", "4")).toBeUndefined();
+    expect(matchToken(numberTokens("184% split 4"), "money", "184")).toBeUndefined();
+  });
+});
+
+describe("revisions", () => {
+  it("start at 1 and go up on every change: claim, tip, correction and member change", () => {
+    const split = startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" });
+    if (!split) throw new Error("no split");
+    expect(split.revision).toBe(1);
+    const tipped = setTip(split, { bps: 2_000n });
+    const changed = changeMembers(tipped, { add: ["dev"] });
+    const restated = setBill(changed, usd(50));
+    const claimed = claim(restated, "1", ["maya"]);
+    expect([tipped, changed, restated, claimed].map((next) => next.revision)).toEqual([2, 3, 4, 5]);
+    expect(applyIntent(claimed, { kind: "tip", messageIds: ["2"], tip: { amount: usd(5) } }).revision).toBe(6);
+    expect(startSplit(start({ total: usd(100), tip: { bps: 1_000n } }), { id: "s", groupId: "g" })?.revision).toBe(1);
+  });
+});
+
+describe("nothing requested while anything is open", () => {
+  it("refuses a $0.02 three-way split with two known members, though the open seat's share rounds to nothing", () => {
+    const split = startSplit(start({ total: usd(0.02), memberIds: ["maya"], count: 3 }), { id: "s", groupId: "g" });
+    if (!split) throw new Error("no split");
+    const allocation = allocate(split);
+    expect(allocation).toMatchObject({ seats: [0n], unassigned: 0n });
+    expect(unresolved(split, allocation)).toBe(true);
+    expect(() => paymentRequests(split, walletOf)).toThrow("open seats");
+  });
+
+  it("refuses while a free item is unclaimed", () => {
+    const free: Receipt = { ...receipt, items: [...receipt.items, { label: "Water", quantity: 1, amount: 0n }] };
+    const base = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: free });
+    if (!base) throw new Error("no split");
+    const split = claim(claim(claim(claim(base, "1", ["maya"]), "2", ["maya"]), "3", ["sam"]), "4", ["sam"]);
+    const allocation = allocate(split);
+    expect([allocation.unassigned, allocation.unclaimedItemIds]).toEqual([0n, ["5"]]);
+    expect(() => paymentRequests(split, walletOf)).toThrow("unclaimed");
+  });
+
+  it("gives each open seat its own weight: $0.06 over two members and two seats is 2, 2, 1, 1 cents", () => {
+    const split = startSplit(start({ total: usd(0.06), payerId: "b", memberIds: ["a"], count: 4 }), { id: "s", groupId: "g" });
+    if (!split) throw new Error("no split");
+    const allocation = allocate(split);
+    expect(allocation.shares).toEqual([{ memberId: "b", amount: usd(0.02) }, { memberId: "a", amount: usd(0.02) }]);
+    expect(allocation.seats).toEqual([usd(0.01), usd(0.01)]);
+    // The same whatever order members came in: ties go to members by id, then to seats.
+    expect(allocate({ ...split, memberIds: ["a", "b"] }).shares.map((share) => share.amount)).toEqual([usd(0.02), usd(0.02)]);
+  });
+
+  it("keeps open seats through a claim", () => {
+    const base = startSplit(start({ count: 4 }), { id: "s", groupId: "g", receipt });
+    if (!base) throw new Error("no split");
+    const split = claim(base, "1", ["maya"]);
+    expect([split.mode, split.openSeats]).toEqual(["itemised", 3]);
+    expect(() => paymentRequests(split, walletOf)).toThrow("open seats");
+    expect(changeMembers(split, { add: ["dev"] }).openSeats).toBe(2);
+  });
+});
+
+describe("corrections know their source", () => {
+  it("never restates a receipt's total, even a one-item receipt", () => {
+    const one: Receipt = { merchant: null, items: [{ label: "Pizza", quantity: 1, amount: usd(30) }], subtotal: usd(30), tax: 0n, tip: 0n, fees: 0n, total: usd(30) };
+    const split = startSplit(start({ memberIds: ["maya"] }), { id: "s", groupId: "g", receipt: one });
+    if (!split) throw new Error("no split");
+    expect(split.source).toBe("receipt");
+    expect(() => setBill(split, usd(20))).toThrow("chat");
+  });
+
+  it("recomputes a percent tip on the corrected bill: $100 + 20% corrected to $50 is $60", () => {
+    const split = startSplit(start({ total: usd(100), memberIds: ["maya"], tip: { bps: 2_000n } }), { id: "s", groupId: "g" });
+    if (!split) throw new Error("no split");
+    expect(split.total).toBe(usd(120));
+    const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], add: [], remove: [], total: usd(50) });
+    expect([corrected.tip, corrected.total]).toEqual([usd(10), usd(60)]);
+    expect(tipKeptText(corrected)).toBeUndefined();
+  });
+
+  it("keeps a fixed tip, and says so", () => {
+    const split = setTip(startSplit(start({ total: usd(100), memberIds: ["maya"] }), { id: "s", groupId: "g" })!, { amount: usd(20) });
+    const corrected = setBill(split, usd(50));
+    expect(corrected.total).toBe(usd(70));
+    expect(tipKeptText(corrected)).toBe("the $20 tip stays.");
+  });
+});
+
+describe("bounds", () => {
+  it("rejects a $40 trillion bill, and any total over $10,000", () => {
+    expect(() => startSplit(start({ total: usd(40e12) }), { id: "s", groupId: "g" })).toThrow(OverLimit);
+    expect(() => startSplit(start({ total: usd(10_000.01) }), { id: "s", groupId: "g" })).toThrow(OverLimit);
+    const top = startSplit(start({ total: usd(10_000) }), { id: "s", groupId: "g" });
+    if (!top) throw new Error("no split");
+    expect(() => setTip(top, { amount: usd(0.01) })).toThrow(OverLimit);
   });
 });
