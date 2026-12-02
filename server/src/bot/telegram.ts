@@ -4,6 +4,7 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
 import { botConfig } from "./config.ts";
+import { fetchCapped, MediaFetchError } from "./media.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent } from "./transport.ts";
 
@@ -48,6 +49,18 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     async typing(groupId, topicId, signal) {
       await bot.api.sendChatAction(groupId, "typing", { message_thread_id: topicId }, telegramSignal(signal));
     },
+    // A photo's URL is its file ID. The file URL carries the token, so it's never logged or thrown.
+    async download(media, limits) {
+      let path: string | undefined;
+      try {
+        const file = await bot.api.getFile(media.url, telegramSignal(AbortSignal.timeout(limits.timeoutMs)));
+        if ((file.file_size ?? 0) <= limits.maxBytes) path = file.file_path;
+      } catch {
+        // Below.
+      }
+      if (path === undefined) throw new MediaFetchError();
+      return fetchCapped(`https://api.telegram.org/file/bot${token}/${path}`, limits);
+    },
   };
 
   /** Hands the group's messages and reactions to the loop. */
@@ -56,7 +69,9 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const { chat, from, message } = ctx;
       if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
         || from.id === ctx.me.id || message.sender_chat) return;
-      const text = message.text ?? message.caption;
+      // A photo's largest size within the receipt cap. Telegram sends photos as JPEG.
+      const photo = message.photo?.filter((size) => (size.file_size ?? 0) <= botConfig.receipt.maxBytes).at(-1);
+      const text = message.text ?? message.caption ?? (photo ? "" : undefined);
       if (text === undefined) return;
       const mention = new RegExp(`(?<![\\w@])@${ctx.me.username}(?!\\w)`, "gi");
       const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text);
@@ -69,7 +84,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         // Never the profile name: a member's name comes from Bluff's own record.
         fallbackName: handleFallback(String(from.id)),
         text,
-        media: [],
+        media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
         // A caption comes with media, and a forward is someone else's words.
         original: message.text !== undefined && message.forward_origin === undefined && !message.is_automatic_forward,
         at: message.date * 1_000,

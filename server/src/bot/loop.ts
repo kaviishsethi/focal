@@ -175,7 +175,24 @@ export function createChatLoop({
     });
   }, (groupId) => logger.warn("belief read failed", { groupId }));
 
-  function splitContext(event: InboundMessage | InboundReaction): SplitContext {
+  /**
+   * The setup line, then the link on its own so the app shows its preview. A chat identity that isn't
+   * its own member (anything but an iMessage phone) gets a one-time token on the link, to bind it.
+   */
+  function sendSetup(
+    groupId: string, topicId: number | undefined, replyTo: string, handle: string, line: string = lines.setup,
+  ): Promise<void> {
+    const link = setupUrl && (ChatIdentities.isMember(app, handle)
+      ? setupUrl : `${setupUrl}?t=${identities.issue(app, handle, Date.now())}`);
+    return answer(groupId, topicId, [
+      [line, { replyTo, topicId }],
+      ...link ? [[link, { link: true, topicId }] as const] : [],
+    ]).then(() => {}, () => {
+      if (!pacing.stopped) logger.warn("reply failed", { groupId });
+    });
+  }
+
+  function splitContext(event: InboundMessage | InboundReaction, fresh: boolean): SplitContext {
     const group = members.list(event.groupId);
     const found = new Map<string, MemberWallet>();
     for (const { handle } of group) {
@@ -183,11 +200,18 @@ export function createChatLoop({
       const wallet = member === undefined ? undefined : wallets.member(member);
       if (wallet) found.set(handle, wallet);
     }
+    const topicId = event.kind === "message" ? event.topicId : undefined;
     return {
       event,
+      fresh,
       members: group,
       wallets: found,
+      label: executor.label,
       reply: (messageId, text) => answer(event.groupId, undefined, [[text, { replyTo: messageId }]]),
+      post: (text) => answer(event.groupId, topicId, [[text, { topicId }]]),
+      react: (messageId, emoji) => transport.react(event.groupId, messageId, emoji).catch(() => {}),
+      setup: (messageId) => sendSetup(event.groupId, topicId, messageId, event.handle),
+      download: (media) => transport.download(media, botConfig.receipt),
       confirmShare: async ({ reference, revision, amountMicros }) => {
         // Confirmations are under the member's phone handle; an identity with no member has no wallet.
         const handle = identities.member(app, event.handle);
@@ -244,10 +268,7 @@ export function createChatLoop({
     const wallet = member === undefined ? undefined : wallets.member(member);
     if (member === undefined || !wallet || wallet.signer !== "active") {
       members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
-      // The link goes on its own, so the app shows its preview.
-      const link = setupUrl && (ChatIdentities.isMember(app, event.handle)
-        ? setupUrl : `${setupUrl}?t=${identities.issue(app, event.handle, now)}`);
-      return post(groupId, [[callText(lines.setup), { replyTo, topicId }], ...link ? [[link, { link: true, topicId }] as const] : []]);
+      return void sendSetup(groupId, topicId, replyTo, event.handle, callText(lines.setup));
     }
     if (wallet.paused) return refuse("paused", lines.paused);
     const amountMicros = call.kind === "amount" ? call.amountMicros : basket.maxLoss;
@@ -294,7 +315,8 @@ export function createChatLoop({
       cadence.message(groupId);
     }
 
-    if (await splits.handle(splitContext(event))) return;
+    // A photo with no text isn't stored, so it can't be told from a redelivery.
+    if (await splits.handle(splitContext(event, recent && (event.text === "" || fresh)))) return;
 
     if (callMe) {
       members.setName(handle, callMe, now);
@@ -318,7 +340,7 @@ export function createChatLoop({
   }
 
   async function reaction(event: InboundReaction): Promise<void> {
-    if (await splits.handle(splitContext(event))) return;
+    if (await splits.handle(splitContext(event, false))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
     await takeCall(event, { kind: "card" }, storage.card(event.groupId, event.messageId), true);
   }

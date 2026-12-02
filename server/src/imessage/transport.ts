@@ -1,5 +1,6 @@
 // iMessage through Linq: the chat loop's transport, and the mapping from stored webhook events to
 // the loop's inbound events. Linq gives no display names, so the fallback name is "…1234".
+import { fetchCapped } from "../bot/media.ts";
 import { ChatSendError, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
 import type { ChatEvent } from "./events.ts";
@@ -19,6 +20,8 @@ export function createLinqTransport(
   line: string,
   /** The group's known members: who a send goes to, for Linq's per-pair limit. */
   recipients: (groupId: string) => readonly string[],
+  /** Fetches media from Linq's URLs. */
+  request: typeof fetch = fetch,
 ) {
   const sent = new Set<string>();
 
@@ -51,6 +54,7 @@ export function createLinqTransport(
     async typing(groupId) {
       await client.startTyping(groupId);
     },
+    download: (media, limits) => fetchCapped(media.url, limits, request),
   };
 
   /** The loop's view of a stored Linq event. Group chats only. */

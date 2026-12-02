@@ -66,6 +66,7 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     }),
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
+    download: async () => new Uint8Array(),
   };
   const boot = (executor: Executor) => createChatLoop({
     transport, storage, members, identities, wallets, executor, splits: options.splits, catalog: recordedCatalog(),

@@ -23,6 +23,11 @@ export const botConfig = {
     linePauseMs: second,
     maxTextLength: 4_096,
   },
+  /** A receipt photo is fetched within these, or not read. */
+  receipt: {
+    maxBytes: 10 * 1024 * 1024,
+    timeoutMs: 15 * second,
+  },
   call: {
     /** Calls above $10,000 are taken as typos and asked again. Not a spending limit. */
     typoGuardMicros: 10_000_000_000n,

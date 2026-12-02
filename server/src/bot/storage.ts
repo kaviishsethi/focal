@@ -30,6 +30,7 @@ const sharedTables = new Set([
   "linq_webhook_events", "linq_inbox", "imessage_members", "linq_line_messages", "linq_pair_messages",
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
+  "splits", "payment_requests", "posted_messages",
 ]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId",
