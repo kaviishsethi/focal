@@ -6,8 +6,12 @@
 //   5. done, back to the chat
 // A member who comes back lands on the first step they haven't finished, so one who already has a
 // name skips step 2.
-// A link with ?t= (sent to a Telegram member or an iMessage email) ties that chat to the member right
-// after sign in, once. A spent or expired one says so with the same centred hero as the other notes.
+// A link with ?t= (sent privately to a Telegram member or an iMessage email) can tie that chat to the
+// member, but never silently: after sign in the page says whose chat it is ("…1234 on telegram") and
+// links only on the member's tap, with a "not me" way out. That screen follows Popl's "Partner
+// Connection" (Appllama oth_zw7vf): a title, one line saying what linking does, one primary button and
+// an exit. Success follows PiyoLog's "Google Link Success" (onb_nja2s): a short confirmation card with
+// ok over the page, then the usual steps. A spent or expired link says so with the centred hero.
 // Step 2 follows Bevel's "First Name Entry" (Appllama onb_besu7), as do Lyfta (onb_nsnsm) and Zest
 // (onb_3pmb5): a centred question, one field with the keyboard up, continue disabled until it's a
 // name. The button sits under the field, not at the bottom, so the keyboard never covers it.
@@ -15,7 +19,7 @@
 // states the boundary, a one-line subhead, three icon rows, one button and a caption.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api.ts";
-import { bounded, displayName, type ReadyState } from "../contract.ts";
+import { bounded, displayName, type LinkPreview, type ReadyState } from "../contract.ts";
 import { positive } from "../money.ts";
 import { useSession } from "../session.ts";
 import { ActionBar, Hero, problem, SignIn, useApi, useSetupState } from "../ui.tsx";
@@ -30,31 +34,56 @@ function firstUnfinished(state: ReadyState, skipped: boolean): Step {
   return "done";
 }
 
-/** Sends the setup link's token once the member is signed in, and only once. */
+type ChatLink =
+  | { status: "none" | "checking" | "linking" | "expired" | "failed" }
+  | { status: "confirm" | "linked"; preview: LinkPreview };
+
+/**
+ * A setup link's token: once the member is signed in, asks whose chat it is for, then waits for the
+ * member's confirm before linking. Nothing is linked without that tap.
+ */
 function useChatLink(token: string | null, signedIn: boolean) {
   const api = useApi();
-  const [status, setStatus] = useState<"linking" | "linked" | "expired" | "failed">(token ? "linking" : "linked");
-  const sent = useRef(false);
-  const send = () => {
+  const [link, setLink] = useState<ChatLink>({ status: token ? "checking" : "none" });
+  const asked = useRef(false);
+  const fail = (e: unknown) => setLink({ status: e instanceof ApiError && e.status === 410 ? "expired" : "failed" });
+  const drop = () => {
+    // A spent or declined token is no use on a reload.
+    window.history.replaceState(null, "", "/setup");
+  };
+  const check = () => {
     if (!token) return;
-    sent.current = true;
-    setStatus("linking");
-    api.link(token).then(() => {
-      setStatus("linked");
-      // A spent token is no use on a reload.
-      window.history.replaceState(null, "", "/setup");
-    }, (e: unknown) => setStatus(e instanceof ApiError && e.status === 410 ? "expired" : "failed"));
+    asked.current = true;
+    setLink({ status: "checking" });
+    api.linkPreview(token).then((preview) => setLink({ status: "confirm", preview }), fail);
   };
   useEffect(() => {
-    if (signedIn && !sent.current) send();
+    if (signedIn && !asked.current) check();
   });
-  return { status, retry: send };
+  return {
+    link,
+    retry: check,
+    confirm(preview: LinkPreview) {
+      if (!token) return;
+      setLink({ status: "linking" });
+      api.link(token).then(() => {
+        drop();
+        setLink({ status: "linked", preview });
+      }, fail);
+    },
+    decline() {
+      drop();
+      setLink({ status: "none" });
+    },
+    dismiss: () => setLink({ status: "none" }),
+  };
 }
 
 export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   const session = useSession();
   const { state, set, failed, reload } = useSetupState();
-  const link = useChatLink(linkToken, session.address !== null);
+  const chat = useChatLink(linkToken, session.address !== null);
+  const { link } = chat;
   const [skipped, setSkipped] = useState(false);
   // Whether this visit started already set up: only then does Done link to /access.
   const [returning, setReturning] = useState<boolean | null>(null);
@@ -65,7 +94,19 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   if (link.status === "failed") {
     return (
       <Hero title="couldn't link your chat">
-        <ActionBar label="try again" onPress={link.retry} error="couldn't reach bluff. try again." />
+        <ActionBar label="try again" onPress={chat.retry} error="couldn't reach bluff. try again." />
+      </Hero>
+    );
+  }
+  if (link.status === "confirm") {
+    const { app, label } = link.preview;
+    return (
+      <Hero title={`link ${app}`} sub={`${label} on ${app} will call and pay from this wallet.`}>
+        <ActionBar label="link it" onPress={() => chat.confirm(link.preview)} error={null}>
+          <button type="button" className="text-link" onClick={chat.decline}>
+            not me
+          </button>
+        </ActionBar>
       </Hero>
     );
   }
@@ -76,22 +117,42 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
       </Hero>
     );
   }
-  if (!state || link.status === "linking") return <main className="page" aria-busy="true" />;
+  if (!state || link.status === "checking" || link.status === "linking") return <main className="page" aria-busy="true" />;
 
   const step = firstUnfinished(state, skipped);
   if (returning === null) setReturning(step === "done");
+  const linked = link.status === "linked" && (
+    <div className="alert-backdrop">
+      <div className="alert" role="alertdialog" aria-modal="true" aria-labelledby="linked-title">
+        <h2 id="linked-title">{link.preview.app} linked</h2>
+        <p>{`${link.preview.label} can call and pay from this wallet now.`}</p>
+        <button type="button" className="alert-ok" onClick={chat.dismiss} autoFocus>
+          ok
+        </button>
+      </div>
+    </div>
+  );
 
-  if (step === "name") return <Name state={state} onDone={set} />;
-  if (step === "approve") return <Approve state={state} onDone={set} />;
-  if (step === "add_money") return <AddFunds initialAmount="25" onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
+  let page: ReactNode;
+  if (step === "name") page = <Name state={state} onDone={set} />;
+  else if (step === "approve") page = <Approve state={state} onDone={set} />;
+  else if (step === "add_money") page = <AddFunds initialAmount="25" onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
+  else {
+    page = (
+      <Hero title="you're set." sub="back to the chat.">
+        {returning && (
+          <a className="text-link hero-link" href="/access">
+            pause or remove bluff
+          </a>
+        )}
+      </Hero>
+    );
+  }
   return (
-    <Hero title="you're set." sub="back to the chat.">
-      {returning && (
-        <a className="text-link hero-link" href="/access">
-          pause or remove bluff
-        </a>
-      )}
-    </Hero>
+    <>
+      {page}
+      {linked}
+    </>
   );
 }
 

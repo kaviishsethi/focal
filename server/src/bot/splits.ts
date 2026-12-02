@@ -1,5 +1,6 @@
 // The seam for the bill-split chat flow (split-chat.ts). The loop hands it every inbound group message
 // and reaction first.
+import type { ChatApp } from "../wallets/identities.ts";
 import type { MemberWallet } from "../wallets/storage.ts";
 import type { ExecutorOutcome } from "./executor.ts";
 import type { InboundMedia, InboundMessage, InboundReaction } from "./transport.ts";
@@ -11,6 +12,8 @@ export interface GroupMember {
 }
 
 export interface SplitContext {
+  /** The chat app the event came from. With the event's group, the scope of every split target. */
+  app: ChatApp;
   event: InboundMessage | InboundReaction;
   /**
    * The message's first delivery, sent within the read window. A text message is stored once, so a
@@ -34,10 +37,19 @@ export interface SplitContext {
   /** A photo from this message, within the receipt size cap and timeout. Throws without saying why. */
   download(media: InboundMedia): Promise<Uint8Array>;
   /**
-   * Records the sender's own confirmation of a share (this event is the confirmation) and pays it
-   * through the executor. There is no handle argument: a member can only confirm their own share.
+   * Records the sender's own confirmation of a share in the amount guard, under this event, and
+   * returns its id; undefined when the sender's chat identity has no member. Synchronous, on the same
+   * connection as the split engine, so it joins the engine's claim transaction. There is no handle
+   * argument: a member can only confirm their own share.
    */
-  confirmShare(share: { reference: string; revision: number; amountMicros: bigint }): Promise<ExecutorOutcome>;
+  recordShare(share: { reference: string; revision: number; amountMicros: bigint }): number | undefined;
+  /**
+   * Pays the sender's claimed share through the executor, under its recorded confirmation. `resumed`
+   * when finishing a payment a stop interrupted: the executor reconciles before acting.
+   */
+  payShare(share: {
+    reference: string; revision: number; amountMicros: bigint; confirmationId: number; resumed: boolean;
+  }): Promise<ExecutorOutcome>;
 }
 
 export interface SplitHandler {

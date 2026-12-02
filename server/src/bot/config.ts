@@ -27,6 +27,8 @@ export const botConfig = {
   receipt: {
     maxBytes: 10 * 1024 * 1024,
     timeoutMs: 15 * second,
+    /** A HEIC photo's conversion to JPEG (heic.ts). */
+    convertTimeoutMs: 20 * second,
   },
   call: {
     /** Calls above $10,000 are taken as typos and asked again. Not a spending limit. */

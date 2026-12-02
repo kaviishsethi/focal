@@ -224,7 +224,7 @@ describe("chat identity links", () => {
 
   it("binds the Telegram ID a token was made for to the signed-in member's phone handle, once", async () => {
     const call = await serve();
-    const token = identities.issue("telegram", telegramId, Date.now());
+    const token = identities.issue("telegram", telegramId, Date.now(), "web");
     expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(identities.member("telegram", telegramId)).toBeUndefined();
     expect(await link(call, "token-maya", token)).toMatchObject({ status: 200, body: ready() });
@@ -240,7 +240,7 @@ describe("chat identity links", () => {
     const email = "sam.lee@example.com";
     expect(identities.member("imessage", "+14155550001")).toBe("+14155550001");
     expect(identities.member("imessage", email)).toBeUndefined();
-    expect((await link(call, "token-maya", identities.issue("imessage", email, Date.now()))).status).toBe(200);
+    expect((await link(call, "token-maya", identities.issue("imessage", email, Date.now(), "web"))).status).toBe(200);
     expect(identities.member("imessage", email)).toBe(HANDLE);
     expect(identities.member("telegram", email)).toBeUndefined();
   });
@@ -257,8 +257,8 @@ describe("chat identity links", () => {
     const post = (token: string) => fetch(`http://127.0.0.1:${port}/api/setup/link`, {
       method: "POST", headers: { authorization: "Bearer token-maya" }, body: JSON.stringify({ token }),
     }).then((response) => response.status);
-    const late = identities.issue("telegram", telegramId, clock);
-    const inTime = identities.issue("telegram", telegramId, clock);
+    const late = identities.issue("telegram", "5550009999", clock, "web");
+    const inTime = identities.issue("telegram", telegramId, clock, "web");
     clock += 15 * 60_000 - 1;
     expect(await post(inTime)).toBe(200);
     clock += 1;
@@ -267,19 +267,90 @@ describe("chat identity links", () => {
 
   it("lets a newer token rebind the identity to another member, even before their wallet exists", async () => {
     const call = await serve();
-    await link(call, "token-maya", identities.issue("telegram", telegramId, Date.now()));
-    expect(await link(call, "token-new", identities.issue("telegram", telegramId, Date.now())))
+    await link(call, "token-maya", identities.issue("telegram", telegramId, Date.now(), "web"));
+    expect(await link(call, "token-new", identities.issue("telegram", telegramId, Date.now(), "web")))
       .toMatchObject({ status: 200, body: { walletAddress: null } });
     expect(identities.member("telegram", telegramId)).toBe("+447700900123");
   });
 
   it("refuses a missing or malformed token without spending anything", async () => {
     const call = await serve();
-    const token = identities.issue("telegram", telegramId, Date.now());
+    const token = identities.issue("telegram", telegramId, Date.now(), "web");
     for (const body of ["", "{}", JSON.stringify({ token: 7 }), JSON.stringify({ token: `${token}x` })]) {
       expect(await call("POST", "/api/setup/link", "token-maya", body)).toMatchObject({ status: 400, body: { error: "invalid_token" } });
     }
     expect((await link(call, "token-maya", token)).status).toBe(200);
+  });
+});
+
+describe("chat round 3: proof before binding", () => {
+  const telegramId = "5550001234";
+  const body = (token: string) => JSON.stringify({ token });
+
+  it("says whose chat identity a token is for without spending it, and binds only on the link call", async () => {
+    const call = await serve();
+    const token = identities.issue("telegram", telegramId, Date.now(), "web");
+    for (let look = 0; look < 2; look++) {
+      expect(await call("POST", "/api/setup/link/preview", "token-maya", body(token)))
+        .toMatchObject({ status: 200, body: { app: "telegram", label: "…1234" } });
+    }
+    expect(identities.member("telegram", telegramId)).toBeUndefined();
+    expect((await call("POST", "/api/setup/link", "token-maya", body(token))).status).toBe(200);
+    expect(identities.member("telegram", telegramId)).toBe(HANDLE);
+    expect(await call("POST", "/api/setup/link/preview", "token-maya", body(token))).toMatchObject({ status: 410 });
+    // A preview still needs the member signed in, and a well-formed token.
+    expect((await call("POST", "/api/setup/link/preview", undefined, body(token))).status).toBe(401);
+    expect((await call("POST", "/api/setup/link/preview", "token-maya", body("short"))).status).toBe(400);
+  });
+
+  it("never takes a Telegram start token on the web: only the bot's private /start redeems it", async () => {
+    const call = await serve();
+    const start = identities.issue("telegram", telegramId, Date.now(), "start");
+    expect((await call("POST", "/api/setup/link/preview", "token-maya", body(start))).status).toBe(410);
+    expect((await call("POST", "/api/setup/link", "token-maya", body(start))).status).toBe(410);
+    expect(identities.redeemStart("telegram", start, "someone-else", Date.now())).toBeUndefined();
+    const web = identities.redeemStart("telegram", start, telegramId, Date.now())!;
+    expect(identities.redeemStart("telegram", start, telegramId, Date.now())).toBeUndefined();
+    expect((await call("POST", "/api/setup/link", "token-maya", body(web))).status).toBe(200);
+  });
+
+  it("kills a superseded token, so an old link can't overwrite a newer binding", async () => {
+    const call = await serve();
+    const old = identities.issue("telegram", telegramId, Date.now(), "web");
+    const newer = identities.issue("telegram", telegramId, Date.now(), "web");
+    expect((await call("POST", "/api/setup/link", "token-new", body(newer))).status).toBe(200);
+    expect(await call("POST", "/api/setup/link", "token-maya", body(old))).toMatchObject({ status: 410, body: { error: "link_expired" } });
+    expect(identities.member("telegram", telegramId)).toBe("+447700900123");
+  });
+
+  it("retires an old phone number's spending authority and chat bindings when the member's phone changes", async () => {
+    const people = {
+      "token-maya": { userId: "did:privy:maya", phone: "+1 4155552671", wallet: { id: WALLET_ID, address: MEMBER } },
+      "token-taker": { userId: "did:privy:taker", phone: "+1 4155552671", wallet: { id: "wallet_taker", address: MEMBER } },
+    };
+    privy = fakePrivy(people);
+    privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
+    const call = await serve();
+    await call("POST", "/api/setup/signer", "token-maya");
+    expect(storage.member(HANDLE)?.signer).toBe("active");
+    identities.link(identities.issue("telegram", telegramId, Date.now(), "web"), HANDLE, Date.now());
+    const confirmed = storage.recordConfirmation({
+      handle: HANDLE, kind: "basket", ref: "offer", amountMicros: 5_000_000n, eventId: "telegram:-1:9", at: Date.now(),
+    });
+
+    // Privy now has a new verified phone for maya; the old number may go to someone else.
+    people["token-maya"].phone = "+1 4155550000";
+    expect((await call("GET", "/api/setup/state", "token-maya")).status).toBe(200);
+    expect(storage.member(HANDLE)?.signer).toBe("none");
+    expect(storage.member("+14155550000")).toMatchObject({ privyUserId: "did:privy:maya", signer: "none" });
+    expect(identities.member("telegram", telegramId)).toBeUndefined();
+    expect(storage.reserve(confirmed.id, 5_000_000n, Date.now())).toEqual({ ok: false, reason: "signer_inactive" });
+
+    // The number's new owner signs in: the old row stays without a signer, and no binding comes back.
+    expect((await call("GET", "/api/setup/state", "token-taker")).status).toBe(200);
+    expect(storage.member(HANDLE)).toMatchObject({ privyUserId: "did:privy:taker", signer: "none" });
+    expect(identities.member("telegram", telegramId)).toBeUndefined();
+    expect(storage.reserve(confirmed.id, 5_000_000n, Date.now())).toEqual({ ok: false, reason: "signer_inactive" });
   });
 });
 

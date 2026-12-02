@@ -1,5 +1,6 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
-// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin.
+// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. The only
+// private message Bluff reads is "/start <token>" from its setup deep link.
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
@@ -61,12 +62,30 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       if (path === undefined) throw new MediaFetchError();
       return fetchCapped(`https://api.telegram.org/file/bot${token}/${path}`, limits);
     },
+    // A private chat's ID is its user's ID, and the bot can only write there once the user has started it.
+    async direct(handle, text) {
+      try {
+        await bot.api.sendMessage(handle, text, {}, telegramSignal(AbortSignal.timeout(botConfig.telegramFallbackTimeoutMs)));
+      } catch (error) {
+        throw new ChatSendError(!(error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500));
+      }
+    },
+    startLink: (start) => `https://t.me/${bot.botInfo.username}?start=${start}`,
   };
 
   /** Hands the group's messages and reactions to the loop. */
   function listen(receive: (event: InboundEvent) => Promise<void>): void {
     bot.on("message", (ctx) => {
       const { chat, from, message } = ctx;
+      if (chat.type === "private") {
+        // Only the deep link's own "/start <token>", typed by its user. Anything else in private is ignored.
+        const start = /^\/start ([A-Za-z0-9_-]{1,64})$/.exec(message.text ?? "");
+        if (!start || !from || from.is_bot || from.id !== chat.id || message.forward_origin !== undefined) return;
+        return receive({
+          kind: "start", eventId: `telegram:private:${chat.id}:${message.message_id}`, handle: String(from.id),
+          token: start[1]!, at: message.date * 1_000,
+        });
+      }
       if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
         || from.id === ctx.me.id || message.sender_chat) return;
       // A photo's largest size within the receipt cap. Telegram sends photos as JPEG.

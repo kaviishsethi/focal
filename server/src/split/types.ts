@@ -126,6 +126,13 @@ export type IntentRefusal =
 // shares are open. settled: every share is paid. Any change to the split returns it to draft.
 export type SplitStatus = "draft" | "confirmed" | "settling" | "settled";
 
+// Where a split lives: the chat app and the group on it. A message ID means something only inside one scope (Telegram
+// numbers messages per chat), so every posted target and every lookup carries one.
+export interface ChatScope {
+  app: string;
+  groupId: string;
+}
+
 // A member's tapback on, or reply to, one of Bluff's messages, as the chat transport reports it.
 export type ChatReaction =
   | { kind: "tapback"; memberId: string; messageId: string; reaction: string; emoji?: string }

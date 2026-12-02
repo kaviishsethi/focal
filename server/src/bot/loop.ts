@@ -25,7 +25,7 @@ import { noSplits } from "./splits.ts";
 import type { SplitContext, SplitHandler } from "./splits.ts";
 import type { BotStorage, Card } from "./storage.ts";
 import { ChatSendError } from "./transport.ts";
-import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, SendOptions } from "./transport.ts";
+import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import { belowMinimumLine, dareLine, lines, offerCard, outcomeLine, stockLine, textCard } from "./voice.ts";
 
 export interface LoopDeps {
@@ -39,8 +39,9 @@ export interface LoopDeps {
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: ReadMarkets;
-  /** `${BLUFF_PUBLIC_URL}/setup`, or undefined when BLUFF_PUBLIC_URL isn't set. A call from an identity
-   * that isn't its own member (not an iMessage phone) gets it with a one-time token: `?t=…`. */
+  /** `${BLUFF_PUBLIC_URL}/setup`, or undefined when BLUFF_PUBLIC_URL isn't set. An iMessage phone gets
+   * it plain in the group. Any other identity gets it with a one-time token (`?t=…`) only privately:
+   * see sendSetup. */
   setupUrl?: string;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
@@ -88,7 +89,7 @@ export function createChatLoop({
 
     const beliefs = await readBeliefs(window, readAt);
     const now = Date.now();
-    storage.recordRead(groupId, app, readAt);
+    storage.recordRead(groupId, app, stored.through);
     // Re-reads are judged against beliefs stored by earlier reads, so two takes in this read can share a topic.
     const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
     const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
@@ -176,19 +177,49 @@ export function createChatLoop({
   }, (groupId) => logger.warn("belief read failed", { groupId }));
 
   /**
-   * The setup line, then the link on its own so the app shows its preview. A chat identity that isn't
-   * its own member (anything but an iMessage phone) gets a one-time token on the link, to bind it.
+   * Sends a member who needs a wallet to setup. Binding a chat identity to a member's wallet takes
+   * proof that the member controls it, so a one-time token is only ever delivered privately:
+   *   - an iMessage phone is its own member (Privy's SMS sign-in proves it): the setup line, then the
+   *     plain link on its own so the app shows its preview
+   *   - a Telegram user: the setup line, then a deep link that opens a private chat with the bot, where
+   *     only that user's /start gets the tokened web link (start)
+   *   - an iMessage email: the tokened link in a 1:1 iMessage to that handle; the group hears "sent you
+   *     the link."
+   * `labelled` puts the executor's label on the group line, for a reply about a call.
    */
-  function sendSetup(
-    groupId: string, topicId: number | undefined, replyTo: string, handle: string, line: string = lines.setup,
+  async function sendSetup(
+    groupId: string, topicId: number | undefined, replyTo: string, handle: string, labelled = false,
   ): Promise<void> {
-    const link = setupUrl && (ChatIdentities.isMember(app, handle)
-      ? setupUrl : `${setupUrl}?t=${identities.issue(app, handle, Date.now())}`);
-    return answer(groupId, topicId, [
-      [line, { replyTo, topicId }],
-      ...link ? [[link, { link: true, topicId }] as const] : [],
-    ]).then(() => {}, () => {
+    const label = (text: string) => (labelled ? callText(text) : text);
+    const say = (texts: readonly (readonly [string, SendOptions])[]) => answer(groupId, topicId, texts).then(() => {}, () => {
       if (!pacing.stopped) logger.warn("reply failed", { groupId });
+    });
+    const line = [label(lines.setup), { replyTo, topicId }] as const;
+    if (!setupUrl) return say([line]);
+    if (ChatIdentities.isMember(app, handle)) return say([line, [setupUrl, { link: true, topicId }]]);
+    if (transport.startLink) {
+      return say([line, [transport.startLink(identities.issue(app, handle, Date.now(), "start")), { link: true, topicId }]]);
+    }
+    if (!transport.direct) return say([line]);
+    try {
+      await transport.direct(handle, `${setupUrl}?t=${identities.issue(app, handle, Date.now(), "web")}`);
+    } catch {
+      if (!pacing.stopped) logger.warn("private setup link failed", { groupId });
+      return;
+    }
+    return say([[label(lines.sentLink), { replyTo, topicId }]]);
+  }
+
+  /**
+   * A Telegram user opened the deep link from sendSetup. Only the user it was issued for gets an
+   * answer: the web setup link, privately, with a token tied to them. Anyone else gets nothing.
+   */
+  async function start(event: InboundStart): Promise<void> {
+    if (!setupUrl || !transport.direct) return;
+    const token = identities.redeemStart(app, event.token, event.handle, Date.now());
+    if (token === undefined) return;
+    await transport.direct(event.handle, `${setupUrl}?t=${token}`).catch(() => {
+      if (!pacing.stopped) logger.warn("private setup link failed");
     });
   }
 
@@ -202,6 +233,7 @@ export function createChatLoop({
     }
     const topicId = event.kind === "message" ? event.topicId : undefined;
     return {
+      app,
       event,
       fresh,
       members: group,
@@ -212,16 +244,20 @@ export function createChatLoop({
       react: (messageId, emoji) => transport.react(event.groupId, messageId, emoji).catch(() => {}),
       setup: (messageId) => sendSetup(event.groupId, topicId, messageId, event.handle),
       download: (media) => transport.download(media, botConfig.receipt),
-      confirmShare: async ({ reference, revision, amountMicros }) => {
-        // Confirmations are under the member's phone handle; an identity with no member has no wallet.
+      // Confirmations are under the member's phone handle; an identity with no member has no wallet.
+      recordShare: ({ reference, revision, amountMicros }) => {
         const handle = identities.member(app, event.handle);
-        if (handle === undefined) return { kind: "failed" };
-        const confirmation = wallets.recordConfirmation({
+        if (handle === undefined) return undefined;
+        return wallets.recordConfirmation({
           handle, kind: "share", ref: `${reference}#${revision}`, amountMicros, eventId: event.eventId, at: Date.now(),
-        });
+        }).id;
+      },
+      payShare: async ({ reference, revision, amountMicros, confirmationId, resumed }) => {
+        const handle = identities.member(app, event.handle);
+        // The binding went (a changed phone) after the claim: nothing was sent, unless a stop hides it.
+        if (handle === undefined) return { kind: resumed ? "ambiguous" : "failed" };
         return executor.payShare({
-          groupId: event.groupId, reference, revision, handle, amountMicros,
-          confirmationId: confirmation.id,
+          groupId: event.groupId, reference, revision, handle, amountMicros, confirmationId, resumed,
         }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
       },
     };
@@ -229,15 +265,19 @@ export function createChatLoop({
 
   /**
    * A call on a card: by reply or 👍 on that card, or with no reply, the newest card posted before the
-   * call was sent. Each event is handled once, and each member gets one basket per card. Before anything
-   * is confirmed: a live card, not already in, a sane amount, a wallet with Bluff's signer, not paused,
-   * and enough for one lot of every leg.
+   * call by the chat's own order. Each event is handled once, and each member gets one basket per card.
+   * Before anything is confirmed: a live card, not already in, a sane amount, a wallet with Bluff's
+   * signer, not paused, and enough for one lot of every leg. A redelivered event is looked up by its
+   * claim first, so a call a stop interrupted is finished under its stored confirmation and card even
+   * once the card has expired.
    */
-  async function takeCall(event: InboundMessage | InboundReaction, call: Call, card: Card | undefined, named: boolean): Promise<void> {
-    if (!card) return;
+  async function takeCall(
+    event: InboundMessage | InboundReaction, call: Call, findCard: () => Card | undefined, named: boolean,
+  ): Promise<void> {
     const { groupId, eventId } = event;
     const topicId = event.kind === "message" ? event.topicId : undefined;
-    const replyTo = event.kind === "message" ? event.messageId : card.messageId;
+    // A reaction's message is the card it's on.
+    const replyTo = event.messageId;
     const say = (text?: string) => {
       const texts = callText(text);
       if (texts) post(groupId, [[texts, { replyTo, topicId }]]);
@@ -248,6 +288,8 @@ export function createChatLoop({
       if (seen.unfinished) await execute(event, seen.unfinished, true, replyTo, say);
       return;
     }
+    const card = findCard();
+    if (!card) return;
     const now = Date.now();
     if (now - card.offeredAt >= config.offerLifetimeMs) {
       if (!named) return;
@@ -268,7 +310,7 @@ export function createChatLoop({
     const wallet = member === undefined ? undefined : wallets.member(member);
     if (member === undefined || !wallet || wallet.signer !== "active") {
       members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
-      return void sendSetup(groupId, topicId, replyTo, event.handle, callText(lines.setup));
+      return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }
     if (wallet.paused) return refuse("paused", lines.paused);
     const amountMicros = call.kind === "amount" ? call.amountMicros : basket.maxLoss;
@@ -305,15 +347,13 @@ export function createChatLoop({
     // Only the member's own typed words are commands; a forward or a photo caption is chatter.
     const call = event.original ? parseCall(event.text) : undefined;
     const callMe = event.original ? parseCallMe(event.text) : undefined;
+    const recent = event.at >= now - botConfig.read.windowMs;
+    const forReader = recent && !call && !callMe;
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
       replyTo: event.replyTo, topicId: event.topicId,
-    });
-    const recent = event.at >= now - botConfig.read.windowMs;
-    if (fresh && recent && !call && !callMe) {
-      storage.awaitRead(groupId, app);
-      cadence.message(groupId);
-    }
+    }, forReader ? app : undefined);
+    if (fresh && forReader) cadence.message(groupId);
 
     // A photo with no text isn't stored, so it can't be told from a redelivery.
     if (await splits.handle(splitContext(event, recent && (event.text === "" || fresh)))) return;
@@ -324,10 +364,10 @@ export function createChatLoop({
       return;
     }
     if (call) {
-      const card = event.replyTo === undefined
-        ? storage.newestCard(groupId, event.at)
-        : storage.cardForReply(groupId, event.replyTo, event.at);
-      return takeCall(event, call, card, event.replyTo !== undefined);
+      const { replyTo } = event;
+      return takeCall(event, call, () => replyTo === undefined
+        ? storage.newestCard(app, groupId, event)
+        : storage.cardForReply(app, groupId, replyTo, event), replyTo !== undefined);
     }
 
     if (!fresh || !recent || !event.directed || pendingStock.has(groupId)) return;
@@ -342,7 +382,7 @@ export function createChatLoop({
   async function reaction(event: InboundReaction): Promise<void> {
     if (await splits.handle(splitContext(event, false))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
-    await takeCall(event, { kind: "card" }, storage.card(event.groupId, event.messageId), true);
+    await takeCall(event, { kind: "card" }, () => storage.card(event.groupId, event.messageId), true);
   }
 
   if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
@@ -369,6 +409,7 @@ export function createChatLoop({
      */
     async receive(event: InboundEvent): Promise<void> {
       if (pacing.stopped) throw new Error("The chat loop has stopped");
+      if (event.kind === "start") return start(event);
       if (event.kind === "membership") {
         if (event.joined) members.see(event.groupId, event.handle, event.fallbackName, event.at);
         else members.leave(event.groupId, event.handle);

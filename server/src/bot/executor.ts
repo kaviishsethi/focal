@@ -33,6 +33,8 @@ export interface SharePayment {
   handle: string;
   amountMicros: bigint;
   confirmationId: number;
+  /** As BasketCall's: a payment a stop interrupted, to be reconciled under `confirmationId` before acting. */
+  resumed: boolean;
 }
 
 export interface Executor {

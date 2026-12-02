@@ -52,7 +52,11 @@ const harborGrill: ModelReceipt = {
 
 type Posted = { kind: "send"; text: string; replyTo?: string; id: string } | { kind: "react"; messageId: string; emoji: string };
 
-function harness(options: { executor?: Executor; reads?: Partial<SplitReads>; download?: ChatTransport["download"] } = {}) {
+function harness(options: {
+  executor?: Executor; reads?: Partial<SplitReads>; download?: ChatTransport["download"];
+  /** Telegram numbers Bluff's messages per chat: "1", "2", … in each group. */
+  app?: "imessage" | "telegram"; convert?: (data: Uint8Array) => Promise<Uint8Array>;
+} = {}) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
@@ -61,12 +65,16 @@ function harness(options: { executor?: Executor; reads?: Partial<SplitReads>; do
   const logger = { warn: vi.fn(), info: vi.fn() };
   const posted: Posted[] = [];
   let nextId = 1;
+  const perGroup = new Map<string, number>();
+  const telegram = options.app === "telegram";
   const transport: ChatTransport = {
-    app: "imessage",
+    app: options.app ?? "imessage",
     cardFormat: "text",
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
-    send: async (_group, text, { replyTo }) => {
-      const id = `bluff-${nextId++}`;
+    send: async (group, text, { replyTo }) => {
+      const count = (perGroup.get(group) ?? 0) + 1;
+      perGroup.set(group, count);
+      const id = telegram ? String(count) : `bluff-${nextId++}`;
       posted.push({ kind: "send", text, replyTo, id });
       return id;
     },
@@ -82,12 +90,14 @@ function harness(options: { executor?: Executor; reads?: Partial<SplitReads>; do
     })),
     receipt: vi.fn<SplitReads["receipt"]>(options.reads?.receipt ?? (async () => ({ ...toReceipt(harborGrill), usage: null }))),
   };
-  const loop = createChatLoop({
-    transport, storage, members, identities: new ChatIdentities(db), wallets, executor: options.executor ?? new PaperExecutor(db),
-    splits: createSplitHandler({ splits: splitStorage, messages: storage, reads, logger }),
+  const identities = new ChatIdentities(db);
+  const boot = (executor: Executor) => createChatLoop({
+    transport, storage, members, identities, wallets, executor,
+    splits: createSplitHandler({ splits: splitStorage, messages: storage, reads, logger, convert: options.convert }),
     catalog: recordedCatalog(), readBeliefs: async () => [], readMarkets: async () => [], logger, random: () => 0,
     setupUrl: "https://bluff.example/setup",
   });
+  let loop = boot(options.executor ?? new PaperExecutor(db));
   let event = 0;
   /** Delivers an event and lets Bluff's paced replies go out. */
   const settle = async (done: Promise<void>) => {
@@ -103,12 +113,15 @@ function harness(options: { executor?: Executor; reads?: Partial<SplitReads>; do
     await settle(loop.receive(inbound));
     return inbound;
   };
+  /** Delivers an event again, exactly as before. */
+  const redeliver = (inbound: InboundMessage | InboundReaction) => settle(loop.receive(inbound));
   const react = async (handle: string, messageId: string, emoji = "👍", extra: Partial<InboundReaction> = {}) => {
     const inbound: InboundReaction = {
       kind: "reaction", eventId: `event-reaction-${++event}`, groupId, messageId, handle,
       fallbackName: handleFallback(handle), emoji, added: true, at: Date.now(), ...extra,
     };
     await settle(loop.receive(inbound));
+    return inbound;
   };
   const fund = (handle: string) => {
     wallets.saveMember({ handle, privyUserId: `p${handle}`, walletId: `w${handle}`, address: address(handle) }, start);
@@ -121,7 +134,17 @@ function harness(options: { executor?: Executor; reads?: Partial<SplitReads>; do
   const sends = () => posted.filter((item) => item.kind === "send");
   const since = (count: number) => sends().slice(count);
   const paid = () => db.prepare("SELECT handle, ref, amount_micros FROM paper_executions WHERE kind = 'share'").all();
-  return { db, loop, logger, posted, reads, message, react, fund, join, sends, since, paid, splitStorage };
+  return {
+    db, logger, posted, reads, message, react, redeliver, fund, join, sends, since, paid, splitStorage, wallets, identities,
+    get loop() {
+      return loop;
+    },
+    /** The process stops, with anything in flight left hanging, and starts again on the same database. */
+    async restart(executor: Executor = new PaperExecutor(db)) {
+      await loop.stop();
+      loop = boot(executor);
+    },
+  };
 }
 
 let h: ReturnType<typeof harness> | undefined;
@@ -327,6 +350,176 @@ describe("a split in the chat", () => {
   });
 });
 
+describe("chat round 3: confirmations", () => {
+  const dinner = "dinner was $90, split with maya and jo";
+  /** sam's $90 dinner, confirmed: maya's and jo's lines are posted, each $30. */
+  async function lines(options: Parameters<typeof harness>[0] = {}) {
+    h = harness(options);
+    for (const handle of [sam, maya, jo]) {
+      h.fund(handle);
+      // On Telegram each member's chat identity is bound to their phone.
+      if (options.app === "telegram") h.identities.link(h.identities.issue("telegram", handle, Date.now(), "web"), handle, Date.now());
+    }
+    await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
+    const source = await h.message(sam, dinner);
+    await h.react(sam, h.sends().at(-1)!.id);
+    const [mayaLine, joLine] = h.sends().slice(-2);
+    expect(mayaLine!.text).toBe("maya, you're $30 to sam. 👍 to pay.");
+    return { h, source, mayaLine: mayaLine!, joLine: joLine! };
+  }
+  let made = 0;
+  const said = (handle: string, text: string, extra: Partial<InboundMessage> = {}): InboundMessage => {
+    const id = extra.messageId ?? `late-${++made}`;
+    return {
+      kind: "message", eventId: `event-${id}`, groupId, messageId: id, handle, fallbackName: handleFallback(handle), text,
+      media: [], original: true, at: Date.now(), directed: false, directedText: text, ...extra,
+    };
+  };
+  const hanging = () => ({ callBasket: vi.fn(), payShare: vi.fn<Executor["payShare"]>(() => new Promise(() => {})) });
+
+  it("never confirms a readback in one group with a 👍 on the same message ID in another (Telegram IDs are per chat)", async () => {
+    h = harness({ app: "telegram" });
+    for (const handle of [sam, maya]) h.identities.link(h.identities.issue("telegram", handle, Date.now(), "web"), handle, Date.now());
+    h.fund(sam);
+    await h.join([sam, "sam"], [maya, "maya"]);
+    await h.message(sam, "brunch was $60, split with maya");
+    const readback = h.sends().at(-1)!;
+    expect(readback.text).toMatch(/👍 if that's right\.$/);
+    const before = h.sends().length;
+    await h.react(sam, readback.id, "👍", { groupId: "group-2" });
+    await h.message(sam, "yes", { groupId: "group-2", replyTo: readback.id });
+    expect(h.since(before)).toEqual([]);
+    expect(h.db.prepare("SELECT status FROM splits").all()).toEqual([{ status: "draft" }]);
+    await h.react(sam, readback.id);
+    expect(h.sends().at(-2)!.text).toBe("maya, you're $30 to sam. tap to pay.");
+  });
+
+  it("takes confirming words only from the member's own typed message: a forward or a caption confirms nothing", async () => {
+    h = harness();
+    for (const handle of [sam, maya, jo]) h.fund(handle);
+    await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
+    await h.message(sam, dinner);
+    const readback = h.sends().at(-1)!;
+    const media = [{ url: "https://cdn.linq.example/p.jpg", mimeType: "image/png" }];
+    await h.message(sam, "yes", { replyTo: readback.id, original: false });
+    await h.message(sam, "yes", { replyTo: readback.id, original: false, media });
+    expect(h.db.prepare("SELECT status FROM splits").get()).toEqual({ status: "draft" });
+    await h.message(sam, "yes", { replyTo: readback.id });
+    const mayaLine = h.sends().at(-2)!;
+    const forwarded = await h.message(maya, "pay", { replyTo: mayaLine.id, original: false });
+    await h.message(maya, "pay", { original: false });
+    expect(h.paid()).toEqual([]);
+    // Still chatter for the reader.
+    expect(h.db.prepare("SELECT text FROM messages WHERE messageId = ?").get(forwarded.messageId)).toEqual({ text: "pay" });
+    await h.message(maya, "pay", { replyTo: mayaLine.id });
+    expect(h.paid()).toHaveLength(1);
+  });
+
+  it("does nothing with a bare \"pay\" while two lines are open, even on a redelivery after one is paid", async () => {
+    h = harness();
+    for (const handle of [sam, maya, jo]) h.fund(handle);
+    await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
+    await h.message(sam, dinner);
+    await h.react(sam, h.sends().at(-1)!.id);
+    const dinnerLine = h.sends().at(-2)!;
+    await h.message(jo, "brunch was $60, split with maya");
+    await h.react(jo, h.sends().at(-1)!.id);
+
+    const bare = await h.message(maya, "pay");
+    expect(h.paid()).toEqual([]);
+    await h.message(maya, "pay", { replyTo: dinnerLine.id });
+    expect(h.paid()).toHaveLength(1);
+    // Now only one line is open, but this event was already decided: nothing.
+    await h.redeliver(bare);
+    expect(h.paid()).toHaveLength(1);
+  });
+
+  it("never matches a delayed bare \"pay\" to a line posted after it was sent", async () => {
+    const { h } = await lines();
+    const [line] = h.splitStorage.openLines({ app: "imessage", groupId }, maya);
+    await h.redeliver(said(maya, "pay", { at: line!.postedAt! - 1 }));
+    // Sent at the same moment: the order can't be told.
+    await h.redeliver(said(maya, "pay", { at: line!.postedAt! }));
+    expect(h.paid()).toEqual([]);
+    await h.message(maya, "pay");
+    expect(h.paid()).toEqual([{ handle: maya, ref: expect.any(String), amount_micros: 30_000_000 }]);
+  });
+
+  it("orders a bare \"pay\" on Telegram by message ID, not by its whole-second time", async () => {
+    const { h, mayaLine } = await lines({ app: "telegram" });
+    await h.redeliver(said(maya, "pay", { messageId: String(Number(mayaLine.id) - 1), at: Date.now() + 5_000 }));
+    expect(h.paid()).toEqual([]);
+    await h.redeliver(said(maya, "pay", { messageId: String(Number(mayaLine.id) + 50) }));
+    expect(h.paid()).toHaveLength(1);
+  });
+
+  it("finishes a payment a stop interrupted under the same confirmation, once", async () => {
+    const executor = hanging();
+    const { h, mayaLine } = await lines({ executor });
+    const pay = said(maya, "pay", { replyTo: mayaLine.id });
+    void h.loop.receive(pay);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(executor.payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handle: maya, resumed: false }));
+    const { confirmationId } = executor.payShare.mock.calls[0]![0];
+
+    await h.restart();
+    await h.redeliver(pay);
+    expect(h.db.prepare("SELECT confirmation_id, handle FROM paper_executions").all()).toEqual([{ confirmation_id: confirmationId, handle: maya }]);
+    const before = h.sends().length;
+    await h.redeliver(pay);
+    expect(h.paid()).toHaveLength(1);
+    expect(h.since(before)).toEqual([]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM money_confirmations WHERE kind = 'share'").get()).toEqual({ count: 1 });
+  });
+
+  it("reconciles a payment that went out before a stop kept its outcome from being recorded", async () => {
+    const payShare = vi.fn<Executor["payShare"]>(async () => ({ kind: "done" }));
+    const { h, mayaLine } = await lines({ executor: { callBasket: vi.fn(), payShare } });
+    const settle = vi.spyOn(h.splitStorage, "settlePayment").mockImplementationOnce(() => { throw new Error("stopped"); });
+    const pay = await h.message(maya, "pay", { replyTo: mayaLine.id });
+    expect(h.logger.warn).toHaveBeenCalledWith("split step failed", { groupId });
+    await h.redeliver(pay);
+    expect(payShare.mock.calls.map(([payment]) => payment.resumed)).toEqual([false, true]);
+    expect(payShare.mock.calls[1]![0].confirmationId).toBe(payShare.mock.calls[0]![0].confirmationId);
+    expect(settle).toHaveBeenLastCalledWith(expect.any(String), payShare.mock.calls[0]![0].confirmationId, "paid", expect.any(Number));
+    await h.redeliver(pay);
+    expect(payShare).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a correction while a payment is in flight, and while it is ambiguous", async () => {
+    const executor = hanging();
+    const { h, mayaLine } = await lines({ executor });
+    void h.loop.receive(said(maya, "pay", { replyTo: mayaLine.id }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    const late = await h.message(sam, "wait it was $200");
+    expect(h.sends().at(-1)).toMatchObject({ text: "that one's out already. start a new split.", replyTo: late.messageId });
+    expect(h.db.prepare("SELECT revision FROM splits").get()).toEqual({ revision: 1 });
+
+    const ambiguous = vi.fn<Executor["payShare"]>(async () => ({ kind: "ambiguous" }));
+    const second = await lines({ executor: { callBasket: vi.fn(), payShare: ambiguous } });
+    await second.h.message(maya, "pay", { replyTo: second.mayaLine.id });
+    expect(second.h.sends().at(-1)!.text).toBe("not sure that went through. checking.");
+    await second.h.message(sam, "wait it was $200");
+    expect(second.h.sends().at(-1)!.text).toBe("that one's out already. start a new split.");
+    await second.h.react(maya, second.mayaLine.id);
+    expect(ambiguous).toHaveBeenCalledOnce();
+  });
+
+  it("lets a member confirm again after a failed payment, and pays at most once", async () => {
+    const payShare = vi.fn<Executor["payShare"]>()
+      .mockResolvedValueOnce({ kind: "insufficient_funds" }).mockResolvedValue({ kind: "done" });
+    const { h, mayaLine } = await lines({ executor: { callBasket: vi.fn(), payShare } });
+    await h.message(maya, "pay", { replyTo: mayaLine.id });
+    expect(h.sends().at(-1)!.text).toBe("that's more than you've got. add money or call less.");
+    const thumbs = await h.react(maya, mayaLine.id);
+    expect(h.posted.at(-1)).toEqual({ kind: "react", messageId: thumbs.messageId, emoji: "👀" });
+    await h.message(maya, "pay", { replyTo: mayaLine.id });
+    await h.react(maya, mayaLine.id);
+    expect(payShare).toHaveBeenCalledTimes(2);
+    expect(payShare.mock.calls[1]![0].confirmationId).not.toBe(payShare.mock.calls[0]![0].confirmationId);
+  });
+});
+
 describe("receipts", () => {
   it("reads a posted photo and splits it with its caption, the photo's message as the source", async () => {
     h = harness();
@@ -361,6 +554,21 @@ describe("receipts", () => {
     expect(h.since(before)).toEqual([]);
   });
 
+  it("converts a HEIC photo to JPEG before reading it, and reads nothing when it can't", async () => {
+    const convert = vi.fn(async () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+    h = harness({ convert });
+    h.fund(sam);
+    await h.join([sam, "sam"], [maya, "maya"]);
+    await h.message(sam, "split this with maya", { media: [{ url: "https://cdn.linq.example/r.heic", mimeType: "image/heic" }] });
+    expect(convert).toHaveBeenCalledExactlyOnceWith(new Uint8Array([0xff, 0xd8, 0xff]));
+    expect(h.reads.receipt).toHaveBeenCalledExactlyOnceWith({ data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" });
+
+    convert.mockRejectedValueOnce(new Error("no sips"));
+    await h.message(sam, "", { media: [{ url: "https://cdn.linq.example/s.heif", mimeType: "image/heif" }] });
+    expect(h.reads.receipt).toHaveBeenCalledOnce();
+    expect(h.logger.warn).toHaveBeenCalledWith("receipt conversion failed", { groupId });
+  });
+
   it("reads nothing when the photo can't be fetched", async () => {
     h = harness({ download: async () => { throw new MediaFetchError(); } });
     await h.message(sam, "", { media: [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }] });
@@ -390,6 +598,18 @@ describe("fetching a photo", () => {
     await expect(fetchCapped("https://cdn.example/r.jpg", limits, async () => stream())).rejects.toThrow(MediaFetchError);
     await expect(fetchCapped("http://cdn.example/r.jpg", limits, async () => new Response("x"))).rejects.toThrow(MediaFetchError);
     await expect(fetchCapped("https://cdn.example/r.jpg", limits, async () => new Response("x", { status: 404 })))
+      .rejects.toThrow(MediaFetchError);
+  });
+
+  it("never follows a redirect", async () => {
+    const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      // What fetch does with redirect: "error" when the server redirects.
+      if (init?.redirect === "error") throw new TypeError("fetch failed: redirect");
+      return new Response(new Uint8Array([1]));
+    });
+    await expect(fetchCapped("https://cdn.example/r.jpg", limits, request as typeof fetch)).rejects.toThrow(MediaFetchError);
+    expect(request).toHaveBeenCalledWith("https://cdn.example/r.jpg", expect.objectContaining({ redirect: "error" }));
+    await expect(fetchCapped("https://cdn.example/r.jpg", limits, async () => new Response(null, { status: 302, headers: { location: "http://x" } })))
       .rejects.toThrow(MediaFetchError);
   });
 

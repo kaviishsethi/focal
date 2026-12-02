@@ -8,10 +8,16 @@
 //   POST /api/setup/pause     Bluff stops reserving money for this member
 //   POST /api/setup/resume
 //   POST /api/setup/revoked   after the page's removeSigners, checks the signer is gone
-//   POST /api/setup/link      {"token": "…"} from the setup link's ?t=: binds the chat identity the
-//                             token was made for (a Telegram ID or an iMessage email) to this member;
-//                             410 when the token is spent or expired
+//   POST /api/setup/link/preview  {"token": "…"} from the setup link's ?t=: whose chat identity it
+//                             is for ({"app": "telegram", "label": "…1234"}), without spending it;
+//                             410 when the token is spent, superseded or expired
+//   POST /api/setup/link      {"token": "…"}: binds that chat identity (a Telegram ID or an iMessage
+//                             email) to this member. The page sends it only on the member's explicit
+//                             confirm, after showing the preview. 410 as above
+// Every signed-in call first retires the member's old phone numbers: a Privy user whose verified
+// phone changed leaves the old row with no signer, and its chat bindings dropped.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { handleFallback } from "../bot/transport.ts";
 import type { ChatIdentities } from "./identities.ts";
 import { identify, usdcBalance, verifySigner, type Identity, type PrivySdk, type SignerIds } from "./privy.ts";
 import type { MemberWallet, SignerState, WalletStorage } from "./storage.ts";
@@ -28,6 +34,12 @@ export type SetupState =
     /** Exactly what the page passes to Privy's addSigners. */
     signers: [{ signerId: string; policyIds: [string] }];
   };
+
+/** Whose chat identity a setup link's token is for: the app, and the handle's last four ("…1234"). */
+export interface LinkPreview {
+  app: "telegram" | "imessage";
+  label: string;
+}
 
 /**
  * A name as the member typed it, or null if it isn't one: 1-20 letters, spaces or hyphens with at
@@ -96,7 +108,7 @@ export function createSetupApi(options: {
     // Only the name and link routes have a body; read it before anything else so the request is drained.
     let body: unknown;
     if (route === "POST name") body = await bodyField(request, "name");
-    else if (route === "POST link") body = await bodyField(request, "token");
+    else if (route === "POST link" || route === "POST link/preview") body = await bodyField(request, "token");
     else request.resume();
     if (!privy || !ids) {
       if (route === "GET state") send(response, 200, { status: "not_ready" } satisfies SetupState);
@@ -108,12 +120,19 @@ export function createSetupApi(options: {
     if (!identity) return send(response, 401, { error: "sign_in" });
     if (!identity.handle) return send(response, 403, { error: "no_phone" });
     const { handle } = identity;
+    storage.retireOtherHandles(identity.privyUserId, handle, now(), (old) => identities.retire(old));
 
     let member = identity.wallet
       ? storage.saveMember({ handle, privyUserId: identity.privyUserId, walletId: identity.wallet.id, address: identity.wallet.address }, now())
       : undefined;
     if (route === "GET state") return send(response, 200, await state(privy, ids, member));
     // A binding is to the phone handle, so it doesn't wait for the wallet.
+    if (route === "POST link/preview") {
+      if (typeof body !== "string" || !linkToken.test(body)) return send(response, 400, { error: "invalid_token" });
+      const linked = identities.describe(body, now());
+      if (!linked) return send(response, 410, { error: "link_expired" });
+      return send(response, 200, { app: linked.app, label: handleFallback(linked.handle) } satisfies LinkPreview);
+    }
     if (route === "POST link") {
       if (typeof body !== "string" || !linkToken.test(body)) return send(response, 400, { error: "invalid_token" });
       if (!identities.link(body, handle, now())) return send(response, 410, { error: "link_expired" });
@@ -142,7 +161,9 @@ export function createSetupApi(options: {
     send(response, 200, await state(privy, ids, member));
   }
 
-  const routes = new Set(["GET state", "POST name", "POST signer", "POST pause", "POST resume", "POST revoked", "POST link"]);
+  const routes = new Set([
+    "GET state", "POST name", "POST signer", "POST pause", "POST resume", "POST revoked", "POST link", "POST link/preview",
+  ]);
 
   /** Answers a request under /api/setup/. */
   return async function setupApi(request: IncomingMessage, response: ServerResponse, path: string): Promise<void> {

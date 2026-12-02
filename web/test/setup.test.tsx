@@ -51,15 +51,38 @@ describe("/setup", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("ties the chat a setup link came from to the member right after sign in, once", async () => {
+  it("never links a chat silently: it says whose chat it is and links only on the member's tap", async () => {
     const token = "AAAAAAAAAAAAAAAAAAAAAA";
     window.history.replaceState(null, "", `/setup?t=${token}`);
     const { user, requests } = renderApp(`/setup?t=${token}`);
     await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
-    await heading("what should bluff call you?");
+    await heading("link telegram");
+    expect(screen.getByText("…1234 on telegram will call and pay from this wallet.")).toBeTruthy();
+    // Asked, not linked.
+    expect(requests.filter((r) => r.path.startsWith("/api/setup/link"))).toEqual([
+      { method: "POST", path: "/api/setup/link/preview", authorization: "Bearer mock-access-token", body: { token } },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "link it" }));
     expect(requests.filter((r) => r.path === "/api/setup/link")).toEqual([
       { method: "POST", path: "/api/setup/link", authorization: "Bearer mock-access-token", body: { token } },
     ]);
+    const done = await screen.findByRole("alertdialog", { name: "telegram linked" });
+    expect(done.textContent).toContain("…1234 can call and pay from this wallet now.");
+    expect(window.location.search).toBe("");
+    await user.click(screen.getByRole("button", { name: "ok" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await heading("what should bluff call you?");
+  });
+
+  it("lets someone the link wasn't meant for back out without linking anything", async () => {
+    const token = "BBBBBBBBBBBBBBBBBBBBBB";
+    window.history.replaceState(null, "", `/setup?t=${token}`);
+    const { user, requests } = renderApp(`/setup?t=${token}`, "named");
+    await heading("link telegram");
+    await user.click(screen.getByRole("button", { name: "not me" }));
+    await heading("bluff moves money only when you say so");
+    expect(requests.some((r) => r.path === "/api/setup/link")).toBe(false);
     expect(window.location.search).toBe("");
   });
 
@@ -71,10 +94,12 @@ describe("/setup", () => {
 
   it("offers a retry when the link can't reach bluff", async () => {
     let fail = true;
-    const { user } = renderApp("/setup?t=AAAAAAAAAAAAAAAAAAAAAA", "named", {}, (r) => (r.path === "/api/setup/link" && fail ? 502 : undefined));
+    const { user } = renderApp("/setup?t=AAAAAAAAAAAAAAAAAAAAAA", "named", {}, (r) => (r.path.startsWith("/api/setup/link") && fail ? 502 : undefined));
     await heading("couldn't link your chat");
     fail = false;
     await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(await screen.findByRole("button", { name: "link it" }));
+    await user.click(await screen.findByRole("button", { name: "ok" }));
     await heading("bluff moves money only when you say so");
   });
 

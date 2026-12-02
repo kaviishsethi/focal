@@ -15,7 +15,7 @@ export const tapbacks: Record<string, string> = {
 };
 
 export function createLinqTransport(
-  client: Pick<LinqClient, "sendText" | "sendLink" | "addReaction" | "startTyping">,
+  client: Pick<LinqClient, "sendText" | "sendLink" | "addReaction" | "startTyping" | "createChat">,
   /** Bluff's own number (LINQ_LINE). */
   line: string,
   /** The group's known members: who a send goes to, for Linq's per-pair limit. */
@@ -55,6 +55,14 @@ export function createLinqTransport(
       await client.startTyping(groupId);
     },
     download: (media, limits) => fetchCapped(media.url, limits, request),
+    // A new 1:1 chat from Bluff's line to this handle: what reaches an iMessage email privately.
+    async direct(handle, text) {
+      try {
+        await client.createChat(line, [handle], text);
+      } catch (error) {
+        throw new ChatSendError(error instanceof LinqError && error.ambiguous);
+      }
+    },
   };
 
   /** The loop's view of a stored Linq event. Group chats only. */

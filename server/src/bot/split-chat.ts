@@ -7,7 +7,10 @@
 //      reply to the source and bound (postShareLine); a member without a wallet Bluff can move gets
 //      the Solana Pay link on its own right after their line.
 //   3. A member's 👍 on their own line, or their "pay" (threaded, or alone with exactly one open line
-//      in the group), confirms it (confirmShare). Only then does the executor pay it.
+//      of theirs posted before it), confirms it and claims its payment (confirmShare). Only then does
+//      the executor pay it, and its outcome is recorded (settlePayment). Each event is decided once.
+// Every target and lookup is scoped by chat app and group, since Telegram numbers messages per chat.
+// Only a member's own typed words confirm: a forward, or text with media, is chatter.
 // Every line comes from the engine's text.ts, or the loop's voice for the executor's outcome. Logs
 // carry ids, never message text.
 import { randomUUID } from "node:crypto";
@@ -18,15 +21,18 @@ import {
   unreadableText, unresolved, whichAmountText, whichItemText,
 } from "../split/index.ts";
 import type {
-  ChatReaction, IntentReading, IntentRefusal, MemberRecord, PostedReceipt, ReceiptImage, ReceiptReading,
-  ReceiptRejection, ShareConfirmation, Split, SplitIntent, SplitStorage, StoredSplit,
+  ChatReaction, ChatScope, IntentReading, IntentRefusal, MemberRecord, PaymentOutcome, PostedReceipt, ReceiptImage,
+  ReceiptReading, ReceiptRejection, ShareClaim, Split, SplitIntent, SplitStorage, StoredRequest, StoredSplit,
 } from "../split/index.ts";
 import type { SplitClient } from "../split/model.ts";
 import { nameKey } from "../split/text.ts";
 import { isThumbsUp, parseCall, parseCallMe } from "./commands.ts";
 import { botConfig } from "./config.ts";
+import { heicToJpeg, heicTypes } from "./heic.ts";
 import type { GroupMember, SplitContext, SplitHandler } from "./splits.ts";
 import type { BotStorage } from "./storage.ts";
+import type { ExecutorOutcome } from "./executor.ts";
+import { sentAfter } from "./transport.ts";
 import type { InboundMessage, InboundReaction } from "./transport.ts";
 import { outcomeLine } from "./voice.ts";
 
@@ -47,8 +53,13 @@ export interface SplitChatDeps {
   splits: SplitStorage;
   messages: Pick<BotStorage, "window">;
   reads?: SplitReads;
+  /** HEIC or HEIF photo to JPEG. Defaults to macOS's sips (heic.ts); throws when it can't. */
+  convert?: (data: Uint8Array) => Promise<Uint8Array>;
   logger: Pick<Console, "warn">;
 }
+
+const sipsConvert = (data: Uint8Array) =>
+  heicToJpeg(data, { maxBytes: botConfig.receipt.maxBytes, timeoutMs: botConfig.receipt.convertTimeoutMs });
 
 // The prefilter. Commands and confirmations are never read. A start needs one of these words in its own message (the
 // engine refuses one without), so with no open split nothing else is read. While a split is open, a number or "$"
@@ -89,6 +100,17 @@ function isPay(text: string): boolean {
   return text.normalize("NFKC").trim().toLowerCase().replace(/[.!]+$/, "") === "pay";
 }
 
+/** Only an executor that proved nothing moved frees the share to be confirmed again. */
+function paymentOutcome(outcome: ExecutorOutcome): PaymentOutcome {
+  switch (outcome.kind) {
+    case "done": return "paid";
+    case "failed":
+    case "insufficient_funds":
+    case "below_minimum": return "failed";
+    default: return "ambiguous";
+  }
+}
+
 // Receipts that are plainly receipts but don't add up get the engine's question; a photo that may be no receipt at all
 // gets it only when its message asks for a split. A foreign or oversized bill gets no line from the engine.
 const notAddingUp = new Set<ReceiptRejection>(["no_items", "no_total", "bad_amount", "items_off_subtotal", "parts_off_total"]);
@@ -103,28 +125,26 @@ function refusalLine(refusal: IntentRefusal, records: ReadonlyMap<string, Member
   }
 }
 
-export function createSplitHandler({ splits, messages, reads, logger }: SplitChatDeps): SplitHandler {
+export function createSplitHandler({ splits, messages, reads, convert = sipsConvert, logger }: SplitChatDeps): SplitHandler {
   // The newest readable receipt per group, waiting for the message that asks to split it.
   const receipts = new Map<string, { posted: PostedReceipt; at: number }>();
 
-  // SplitStorage has no lookups by group, member or readback message, so these read its tables, never write them.
-  const db = splits.db;
-  const openSplit = (groupId: string): StoredSplit | undefined => {
-    const row = db.prepare(`
-      SELECT id FROM splits WHERE groupId = ? AND status <> 'settled' AND updatedAt >= ? ORDER BY rowid DESC LIMIT 1
-    `).get(groupId, Date.now() - botConfig.retentionMs);
-    return row ? splits.get(String(row.id)) : undefined;
-  };
-  const draftFor = (readbackId: string): StoredSplit | undefined => {
-    const row = db.prepare("SELECT id FROM splits WHERE readbackMessageId = ? AND status = 'draft'").get(readbackId);
-    return row ? splits.get(String(row.id)) : undefined;
-  };
-  /** The member's posted lines in the group still waiting for their confirmation. */
-  const openLines = (groupId: string, handle: string): string[] => db.prepare(`
-    SELECT reference, revision, messageId FROM payment_requests
-    WHERE groupId = ? AND memberId = ? AND inChat = 1 AND voidedAt IS NULL AND messageId IS NOT NULL AND confirmedAt IS NULL
-  `).all(groupId, handle).flatMap((row) => splits.isCurrentShare(String(row.reference), Number(row.revision))
-    ? [String(row.messageId)] : []);
+  const scopeOf = (context: SplitContext): ChatScope => ({ app: context.app, groupId: context.event.groupId });
+
+  /**
+   * The one line a bare "pay" is for: the member's only open line posted before the message, by the
+   * chat's own order. Undefined when there isn't exactly one, or when any line's order can't be told.
+   */
+  function bareTarget(context: SplitContext, event: InboundMessage): StoredRequest | undefined {
+    const before: StoredRequest[] = [];
+    for (const line of splits.openLines(scopeOf(context), event.handle)) {
+      if (line.messageId === null || line.postedAt === null) return undefined;
+      const after = sentAfter(context.app, { messageId: line.messageId, postedAt: line.postedAt }, event);
+      if (after === undefined) return undefined;
+      if (after) before.push(line);
+    }
+    return before.length === 1 ? before[0] : undefined;
+  }
 
   const recordsOf = (context: SplitContext) =>
     new Map(context.members.map(({ handle, name }) => [handle, { name, handle }]));
@@ -146,7 +166,7 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
   }
 
   /** The payer confirmed: open the shares and post each member's line. */
-  async function openShares(context: SplitContext, { split }: StoredSplit): Promise<void> {
+  async function openShares(context: SplitContext, { split }: { split: Split }): Promise<void> {
     const wallets = new Map<string, string | null>();
     for (const memberId of split.memberIds) {
       const wallet = context.wallets.get(memberId);
@@ -158,51 +178,53 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
     const records = recordsOf(context);
     for (const request of requests) {
       const posted = await context.reply(split.sourceMessageId, requestText(split, records, request));
-      if (request.inChat) splits.postShareLine(request.reference, posted);
+      if (request.inChat) splits.postShareLine(request.reference, posted, Date.now());
       else await context.post(request.url);
     }
   }
 
-  /** The member confirmed their own line: pay it through the executor and say how it went. */
-  async function pay(context: SplitContext, confirmed: ShareConfirmation, line: string, eyesOn: string): Promise<void> {
-    const request = splits.openRequests(confirmed.splitId).find((open) => open.messageId === line);
-    const source = splits.get(confirmed.splitId)?.split.sourceMessageId;
-    if (!request || source === undefined) throw new Error("A confirmed share has no open line");
-    const outcome = await context.confirmShare({
-      reference: request.reference, revision: request.revision, amountMicros: request.amount,
+  /** The member confirmed their own line and its payment is claimed: pay it, record how it went, and say so. */
+  async function pay(context: SplitContext, { request, confirmationId, resumed }: ShareClaim, eyesOn: string): Promise<void> {
+    const source = splits.get(request.splitId)?.split.sourceMessageId;
+    if (source === undefined) throw new Error("A claimed share has no split");
+    const outcome = await context.payShare({
+      reference: request.reference, revision: request.revision, amountMicros: request.amount, confirmationId, resumed,
     });
+    splits.settlePayment(request.reference, confirmationId, paymentOutcome(outcome), Date.now());
     if (outcome.kind !== "done") {
       await context.reply(source, outcomeLine(outcome, request.amount)!);
       return;
-    }
-    try {
-      splits.markPaid(request.reference, Date.now());
-    } catch (error) {
-      if (!(error instanceof StaleSplit)) throw error;
-      logger.warn("paid share is no longer current", { groupId: context.event.groupId });
     }
     await context.react(eyesOn, "👀");
     if (context.label) await context.reply(source, context.label);
   }
 
-  /** A 👍 or threaded word on one of Bluff's split messages. True when it confirmed something. */
-  async function confirmation(context: SplitContext, said: ChatReaction, on: string, eyesOn: string): Promise<boolean> {
-    // A payer with no wallet can't be paid back: the readback stays unconfirmed until they set one up.
-    const pending = draftFor(on);
-    if (pending && !context.wallets.has(pending.split.payerId)
-      && confirms(said, { messageId: on, memberId: pending.split.payerId }, readbackWords)) {
-      await context.setup(eyesOn);
-      return true;
-    }
+  /**
+   * A 👍 or threaded word on one of Bluff's split messages, or a bare "pay" (`said` null when its line
+   * couldn't be told). True when it confirmed something.
+   */
+  async function confirmation(context: SplitContext, said: ChatReaction | null, eyesOn: string): Promise<boolean> {
+    const scope = scopeOf(context);
     const now = Date.now();
-    const readback = splits.confirmReadback(said, now);
-    if (readback) {
-      await openShares(context, readback);
-      return true;
+    if (said !== null) {
+      // A payer with no wallet can't be paid back: the readback stays unconfirmed until they set one up.
+      const on = said.kind === "tapback" ? said.messageId : said.replyTo;
+      const pending = splits.readbackSplit(scope, on);
+      if (pending?.status === "draft" && !context.wallets.has(pending.split.payerId)
+        && confirms(said, { messageId: on, memberId: pending.split.payerId }, readbackWords)) {
+        await context.setup(eyesOn);
+        return true;
+      }
+      const readback = splits.confirmReadback(scope, said, now);
+      if (readback) {
+        await openShares(context, readback);
+        return true;
+      }
     }
-    const share = splits.confirmShare(said, now);
-    if (!share) return false;
-    await pay(context, share, on, eyesOn);
+    const claim = splits.confirmShare(scope, context.event.eventId, said, now, (request) =>
+      context.recordShare({ reference: request.reference, revision: request.revision, amountMicros: request.amount }));
+    if (!claim) return false;
+    await pay(context, claim, eyesOn);
     return true;
   }
 
@@ -212,7 +234,7 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
       kind: "tapback", memberId: event.handle, messageId: event.messageId,
       reaction: isThumbsUp(event.emoji) ? "like" : "custom", emoji: event.emoji,
     };
-    return confirmation(context, said, event.messageId, event.messageId);
+    return confirmation(context, said, event.messageId);
   }
 
   /** The window the model reads: stored messages up to this one, named from Bluff's member record. */
@@ -229,7 +251,7 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
 
   /** A receipt photo: read, then held for the message asking to split it. True when Bluff answered it. */
   async function receipt(context: SplitContext, event: InboundMessage, read: SplitReads, asks: boolean): Promise<boolean> {
-    const media = event.media.find((item) => receiptTypes.has(item.mimeType));
+    const media = event.media.find((item) => receiptTypes.has(item.mimeType) || heicTypes.has(item.mimeType));
     if (!media) return false;
     let data: Uint8Array;
     try {
@@ -238,7 +260,17 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
       logger.warn("receipt download failed", { groupId: event.groupId });
       return false;
     }
-    const reading = await read.receipt({ data, mimeType: media.mimeType as ReceiptImage["mimeType"] });
+    let mimeType = media.mimeType as ReceiptImage["mimeType"];
+    if (heicTypes.has(media.mimeType)) {
+      try {
+        data = await convert(data);
+        mimeType = "image/jpeg";
+      } catch {
+        logger.warn("receipt conversion failed", { groupId: event.groupId });
+        return false;
+      }
+    }
+    const reading = await read.receipt({ data, mimeType });
     if ("rejection" in reading) {
       const answer = notAddingUp.has(reading.rejection) || (reading.rejection === "unreadable" && asks);
       if (answer) await context.reply(event.messageId, unreadableText());
@@ -261,7 +293,7 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
     }
     if (!split) return false;
     if (posted) receipts.delete(event.groupId);
-    splits.create(split, Date.now());
+    splits.create(split, context.app, Date.now());
     await draft(context, split);
     return true;
   }
@@ -285,20 +317,22 @@ export function createSplitHandler({ splits, messages, reads, logger }: SplitCha
   }
 
   async function message(context: SplitContext, event: InboundMessage): Promise<boolean> {
-    if (event.replyTo !== undefined) {
+    // Only the member's own typed words confirm. A forward or a caption is chatter, and still reaches the reader.
+    if (event.original && event.replyTo !== undefined) {
       const said: ChatReaction = { kind: "reply", memberId: event.handle, replyTo: event.replyTo, text: event.text };
-      if (await confirmation(context, said, event.replyTo, event.messageId)) return true;
-    } else if (isPay(event.text)) {
-      const lines = openLines(event.groupId, event.handle);
-      if (lines.length !== 1) return false;
-      const said: ChatReaction = { kind: "reply", memberId: event.handle, replyTo: lines[0]!, text: event.text };
-      return confirmation(context, said, lines[0]!, event.messageId);
+      if (await confirmation(context, said, event.messageId)) return true;
+    } else if (event.original && isPay(event.text)) {
+      const line = bareTarget(context, event);
+      const said: ChatReaction | null = line?.messageId
+        ? { kind: "reply", memberId: event.handle, replyTo: line.messageId, text: event.text }
+        : null;
+      return confirmation(context, said, event.messageId);
     }
 
     if (!context.fresh || !reads) return false;
     const asks = startWords.test(plain(event.text));
     if (event.media.length && await receipt(context, event, reads, asks)) return true;
-    const open = openSplit(event.groupId);
+    const open = splits.openSplit(scopeOf(context), Date.now() - botConfig.retentionMs);
     if (!mightBeSplit(event.text, open?.split, context.members)) return false;
 
     const names = new Map(context.members.map(({ handle, name }) => [handle, name]));

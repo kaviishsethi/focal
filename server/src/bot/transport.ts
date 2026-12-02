@@ -57,7 +57,17 @@ export interface InboundMembership {
   at: number;
 }
 
-export type InboundEvent = InboundMessage | InboundReaction | InboundMembership;
+/** A Telegram user opened Bluff's deep link: "/start <token>" in their own private chat with the bot. */
+export interface InboundStart {
+  kind: "start";
+  eventId: string;
+  /** The Telegram user who sent it, which is also their private chat with the bot. */
+  handle: string;
+  token: string;
+  at: number;
+}
+
+export type InboundEvent = InboundMessage | InboundReaction | InboundMembership | InboundStart;
 
 export interface SendOptions {
   /** Posts as a reply to (a thread reply on iMessage) this message. */
@@ -89,6 +99,32 @@ export interface ChatTransport {
   typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
   /** Fetches a message's media within the cap and timeout. Throws an error that carries no URL. */
   download(media: InboundMedia, limits: MediaLimits): Promise<Uint8Array>;
+  /**
+   * One private message to a chat identity, never in a group: a 1:1 iMessage (Linq's create-chat), or
+   * the private chat a Telegram user opened with the bot. Throws ChatSendError.
+   */
+  direct?(handle: string, text: string): Promise<void>;
+  /** Telegram's deep link that opens a private chat with the bot, carrying `token` as its start parameter. */
+  startLink?(token: string): string;
+}
+
+/**
+ * Whether an event came after Bluff posted a message, by the chat's own order. On Telegram that is
+ * the message ID, which only grows within a chat (its timestamps are whole seconds). On iMessage it is
+ * Linq's sent time against when Bluff's send returned. Undefined when the order can't be told; then
+ * nothing is matched.
+ */
+export function sentAfter(
+  app: ChatApp, posted: { messageId: string; postedAt: number }, event: { messageId: string; at: number },
+): boolean | undefined {
+  if (app === "telegram") {
+    const number = /^[1-9]\d{0,17}$/;
+    if (!number.test(posted.messageId) || !number.test(event.messageId)) return undefined;
+    const [card, call] = [BigInt(posted.messageId), BigInt(event.messageId)];
+    return call === card ? undefined : call > card;
+  }
+  if (!Number.isFinite(posted.postedAt) || !Number.isFinite(event.at)) return undefined;
+  return event.at === posted.postedAt ? undefined : event.at > posted.postedAt;
 }
 
 export interface MediaLimits {

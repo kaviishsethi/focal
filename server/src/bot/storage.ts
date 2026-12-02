@@ -5,6 +5,7 @@ import { topicKeys } from "../reader/reader.ts";
 import type { ChatMessage, ChatWindow } from "../reader/types.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { botConfig } from "./config.ts";
+import { sentAfter } from "./transport.ts";
 
 export interface GroupMessage extends ChatMessage {
   topicId?: number;
@@ -30,15 +31,16 @@ const sharedTables = new Set([
   "linq_webhook_events", "linq_inbox", "imessage_members", "linq_line_messages", "linq_pair_messages",
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
-  "splits", "payment_requests", "posted_messages",
+  "splits", "payment_requests", "posted_messages", "share_events",
 ]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId",
   beliefs: "id groupId memberId messageIds quote kind subject ticker assetClass direction claim stance topics horizon confidence tell at createdAt",
   offers: offerColumns,
   offer_keys: "offerId kind key side",
-  reads: "groupId app readAt",
+  reads: "groupId app readThrough",
 };
+const v3ReadColumns = "groupId app readAt";
 
 export class UnknownBotSchemaError extends Error {
   constructor() {
@@ -46,7 +48,7 @@ export class UnknownBotSchemaError extends Error {
   }
 }
 
-function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 {
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
   const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
@@ -64,7 +66,8 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 {
   if (matches("messages") && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers", v2OfferColumns) && matches("offer_keys")) return 2;
-    if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 3;
+    if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads", v3ReadColumns)) return 3;
+    if (version === 4 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 4;
   }
   throw new UnknownBotSchemaError();
 }
@@ -123,7 +126,7 @@ function initializeSchema(db: DatabaseSync): void {
           CREATE INDEX offers_member ON offers (memberId);
         `);
       }
-      if (version !== 2 && version !== 3) db.exec(`
+      if (version !== 2 && version !== 3 && version !== 4) db.exec(`
         UPDATE offers SET status = 'ignored' WHERE status = 'open' AND CASE
           WHEN NOT json_valid(basket) THEN 1
           WHEN json_type(basket, '$.legs') IS NOT 'array' OR json_array_length(basket, '$.legs') = 0 THEN 1
@@ -141,9 +144,16 @@ function initializeSchema(db: DatabaseSync): void {
       // reaches), and each group's last read, so a read the process stopped before runs on start.
       if (schema < 3) db.exec(`
         ALTER TABLE offers ADD COLUMN postedAt INTEGER;
-        CREATE TABLE reads (groupId TEXT PRIMARY KEY, app TEXT NOT NULL, readAt INTEGER) STRICT;
-        PRAGMA user_version = 3;
+        CREATE TABLE reads (groupId TEXT PRIMARY KEY, app TEXT NOT NULL, readThrough INTEGER) STRICT;
       `);
+      // v4: a read is recorded as the last stored message (by rowid) it included, not a time, so a
+      // message stored late with an older timestamp is still read after a restart. A v3 group is read
+      // again once.
+      if (schema === 3) db.exec(`
+        ALTER TABLE reads RENAME COLUMN readAt TO readThrough;
+        UPDATE reads SET readThrough = NULL;
+      `);
+      if (schema < 4) db.exec("PRAGMA user_version = 4;");
       if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
         || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {
         throw new UnknownBotSchemaError();
@@ -166,47 +176,62 @@ export class BotStorage {
     initializeSchema(db);
   }
 
-  addMessage(groupId: string, message: GroupMessage): boolean {
+  /**
+   * Stores a message once. With `awaitRead`, the group is marked as waiting for a read on that chat
+   * app in the same transaction, so a stop between the two can't lose the read.
+   */
+  addMessage(groupId: string, message: GroupMessage, awaitRead?: ChatApp): boolean {
     const { messageId, memberId, memberName, text, at, replyTo, topicId } = message;
-    return this.db.prepare(`
-      INSERT INTO messages (groupId, messageId, memberId, memberName, text, at, replyTo, topicId)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (groupId, messageId) DO NOTHING
-    `).run(groupId, messageId, memberId, memberName, text, at, replyTo ?? null, topicId ?? null).changes === 1;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const added = this.db.prepare(`
+        INSERT INTO messages (groupId, messageId, memberId, memberName, text, at, replyTo, topicId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (groupId, messageId) DO NOTHING
+      `).run(groupId, messageId, memberId, memberName, text, at, replyTo ?? null, topicId ?? null).changes === 1;
+      if (added && awaitRead) {
+        this.db.prepare("INSERT INTO reads (groupId, app) VALUES (?, ?) ON CONFLICT DO NOTHING").run(groupId, awaitRead);
+      }
+      this.db.exec("COMMIT");
+      return added;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
-  /** Marks the group as having messages for a read, on this chat app. */
-  awaitRead(groupId: string, app: ChatApp): void {
-    this.db.prepare("INSERT INTO reads (groupId, app) VALUES (?, ?) ON CONFLICT DO NOTHING").run(groupId, app);
-  }
-
-  /** Records a finished read of the window ending at `readAt`. */
-  recordRead(groupId: string, app: ChatApp, readAt: number): void {
+  /** Records a finished read through `through`: the last stored message (window().through) it included. */
+  recordRead(groupId: string, app: ChatApp, through: number): void {
     this.db.prepare(`
-      INSERT INTO reads (groupId, app, readAt) VALUES (?, ?, ?)
-      ON CONFLICT DO UPDATE SET readAt = max(coalesce(readAt, excluded.readAt), excluded.readAt)
-    `).run(groupId, app, readAt);
+      INSERT INTO reads (groupId, app, readThrough) VALUES (?, ?, ?)
+      ON CONFLICT DO UPDATE SET readThrough = max(coalesce(readThrough, excluded.readThrough), excluded.readThrough)
+    `).run(groupId, app, through);
   }
 
-  /** The app's groups with stored messages newer than their last read and still inside the read window. */
+  /**
+   * The app's groups with a message stored after the last one their last read included, still inside
+   * the read window.
+   */
   unreadGroups(app: ChatApp, now: number): string[] {
     return this.db.prepare(`
       SELECT groupId FROM reads WHERE app = ? AND EXISTS (
         SELECT 1 FROM messages WHERE messages.groupId = reads.groupId AND messages.at BETWEEN ? AND ?
-        AND (reads.readAt IS NULL OR messages.at > reads.readAt)
+        AND messages.rowid > coalesce(reads.readThrough, 0)
       ) ORDER BY groupId
     `).all(app, now - botConfig.read.windowMs, now).map(({ groupId }) => String(groupId));
   }
 
-  window(groupId: string, now: number): ChatWindow & { messages: readonly GroupMessage[] } {
+  /** The read window ending at `now`, and `through`: the last stored message it includes (0 for none). */
+  window(groupId: string, now: number): ChatWindow & { messages: readonly GroupMessage[]; through: number } {
     const rows = this.db.prepare(`
-      SELECT messageId, memberId, memberName, text, at, replyTo, topicId
+      SELECT rowid, messageId, memberId, memberName, text, at, replyTo, topicId
       FROM messages WHERE groupId = ? AND at BETWEEN ? AND ?
       ORDER BY at DESC, CAST(messageId AS INTEGER) DESC LIMIT ?
     `).all(groupId, now - botConfig.read.windowMs, now, botConfig.read.windowSize) as unknown as
-      (Omit<GroupMessage, "replyTo" | "topicId"> & { replyTo: string | null; topicId: number | null })[];
+      (Omit<GroupMessage, "replyTo" | "topicId"> & { rowid: number; replyTo: string | null; topicId: number | null })[];
     return {
       groupId,
-      messages: rows.reverse().map(({ replyTo, topicId, ...message }) => ({
+      through: rows.reduce((last, row) => Math.max(last, Number(row.rowid)), 0),
+      messages: rows.reverse().map(({ rowid: _rowid, replyTo, topicId, ...message }) => ({
         ...message,
         replyTo: replyTo ?? undefined,
         topicId: topicId ?? undefined,
@@ -296,9 +321,10 @@ export class BotStorage {
 
   /**
    * The card a reply is for: the card itself or, when the reply names the take a card was threaded
-   * under, that take's card, only when the take has exactly one card and it was posted before `sentAt`.
+   * under, that take's card, only when the take has exactly one card and the reply was sent after it
+   * by the chat's own order (sentAfter). An order that can't be told matches nothing.
    */
-  cardForReply(groupId: string, replyTo: string, sentAt: number): Card | undefined {
+  cardForReply(app: ChatApp, groupId: string, replyTo: string, call: { messageId: string; at: number }): Card | undefined {
     const card = this.card(groupId, replyTo);
     if (card) return card;
     const rows = this.db.prepare(`
@@ -306,20 +332,36 @@ export class BotStorage {
       WHERE offers.groupId = ? AND json_extract(beliefs.messageIds, '$[0]') = ? LIMIT 2
     `).all(groupId, replyTo);
     const [only] = rows;
-    if (rows.length !== 1 || !only || only.messageId === null || only.postedAt === null || Number(only.postedAt) >= sentAt) return;
+    if (rows.length !== 1 || !only || only.messageId === null || only.postedAt === null) return;
+    if (sentAfter(app, { messageId: String(only.messageId), postedAt: Number(only.postedAt) }, call) !== true) return;
     return { offerId: String(only.id), offeredAt: Number(only.offeredAt), messageId: String(only.messageId) };
   }
 
   /**
-   * The card an unthreaded call is for: the group's newest card posted before `sentAt` that hasn't
-   * been swept as ignored. Ties go to the one stored last.
+   * The card an unthreaded call is for: the group's newest card, not swept as ignored, that the call
+   * was sent after by the chat's own order (sentAfter): message IDs on Telegram, Linq's sent time on
+   * iMessage, where ties between cards go to the one stored last. When the newest card the call could
+   * follow can't be ordered against it, the call matches nothing.
    */
-  newestCard(groupId: string, sentAt: number): Card | undefined {
-    return this.cardRow(`
-      SELECT id, offeredAt, messageId FROM offers
-      WHERE groupId = ? AND messageId IS NOT NULL AND status != 'ignored' AND postedAt < ?
-      ORDER BY postedAt DESC, rowid DESC LIMIT 1
-    `, groupId, sentAt);
+  newestCard(app: ChatApp, groupId: string, call: { messageId: string; at: number }): Card | undefined {
+    const rows = this.db.prepare(`
+      SELECT id, offeredAt, messageId, postedAt FROM offers
+      WHERE groupId = ? AND messageId IS NOT NULL AND postedAt IS NOT NULL AND status != 'ignored'
+      ORDER BY postedAt DESC, rowid DESC
+    `).all(groupId).map((row) => ({
+      offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId), postedAt: Number(row.postedAt),
+    }));
+    if (app === "telegram") {
+      // Newest first by message ID; one that isn't a Telegram ID can't be ordered, so nothing matches.
+      if (rows.some((row) => !/^[1-9]\d{0,17}$/.test(row.messageId))) return undefined;
+      rows.sort((a, b) => (BigInt(a.messageId) < BigInt(b.messageId) ? 1 : -1));
+    }
+    for (const { postedAt, ...card } of rows) {
+      const after = sentAfter(app, { messageId: card.messageId, postedAt }, call);
+      if (after === undefined) return undefined;
+      if (after) return card;
+    }
+    return undefined;
   }
 
   markCalled(id: string): void {

@@ -51,6 +51,8 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
   const readMarkets = vi.fn<(belief: EventBelief, candidates: readonly EventMarket[], now: number) =>
     Promise<MarketRelation[]>>().mockResolvedValue([]);
   const posted: Posted[] = [];
+  /** Private messages: a 1:1 iMessage, or a Telegram user's own chat with the bot. */
+  const directs: { handle: string; text: string }[] = [];
   const typing: number[] = [];
   let nextId = 1;
   let failSend: { error: ChatSendError; when: (text: string) => boolean } | undefined;
@@ -67,6 +69,8 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
     download: async () => new Uint8Array(),
+    direct: async (handle, text) => { directs.push({ handle, text }); },
+    ...options.app === "telegram" && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
   };
   const boot = (executor: Executor) => createChatLoop({
     transport, storage, members, identities, wallets, executor, splits: options.splits, catalog: recordedCatalog(),
@@ -107,7 +111,7 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
   const confirmations = () => db.prepare("SELECT handle, kind, ref, amount_micros, event_id FROM money_confirmations ORDER BY id").all();
   const sends = () => posted.filter((item) => item.kind === "send").map((item) => item.kind === "send" ? item.text : "");
   return {
-    db, wallets, storage, identities, logger, readBeliefs, transport, posted, typing, message, react, fund, offer,
+    db, wallets, storage, identities, logger, readBeliefs, transport, posted, directs, typing, message, react, fund, offer,
     confirmations, sends,
     get loop() {
       return loop;
@@ -339,17 +343,18 @@ describe("calls", () => {
     expect(h.confirmations()).toEqual([]);
   });
 
-  it("binds an iMessage email handle through its setup link, then confirms under the member's phone", async () => {
+  it("sends an iMessage email its tokened link only in a 1:1 message, then confirms under the member's phone", async () => {
     h = harness();
     const { offerId } = await h.offer();
     const email = "maya.lee@example.com";
     const first = await h.message(email, "call 5");
     await vi.advanceTimersByTimeAsync(5_000);
-    const link = h.posted.at(-1)!;
-    expect(link).toMatchObject({ kind: "send", link: true, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) });
-    expect(h.posted.at(-2)).toMatchObject({ text: labelled("one link, once. then it's all in here."), replyTo: first.messageId });
-    // The setup page sends the token once the member signs in with their phone.
-    const token = new URL(link.kind === "send" ? link.text : "").searchParams.get("t")!;
+    // The group hears that the link went privately, and never sees it.
+    expect(h.posted.at(-1)).toMatchObject({ kind: "send", text: labelled("sent you the link."), replyTo: first.messageId });
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    // The setup page sends the token once the member signs in with their phone and confirms.
+    const token = new URL(h.directs[0]!.text).searchParams.get("t")!;
     expect(h.identities.link(token, maya, Date.now())).toBe(true);
     h.fund(maya);
     const second = await h.message(email, "call 5");
@@ -358,6 +363,42 @@ describe("calls", () => {
       { handle: maya, kind: "basket", ref: offerId, amount_micros: 5_000_000, event_id: second.eventId },
     ]);
     expect(h.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: maya }]);
+  });
+
+  it("never issues a token for an iMessage phone handle", async () => {
+    h = harness();
+    await h.offer();
+    await h.message(maya, "call");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.sends().at(-1)).toBe("https://bluff.example/setup");
+    expect(h.directs).toEqual([]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_link_tokens").get()).toEqual({ count: 0 });
+    expect(() => h!.identities.issue("imessage", maya, Date.now(), "web")).toThrow("needs no token");
+  });
+
+  it("gives a Telegram user a deep link in the group, and the web link only on their own /start", async () => {
+    h = harness({ app: "telegram" });
+    const { cardId } = await h.offer();
+    await h.message("7", "call", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const deep = h.sends().at(-1)!;
+    expect(deep).toMatch(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/);
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    const startToken = new URL(deep).searchParams.get("start")!;
+    // It can't be used on the web, and someone else opening it gets nothing.
+    expect(h.identities.link(startToken, sam, Date.now())).toBe(false);
+    await h.loop.receive({ kind: "start", eventId: "start-1", handle: "8", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([]);
+
+    await h.loop.receive({ kind: "start", eventId: "start-2", handle: "7", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    const webToken = new URL(h.directs[0]!.text).searchParams.get("t")!;
+    expect(h.identities.describe(webToken, Date.now())).toEqual({ app: "telegram", handle: "7" });
+    // Spent: a second /start gets nothing.
+    await h.loop.receive({ kind: "start", eventId: "start-3", handle: "7", token: startToken, at: Date.now() });
+    expect(h.directs).toHaveLength(1);
+    expect(h.identities.link(webToken, sam, Date.now())).toBe(true);
+    expect(h.identities.member("telegram", "7")).toBe(sam);
   });
 
   it("treats a call with media, or forwarded, as chatter for the reader", async () => {
@@ -535,6 +576,30 @@ describe("calls", () => {
     });
   });
 
+  it("finishes a redelivered call under its stored claim even after its card expired and was swept", async () => {
+    h = harness();
+    const { offerId } = await h.offer();
+    h.fund(maya);
+    await h.restart({ label: paper, payShare: vi.fn(), callBasket: () => new Promise<never>(() => {}) });
+    const call: InboundMessage = {
+      kind: "message", eventId: "event-late-call", groupId, messageId: "late-call", handle: maya, fallbackName: "…0002",
+      text: "call", media: [], original: true, at: Date.now(), directed: false, directedText: "call",
+    };
+    void h.loop.receive(call);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.setSystemTime(Date.now() + day);
+    const paperExecutor = new PaperExecutor(h.db);
+    const resumed = vi.fn((basket: Parameters<Executor["callBasket"]>[0]) => paperExecutor.callBasket(basket));
+    // The restart sweeps the expired card as ignored, so no card lookup would find it.
+    await h.restart({ label: paper, payShare: vi.fn(), callBasket: resumed });
+    expect(h.storage.newestCard("imessage", groupId, call)).toBeUndefined();
+    await h.loop.receive(call);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId, resumed: true }));
+    expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
+    expect(h.sends().at(-1)).toBe(paper);
+  });
+
   it("refuses events once stopped, so an inbox keeps them for the next start", async () => {
     h = harness();
     await h.loop.stop();
@@ -556,8 +621,7 @@ describe("reads after a restart", () => {
   it("reads a group whose take came in before the read was due, and only that app's groups", async () => {
     h = harness();
     await h.message(sam, quote);
-    h.storage.awaitRead("-100", "telegram");
-    h.storage.addMessage("-100", { messageId: "1", memberId: "7", memberName: "…7", text: quote, at: Date.now() });
+    h.storage.addMessage("-100", { messageId: "1", memberId: "7", memberName: "…7", text: quote, at: Date.now() }, "telegram");
     await vi.advanceTimersByTimeAsync(10_000);
     await h.restart();
     expect(h.readBeliefs).not.toHaveBeenCalled();
@@ -568,6 +632,38 @@ describe("reads after a restart", () => {
     await h.restart();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.readBeliefs).toHaveBeenCalledOnce();
+  });
+});
+
+describe("startup reads", () => {
+  it("reads again after a restart a message stored after the last read, even with an older timestamp", async () => {
+    h = harness({ app: "telegram" });
+    await h.message("7", "hello", { messageId: "1" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledOnce();
+    // Stored after that read, but sent before it.
+    expect(h.storage.addMessage(groupId, { messageId: "2", memberId: "8", memberName: "…8", text: "late one", at: start + 1_000 }, "telegram"))
+      .toBe(true);
+    await h.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledTimes(2);
+    expect(h.readBeliefs.mock.calls[1]![0].messages.map(({ text }) => text)).toEqual(["hello", "late one"]);
+    await h.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks the group for a read in the same transaction as the message, and only for a new one", () => {
+    h = harness();
+    const message = { messageId: "m", memberId: sam, memberName: "sam", text: "hi", at: Date.now() };
+    expect(h.storage.addMessage("other", message, "imessage")).toBe(true);
+    expect(h.db.prepare("SELECT groupId, readThrough FROM reads").all()).toEqual([{ groupId: "other", readThrough: null }]);
+    h.db.exec("DELETE FROM reads");
+    expect(h.storage.addMessage("other", message, "imessage")).toBe(false);
+    expect(h.db.prepare("SELECT count(*) AS count FROM reads").get()).toEqual({ count: 0 });
+    // A failed insert leaves no mark.
+    expect(() => h!.storage.addMessage("other", { ...message, messageId: "n", text: null as unknown as string }, "imessage")).toThrow();
+    expect(h.db.prepare("SELECT count(*) AS count FROM reads").get()).toEqual({ count: 0 });
   });
 });
 
@@ -628,7 +724,11 @@ describe("the split seam", () => {
         handle: async (context) => {
           seen.push(context);
           if (context.event.kind !== "message" || context.event.text !== "pay") return false;
-          outcomes.push(await context.confirmShare({ reference: "split-1", revision: 1, amountMicros: 5_000_000n }));
+          const share = { reference: "split-1", revision: 1, amountMicros: 5_000_000n };
+          const confirmationId = context.recordShare(share);
+          outcomes.push(confirmationId === undefined
+            ? { kind: "failed" }
+            : await context.payShare({ ...share, confirmationId, resumed: false }));
           return true;
         },
       },
@@ -636,7 +736,7 @@ describe("the split seam", () => {
     h.fund(sam);
     await h.message("7", "pay");
     expect(seen.at(-1)!.wallets.size).toBe(0);
-    h.identities.link(h.identities.issue("telegram", "7", Date.now()), sam, Date.now());
+    h.identities.link(h.identities.issue("telegram", "7", Date.now(), "web"), sam, Date.now());
     await h.message("7", "pay");
     expect(outcomes).toEqual([{ kind: "failed" }, { kind: "done" }]);
     expect([...seen.at(-1)!.wallets.keys()]).toEqual(["7"]);
@@ -654,7 +754,8 @@ describe("the split seam", () => {
         handle: async (context) => {
           if (context.event.kind !== "message" || context.event.text !== "pay") return false;
           replies.push(context.reply(context.event.messageId, "maya, you're $46. 👍 to pay."));
-          outcomes.push(await context.confirmShare({ reference: "split-1", revision: 2, amountMicros: 46_000_000n }));
+          const share = { reference: "split-1", revision: 2, amountMicros: 46_000_000n };
+          outcomes.push(await context.payShare({ ...share, confirmationId: context.recordShare(share)!, resumed: false }));
           return true;
         },
       },
@@ -670,6 +771,7 @@ describe("the split seam", () => {
     ]);
     expect(payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       groupId, reference: "split-1", revision: 2, handle: maya, amountMicros: 46_000_000n, confirmationId: expect.any(Number),
+      resumed: false,
     }));
   });
 });

@@ -61,6 +61,12 @@ export function createMockBackend(name: PresetName = "new") {
       case "POST resume":
         bluff.paused = route === "POST pause";
         return { status: 200, body: state() };
+      case "POST link/preview": {
+        const token = String((body as { token?: unknown } | null)?.token ?? "");
+        if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return { status: 400, body: { error: "invalid_token" } };
+        if (spent.has(token) || token.startsWith("expired")) return { status: 410, body: { error: "link_expired" } };
+        return { status: 200, body: { app: "telegram", label: "…1234" } };
+      }
       case "POST link": {
         const token = String((body as { token?: unknown } | null)?.token ?? "");
         if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return { status: 400, body: { error: "invalid_token" } };

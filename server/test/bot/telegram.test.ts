@@ -494,10 +494,18 @@ describe("calls in the chat", () => {
     testBot.wallets.setSigner(phone, "active", start);
   };
   const confirmations = () => testBot.db.prepare("SELECT handle, ref, kind, event_id FROM money_confirmations ORDER BY id").all();
-  /** The token in the last setup link Bluff posted. */
-  const lastToken = () => {
-    const links = (testBot.sends() as { text: string }[]).filter(({ text }) => text.startsWith("https://"));
-    return new URL(links.at(-1)!.text).searchParams.get("t")!;
+  /** The start token in the last deep link Bluff posted in the group. */
+  const lastStart = () => {
+    const links = (testBot.sends() as { text: string }[]).filter(({ text }) => text.startsWith("https://t.me/"));
+    return new URL(links.at(-1)!.text).searchParams.get("start")!;
+  };
+  const privateChat = (user: typeof sam) => ({ id: user.id, type: "private", first_name: user.first_name }) as const;
+  /** The user opens the deep link: Telegram sends "/start <token>" in their private chat with the bot. */
+  const openLink = (user: typeof sam, token: string) => testBot.message(`/start ${token}`, { chat: privateChat(user), from: user });
+  /** The web token in the last private message Bluff sent this user. */
+  const privateToken = (user: typeof sam) => {
+    const sent = (testBot.sends() as { chat_id: unknown; text: string }[]).filter(({ chat_id }) => String(chat_id) === String(user.id));
+    return sent.length ? new URL(sent.at(-1)!.text).searchParams.get("t")! : undefined;
   };
 
   it("takes calls from a member who set up through the token link, by reply and by 👍, under their phone", async () => {
@@ -509,33 +517,36 @@ describe("calls in the chat", () => {
     await testBot.message("call", { reply_to_message: cardMessage });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(confirmations()).toEqual([]);
-    // The setup page sends the token after sam signs in with their phone.
-    const samToken = lastToken();
+    // sam opens the deep link; Bluff answers in private with the web link, which the setup page uses
+    // after sam signs in with their phone and confirms.
+    const samStart = lastStart();
+    await openLink(sam, samStart);
+    const samToken = privateToken(sam)!;
     expect(testBot.identities.link(samToken, phone, Date.now())).toBe(true);
     fund();
 
     await testBot.message("call", { reply_to_message: cardMessage });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(confirmations()).toEqual([{ handle: phone, ref: card.id, kind: "basket", event_id: "telegram:-123:3" }]);
+    expect(confirmations()).toEqual([{ handle: phone, ref: card.id, kind: "basket", event_id: "telegram:-123:4" }]);
     expect(testBot.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: phone }]);
     expect(testBot.calls.filter(({ method }) => method === "setMessageReaction").map(({ payload }) => payload)).toEqual([
-      expect.objectContaining({ message_id: 3, reaction: [{ type: "emoji", emoji: "👀" }] }),
+      expect.objectContaining({ message_id: 4, reaction: [{ type: "emoji", emoji: "👀" }] }),
     ]);
     expect(testBot.sends().at(-1)).toMatchObject({
-      text: "paper mode. no real money moves.", reply_parameters: { message_id: 3, allow_sending_without_reply: true },
+      text: "paper mode. no real money moves.", reply_parameters: { message_id: 4, allow_sending_without_reply: true },
     });
 
     // Maya's 👍 gets her own link; until it's used her 👍 is not a call.
     await testBot.react(Number(card.messageId), "👍", maya);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(lastToken()).not.toBe(samToken);
+    expect(lastStart()).not.toBe(samStart);
     expect(confirmations()).toHaveLength(1);
     expect(testBot.identities.member("telegram", String(maya.id))).toBeUndefined();
   });
 
   it("treats a forwarded call or a photo captioned call as chatter for the reader", async () => {
     const card = await offer();
-    expect(testBot.identities.link(testBot.identities.issue("telegram", String(sam.id), Date.now()), phone, Date.now())).toBe(true);
+    expect(testBot.identities.link(testBot.identities.issue("telegram", String(sam.id), Date.now(), "web"), phone, Date.now())).toBe(true);
     fund();
     testBot.readBeliefs.mockClear();
     await testBot.message("call", {
@@ -550,15 +561,41 @@ describe("calls in the chat", () => {
 
   it("sends the setup line, then the link on its own with its preview, to a member without a wallet", async () => {
     await offer();
-    await testBot.message("call", { from: maya });
+    await testBot.message("call", { from: maya, message_id: 1_000 });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(testBot.sends().slice(3)).toEqual([
       expect.objectContaining({
         text: "one link, once. then it's all in here.\npaper mode. no real money moves.",
-        reply_parameters: { message_id: 2, allow_sending_without_reply: true },
+        reply_parameters: { message_id: 1_000, allow_sending_without_reply: true },
       }),
-      { chat_id: String(group.id), text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) },
+      { chat_id: String(group.id), text: expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/) },
     ]);
     expect(testBot.db.prepare("SELECT count(*) AS count FROM money_confirmations").get()).toEqual({ count: 0 });
+  });
+
+  it("answers a deep link's /start only from the user it was made for, privately, and only once", async () => {
+    await offer();
+    await testBot.message("call", { from: maya, message_id: 1_000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const mayaStart = lastStart();
+    const before = testBot.sends().length;
+    // sam opens maya's link: no reply, and maya's link still works.
+    await openLink(sam, mayaStart);
+    // A forwarded or edited /start, or one in a group, is ignored too.
+    await testBot.message(`/start ${mayaStart}`, {
+      chat: privateChat(maya), from: maya, forward_origin: { type: "user", date: Math.floor(start / 1_000), sender_user: maya },
+    });
+    await testBot.message(`/start ${mayaStart}`, { from: maya });
+    expect(testBot.sends().slice(before).filter((sent) => String((sent as { chat_id: unknown }).chat_id) !== String(group.id)))
+      .toEqual([]);
+    expect(privateToken(sam)).toBeUndefined();
+
+    await openLink(maya, mayaStart);
+    const token = privateToken(maya);
+    expect(token).toMatch(/^[\w-]{22}$/);
+    expect(testBot.sends().at(-1)).toEqual({ chat_id: String(maya.id), text: `https://bluff.example/setup?t=${token}` });
+    expect(testBot.identities.describe(token!, Date.now())).toEqual({ app: "telegram", handle: String(maya.id) });
+    await openLink(maya, mayaStart);
+    expect(privateToken(maya)).toBe(token);
   });
 });

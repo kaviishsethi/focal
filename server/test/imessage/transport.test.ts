@@ -44,6 +44,7 @@ function harness() {
     if (path.endsWith("/typing")) return new Response(null, { status: 204 });
     if (path.endsWith("/reactions")) return Response.json({ status: "accepted" }, { status: 202 });
     if (failMessage?.(body)) throw new TypeError("socket hang up");
+    if (path === "/chats") return Response.json({ chat: { id: "9f392755-6865-4b18-880a-227f9d8b4590", message: { id: sentId(next++) } } }, { status: 201 });
     return Response.json({ chat_id: chatId, message: { id: sentId(next++) } }, { status: 202 });
   });
   const linq = createLinqTransport(new LinqClient(imessage, fetchMock), line, (group) => members.handles(group));
@@ -105,7 +106,18 @@ describe("iMessage through Linq", () => {
     const card = messageSends()[2]!.body as { message: { parts: { type: string; value: string }[]; reply_to: unknown } };
     expect(card.message.reply_to).toEqual({ message_id: takeId });
     expect(card.message.parts).toEqual([{ type: "text", value: expect.stringMatching(/^lol jensen's cooking again, i'm not selling\n[\s\S]+\ncall\?$/) }]);
-    expect(h.storage.newestCard(chatId, Date.now() + 1)).toMatchObject({ messageId: sentId(3) });
+    expect(h.storage.newestCard("imessage", chatId, { messageId: "call", at: Date.now() + 1 })).toMatchObject({ messageId: sentId(3) });
+  });
+
+  it("sends a private message to a handle in a new 1:1 chat from Bluff's line, never in the group", async () => {
+    const h = harness();
+    await h.linq.transport.direct!("maya.lee@example.com", "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA");
+    expect(requests).toEqual([{
+      method: "POST", path: "/chats", at: 0,
+      body: { from: line, to: ["maya.lee@example.com"], message: { parts: [{ type: "text", value: "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA" }] } },
+    }]);
+    failMessage = () => true;
+    await expect(h.linq.transport.direct!("maya.lee@example.com", "x")).rejects.toMatchObject({ name: "ChatSendError", ambiguous: true });
   });
 
   it("never retries an ambiguous card send, and keeps its offer", async () => {

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { config, decideOffer, retrieveMarkets } from "../../src/basket/index.ts";
 import type { Belief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
@@ -164,7 +164,7 @@ it.each([0, 1])("migrates the 15d6651 layout at user_version %i", (version) => {
     insert.run("2-event", "event", "event", "POLY-1357780", "no", now, "open", '{"legs":[{"kind":"event"}]}');
 
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
     expect(db.prepare("SELECT DISTINCT messageId FROM offers").all()).toEqual([{ messageId: "123" }]);
     const history = storage.history("7");
     expect(history).toEqual([
@@ -217,20 +217,20 @@ it("refuses the older symbol/direction schema without changing it", () => {
   }
 });
 
-it("starts a fresh database at v3 and rejects a future version", () => {
+it("starts a fresh database at v4 and rejects a future version", () => {
   const db = new DatabaseSync(":memory:");
   try {
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
-    db.exec("PRAGMA user_version = 4");
-    expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    db.exec("PRAGMA user_version = 5");
+    expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
   } finally {
     db.close();
   }
 });
 
-it("migrates v2 to v3 with no posted time for earlier cards, which only a direct reply reaches", () => {
+it("migrates v2 to v4 with no posted time for earlier cards, which only a direct reply reaches", () => {
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(legacySchema);
@@ -242,13 +242,14 @@ it("migrates v2 to v3 with no posted time for earlier cards, which only a direct
       INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId)
       VALUES ('o', 'b', '-1', '7', ${now}, 'open', '{"legs":[{"kind":"perp"}]}', '123');`);
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
     expect(db.prepare("SELECT postedAt FROM offers").all()).toEqual([{ postedAt: null }]);
-    expect(storage.newestCard("-1", now + 1)).toBeUndefined();
-    expect(storage.cardForReply("-1", "1", now + 1)).toBeUndefined();
-    expect(storage.cardForReply("-1", "123", now + 1)).toMatchObject({ offerId: "o" });
+    const call = { messageId: "200", at: now + 1 };
+    expect(storage.newestCard("telegram", "-1", call)).toBeUndefined();
+    expect(storage.cardForReply("telegram", "-1", "1", call)).toBeUndefined();
+    expect(storage.cardForReply("telegram", "-1", "123", call)).toMatchObject({ offerId: "o" });
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
   } finally {
     db.close();
   }
@@ -262,11 +263,46 @@ it("migrates and reopens a live catalog database while rejecting an unknown cach
       INSERT INTO jupiter_catalog_v1 VALUES ('crypto', X'01');`);
     new BotStorage(db);
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
     expect(db.prepare("SELECT hex(payload) AS payload FROM jupiter_catalog_v1").get()).toEqual({ payload: "01" });
     db.exec("ALTER TABLE jupiter_catalog_v1 ADD COLUMN unknown TEXT");
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
   } finally {
     db.close();
   }
+});
+
+describe("which card a call is for", () => {
+  function cards(app: "telegram" | "imessage", posted: [string, number][]) {
+    const db = new DatabaseSync(":memory:");
+    const storage = new BotStorage(db);
+    db.exec(`INSERT INTO beliefs (id, groupId, memberId, messageIds, quote, kind, horizon, confidence, at, createdAt)
+      VALUES ('b', '-1', '7', '["10"]', 'nvda is going higher', 'price', 'weeks', 'high', 0, 0)`);
+    const insert = db.prepare(`INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId, postedAt)
+      VALUES (?, 'b', '-1', '7', ?, 'open', '{}', ?, ?)`);
+    for (const [messageId, postedAt] of posted) insert.run(`card-${messageId}`, now, messageId, postedAt);
+    return { storage, db, newest: (call: { messageId: string; at: number }) => storage.newestCard(app, "-1", call)?.offerId };
+  }
+
+  it("orders Telegram cards and calls by message ID, since their timestamps are whole seconds", () => {
+    // Two cards posted in the same second; the call between them, in that second too.
+    const { newest, storage, db } = cards("telegram", [["100", now], ["102", now]]);
+    expect(newest({ messageId: "101", at: now })).toBe("card-100");
+    expect(newest({ messageId: "103", at: now })).toBe("card-102");
+    expect(newest({ messageId: "99", at: now + 5_000 })).toBeUndefined();
+    // A call whose ID can't be ordered matches nothing.
+    expect(newest({ messageId: "x", at: now + 5_000 })).toBeUndefined();
+    // So does a reply to the take sent before the take's only card.
+    db.exec("DELETE FROM offers WHERE id = 'card-102'");
+    expect(storage.cardForReply("telegram", "-1", "10", { messageId: "99", at: now + 5_000 })).toBeUndefined();
+    expect(storage.cardForReply("telegram", "-1", "10", { messageId: "101", at: now })).toMatchObject({ offerId: "card-100" });
+  });
+
+  it("orders iMessage calls by Linq's sent time, and declines a call whose order against the newest card is a tie", () => {
+    const { newest } = cards("imessage", [["a", now], ["b", now + 1_000]]);
+    expect(newest({ messageId: "call", at: now + 1_001 })).toBe("card-b");
+    expect(newest({ messageId: "call", at: now + 999 })).toBe("card-a");
+    // Exactly when card b was posted: not card a, nothing.
+    expect(newest({ messageId: "call", at: now + 1_000 })).toBeUndefined();
+  });
 });
