@@ -71,14 +71,20 @@ const maxU64 = 2n ** 64n - 1n;
 
 // One request per member who owes, paid to the payer's wallet. The payer is never asked. The shares are computed
 // here from the split as it is now, never taken from the caller, and nothing is requested while any seat is open or
-// any item unclaimed. `walletOf` is Bluff's own record of members' wallets, by member id: the recipient is the
-// payer's, never an address someone typed, and a member with no wallet on record gets the Solana Pay link instead of
-// a confirmation in the chat. Requests open only through SplitStorage.openShares, after the payer confirmed.
-export function paymentRequests(split: Split, walletOf: (memberId: string) => string | undefined): PaymentRequest[] {
+// any item unclaimed. `wallets` is Bluff's own record of members' wallets, by member id, with null for a member who has
+// none; a member missing from it is an error, never read as "no wallet". The recipient is the payer's, never an
+// address someone typed, and a member with no wallet gets the Solana Pay link instead of a confirmation in the chat.
+// Requests open only through SplitStorage.openShares, after the payer confirmed.
+export function paymentRequests(split: Split, wallets: ReadonlyMap<string, string | null>): PaymentRequest[] {
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
+  const walletOf = (memberId: string) => {
+    const found = wallets.get(memberId);
+    if (found === undefined) throw new Error("A member of the split has no wallet lookup");
+    return found;
+  };
   const wallet = walletOf(split.payerId);
-  if (wallet === undefined) throw new Error("The payer has no wallet on record");
+  if (wallet === null) throw new Error("The payer has no wallet on record");
   if (!isPublicKey(wallet)) throw new TypeError("The payer's wallet is not a Solana public key");
   // On-chain checks of who owns the recipient (a wallet, not a token account or program) come later.
   if (wallet === splitConfig.usdcMint || (splitConfig.programIds as readonly string[]).includes(wallet)) {
@@ -101,7 +107,7 @@ export function paymentRequests(split: Split, walletOf: (memberId: string) => st
         revision: split.revision,
         groupId: split.groupId,
         memberId: share.memberId,
-        inChat: walletOf(share.memberId) !== undefined,
+        inChat: walletOf(share.memberId) !== null,
         recipient: wallet,
         amount: share.amount,
         reference,

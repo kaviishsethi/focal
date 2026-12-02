@@ -133,18 +133,15 @@ for (const split of splits) {
     + ` | ${failed} | ${median(runs)} | ${perCall(runs)} |`);
 }
 
-// Chat intents. A window is right when code ends up where its label says: the same validated intent, what the bill was
-// for included, or the same rejection (which is what Bluff asks from). A wrong accept is an intent code let through
-// whose money fields (everything but what the bill was for) the label doesn't have.
+// Chat intents. A window is right when code ends up where its label says: the same validated intent, or the same
+// rejection (which is what Bluff asks from). What the bill was for is read by code, not the model, so it follows from the
+// rest. A wrong accept is an intent code let through that the label doesn't have.
 const intentRuns = await runAll<LabelledIntent, IntentReading>(loadIntents(), (labelled) =>
   readSplitIntent(labelled.window, labelled.openSplit, labelled.names, { model }));
 const intentRows: string[] = [];
 const intentNotes: string[] = [];
-const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }, withLabel = true) => {
-  if ("rejection" in result) return `rejected ${result.rejection}`;
-  const { label, ...money } = intentFields(result.intent);
-  return `${result.intent.kind} ${JSON.stringify(withLabel && label !== undefined ? { ...money, label } : money)}`;
-};
+const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }) =>
+  ("rejection" in result ? `rejected ${result.rejection}` : `${result.intent.kind} ${JSON.stringify(intentFields(result.intent))}`);
 for (const split of splits) {
   const runs = intentRuns.filter((run) => run.item.split === split);
   let right = 0, rejections = 0, wrongAccepts = 0, failed = 0;
@@ -162,9 +159,7 @@ for (const split of splits) {
       right += 1;
       continue;
     }
-    if ("intent" in run.reading && run.reading.intent.kind !== "none" && outcomeOf(run.reading, false) !== outcomeOf(item.outcome, false)) {
-      wrongAccepts += 1;
-    }
+    if ("intent" in run.reading && run.reading.intent.kind !== "none") wrongAccepts += 1;
     intentNotes.push(`${id}: ${got} (want ${want})`);
   }
   intentRows.push(`| ${split} | ${runs.length} | ${percent(right, runs.length)} | ${rejections} | ${wrongAccepts} | ${failed} | `

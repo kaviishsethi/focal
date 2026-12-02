@@ -139,7 +139,7 @@ describe("intent validation", () => {
   };
   const roster = get("count-not-tip").names;
   const blank: Omit<ModelIntent, "kind"> = {
-    messageIds: [], total: null, count: null, label: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
+    messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
     tipPercent: null, tipAmount: null, closeSeats: false,
   };
   // priya: "i paid $80 for dinner, split 4"
@@ -166,7 +166,7 @@ describe("intent validation", () => {
 
   it("keeps a start whose payer and numbers are in the message", () => {
     expect(read({})).toEqual({
-      intent: { kind: "start", messageIds: ["1"], payerId: "1007", memberIds: [], names: [], count: 4, total: usd(80), tip: null, label: null },
+      intent: { kind: "start", messageIds: ["1"], payerId: "1007", memberIds: [], names: [], count: 4, total: usd(80), tip: null, label: "dinner" },
     });
   });
 

@@ -1,6 +1,6 @@
 import { formatMoney } from "../basket/money.ts";
 import { allocate, unresolved } from "./split.ts";
-import type { Split } from "./types.ts";
+import type { MemberRecord, Split } from "./types.ts";
 
 export const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const maxName = 24;
@@ -25,15 +25,35 @@ export function nameKey(name: string): string {
   return kept.join("").replaceAll("’", "'").replace(/\s+/g, " ").trim().normalize("NFC");
 }
 
-function nameOf(names: ReadonlyMap<string, string>, memberId: string): string {
-  return cleanName(names.get(memberId) ?? "") || "someone";
-}
-
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 // Capped by what a reader sees as characters, so a letter never loses its accent at the cut.
 function cleanName(name: string): string {
   return Array.from(graphemes.segment(clean(name)), (part) => part.segment).slice(0, maxName).join("").trim();
+}
+
+// The last four digits of a phone handle, or the last four letters and digits before the @ of an email one.
+function handleTail(handle: string): string {
+  const digits = handle.replace(/\D/g, "");
+  const local = handle.toLowerCase().split("@")[0]?.replace(/[^a-z0-9]/g, "") ?? "";
+  return (digits.length >= 4 ? digits : local).slice(-4);
+}
+
+// Every name as Bluff says it, from Bluff's record of the group's members only. Two members whose names read the same
+// are each said with the end of their handle, "maya …1234", so a line always shows who pays whom. Names that still
+// read the same can't be said apart, and nothing is rendered.
+function namesOf(members: ReadonlyMap<string, MemberRecord>): (memberId: string) => string {
+  const plain = new Map([...members].map(([memberId, member]) => [memberId, cleanName(member.name) || "someone"]));
+  const counts = new Map<string, number>();
+  for (const name of plain.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const said = new Map([...plain].map(([memberId, name]) => {
+    const tail = handleTail(members.get(memberId)?.handle ?? "");
+    return [memberId, counts.get(name) === 1 ? name : `${name} …${tail}`];
+  }));
+  if (new Set(said.values()).size !== said.size || [...said.values()].some((name) => name.endsWith("…"))) {
+    throw new Error("Two members of the group can't be told apart");
+  }
+  return (memberId) => said.get(memberId) ?? "someone";
 }
 
 function itemName(split: Split, itemId: string): string {
@@ -47,19 +67,20 @@ function itemName(split: Split, itemId: string): string {
 
 // "$184 at the thai place. $46 each. sam's covered." Only for a split with nothing open or unclaimed. The shares are
 // computed here from the split as it is now.
-export function summaryText(split: Split, names: ReadonlyMap<string, string>): string {
+export function summaryText(split: Split, members: ReadonlyMap<string, MemberRecord>): string {
+  const nameOf = namesOf(members);
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
   const merchant = split.merchant ? clean(split.merchant) : "";
   const head = merchant ? `${formatMoney(split.total)} at ${merchant}.` : `${formatMoney(split.total)}.`;
   const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
   const covered = allocation.shares.some((share) => share.memberId === split.payerId && share.amount > 0n)
-    ? ` ${nameOf(names, split.payerId)}'s covered.` : "";
+    ? ` ${nameOf(split.payerId)}'s covered.` : "";
   if (owing.length === 0) return `${head} nobody owes anything.`;
   const amounts = new Set(owing.map((share) => share.amount));
   const body = amounts.size === 1
     ? `${formatMoney(owing[0]?.amount ?? 0n)} each.`
-    : `${owing.map((share) => `${nameOf(names, share.memberId)} ${formatMoney(share.amount)}`).join(", ")}.`;
+    : `${owing.map((share) => `${nameOf(share.memberId)} ${formatMoney(share.amount)}`).join(", ")}.`;
   return `${head} ${body}${covered}`;
 }
 
@@ -73,20 +94,21 @@ function expense(split: Split, preposition: boolean): string {
 }
 
 // The readback Bluff posts before any money moves, for the payer to confirm. Every number is from code and every name
-// from Bluff's member record, and it names everyone in the split:
+// from Bluff's member record, and it names everyone in the split. `members` is that record for the whole group:
 // "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right."
 // An itemised split, or an even one whose cents don't divide, lists who owes what instead of "each".
-export function readbackText(split: Split, names: ReadonlyMap<string, string>): string {
+export function readbackText(split: Split, members: ReadonlyMap<string, MemberRecord>): string {
+  const nameOf = namesOf(members);
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
-  const payer = nameOf(names, split.payerId);
+  const payer = nameOf(split.payerId);
   const parts = [`${formatMoney(split.total)}${expense(split, true)}.`, `${payer} paid.`,
-    `${split.memberIds.map((memberId) => nameOf(names, memberId)).join(", ")}.`];
+    `${split.memberIds.map((memberId) => nameOf(memberId)).join(", ")}.`];
   const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
   const amounts = new Set(allocation.shares.map((share) => share.amount));
   if (owing.length === 0) parts.push("nobody owes anything.");
   else if (split.mode === "even" && amounts.size === 1) parts.push(`${formatMoney(owing[0]?.amount ?? 0n)} each.`);
-  else parts.push(`${owing.map((share) => `${nameOf(names, share.memberId)} ${formatMoney(share.amount)}`).join(", ")}.`);
+  else parts.push(`${owing.map((share) => `${nameOf(share.memberId)} ${formatMoney(share.amount)}`).join(", ")}.`);
   return [...parts, `${payer}, 👍 if that's right.`].join(" ");
 }
 
@@ -95,11 +117,12 @@ export function readbackText(split: Split, names: ReadonlyMap<string, string>): 
 // "dev, you're $46 to sam for the thai place. tap to pay."
 export function requestText(
   split: Split,
-  names: ReadonlyMap<string, string>,
+  members: ReadonlyMap<string, MemberRecord>,
   request: { memberId: string; amount: bigint; inChat: boolean },
 ): string {
-  const member = cleanName(names.get(request.memberId) ?? "") || "you";
-  return `${member}, you're ${formatMoney(request.amount)} to ${nameOf(names, split.payerId)}${expense(split, false)}. `
+  const nameOf = namesOf(members);
+  const member = cleanName(members.get(request.memberId)?.name ?? "") ? nameOf(request.memberId) : "you";
+  return `${member}, you're ${formatMoney(request.amount)} to ${nameOf(split.payerId)}${expense(split, false)}. `
     + `${request.inChat ? "👍" : "tap"} to pay.`;
 }
 

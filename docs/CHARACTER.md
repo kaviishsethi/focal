@@ -71,6 +71,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | First call, no wallet yet | "one link, once. then it's all in here." |
 | Bill posted | "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right." |
 | Share owed | "maya, you're $46 to sam for the thai place. 👍 to pay." |
+| Share owed, two mayas in the group | "jo, you're $30 to maya …5678 for dinner. 👍 to pay." |
 | Share paid | a 👀 reaction |
 | Call for more than they have | "that's more than you've got. add money or call less." |
 

@@ -1,4 +1,5 @@
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import type { SQLOutputValue } from "node:sqlite";
 import { confirms, reactedTo, readbackWords, shareWords } from "./confirm.ts";
 import { splitConfig } from "./config.ts";
 import { paymentRequests } from "./pay.ts";
@@ -27,26 +28,30 @@ export interface StoredSplit {
 // pays the payer directly and can't be taken back.
 export type ApplyResult = { split: Split; changed: boolean } | { rejection: "no_open_split" | "stale_split" | "split_closed" };
 
-// Columns added since the first schema (857a825), with what an older row gets. A request from before revisions is
-// revision 0, older than any split's, was never confirmable in the chat, and is voided on opening.
-const addedColumns: Record<string, Record<string, string>> = {
-  payment_requests: {
-    revision: "INTEGER NOT NULL DEFAULT 0",
-    inChat: "INTEGER NOT NULL DEFAULT 0",
-    messageId: "TEXT",
-    confirmedAt: "INTEGER",
-    paidAt: "INTEGER",
-  },
-};
-
 const big = "$bigint";
 const encode = (split: Split) => JSON.stringify(split, (_, value) => (typeof value === "bigint" ? { [big]: String(value) } : value));
-// A split stored before labels and receipt lines has no label, and each of its items is a line of its own.
-const decode = (data: string): Split => {
-  const split: Split = JSON.parse(data, (_, value) =>
-    (value !== null && typeof value === "object" && typeof value[big] === "string" ? BigInt(value[big]) : value));
-  return { ...split, label: split.label ?? null, items: split.items.map((item, index) => ({ ...item, line: item.line ?? index })) };
-};
+const decode = (data: string): Split => JSON.parse(data, (_, value) =>
+  (value !== null && typeof value === "object" && typeof value[big] === "string" ? BigInt(value[big]) : value));
+
+// The only layout this build opens. A database with any of these tables in another shape is refused, never migrated.
+const schema = {
+  splits: `
+    id TEXT PRIMARY KEY, groupId TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
+    readbackMessageId TEXT, data TEXT NOT NULL, updatedAt INTEGER NOT NULL`,
+  payment_requests: `
+    reference TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, groupId TEXT NOT NULL,
+    memberId TEXT NOT NULL, inChat INTEGER NOT NULL, recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL,
+    createdAt INTEGER NOT NULL, voidedAt INTEGER, messageId TEXT, confirmedAt INTEGER, paidAt INTEGER`,
+  // Every message Bluff posted for a split: a readback of one revision, or one share's line. Never changed.
+  posted_messages: `
+    messageId TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, reference TEXT`,
+} as const;
+
+// A table's columns as SQLite reports them, one line per column: name, type, not null, primary key.
+function layout(db: DatabaseSync, table: string): string {
+  return db.prepare(`PRAGMA table_xinfo(${table})`).all()
+    .map((column) => `${String(column.name)} ${String(column.type)} ${Number(column.notnull)} ${Number(column.pk)}`).join("\n");
+}
 
 // The split itself, its place in the confirmation order, and every reference ever issued. No money moves without the
 // owner's confirmation in the chat:
@@ -63,36 +68,31 @@ const decode = (data: string): Split => {
 export class SplitStorage {
   readonly db: DatabaseSync;
 
+  // Opens the split tables, creating them in a database that has none. A database with any of them missing or in another
+  // layout (an earlier build's) is refused whole, before anything is written.
   constructor(db: DatabaseSync) {
     this.db = db;
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS splits (
-        id TEXT PRIMARY KEY, groupId TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
-        readbackMessageId TEXT, data TEXT NOT NULL, updatedAt INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS payment_requests (
-        reference TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, groupId TEXT NOT NULL,
-        memberId TEXT NOT NULL, inChat INTEGER NOT NULL, recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL,
-        createdAt INTEGER NOT NULL, voidedAt INTEGER, messageId TEXT, confirmedAt INTEGER, paidAt INTEGER
-      ) STRICT;
-      -- Every message Bluff posted for a split: a readback of one revision, or one share's line. Never changed.
-      CREATE TABLE IF NOT EXISTS posted_messages (
-        messageId TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, reference TEXT
-      ) STRICT;
-    `);
-    for (const [table, columns] of Object.entries(addedColumns)) {
-      const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => String(column.name)));
-      for (const [name, type] of Object.entries(columns)) {
-        if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+    this.transaction(() => {
+      const tables = Object.keys(schema) as (keyof typeof schema)[];
+      const present = tables.filter((table) => layout(db, table) !== "");
+      if (present.length > 0) {
+        const expected = new DatabaseSync(":memory:");
+        try {
+          for (const table of tables) expected.exec(`CREATE TABLE ${table} (${schema[table]}) STRICT`);
+          if (present.length !== tables.length || tables.some((table) => layout(db, table) !== layout(expected, table))) {
+            throw new Error("unknown split schema; this build only opens its own");
+          }
+        } finally {
+          expected.close();
+        }
       }
-    }
-    // Requests from before revisions belong to no confirmed readback.
-    db.prepare("UPDATE payment_requests SET voidedAt = ? WHERE revision = 0 AND voidedAt IS NULL").run(Date.now());
-    db.exec(`
-      CREATE UNIQUE INDEX IF NOT EXISTS splits_readback ON splits (readbackMessageId);
-      CREATE INDEX IF NOT EXISTS payment_requests_split ON payment_requests (splitId);
-      CREATE INDEX IF NOT EXISTS payment_requests_message ON payment_requests (messageId);
-    `);
+      for (const table of tables) db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${schema[table]}) STRICT`);
+      db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS splits_readback ON splits (readbackMessageId);
+        CREATE INDEX IF NOT EXISTS payment_requests_split ON payment_requests (splitId);
+        CREATE INDEX IF NOT EXISTS payment_requests_message ON payment_requests (messageId);
+      `);
+    });
   }
 
   // Stores a new split, in draft.
@@ -161,11 +161,18 @@ export class SplitStorage {
   }
 
   // Opens the shares of a confirmed revision, computed here from the stored split. They are the only requests that
-  // can be issued, and only once per confirmation. Members without a Bluff wallet pay by the Solana Pay link.
-  openShares(splitId: string, revision: number, walletOf: (memberId: string) => string | undefined, now: number): PaymentRequest[] {
+  // can be issued, and only once per confirmation. `wallets` is Bluff's record of the members' wallets, fetched before
+  // the call, with null for a member who has none (they pay by the Solana Pay link). It is copied before the
+  // transaction starts, so no caller code runs inside it. The revision and status are compare-and-set as the split
+  // moves on, so nothing is written for a split that changed since it was confirmed.
+  openShares(splitId: string, revision: number, wallets: ReadonlyMap<string, string | null>, now: number): PaymentRequest[] {
+    const known = new Map(wallets);
     return this.transaction(() => {
       const stored = this.current(splitId, revision, "confirmed");
-      const requests = paymentRequests(stored.split, walletOf);
+      const requests = paymentRequests(stored.split, known);
+      const { changes } = this.db.prepare("UPDATE splits SET status = ?, updatedAt = ? WHERE id = ? AND revision = ? AND status = 'confirmed'")
+        .run(requests.length ? "settling" : "settled", now, splitId, revision);
+      if (changes !== 1) throw new StaleSplit(`The split is not at revision ${revision} in confirmed`);
       const insert = this.db.prepare(`
         INSERT INTO payment_requests (reference, splitId, revision, groupId, memberId, inChat, recipient, mint, amount, createdAt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -174,8 +181,6 @@ export class SplitStorage {
         insert.run(request.reference, request.splitId, request.revision, request.groupId, request.memberId,
           request.inChat ? 1 : 0, request.recipient, splitConfig.usdcMint, String(request.amount), now);
       }
-      this.db.prepare("UPDATE splits SET status = ?, updatedAt = ? WHERE id = ?")
-        .run(requests.length ? "settling" : "settled", now, splitId);
       return requests;
     });
   }

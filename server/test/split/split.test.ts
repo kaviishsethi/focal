@@ -11,7 +11,8 @@ import type { Receipt, Split, SplitIntent } from "../../src/split/types.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-const walletOf = () => wallet;
+// Every member of the split has a Bluff wallet.
+const walletsOf = (split: Split) => new Map([split.payerId, ...split.memberIds].map((memberId) => [memberId, wallet]));
 
 type Correction = Extract<SplitIntent, { kind: "correction" }>;
 
@@ -114,7 +115,7 @@ describe("itemised split", () => {
     expect(allocation.shares.find((share) => share.memberId === "maya")?.amount).toBe(usd(13.03));
     expect(allocation.shares.find((share) => share.memberId === "dev")?.amount).toBe(0n);
     expect(allocation.shares.reduce((a, share) => a + share.amount, 0n) + allocation.unassigned).toBe(usd(38));
-    expect(() => paymentRequests(split, walletOf)).toThrow("unclaimed");
+    expect(() => paymentRequests(split, walletsOf(split))).toThrow("unclaimed");
   });
 
   it("puts a $0.01 item shared by three on the lowest member id", () => {
@@ -231,7 +232,7 @@ describe("invariant", () => {
         .map((share) => [share.memberId, share.amount]).sort())
         .toEqual(allocation.shares.map((share) => [share.memberId, share.amount]).sort());
       if (!unresolved(split, allocation)) {
-        const requests = paymentRequests(split, walletOf);
+        const requests = paymentRequests(split, walletsOf(split));
         expect(requests.some((request) => request.memberId === split.payerId)).toBe(false);
         const payerShare = allocation.shares.find((share) => share.memberId === split.payerId)?.amount ?? 0n;
         expect(requests.reduce((a, request) => a + request.amount, 0n) + payerShare).toBe(split.total);
@@ -362,7 +363,7 @@ describe("nothing requested while anything is open", () => {
     const allocation = allocate(split);
     expect(allocation).toMatchObject({ seats: [0n], unassigned: 0n });
     expect(unresolved(split, allocation)).toBe(true);
-    expect(() => paymentRequests(split, walletOf)).toThrow("open seats");
+    expect(() => paymentRequests(split, walletsOf(split))).toThrow("open seats");
   });
 
   it("refuses while a free item is unclaimed", () => {
@@ -372,7 +373,7 @@ describe("nothing requested while anything is open", () => {
     const split = claim(claim(claim(claim(base, "1", ["maya"]), "2", ["maya"]), "3", ["sam"]), "4", ["sam"]);
     const allocation = allocate(split);
     expect([allocation.unassigned, allocation.unclaimedItemIds]).toEqual([0n, ["5"]]);
-    expect(() => paymentRequests(split, walletOf)).toThrow("unclaimed");
+    expect(() => paymentRequests(split, walletsOf(split))).toThrow("unclaimed");
   });
 
   it("gives each open seat its own weight: $0.06 over two members and two seats is 2, 2, 1, 1 cents", () => {
@@ -392,7 +393,7 @@ describe("nothing requested while anything is open", () => {
     expect([split.mode, split.openSeats]).toEqual(["itemised", 2]);
     // sam was in from the start, and maya already has her seat.
     expect(claim(claim(split, "2", ["sam"]), "3", ["maya"]).openSeats).toBe(2);
-    expect(() => paymentRequests(split, walletOf)).toThrow("open seats");
+    expect(() => paymentRequests(split, walletsOf(split))).toThrow("open seats");
     expect(changeMembers(split, { add: ["dev"] }).openSeats).toBe(1);
     // "maya was there too" after her claim: she's in, so it changes nothing.
     expect(changeMembers(split, { add: ["maya"] })).toBe(split);
@@ -405,7 +406,7 @@ describe("nothing requested while anything is open", () => {
     expect([guest.memberIds, guest.openSeats]).toEqual([["sam", "maya", "jo"], 0]);
     const seated = changeMembers(claim(guest, "2", ["sam"]), { add: ["jo"] });
     expect(seated.openSeats).toBe(0);
-    expect(paymentRequests(seated, walletOf).map((request) => [request.memberId, request.amount])).toEqual([["jo", usd(30)]]);
+    expect(paymentRequests(seated, walletsOf(seated)).map((request) => [request.memberId, request.amount])).toEqual([["jo", usd(30)]]);
   });
 
   it("closes the open seats on \"it was just us\", so the bill splits over the members named", () => {

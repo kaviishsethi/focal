@@ -33,6 +33,7 @@ const labelled = z.object({
       kind: z.enum(["start", "claim", "tip", "correction", "none"]),
       total: z.string().optional(),
       count: z.number().int().optional(),
+      // What code reads the bill was for, from the amount's own clause. The model doesn't return it.
       label: z.string().optional(),
       payer: z.string().optional(),
       members: z.array(z.string()).optional(),
@@ -100,7 +101,7 @@ export function loadIntents(): LabelledIntent[] {
       : labelledWindow.messages.flatMap((message) => numberTokens(message.text))
         .find((token) => token.kind === "count" && token.value === BigInt(want.count ?? 0))?.text ?? String(want.count);
     const read: ModelIntent = {
-      kind: want.kind, messageIds: want.kind === "none" ? [] : sources, total: want.total ?? null, count: countText, label: want.label ?? null,
+      kind: want.kind, messageIds: want.kind === "none" ? [] : sources, total: want.total ?? null, count: countText,
       payerId: want.payer === undefined ? null : id(want.payer), memberIds: ids(want.kind === "correction" ? want.add : want.members),
       names: want.names ?? [], removeMemberIds: ids(want.remove),
       claims: (want.claims ?? []).map((entry) => ({ itemId: entry.item, memberIds: ids(entry.members) })),

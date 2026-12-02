@@ -1,11 +1,7 @@
 // Round 4: the re-check's blockers (each written to fail on a6b1442), its minor findings, and the two decisions.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { MICRO_PER_CENT } from "../../src/basket/config.ts";
-import { splitConfig } from "../../src/split/config.ts";
 import { toIntent } from "../../src/split/intent.ts";
 import { allocate, claim, setTip, StaleSplit, startSplit } from "../../src/split/split.ts";
 import { SplitStorage } from "../../src/split/storage.ts";
@@ -29,17 +25,17 @@ function hundred(id = "s"): Split {
 }
 
 // sam confirms the $100 readback, and the shares open.
-function opened(walletOf: (memberId: string) => string | undefined, storage = new SplitStorage(new DatabaseSync(":memory:"))) {
+function opened(wallets: ReadonlyMap<string, string | null>, storage = new SplitStorage(new DatabaseSync(":memory:"))) {
   const split = hundred();
   storage.create(split, 1);
   storage.postReadback(split.id, 1, "rb-1", 2);
   storage.confirmReadback(like("sam", "rb-1"), 3);
-  const requests = storage.openShares(split.id, 1, walletOf, 4);
+  const requests = storage.openShares(split.id, 1, wallets, 4);
   return { storage, split, requests };
 }
 
-const bothWallets = (memberId: string) => new Map([["sam", samWallet], ["maya", mayaWallet]]).get(memberId);
-const samOnly = (memberId: string) => (memberId === "sam" ? samWallet : undefined);
+const bothWallets = new Map([["sam", samWallet], ["maya", mayaWallet]]);
+const samOnly = new Map([["sam", samWallet], ["maya", null]]);
 
 describe("round-4 blockers", () => {
   it("1. won't mark a wallet-backed share paid until its member confirmed it", () => {
@@ -94,44 +90,12 @@ describe("round-4 blockers", () => {
     expect(storage.get(split.id)?.status).toBe("settled");
   });
 
-  it("4. voids a legacy request when migrating a file database with the exact 857a825 schema", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bluff-split-"));
-    try {
-      const file = join(dir, "bluff.db");
-      const old = new DatabaseSync(file);
-      old.exec(`
-        CREATE TABLE IF NOT EXISTS payment_requests (
-          reference TEXT PRIMARY KEY, splitId TEXT NOT NULL, groupId TEXT NOT NULL, memberId TEXT NOT NULL,
-          recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL, createdAt INTEGER NOT NULL, voidedAt INTEGER
-        ) STRICT;
-        CREATE INDEX IF NOT EXISTS payment_requests_split ON payment_requests (splitId);
-      `);
-      old.prepare("INSERT INTO payment_requests (reference, splitId, groupId, memberId, recipient, mint, amount, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run("legacy", "s", "g", "maya", samWallet, splitConfig.usdcMint, "45000000", 1);
-      old.close();
-
-      const db = new DatabaseSync(file);
-      const storage = new SplitStorage(db);
-      // Still found by its reference, so a payment on-chain can be matched to it, but void.
-      expect(storage.request("legacy")).toMatchObject({ revision: 0, amount: usd(45) });
-      expect(storage.request("legacy")?.voidedAt).not.toBeNull();
-      // No correction before the first opening.
-      const { requests: [maya] } = opened(samOnly, storage);
-      expect(storage.openRequests("s").map((request) => [request.reference, request.revision])).toEqual([[maya!.reference, 1]]);
-      storage.markPaid(maya!.reference, 5);
-      expect(storage.get("s")?.status).toBe("settled");
-      db.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("5. counts a member only when named positively: \"split with maya, not jo\" can't seat jo", () => {
     const names = new Map([["1001", "sam"], ["1002", "maya"], ["1004", "jo"]]);
     const read = (text: string, memberIds: string[]) => {
       const window: ChatWindow = { groupId: "g", messages: [{ messageId: "1", memberId: "1001", memberName: "sam", text, at: 0 }] };
       const intent: ModelIntent = {
-        kind: "start", messageIds: ["1"], total: "$100", count: null, label: null, payerId: null, memberIds, names: [], removeMemberIds: [],
+        kind: "start", messageIds: ["1"], total: "$100", count: null, payerId: null, memberIds, names: [], removeMemberIds: [],
         claims: [], tipPercent: null, tipAmount: null, closeSeats: false,
       };
       return toIntent({ intent }, window, undefined, names);
@@ -145,13 +109,14 @@ describe("round-4 blockers", () => {
     const result = read("i paid $100, split with maya, not jo.", ["1002"]);
     if (!("intent" in result) || result.intent.kind !== "start") throw new Error("not a start");
     const split = startSplit(result.intent, { id: "s", groupId: "g" })!;
-    expect(readbackText(split, names)).toBe("$100. sam paid. sam, maya. $50 each. sam, 👍 if that's right.");
+    const record = new Map([...names].map(([memberId, name]) => [memberId, { name, handle: `+1617555${memberId}` }]));
+    expect(readbackText(split, record)).toBe("$100. sam paid. sam, maya. $50 each. sam, 👍 if that's right.");
   });
 });
 
 const roster = new Map([["1001", "sam"], ["1002", "maya"], ["1003", "dev"], ["1004", "jo"], ["1005", "rin"]]);
 const blank: ModelIntent = {
-  kind: "start", messageIds: [], total: null, count: null, label: null, payerId: null, memberIds: [], names: [], removeMemberIds: [],
+  kind: "start", messageIds: [], total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [],
   claims: [], tipPercent: null, tipAmount: null, closeSeats: false,
 };
 type Said = { from: string; text: string; replyTo?: string; secondsAgo?: number };
@@ -206,8 +171,9 @@ describe("decision 1: the amount anywhere in the message, the payer tied to the 
   it("takes the one bill amount from any sentence of the newest message", () => {
     expect(readChat([{ from: "1004", text: "brunch came to $96. split four ways" }], { total: "$96", count: "four" }))
       .toMatchObject({ intent: { total: usd(96), count: 4, payerId: "1004" } });
+    // Round 5: who paid counts only in the amount's own clause, so here the author paid.
     expect(readChat([{ from: "1003", text: "sam paid for groceries, $57.80. split 3 ways" }], { total: "$57.80", count: "3" }))
-      .toMatchObject({ intent: { total: usd(57.8), count: 3, payerId: "1001" } });
+      .toMatchObject({ intent: { total: usd(57.8), count: 3, payerId: "1003" } });
     expect(readChat([{ from: "1005", text: "ok the bill was $212.40. i paid. split 6" }], { total: "$212.40", count: "6" }))
       .toMatchObject({ intent: { total: usd(212.4), count: 6, payerId: "1005" } });
     expect(readChat([{ from: "1001", text: "dinner was $184. drinks were $40. split 4" }], { total: "$184", count: "4" }))
@@ -243,17 +209,12 @@ describe("decision 1: the amount anywhere in the message, the payer tied to the 
       .toHaveProperty("intent.payerId", "1002");
   });
 
-  it("keeps what the bill was for only when it is words of the amount's sentence", () => {
-    const label = (text: string, said: string) => readChat([{ from: "1001", text }], { total: "$60", count: "4", label: said });
-    expect(label("$60 at the thai place, split 4", "the thai place")).toHaveProperty("intent.label", "the thai place");
-    expect(label("dinner was $60, split 4", "Dinner")).toHaveProperty("intent.label", "dinner");
-    expect(label("maya paid for parking. dinner was $60, split 4", "parking")).toHaveProperty("intent.label", null);
-    expect(label("$60 at the thai place, split 4", "thai place")).toHaveProperty("intent.label", "thai place");
-    expect(label("dinner was $60, split 4", "dinner!")).toHaveProperty("intent.label", "dinner");
-    // Not in the message, a number, or a word that says nothing: no label.
-    for (const said of ["sushi", "$60", "60", "the bill", "dinner 60"]) {
-      expect(label("dinner was $60 for the bill, split 4", said), said).toHaveProperty("intent.label", null);
-    }
+  it("reads what the bill was for from the amount's own clause", () => {
+    const label = (text: string) => readChat([{ from: "1001", text }], { total: "$60", count: "4" });
+    expect(label("$60 at the thai place, split 4")).toHaveProperty("intent.label", "the thai place");
+    expect(label("Dinner was $60, split 4")).toHaveProperty("intent.label", "dinner");
+    expect(label("maya paid for parking. dinner was $60, split 4")).toHaveProperty("intent.label", "dinner");
+    expect(label("dinner was $60 for the bill, split 4")).toHaveProperty("intent.label", "dinner");
   });
 });
 

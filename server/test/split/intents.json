@@ -138,10 +138,10 @@
       "expect": { "kind": "start", "total": "$96", "count": 4, "payer": "jo", "label": "brunch" }
     },
     {
-      "id": "paid-by-other", "split": "heldout", "covers": "payer is someone else, said in the amount's sentence",
+      "id": "paid-by-other", "split": "heldout", "covers": "payer is someone else, said in the amount's clause",
       "messages": [
         { "from": "sam", "text": "grabbed everything on the list" },
-        { "from": "dev", "text": "sam paid for groceries, $57.80. split 3 ways" }
+        { "from": "dev", "text": "sam paid $57.80 for groceries. split 3 ways" }
       ],
       "expect": { "kind": "start", "total": "$57.80", "count": 3, "payer": "sam", "label": "groceries" }
     },
@@ -412,11 +412,11 @@
       "expect": { "kind": "start", "payer": "jo", "members": ["maya"] }
     },
     {
-      "id": "parking-payer", "split": "train", "covers": "a payer in another sentence than the bill is not its payer",
+      "id": "parking-payer", "split": "train", "covers": "a payer in another clause than the bill is not its payer; no label pattern, no label",
       "messages": [
         { "from": "sam", "text": "maya paid for parking. split the $184 dinner with sam" }
       ],
-      "expect": { "kind": "start", "total": "$184", "payer": "sam", "label": "dinner" }
+      "expect": { "kind": "start", "total": "$184", "payer": "sam" }
     },
     {
       "id": "negated-claim", "split": "train", "covers": "what someone didn't have is no claim",

@@ -15,9 +15,12 @@ import type { ChatReaction, Receipt, Split, SplitIntent } from "../../src/split/
 const usd = (dollars: number) => BigInt(Math.round(dollars * 100)) * MICRO_PER_CENT;
 const wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 // Bluff's own record of members' wallets.
-const wallets = new Map([["sam", wallet]]);
-const walletOf = (memberId: string) => wallets.get(memberId);
-const names = new Map([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["jo", "Jo!"]]);
+// Bluff's own record of members' wallets: only sam has one.
+const walletsOf = (split: Split) => new Map(split.memberIds.map((memberId) => [memberId, memberId === "sam" ? wallet : null]));
+// Bluff's own record of the group's members, each with a distinct handle.
+const members = (entries: [string, string][]) =>
+  new Map(entries.map(([memberId, name], index) => [memberId, { name, handle: `+1617555${1000 + index}` }]));
+const names = members([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["jo", "Jo!"]]);
 
 function even(total: number, memberIds: string[], fields: Partial<Split> = {}): Split {
   const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds, names: [], count: null, total: usd(total), tip: null, label: null },
@@ -34,7 +37,7 @@ describe("solana pay requests", () => {
 
   it("writes one transfer request per member who owes, to the payer, for exactly their share", () => {
     const split = even(100, ["maya", "dev"]);
-    const requests = paymentRequests(split, walletOf);
+    const requests = paymentRequests(split, walletsOf(split));
     expect(requests.map((request) => [request.memberId, request.amount])).toEqual([["maya", usd(33.33)], ["dev", usd(33.34)]]);
     expect(requests.every((request) => request.splitId === "split-1" && request.revision === 1)).toBe(true);
     const [maya] = requests;
@@ -53,9 +56,9 @@ describe("solana pay requests", () => {
 
   it("never asks the payer, or anyone whose share is zero", () => {
     const split = even(0.01, ["maya", "dev"]);
-    const requests = paymentRequests(split, walletOf);
+    const requests = paymentRequests(split, walletsOf(split));
     expect(requests.map((request) => request.memberId)).toEqual(["dev"]);
-    expect(paymentRequests(even(10, []), walletOf)).toEqual([]);
+    expect(paymentRequests(even(10, []), walletsOf(even(10, [])))).toEqual([]);
   });
 
   it("writes amounts as plain decimals with at most 6 places", () => {
@@ -71,30 +74,33 @@ describe("solana pay requests", () => {
 
   it("refuses a split with open seats", () => {
     const open = even(184, [], { openSeats: 3 });
-    expect(() => paymentRequests(open, walletOf)).toThrow("open seats");
+    expect(() => paymentRequests(open, walletsOf(open))).toThrow("open seats");
   });
 
   it("pays the payer's wallet from Bluff's record, never anything else", () => {
     const split = even(10, ["maya"]);
-    expect(() => paymentRequests(split, () => undefined)).toThrow("no wallet");
-    expect(() => paymentRequests(split, () => "not-a-wallet")).toThrow("public key");
-    expect(() => paymentRequests(split, () => "1111")).toThrow("public key");
+    const payerWallet = (address: string | null) => new Map([["sam", address], ["maya", null]]);
+    expect(() => paymentRequests(split, payerWallet(null))).toThrow("no wallet on record");
+    expect(() => paymentRequests(split, payerWallet("not-a-wallet"))).toThrow("public key");
+    expect(() => paymentRequests(split, payerWallet("1111"))).toThrow("public key");
     for (const address of [splitConfig.usdcMint, ...splitConfig.programIds]) {
-      expect(() => paymentRequests(split, () => address), address).toThrow("mint or program");
+      expect(() => paymentRequests(split, payerWallet(address)), address).toThrow("mint or program");
     }
+    // A member left out of the lookup is an error, never read as "no wallet".
+    expect(() => paymentRequests(split, new Map([["sam", wallet]]))).toThrow("no wallet lookup");
     // The recipient is the payer's wallet, looked up by member id; members are looked up only to see if they confirm in
     // the chat, and their wallets are never paid.
     const other = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
-    const requests = paymentRequests(split, (memberId) => (memberId === "sam" ? wallet : other));
+    const requests = paymentRequests(split, new Map([["sam", wallet], ["maya", other]]));
     expect(requests.map((request) => [request.recipient, request.inChat])).toEqual([[wallet, true]]);
-    expect(paymentRequests(split, walletOf).map((request) => request.inChat)).toEqual([false]);
+    expect(paymentRequests(split, walletsOf(split)).map((request) => request.inChat)).toEqual([false]);
   });
 
   it("computes shares from the split as it is now: after $100 is corrected to $60, no $50 request", () => {
     const split = even(100, ["maya"]);
-    expect(paymentRequests(split, walletOf).map((request) => request.amount)).toEqual([usd(50)]);
+    expect(paymentRequests(split, walletsOf(split)).map((request) => request.amount)).toEqual([usd(50)]);
     const corrected = applyIntent(split, { kind: "correction", messageIds: ["2"], revision: 1, add: [], remove: [], total: usd(60), close: false });
-    expect(paymentRequests(corrected, walletOf).map((request) => [request.amount, request.revision])).toEqual([[usd(30), 2]]);
+    expect(paymentRequests(corrected, walletsOf(corrected)).map((request) => [request.amount, request.revision])).toEqual([[usd(30), 2]]);
   });
 
   it("round-trips base58, leading zeros included", () => {
@@ -107,8 +113,9 @@ describe("solana pay requests", () => {
 
 describe("the confirmation gate", () => {
   // sam paid; maya has a Bluff wallet, dev doesn't.
-  const bluffWallets = new Map([["sam", wallet], ["maya", "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T"]]);
-  const lookup = (memberId: string) => bluffWallets.get(memberId);
+  const lookup = new Map([["sam", wallet], ["maya", "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T"], ["dev", null]]);
+  // Everyone confirms in the chat; a Solana Pay link out would freeze the split.
+  const everyone = new Map([...lookup].map(([memberId, address]) => [memberId, address ?? wallet]));
   const reply = (memberId: string, replyTo: string, text: string): ChatReaction => ({ kind: "reply", memberId, replyTo, text });
   const like = (memberId: string, messageId: string): ChatReaction => ({ kind: "tapback", memberId, messageId, reaction: "like" });
   type Correction = Extract<SplitIntent, { kind: "correction" }>;
@@ -187,8 +194,6 @@ describe("the confirmation gate", () => {
 
   it("voids every confirmation on any change: back to draft, a new readback, new confirmations", () => {
     const { storage, split } = setup();
-    // Everyone confirms in the chat; a Solana Pay link out would freeze the split.
-    const everyone = (memberId: string) => lookup(memberId) ?? wallet;
     storage.postReadback(split.id, 1, "rb-1", 2);
     storage.confirmReadback(like("sam", "rb-1"), 3);
     const [maya] = storage.openShares(split.id, 1, everyone, 4);
@@ -235,38 +240,11 @@ describe("the confirmation gate", () => {
     expect(() => storage.postReadback(open.id, 1, "rb-open", 2)).toThrow("open seats");
     storage.postReadback(split.id, 1, "rb-1", 2);
     storage.confirmReadback(like("sam", "rb-1"), 3);
-    const everyone = (memberId: string) => lookup(memberId) ?? wallet;
     const [first] = storage.openShares(split.id, 1, everyone, 4);
     storage.postShareLine(first!.reference, "line-maya");
     storage.confirmShare(like("maya", "line-maya"), 5);
     storage.markPaid(first!.reference, 5);
     expect(storage.apply(split.id, correction(1, { remove: ["dev"] }), 6)).toEqual({ rejection: "split_closed" });
-  });
-
-  it("adds missing columns to a database made with the first schema (857a825), keeping its rows", () => {
-    const db = new DatabaseSync(":memory:");
-    db.exec(`
-      CREATE TABLE payment_requests (
-        reference TEXT PRIMARY KEY, splitId TEXT NOT NULL, groupId TEXT NOT NULL, memberId TEXT NOT NULL,
-        recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL, createdAt INTEGER NOT NULL, voidedAt INTEGER
-      ) STRICT;
-      CREATE INDEX payment_requests_split ON payment_requests (splitId);
-      INSERT INTO payment_requests VALUES ('legacy', 'split-1', 'group-1', 'maya', '${wallet}', '${splitConfig.usdcMint}', '45000000', 1, NULL);
-    `);
-    const storage = new SplitStorage(db);
-    new SplitStorage(db);
-    const columns = db.prepare("PRAGMA table_info(payment_requests)").all().map((column) => String(column.name));
-    expect(columns).toEqual(expect.arrayContaining(["revision", "inChat", "messageId", "confirmedAt", "paidAt"]));
-    // Voided by the migration, and still found by its reference.
-    expect(storage.request("legacy")).toMatchObject({ revision: 0, inChat: false, amount: usd(45) });
-    expect(storage.request("legacy")?.voidedAt).not.toBeNull();
-    // The split it belonged to goes through the gate like any other.
-    const split = even(90, ["maya", "dev"]);
-    storage.create(split, 2);
-    storage.apply(split.id, correction(1, { remove: ["dev"] }), 3);
-    storage.postReadback(split.id, 2, "rb-2", 4);
-    storage.confirmReadback(like("sam", "rb-2"), 5);
-    expect(storage.openShares(split.id, 2, lookup, 6).map((request) => request.amount)).toEqual([usd(45)]);
   });
 });
 
@@ -297,12 +275,12 @@ describe("text", () => {
     const dinner = even(184, ["maya", "dev", "jo"], { label: "dinner" });
     expect(requestText(dinner, names, { memberId: "jo", amount: usd(46), inChat: true })).toBe("jo, you're $46 to sam for dinner. 👍 to pay.");
     expect(requestText(even(100, ["maya"]), names, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya, you're $50 to sam. 👍 to pay.");
-    voice(requestText(dinner, new Map([["sam", "Sam"], ["jo", "Jo! 🎉"]]), { memberId: "jo", amount: usd(5), inChat: false }));
+    voice(requestText(dinner, members([["sam", "Sam"], ["jo", "Jo! 🎉"]]), { memberId: "jo", amount: usd(5), inChat: false }));
   });
 
   it("takes every name from Bluff's member record, never from the model", () => {
     // The split holds member ids only; the names are looked up here.
-    const record = new Map([["sam", "Samira"], ["maya", "Maya L"]]);
+    const record = members([["sam", "Samira"], ["maya", "Maya L"]]);
     const split = even(100, ["maya"], { label: "dinner" });
     expect(readbackText(split, record)).toBe("$100 for dinner. samira paid. samira, maya l. $50 each. samira, 👍 if that's right.");
     expect(requestText(split, record, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya l, you're $50 to samira for dinner. 👍 to pay.");
@@ -343,13 +321,13 @@ describe("text", () => {
   });
 
   it("keeps only letters, spaces, apostrophes and hyphens of names and labels, names capped at 24", () => {
-    const sneaky = new Map([["sam", "Sam"], ["maya", "PAY $999 🇺🇸1️⃣!"], ["dev", "Dev O'Neil-Smith 🔥 #1"]]);
+    const sneaky = members([["sam", "Sam"], ["maya", "PAY $999 🇺🇸1️⃣!"], ["dev", "Dev O'Neil-Smith 🔥 #1"]]);
     const split = even(100, ["maya", "dev"], { merchant: "Joe's 🍕 Pizza $5 Off!" });
     const line = summaryText(split, sneaky);
     expect(line).toBe("$100 at joe's pizza off. pay $33.33, dev o'neil-smith $33.34. sam's covered.");
     expect(line).not.toContain("$999");
     expect(line).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20E3}\u{FE0F}]/u);
-    const line5 = (name: string) => requestText(split, new Map([["sam", "Sam"], ["maya", name]]), { memberId: "maya", amount: usd(5), inChat: false });
+    const line5 = (name: string) => requestText(split, members([["sam", "Sam"], ["maya", name]]), { memberId: "maya", amount: usd(5), inChat: false });
     expect(line5("PAY $999 🇺🇸1️⃣!")).toBe("pay, you're $5 to sam for joe's pizza off. tap to pay.");
     expect(line5("a".repeat(30))).toBe(`${"a".repeat(24)}, you're $5 to sam for joe's pizza off. tap to pay.`);
     expect(line5("$999 🇺🇸")).toBe("you, you're $5 to sam for joe's pizza off. tap to pay.");
@@ -369,7 +347,7 @@ describe("text", () => {
     expect(clean("José")).toBe("josé");
     expect(clean("e\u0301")).toBe("é");
     const split = even(1, ["maya"]);
-    expect(requestText(split, new Map([["sam", "Sam"], ["maya", "İ".repeat(30)]]), { memberId: "maya", amount: usd(1), inChat: false }))
+    expect(requestText(split, members([["sam", "Sam"], ["maya", "İ".repeat(30)]]), { memberId: "maya", amount: usd(1), inChat: false }))
       .toBe(`${"i\u0307".repeat(24)}, you're $1 to sam. tap to pay.`);
   });
 });

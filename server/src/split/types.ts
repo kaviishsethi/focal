@@ -35,8 +35,15 @@ export interface Split {
   total: bigint;
   // The merchant printed on the receipt.
   merchant: string | null;
-  // What the chat said the bill was for ("the thai place", "dinner"), in words checked against the bill's sentence.
+  // What the chat said the bill was for ("the thai place", "dinner"), read by code from the amount's own clause.
   label: string | null;
+}
+
+// Bluff's record of a member of the group: the display name it says, and the handle (phone number or email) the
+// member chats from, which tells apart two members with the same name.
+export interface MemberRecord {
+  name: string;
+  handle: string;
 }
 
 export interface Share {
@@ -131,7 +138,6 @@ export const modelIntent = z.object({
   messageIds: z.array(z.string()),
   total: z.string().nullable(),
   count: z.string().nullable(),
-  label: z.string().nullable(),
   payerId: z.string().nullable(),
   memberIds: z.array(z.string()),
   names: z.array(z.string()),
