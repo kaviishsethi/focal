@@ -27,7 +27,6 @@ let webRoot: string;
 async function serve(ids: SignerIds | null = IDS, withPrivy = true) {
   const service = createHttpServer({
     storage: new IMessageStorage(db),
-    onEvent: () => {},
     setupApi: createSetupApi({ storage, privy: withPrivy ? privy.sdk : null, ids, logger: { warn: () => {} } }),
     webRoot,
   });

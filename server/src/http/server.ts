@@ -1,9 +1,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { setImmediate } from "node:timers/promises";
 import { envelope, parseEvent } from "../imessage/events.ts";
-import type { ChatEvent } from "../imessage/events.ts";
-import { verifySignature, webhookKey } from "../imessage/signature.ts";
+import { verifySignature } from "../imessage/signature.ts";
 import type { IMessageStorage } from "../imessage/storage.ts";
 import type { SetupApi } from "../wallets/api.ts";
 import { httpConfig } from "./config.ts";
@@ -23,7 +21,10 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
 
 interface HttpOptions {
   storage: IMessageStorage;
-  onEvent: (event: ChatEvent) => void | Promise<void>;
+  /** Linq's webhook signing key (signature.ts webhookKey); without it the webhook route is off. */
+  webhookKey?: Buffer;
+  /** Called after a new event is stored and acknowledged: the inbox processes it from storage. */
+  onAccepted?: () => void;
   /** The /api/setup/ routes behind the setup and access pages. */
   setupApi?: SetupApi;
   /** The built web app to serve at /. */
@@ -31,9 +32,7 @@ interface HttpOptions {
   logger?: Pick<Console, "warn">;
 }
 
-export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger = console }: HttpOptions) {
-  const key = webhookKey();
-  const processing = new Set<Promise<void>>();
+export function createHttpServer({ storage, webhookKey: key, onAccepted, setupApi, webRoot, logger = console }: HttpOptions) {
   const server = createServer({
     requestTimeout: httpConfig.requestTimeoutMs,
     connectionsCheckingInterval: 1_000,
@@ -56,8 +55,8 @@ export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger =
       await setupApi(request, response, path);
       return;
     }
-    if (request.method === "POST" && path === "/webhooks/linq") {
-      await webhook(request, response);
+    if (request.method === "POST" && path === "/webhooks/linq" && key) {
+      await webhook(request, response, key);
       return;
     }
     const head = request.method === "HEAD";
@@ -65,7 +64,7 @@ export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger =
     response.writeHead(404).end();
   }
 
-  async function webhook(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function webhook(request: IncomingMessage, response: ServerResponse, key: Buffer): Promise<void> {
     const body = await readBody(request);
     if (!body) {
       response.writeHead(413, { Connection: "close" }).end();
@@ -88,20 +87,15 @@ export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger =
     }
 
     const { event_id: eventId } = received;
-    const event = parsed?.event;
-    const accepted = storage.acceptEvent(eventId, parsed?.memberHandle, parsed?.receivingLine,
-      event?.type === "message.received" ? event.sentAt : undefined);
+    // Stored before the 200, so a crash after it loses nothing: the inbox finishes it on restart.
+    const accepted = storage.acceptEvent(eventId, parsed);
     response.writeHead(200).end();
     if (!accepted) return;
-    if (!event) {
+    if (!parsed) {
       logger.warn("Ignored Linq webhook", { eventId });
       return;
     }
-
-    const task = setImmediate().then(() => onEvent(event)).catch(() => {
-      logger.warn("Linq webhook processing failed", { eventId });
-    }).finally(() => processing.delete(task));
-    processing.add(task);
+    onAccepted?.();
   }
 
   let shutdown: Promise<void> | undefined;
@@ -111,9 +105,7 @@ export function createHttpServer({ storage, onEvent, setupApi, webRoot, logger =
       shutdown ??= new Promise<void>((resolve, reject) => server.close((error) => {
         if (error) reject(error);
         else resolve();
-      })).then(async () => {
-        await Promise.all(processing);
-      });
+      }));
       return shutdown;
     },
   };

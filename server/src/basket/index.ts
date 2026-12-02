@@ -5,4 +5,6 @@ export { config } from "./config.ts";
 export { resolveInstrument } from "./instruments.ts";
 export { formatMoney } from "./money.ts";
 export { renderDate, renderOffer, renderUpdate } from "./render.ts";
+export { sizeBasket } from "./size.ts";
+export type { SizedBasket } from "./size.ts";
 export type * from "./types.ts";

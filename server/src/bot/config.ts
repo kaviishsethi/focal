@@ -20,13 +20,13 @@ export const botConfig = {
     minimumDelayMs: 10 * second,
     maximumDelayMs: 40 * second,
     typingTailMs: 8 * second,
-    typingRefreshMs: 4 * second,
     linePauseMs: second,
-    messagesPerMinute: 19,
-    rateWindowMs: minute,
     maxTextLength: 4_096,
   },
-  miniAppName: "call",
+  call: {
+    /** Calls above $10,000 are taken as typos and asked again. Not a spending limit. */
+    typoGuardMicros: 10_000_000_000n,
+  },
   recordedPricesLabel: "test prices from dec 2",
   recordedPricesLog: "using recorded test prices from 2026-12-02",
 } as const;

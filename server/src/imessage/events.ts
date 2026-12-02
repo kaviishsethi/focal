@@ -63,10 +63,12 @@ export type ChatEvent =
   | { type: "participant.added" | "participant.removed"; chatId: string;
       participantHandle: string; at: number };
 
-interface ParsedEvent {
+export interface ParsedEvent {
   event: ChatEvent;
   memberHandle?: string;
   receivingLine?: string;
+  /** Bluff's own message, reaction or membership (is_me, is_from_me): recorded, never processed. */
+  fromMe: boolean;
 }
 
 export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>): ParsedEvent | undefined {
@@ -75,9 +77,11 @@ export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>)
       const { chat, id, sender_handle, parts, reply_to, sent_at } = message.parse(data);
       const text = parts.flatMap((item) => item.type === "text" || item.type === "link"
         ? [z.string().parse(item.value)] : []).join("\n");
+      const fromMe = sender_handle.is_me === true;
       return {
-        memberHandle: sender_handle.handle,
+        memberHandle: fromMe ? undefined : sender_handle.handle,
         receivingLine: chat.owner_handle?.handle,
+        fromMe,
         event: {
           type, chatId: chat.id, isGroup: chat.is_group ?? null, messageId: id,
           senderHandle: sender_handle.handle, text,
@@ -92,6 +96,7 @@ export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>)
       const senderHandle = handle.parse(value.from_handle?.handle ?? value.from);
       return {
         memberHandle: value.is_from_me ? undefined : senderHandle,
+        fromMe: value.is_from_me,
         event: {
           type, chatId: value.chat_id, messageId: value.message_id, reactionId: value.reaction_id,
           reactionType: value.reaction_type, partIndex: value.part_index, emoji: value.custom_emoji ?? undefined,
@@ -107,6 +112,7 @@ export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>)
       if (at === undefined) throw new Error("Missing participant event timestamp");
       return {
         memberHandle: value.participant?.is_me ? undefined : participantHandle,
+        fromMe: value.participant?.is_me === true,
         event: { type, chatId: value.chat_id, participantHandle, at },
       };
     }

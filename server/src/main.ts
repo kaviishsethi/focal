@@ -1,0 +1,151 @@
+// `npm run start -w server`: one process for the HTTP server (Linq webhooks, the setup API and the
+// web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
+// A missing setting turns its part off with a note naming the setting. Values are never logged.
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import debug from "debug";
+import OpenAI from "openai";
+import { botConfig } from "./bot/config.ts";
+import { PaperExecutor } from "./bot/executor.ts";
+import { createChatLoop } from "./bot/loop.ts";
+import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
+import { ChatMembers } from "./bot/members.ts";
+import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
+import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
+import { httpConfig } from "./http/config.ts";
+import { createHttpServer } from "./http/server.ts";
+import { phoneHandle } from "./imessage/handle.ts";
+import { LinqInbox } from "./imessage/inbox.ts";
+import { LinqClient } from "./imessage/linq.ts";
+import { webhookKey } from "./imessage/signature.ts";
+import { IMessageStorage } from "./imessage/storage.ts";
+import { createLinqTransport } from "./imessage/transport.ts";
+import { readMarkets } from "./reader/markets.ts";
+import { readBeliefs } from "./reader/reader.ts";
+import { LiveCatalogProvider } from "./venues/catalog.ts";
+import { createSetupApi } from "./wallets/api.ts";
+import { createPrivy, loadSignerIds } from "./wallets/privy.ts";
+import { WalletStorage } from "./wallets/storage.ts";
+
+const off = (part: string, setting: string) => console.warn(`${part} is off: set ${setting}`);
+
+async function run(): Promise<void> {
+  // grammY polling debug output can include a failed request URL.
+  debug.disable();
+  const env = process.env;
+  mkdirSync(dirname(botConfig.databasePath), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(botConfig.databasePath);
+  const stops: (() => Promise<unknown>)[] = [];
+  try {
+    db.exec("PRAGMA busy_timeout = 1000");
+    const wallets = new WalletStorage(db);
+    const imessage = new IMessageStorage(db);
+    const storage = new BotStorage(db);
+    const members = new ChatMembers(db, wallets);
+    const executor = new PaperExecutor(db);
+    const catalog = new LiveCatalogProvider(db);
+
+    const privy = createPrivy();
+    const ids = loadSignerIds();
+    if (!privy || !ids) off("Setup", "PRIVY_APP_ID and PRIVY_APP_SECRET, then run npm run privy:init");
+    const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
+    if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
+    let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
+    if (env.OPENAI_API_KEY) {
+      const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
+      reader = {
+        readBeliefs: (window, now) => readBeliefs(window, now, { client }),
+        readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
+      };
+    } else {
+      off("Reading the chat", "OPENAI_API_KEY");
+      reader = { readBeliefs: async () => [], readMarkets: async () => [] };
+    }
+    const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
+      transport, storage, members, wallets, executor, catalog, ...reader,
+      setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
+    });
+
+    let key: Buffer | undefined;
+    try {
+      key = webhookKey();
+    } catch {
+      off("iMessage", "LINQ_WEBHOOK_SECRET");
+    }
+    let inbox: LinqInbox | undefined;
+    const line = env.LINQ_LINE?.trim();
+    if (!env.LINQ_API_TOKEN?.trim()) off("iMessage", "LINQ_API_TOKEN");
+    else if (!line || !phoneHandle.safeParse(line).success) off("iMessage", "LINQ_LINE to Bluff's number in +1… form");
+    else if (key) {
+      const linq = createLinqTransport(new LinqClient(imessage), line, (groupId) => members.handles(groupId));
+      const loop: ChatLoop = createChatLoop(loopDeps(linq.transport));
+      inbox = new LinqInbox(imessage, async (event, eventId) => {
+        const inbound = linq.inbound(event, eventId);
+        if (inbound) await loop.receive(inbound);
+      });
+      stops.push(() => inbox!.stop(), () => loop.stop());
+    }
+
+    const service = createHttpServer({
+      storage: imessage,
+      webhookKey: inbox && key,
+      onAccepted: () => inbox?.kick(),
+      setupApi: createSetupApi({ storage: wallets, privy, ids }),
+      webRoot: httpConfig.webRoot,
+    });
+
+    let telegram: Promise<void> | undefined;
+    const token = env.TELEGRAM_BOT_TOKEN?.trim();
+    if (token) {
+      const { bot, transport, listen } = createTelegram(token, console);
+      const loop = createChatLoop(loopDeps(transport));
+      listen((event) => loop.receive(event));
+      const startup = new AbortController();
+      stops.push(() => loop.stop(), async () => {
+        startup.abort();
+        await bot.stop();
+      });
+      telegram = bot.init(telegramSignal(startup.signal)).then(() => startup.signal.aborted
+        ? undefined
+        : bot.start({ allowed_updates: [...telegramUpdates] })).catch(() => {
+        if (!startup.signal.aborted) console.warn("Telegram stopped after a startup or polling failure");
+      });
+    }
+
+    catalog.start();
+    inbox?.start();
+    stops.push(() => catalog.stop(), () => service.close());
+
+    let stopping: Promise<unknown> | undefined;
+    const stop = () => {
+      stopping ??= Promise.allSettled(stops.map((part) => part()));
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        service.server.once("close", resolve);
+        service.server.once("error", reject);
+        service.server.listen(httpConfig.port, httpConfig.host, () => {
+          console.info(`Bluff listening on ${httpConfig.host}:${httpConfig.port}`);
+        });
+      });
+    } finally {
+      stop();
+      await stopping;
+      await telegram;
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+try {
+  await run();
+} catch (error) {
+  console.error(error instanceof UnknownBotSchemaError ? error.message : "Bluff stopped after a startup failure");
+  process.exitCode = 1;
+}

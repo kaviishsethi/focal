@@ -1,0 +1,92 @@
+// What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through Linq
+// (imessage/transport.ts) each provide one.
+
+export interface InboundMessage {
+  kind: "message";
+  /** Unique per chat event and stable across redelivery: confirmations are recorded under it. */
+  eventId: string;
+  groupId: string;
+  messageId: string;
+  /** The member's handle: their phone number on iMessage, their user ID on Telegram. */
+  handle: string;
+  /** What the transport knows to call the member until Bluff's record has a name. */
+  fallbackName: string;
+  text: string;
+  media: readonly { url: string; mimeType: string }[];
+  at: number;
+  replyTo?: string;
+  topicId?: number;
+  /** A mention of Bluff or a reply to one of its messages, with the mention removed from `directedText`. */
+  directed: boolean;
+  directedText: string;
+}
+
+export interface InboundReaction {
+  kind: "reaction";
+  eventId: string;
+  groupId: string;
+  /** The message reacted to. */
+  messageId: string;
+  handle: string;
+  fallbackName: string;
+  emoji: string;
+  added: boolean;
+  at: number;
+}
+
+export interface InboundMembership {
+  kind: "membership";
+  eventId: string;
+  groupId: string;
+  handle: string;
+  fallbackName: string;
+  joined: boolean;
+  at: number;
+}
+
+export type InboundEvent = InboundMessage | InboundReaction | InboundMembership;
+
+export interface SendOptions {
+  /** Posts as a reply to (a thread reply on iMessage) this message. */
+  replyTo?: string;
+  topicId?: number;
+  /** An HTML card (Telegram only). */
+  html?: boolean;
+  /** A bare link, sent on its own so the app shows a rich preview. */
+  link?: boolean;
+}
+
+export interface ChatTransport {
+  /** The card is HTML on Telegram and plain text on iMessage. */
+  readonly cardFormat: "html" | "text";
+  readonly limits: {
+    /** Messages per window, per group. */
+    messages: number;
+    windowMs: number;
+    /** How often typing has to be sent again to stay visible. */
+    typingRefreshMs: number;
+  };
+  /** Resolves to the posted message's ID. Throws ChatSendError. */
+  send(groupId: string, text: string, options: SendOptions, signal: AbortSignal): Promise<string>;
+  /** Best effort: some groups don't allow reactions. */
+  react(groupId: string, messageId: string, emoji: string): Promise<void>;
+  /** Best effort. */
+  typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
+}
+
+/** A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept. */
+export class ChatSendError extends Error {
+  readonly ambiguous: boolean;
+
+  constructor(ambiguous: boolean) {
+    super(ambiguous ? "Chat send may have been posted" : "Chat send was refused");
+    this.name = "ChatSendError";
+    this.ambiguous = ambiguous;
+  }
+}
+
+/** The last four digits of a phone handle ("…1234"), until the member gives a name. */
+export function handleFallback(handle: string): string {
+  const digits = handle.replace(/\D/g, "");
+  return digits.length >= 4 ? `…${digits.slice(-4)}` : `…${handle.split("@", 1)[0]!.slice(-4)}`;
+}

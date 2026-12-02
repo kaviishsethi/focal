@@ -1,0 +1,29 @@
+{
+  "about": "The demo thread: sam's take, the card, sam calls it, maya names herself and tails for $10, and dev (no wallet yet) gives the card a 👍. Linq's API is mocked: Bluff's sends get the IDs b1000000-0000-4000-8000-000000000001, …002 and so on, so the card is …003.",
+  "line": "+12025550100",
+  "members": [
+    {
+      "handle": "+14155550101",
+      "name": "sam",
+      "wallet": true
+    },
+    {
+      "handle": "+14155550102",
+      "wallet": true
+    },
+    {
+      "handle": "+14155550103",
+      "wallet": false
+    }
+  ],
+  "beliefs": [
+    {
+      "messageId": "a0000001-0000-4000-8000-000000000001",
+      "subject": "NVIDIA",
+      "assetClass": "equity",
+      "direction": "up",
+      "horizon": "weeks",
+      "confidence": "medium"
+    }
+  ]
+}

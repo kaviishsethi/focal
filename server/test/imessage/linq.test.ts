@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ParsedEvent } from "../../src/imessage/events.ts";
 import { LinqClient, LinqError } from "../../src/imessage/linq.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
 
@@ -167,8 +168,15 @@ describe("Linq send limits and failures", () => {
         INSERT INTO linq_line_messages (line, at) SELECT ?, ? FROM messages
       `).run(chat.from, now);
       const eventId = randomUUID();
-      expect(storage.acceptEvent(eventId, chat.to[0], chat.from, now)).toBe(true);
-      expect(storage.acceptEvent(eventId, chat.to[0], chat.from, now)).toBe(false);
+      const parsed: ParsedEvent = {
+        memberHandle: chat.to[0], receivingLine: chat.from, fromMe: false,
+        event: {
+          type: "message.received", chatId: chat.chatId, isGroup: true, messageId: randomUUID(), senderHandle: chat.to[0]!,
+          text, media: [], sentAt: now,
+        },
+      };
+      expect(storage.acceptEvent(eventId, parsed, now)).toBe(true);
+      expect(storage.acceptEvent(eventId, parsed, now)).toBe(false);
       await expect(client.sendText(chat, text)).rejects.toMatchObject({ retryAfterMs: 86_400_000 });
       expect(fetchMock).not.toHaveBeenCalled();
       expect(db.prepare("SELECT count(*) AS count FROM linq_line_messages").get()?.count).toBe(7_000);

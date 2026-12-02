@@ -108,25 +108,28 @@ describe("HTTP server", () => {
   let db: DatabaseSync;
   let service: ReturnType<typeof createHttpServer>;
   let port: number;
-  let finish: () => void;
-  const onEvent = vi.fn();
+  const onAccepted = vi.fn();
   const logger = { warn: vi.fn() };
 
-  beforeEach(async () => {
-    db = new DatabaseSync(":memory:");
-    onEvent.mockReset();
-    logger.warn.mockReset();
-    finish = () => {};
-    service = createHttpServer({ storage: new IMessageStorage(db), onEvent, logger });
+  async function listen(withKey = true) {
+    service = createHttpServer({
+      storage: new IMessageStorage(db), webhookKey: withKey ? webhookKey() : undefined, onAccepted, logger,
+    });
     service.server.listen(0, httpConfig.host);
     await once(service.server, "listening");
     const address = service.server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP address");
     port = address.port;
+  }
+
+  beforeEach(async () => {
+    db = new DatabaseSync(":memory:");
+    onAccepted.mockReset();
+    logger.warn.mockReset();
+    await listen();
   });
 
   afterEach(async () => {
-    finish();
     await service.close();
     db.close();
   });
@@ -155,33 +158,34 @@ describe("HTTP server", () => {
     const body = Buffer.alloc(httpConfig.maxBodyBytes + 1);
     expect(await call("POST", "/webhooks/linq", body, { "content-length": String(body.length) })).toBe(413);
     expect(await call("POST", "/webhooks/linq", body)).toBe(413);
-    expect(onEvent).not.toHaveBeenCalled();
+    expect(onAccepted).not.toHaveBeenCalled();
   });
 
-  it("acknowledges without waiting for processing, deduplicates by event_id and drains on close", async () => {
-    let start!: () => void;
-    const started = new Promise<void>((resolve) => { start = resolve; });
-    const processing = new Promise<void>((resolve) => { finish = resolve; });
-    const finished = vi.fn();
-    onEvent.mockImplementation(async () => {
-      start();
-      await processing;
-      finished();
-    });
+  it("stores the event in the inbox before answering, once per event_id", async () => {
     const path = "/webhooks/linq?version=2026-02-03";
     expect(await call("POST", path, received, signed(received))).toBe(200);
-    await started;
-    expect(finished).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT event_id, chat_id, state, attempts FROM linq_inbox").all()).toEqual([{
+      event_id: receivedEnvelope.event_id, chat_id: chatId, state: "pending", attempts: 0,
+    }]);
+    expect(JSON.parse(String(db.prepare("SELECT event FROM linq_inbox").get()!.event))).toMatchObject({ text: "Hello!" });
     expect(await call("POST", path, received, signed(received))).toBe(200);
-    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(onAccepted).toHaveBeenCalledOnce();
+    expect(db.prepare("SELECT count(*) AS count FROM linq_inbox").get()).toEqual({ count: 1 });
     expect(db.prepare("SELECT * FROM imessage_members").get()).toEqual({ handle: senderHandle, display_name: null });
-    const closed = vi.fn();
-    const shutdown = service.close().then(closed);
-    await once(service.server, "close");
-    expect(closed).not.toHaveBeenCalled();
-    finish();
-    await shutdown;
-    expect(finished).toHaveBeenCalledOnce();
+  });
+
+  it("dedupes Bluff's own messages and reactions without storing them for processing", async () => {
+    const own = Buffer.from(JSON.stringify({
+      ...receivedEnvelope, event_id: randomUUID(),
+      data: { ...receivedEnvelope.data, sender_handle: { handle: "+12025551234", is_me: true } },
+    }));
+    const reaction = JSON.parse(fixture("reaction.added").toString());
+    const ownReaction = Buffer.from(JSON.stringify({ ...reaction, data: { ...reaction.data, is_from_me: true } }));
+    expect(await call("POST", "/webhooks/linq", own, signed(own))).toBe(200);
+    expect(await call("POST", "/webhooks/linq", ownReaction, signed(ownReaction))).toBe(200);
+    expect(db.prepare("SELECT count(*) AS count FROM linq_webhook_events").get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT count(*) AS count FROM linq_inbox").get()).toEqual({ count: 0 });
+    expect(db.prepare("SELECT count(*) AS count FROM imessage_members").get()).toEqual({ count: 0 });
   });
 
   it("rejects unverified requests and logs only the event ID for a supported envelope it ignores", async () => {
@@ -190,6 +194,13 @@ describe("HTTP server", () => {
     expect(await call("POST", "/webhooks/linq", unsupported, signed(unsupported))).toBe(200);
     const { event_id: eventId } = envelope.parse(JSON.parse(unsupported.toString()));
     expect(logger.warn.mock.calls).toEqual([["Ignored Linq webhook", { eventId }]]);
-    expect(onEvent).not.toHaveBeenCalled();
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+
+  it("keeps the webhook route off without a signing key", async () => {
+    await service.close();
+    await listen(false);
+    expect(await call("POST", "/webhooks/linq", received, signed(received))).toBe(404);
+    expect(await call("GET", "/healthz")).toBe(200);
   });
 });

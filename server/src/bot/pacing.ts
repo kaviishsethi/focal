@@ -1,6 +1,6 @@
 import { setMaxListeners } from "node:events";
-import type { Api } from "grammy";
 import { botConfig } from "./config.ts";
+import type { ChatTransport } from "./transport.ts";
 
 interface GroupSends {
   sentAt: number[];
@@ -8,25 +8,21 @@ interface GroupSends {
 }
 
 const timing = botConfig.send;
-export type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
 
-export function telegramAbortController() {
-  const controller = new AbortController();
-  // grammY's Node types use a polyfill, but its HTTP client also accepts Node's native signal.
-  return {
-    signal: controller.signal as AbortSignal & TelegramSignal,
-    abort: () => controller.abort(),
-  };
-}
+export type Line = (signal: AbortSignal) => Promise<unknown>;
 
+/**
+ * Posts each group's lines one at a time like a person would: a delay, typing first, a short pause
+ * between lines, and the transport's rate limit. A failed line stops the rest and is never retried.
+ */
 export class Pacing {
-  readonly api: Api;
+  readonly transport: Pick<ChatTransport, "typing" | "limits">;
   readonly random: () => number;
   readonly groups = new Map<string, GroupSends>();
-  readonly shutdown = telegramAbortController();
+  readonly shutdown = new AbortController();
 
-  constructor(api: Api, random: () => number) {
-    this.api = api;
+  constructor(transport: Pick<ChatTransport, "typing" | "limits">, random: () => number) {
+    this.transport = transport;
     this.random = random;
     setMaxListeners(0, this.shutdown.signal);
   }
@@ -35,26 +31,32 @@ export class Pacing {
     return this.shutdown.signal.aborted;
   }
 
+  /**
+   * Queues lines for a group. A prompt answer (to a member's call) skips the opening delay and
+   * only types briefly first.
+   */
   enqueue(
     groupId: string,
     topicId: number | undefined,
-    lines: readonly ((signal: TelegramSignal) => Promise<unknown>)[],
-    failed: () => void,
+    lines: readonly Line[],
+    failed: (error: unknown) => void,
+    { prompt = false }: { prompt?: boolean } = {},
   ): Promise<void> {
     const group = this.groups.get(groupId) ?? { sentAt: [] };
     this.groups.set(groupId, group);
     const signal = this.shutdown.signal;
+    const { messages, windowMs } = this.transport.limits;
     const task = (group.tail ?? Promise.resolve()).then(async () => {
       for (const [index, send] of lines.entries()) {
         signal.throwIfAborted();
         const now = Date.now();
-        group.sentAt = group.sentAt.filter((at) => at > now - timing.rateWindowMs);
-        if (group.sentAt.length >= timing.messagesPerMinute) {
-          await this.wait(group.sentAt[0]! + timing.rateWindowMs - now);
+        group.sentAt = group.sentAt.filter((at) => at > now - windowMs);
+        if (group.sentAt.length >= messages) {
+          await this.wait(group.sentAt[0]! + windowMs - now);
           group.sentAt.shift();
         }
 
-        if (index === 0) {
+        if (index === 0 && !prompt) {
           const delay = timing.minimumDelayMs
             + Math.floor(this.random() * (timing.maximumDelayMs - timing.minimumDelayMs + 1));
           await this.wait(delay - timing.typingTailMs);
@@ -81,9 +83,9 @@ export class Pacing {
     const deadline = Date.now() + duration;
     const signal = this.shutdown.signal;
     while (Date.now() < deadline) {
-      const nextRefresh = Math.min(Date.now() + timing.typingRefreshMs, deadline);
+      const nextRefresh = Math.min(Date.now() + this.transport.limits.typingRefreshMs, deadline);
       try {
-        await this.api.sendChatAction(groupId, "typing", { message_thread_id: topicId }, signal);
+        await this.transport.typing(groupId, topicId, signal);
       } catch {
         signal.throwIfAborted();
       }

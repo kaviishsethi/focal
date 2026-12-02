@@ -1,9 +1,23 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { ChatEvent, ParsedEvent } from "./events.ts";
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
 const pairLimit = 30;
 const lineLimit = 7_000;
+/** Linq retries a delivery for up to 30 minutes; dedupe rows are kept 30 minutes past that. */
+const dedupeRetentionMs = 60 * minute;
+/** Processed and failed inbox events are kept for a week. */
+const inboxRetentionMs = 7 * day;
+
+export interface InboxEvent {
+  seq: number;
+  eventId: string;
+  chatId: string;
+  event: ChatEvent;
+  attempts: number;
+  nextAt: number;
+}
 
 export class IMessageStorage {
   private readonly db: DatabaseSync;
@@ -11,7 +25,14 @@ export class IMessageStorage {
   constructor(db: DatabaseSync) {
     this.db = db;
     db.exec(`
-      CREATE TABLE IF NOT EXISTS linq_webhook_events (event_id TEXT PRIMARY KEY) STRICT;
+      CREATE TABLE IF NOT EXISTS linq_webhook_events (event_id TEXT PRIMARY KEY, received_at INTEGER) STRICT;
+      CREATE TABLE IF NOT EXISTS linq_inbox (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, chat_id TEXT NOT NULL,
+        event TEXT NOT NULL, received_at INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'done', 'failed')),
+        attempts INTEGER NOT NULL, next_at INTEGER NOT NULL, finished_at INTEGER
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS linq_inbox_pending ON linq_inbox (state, chat_id, seq);
       CREATE TABLE IF NOT EXISTS imessage_members (
         handle TEXT PRIMARY KEY, display_name TEXT
       ) STRICT;
@@ -28,25 +49,72 @@ export class IMessageStorage {
       CREATE INDEX IF NOT EXISTS linq_pair_window ON linq_pair_messages (line, recipient, at);
       CREATE INDEX IF NOT EXISTS linq_pair_retention ON linq_pair_messages (at);
     `);
+    const columns = db.prepare("SELECT name FROM pragma_table_info('linq_webhook_events')").all().map((c) => c.name);
+    if (!columns.includes("received_at")) db.exec("ALTER TABLE linq_webhook_events ADD COLUMN received_at INTEGER");
   }
 
-  acceptEvent(eventId: string, memberHandle?: string, receivingLine?: string, sentAt?: number | null): boolean {
+  /**
+   * Dedupes a verified webhook and, in the same transaction, stores its event in the inbox to be
+   * processed after the 200. Bluff's own events are deduped but never stored. False for a repeat.
+   */
+  acceptEvent(eventId: string, parsed: ParsedEvent | undefined, now = Date.now()): boolean {
     return this.transaction(() => {
       const { changes } = this.db.prepare(
-        "INSERT INTO linq_webhook_events VALUES (?) ON CONFLICT DO NOTHING",
-      ).run(eventId);
+        "INSERT INTO linq_webhook_events (event_id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+      ).run(eventId, now);
       if (changes === 0) return false;
+      if (!parsed) return true;
+      const { event, memberHandle, receivingLine, fromMe } = parsed;
       if (memberHandle !== undefined) {
         this.db.prepare("INSERT INTO imessage_members (handle) VALUES (?) ON CONFLICT DO NOTHING").run(memberHandle);
       }
-      if (receivingLine !== undefined) {
-        const now = Date.now();
+      if (receivingLine !== undefined && !fromMe) {
         this.prune(now);
+        const sentAt = event.type === "message.received" ? event.sentAt : null;
         const at = Math.min(sentAt ?? now, now);
         if (at > now - day) this.addLineMessage(receivingLine, at);
       }
-      return true;
+      if (fromMe) return true;
+      // An event ID still in the inbox (kept a week) is a repeat too.
+      return this.db.prepare(`
+        INSERT INTO linq_inbox (event_id, chat_id, event, received_at, state, attempts, next_at)
+        VALUES (?, ?, ?, ?, 'pending', 0, ?) ON CONFLICT DO NOTHING
+      `).run(eventId, event.chatId, JSON.stringify(event), now, now).changes === 1;
     });
+  }
+
+  /** Chats with events waiting, each with the time its next event is due. */
+  pendingChats(): { chatId: string; nextAt: number }[] {
+    return this.db.prepare(`
+      SELECT chat_id, next_at FROM linq_inbox AS head WHERE state = 'pending'
+      AND seq = (SELECT MIN(seq) FROM linq_inbox WHERE state = 'pending' AND chat_id = head.chat_id)
+    `).all().map((row) => ({ chatId: String(row.chat_id), nextAt: Number(row.next_at) }));
+  }
+
+  /** The chat's oldest waiting event: events are processed in order, per chat. */
+  nextEvent(chatId: string): InboxEvent | undefined {
+    const row = this.db.prepare(`
+      SELECT seq, event_id, chat_id, event, attempts, next_at FROM linq_inbox
+      WHERE state = 'pending' AND chat_id = ? ORDER BY seq LIMIT 1
+    `).get(chatId);
+    return row && {
+      seq: Number(row.seq), eventId: String(row.event_id), chatId: String(row.chat_id),
+      event: JSON.parse(String(row.event)) as ChatEvent, attempts: Number(row.attempts), nextAt: Number(row.next_at),
+    };
+  }
+
+  finishEvent(seq: number, state: "done" | "failed", at: number): void {
+    this.db.prepare("UPDATE linq_inbox SET state = ?, finished_at = ? WHERE seq = ?").run(state, at, seq);
+  }
+
+  retryEvent(seq: number, attempts: number, nextAt: number): void {
+    this.db.prepare("UPDATE linq_inbox SET attempts = ?, next_at = ? WHERE seq = ?").run(attempts, nextAt, seq);
+  }
+
+  pruneInbox(now: number): void {
+    this.db.prepare("DELETE FROM linq_inbox WHERE state != 'pending' AND finished_at <= ?").run(now - inboxRetentionMs);
+    this.db.prepare("DELETE FROM linq_webhook_events WHERE received_at IS NULL OR received_at <= ?")
+      .run(now - dedupeRetentionMs);
   }
 
   reserveSend(line: string, recipients: readonly string[], now: number): { id: number | bigint } | { retryAt: number } {

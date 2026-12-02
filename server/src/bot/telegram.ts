@@ -1,0 +1,100 @@
+// Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
+// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin.
+import { autoRetry } from "@grammyjs/auto-retry";
+import { Bot, GrammyError } from "grammy";
+import type { Api } from "grammy";
+import { botConfig } from "./config.ts";
+import { ChatSendError } from "./transport.ts";
+import type { ChatTransport, InboundEvent } from "./transport.ts";
+
+type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
+// grammY's Node types use a polyfill, but its HTTP client also accepts Node's native signal.
+export const telegramSignal = (signal: AbortSignal) => signal as AbortSignal & TelegramSignal;
+
+export function createTelegram(token: string, logger: Pick<Console, "warn">) {
+  const bot = new Bot(token);
+  // A retry after an ambiguous send failure could post the same message twice.
+  bot.api.config.use(
+    autoRetry({ rethrowHttpErrors: true, rethrowInternalServerErrors: true }),
+    // grammY makes its final polling acknowledgement without a cancellation signal.
+    (prev, method, payload, signal) => prev(method, payload,
+      signal ?? telegramSignal(AbortSignal.timeout(botConfig.telegramFallbackTimeoutMs))),
+  );
+
+  const transport: ChatTransport = {
+    cardFormat: "html",
+    limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
+    async send(groupId, text, { replyTo, topicId, html }, signal) {
+      try {
+        const sent = await bot.api.sendMessage(groupId, text, {
+          message_thread_id: topicId,
+          // A card shows no preview; a bare link shows its own.
+          ...html && { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+          ...replyTo !== undefined && { reply_parameters: { message_id: Number(replyTo), allow_sending_without_reply: true } },
+        }, telegramSignal(signal));
+        return String(sent.message_id);
+      } catch (error) {
+        throw new ChatSendError(!(error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500));
+      }
+    },
+    async react(groupId, messageId, emoji) {
+      try {
+        await bot.api.setMessageReaction(groupId, Number(messageId), [{ type: "emoji", emoji: emoji as "👀" }]);
+      } catch {
+        // Some groups disable reactions.
+      }
+    },
+    async typing(groupId, topicId, signal) {
+      await bot.api.sendChatAction(groupId, "typing", { message_thread_id: topicId }, telegramSignal(signal));
+    },
+  };
+
+  /** Hands the group's messages and reactions to the loop. */
+  function listen(receive: (event: InboundEvent) => Promise<void>): void {
+    bot.on("message", (ctx) => {
+      const { chat, from, message } = ctx;
+      if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
+        || from.id === ctx.me.id || message.sender_chat) return;
+      const text = message.text ?? message.caption;
+      if (text === undefined) return;
+      const mention = new RegExp(`(?<![\\w@])@${ctx.me.username}(?!\\w)`, "gi");
+      const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text);
+      return receive({
+        kind: "message",
+        eventId: `telegram:${chat.id}:${message.message_id}`,
+        groupId: String(chat.id),
+        messageId: String(message.message_id),
+        handle: String(from.id),
+        fallbackName: [from.first_name, from.last_name].filter(Boolean).join(" "),
+        text,
+        media: [],
+        at: message.date * 1_000,
+        replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
+        topicId: message.is_topic_message ? message.message_thread_id : undefined,
+        directed,
+        directedText: text.replace(mention, ""),
+      });
+    });
+
+    bot.on("message_reaction", (ctx) => {
+      const { chat, user, message_id: messageId, date, old_reaction: before, new_reaction: after } = ctx.messageReaction;
+      if ((chat.type !== "group" && chat.type !== "supergroup") || !user || user.is_bot) return;
+      const emojis = (list: typeof after) => list.flatMap((reaction) => reaction.type === "emoji" ? [reaction.emoji as string] : []);
+      const had = new Set(emojis(before));
+      const added = emojis(after).filter((emoji) => !had.has(emoji));
+      const base = {
+        kind: "reaction" as const, groupId: String(chat.id), messageId: String(messageId), handle: String(user.id),
+        fallbackName: [user.first_name, user.last_name].filter(Boolean).join(" "), added: true, at: date * 1_000,
+      };
+      return added.reduce((done, emoji, index) => done.then(() => receive({
+        ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,
+      })), Promise.resolve());
+    });
+
+    bot.catch(({ ctx }) => logger.warn("telegram update failed", { groupId: ctx.chat?.id, updateId: ctx.update.update_id }));
+  }
+
+  return { bot, transport, listen };
+}
+
+export const telegramUpdates = ["message", "message_reaction"] as const;

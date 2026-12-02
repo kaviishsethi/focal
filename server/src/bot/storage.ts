@@ -9,6 +9,12 @@ export interface GroupMessage extends ChatMessage {
   topicId?: number;
 }
 
+export interface Card {
+  offerId: string;
+  offeredAt: number;
+  messageId: string;
+}
+
 const basketBigints = new Set([
   "budget", "maxLoss", "numBaseLots", "priceLimit", "mark", "notional", "feeReserve", "collateral",
   "deposit", "averagePrice", "estimatedContractsMicro", "estimatedPayout",
@@ -17,7 +23,12 @@ const basketBigints = new Set([
 const offerColumns = "id beliefId groupId memberId offeredAt status basket messageId";
 const legacyOfferColumns = "id beliefId groupId memberId kind key side offeredAt status basket messageId";
 
-const sharedTables = new Set(["linq_webhook_events", "imessage_members", "linq_line_messages", "linq_pair_messages"]);
+// Tables other modules keep in the same database file.
+const sharedTables = new Set([
+  "linq_webhook_events", "linq_inbox", "imessage_members", "linq_line_messages", "linq_pair_messages",
+  "member_wallets", "money_confirmations", "money_reservations",
+  "chat_members", "member_names", "chat_calls", "paper_executions",
+]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId",
   beliefs: "id groupId memberId messageIds quote kind subject ticker assetClass direction claim stance topics horizon confidence tell at createdAt",
@@ -237,8 +248,44 @@ export class BotStorage {
     return JSON.parse(String(row.basket), (key, value) => basketBigints.has(key) ? BigInt(value) : value);
   }
 
-  recordCard(id: string, messageId: number): void {
-    this.db.prepare("UPDATE offers SET messageId = ? WHERE id = ?").run(String(messageId), id);
+  recordCard(id: string, messageId: string): void {
+    this.db.prepare("UPDATE offers SET messageId = ? WHERE id = ?").run(messageId, id);
+  }
+
+  /** The posted card with this message ID in the group. */
+  card(groupId: string, messageId: string): Card | undefined {
+    return this.cardRow(`
+      SELECT id, offeredAt, messageId FROM offers WHERE groupId = ? AND messageId = ? LIMIT 1
+    `, groupId, messageId);
+  }
+
+  /**
+   * The card a reply is for: the card itself, or, when the reply names the take a card was threaded under,
+   * the newest card built from that take.
+   */
+  cardForReply(groupId: string, replyTo: string): Card | undefined {
+    return this.card(groupId, replyTo) ?? this.cardRow(`
+      SELECT offers.id, offeredAt, offers.messageId FROM offers JOIN beliefs ON beliefs.id = offers.beliefId
+      WHERE offers.groupId = ? AND offers.messageId IS NOT NULL AND json_extract(beliefs.messageIds, '$[0]') = ?
+      ORDER BY offeredAt DESC LIMIT 1
+    `, groupId, replyTo);
+  }
+
+  /** The group's newest posted card that hasn't been swept as ignored. */
+  newestCard(groupId: string): Card | undefined {
+    return this.cardRow(`
+      SELECT id, offeredAt, messageId FROM offers WHERE groupId = ? AND messageId IS NOT NULL AND status != 'ignored'
+      ORDER BY offeredAt DESC LIMIT 1
+    `, groupId);
+  }
+
+  markCalled(id: string): void {
+    this.db.prepare("UPDATE offers SET status = 'called' WHERE id = ?").run(id);
+  }
+
+  private cardRow(sql: string, ...params: string[]): Card | undefined {
+    const row = this.db.prepare(sql).get(...params);
+    return row ? { offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) } : undefined;
   }
 
   releaseOffer(id: string): void {

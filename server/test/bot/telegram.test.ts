@@ -3,10 +3,14 @@ import type { Transformer } from "grammy";
 import type { Message, Update } from "grammy/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Belief, EventBelief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
-import { createBot, reactToCalledOffer } from "../../src/bot/bot.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
+import { PaperExecutor } from "../../src/bot/executor.ts";
+import { createChatLoop } from "../../src/bot/loop.ts";
+import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
+import { createTelegram } from "../../src/bot/telegram.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
+import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const me = { id: 99, first_name: "Bluff", username: "BluffBot", is_bot: true };
 const sam = { id: 7, first_name: "Sam", is_bot: false };
@@ -41,14 +45,21 @@ function belief(window: ChatWindow, subject = "NVIDIA", position = 0): Belief {
 
 async function harness() {
   const db = new DatabaseSync(":memory:");
+  const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const readBeliefs = vi.fn<(window: ChatWindow, now: number) => Promise<Belief[]>>().mockResolvedValue([]);
   const readMarkets = vi.fn<(belief: EventBelief, candidates: readonly EventMarket[], now: number) =>
     Promise<MarketRelation[]>>().mockResolvedValue([]);
-  const service = createBot("99:offline-test-token", {
-    catalog: recordedCatalog(), storage, readBeliefs, readMarkets, logger, random: () => 0,
+  const telegram = createTelegram("99:offline-test-token", logger);
+  const { bot, listen } = telegram;
+  const loop = createChatLoop({
+    transport: telegram.transport, storage, members: new ChatMembers(db, wallets), wallets, executor: new PaperExecutor(db),
+    catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
+    setupUrl: "https://bluff.example/setup",
   });
+  listen((event) => loop.receive(event));
+  const service = { bot, stop: () => loop.stop() };
   const calls: { method: string; payload: unknown; at: number }[] = [];
   let reactionAllowed = true;
   let sendFailure: string | undefined;
@@ -71,6 +82,7 @@ async function harness() {
       case "sendChatAction":
         result = true;
         break;
+
       default:
         throw new Error(`Unexpected mocked API method ${method}`);
     }
@@ -89,8 +101,19 @@ async function harness() {
     await service.bot.handleUpdate(update);
   }
 
+  async function react(messageId: number, emoji: string, from = sam) {
+    const id = ++updateId;
+    await service.bot.handleUpdate({
+      update_id: id,
+      message_reaction: {
+        chat: group, message_id: messageId, user: from, date: Math.floor(Date.now() / 1_000),
+        old_reaction: [], new_reaction: [{ type: "emoji", emoji: emoji as "👍" }],
+      },
+    });
+  }
+
   return {
-    ...service, db, logger, readBeliefs, readMarkets, message, calls,
+    ...service, db, wallets, logger, readBeliefs, readMarkets, message, react, calls,
     rejectReactions: () => { reactionAllowed = false; },
     rejectSends: (description: string) => { sendFailure = description; },
     sends: () => calls.filter(({ method }) => method === "sendMessage").map(({ payload }) => payload),
@@ -190,7 +213,7 @@ describe("group reading", () => {
 });
 
 describe("offers", () => {
-  it("types, sends the demo dare and offer, then posts a labeled, linked receipt", async () => {
+  it("types, sends the demo dare and offer, then posts a labeled HTML card as a reply", async () => {
     testBot.readBeliefs.mockImplementation(async (window) => [belief(window)]);
     await testBot.message(demoQuote);
     await testBot.message("he says that every quarter", { from: maya });
@@ -207,20 +230,14 @@ describe("offers", () => {
     expect(testBot.sends()).toEqual([
       expect.objectContaining({ text: "never put a dollar on it" }),
       expect.objectContaining({ text: expect.stringMatching(/^\$[\d.]+ long nvda\. card's below\. call\?$/) }),
-      expect.objectContaining({
-        text: expect.stringMatching(/<blockquote>lol jensen's cooking again, i'm not selling<\/blockquote>\n[\s\S]+\n\n<b>test prices from dec 2<\/b>$/),
+      {
+        chat_id: String(group.id),
+        text: expect.stringMatching(/^<blockquote>lol jensen's cooking again, i'm not selling<\/blockquote>\n[\s\S]+\n\n<b>test prices from dec 2<\/b>\n<b>paper mode\. no real money moves\.<\/b>$/),
         parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
         reply_parameters: { message_id: 1, allow_sending_without_reply: true },
-        reply_markup: { inline_keyboard: [[{ text: "Call", url: `https://t.me/BluffBot/call?startapp=${row.id}` }]] },
-      }),
+      },
     ]);
-    await reactToCalledOffer(testBot.bot.api, String(group.id), Number(row.messageId));
-    expect(testBot.calls.at(-1)).toMatchObject({
-      method: "setMessageReaction", payload: { message_id: 202, reaction: [{ type: "emoji", emoji: "👀" }] },
-    });
-    testBot.rejectReactions();
-    await expect(reactToCalledOffer(testBot.bot.api, String(group.id), Number(row.messageId))).resolves.toBeUndefined();
-    expect(testBot.logger.warn).not.toHaveBeenCalled();
   });
 
   it("keeps every receipt, chooses the latest eligible belief, and escapes its exact quote", async () => {
@@ -328,7 +345,8 @@ describe("event offers", () => {
       expect.objectContaining({ text: "$5 on no. card's below. call?" }),
       expect.objectContaining({
         text: `<blockquote>${quote}</blockquote>\nsays it won't · this week · high\n`
-          + "no · November Unemployment Rate — 4.2% · $5\nmax loss $5\n\n<b>test prices from dec 2</b>",
+          + "no · November Unemployment Rate — 4.2% · $5\nmax loss $5\n\n<b>test prices from dec 2</b>\n"
+          + "<b>paper mode. no real money moves.</b>",
       }),
     ]);
     const stored = new BotStorage(testBot.db).basket(String(row.id));
@@ -414,5 +432,55 @@ describe("stock replies", () => {
       expect.objectContaining({ text: "i don't do picks. say what you think and i'll back it." }),
       expect.objectContaining({ text: "i don't have takes. you do." }),
     ]);
+  });
+});
+
+describe("calls in the chat", () => {
+  async function offer() {
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [belief(window)]);
+    await testBot.message(demoQuote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    return testBot.db.prepare("SELECT id, messageId FROM offers").get()!;
+  }
+
+  function fund(handle: string) {
+    testBot.wallets.saveMember({ handle, privyUserId: `privy-${handle}`, walletId: `wallet-${handle}`, address: "addr" }, start);
+    testBot.wallets.setSigner(handle, "active", start);
+  }
+
+  it("takes a reply to the card and a 👍 from another member, each from their own wallet", async () => {
+    const card = await offer();
+    fund(String(sam.id));
+    fund(String(maya.id));
+    const cardMessage = {
+      message_id: Number(card.messageId), date: Math.floor(start / 1_000), chat: group, from: me, text: "card",
+      reply_to_message: undefined,
+    };
+    await testBot.message("call", { reply_to_message: cardMessage });
+    await testBot.react(Number(card.messageId), "👍", maya);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(testBot.db.prepare("SELECT handle, ref, kind, event_id FROM money_confirmations ORDER BY id").all()).toEqual([
+      { handle: "7", ref: card.id, kind: "basket", event_id: "telegram:-123:2" },
+      { handle: "8", ref: card.id, kind: "basket", event_id: expect.stringMatching(/^telegram:-123:reaction:\d+:0$/) },
+    ]);
+    expect(testBot.calls.filter(({ method }) => method === "setMessageReaction").map(({ payload }) => payload)).toEqual([
+      expect.objectContaining({ message_id: 2, reaction: [{ type: "emoji", emoji: "👀" }] }),
+      expect.objectContaining({ message_id: Number(card.messageId), reaction: [{ type: "emoji", emoji: "👀" }] }),
+    ]);
+    expect(testBot.sends().slice(3)).toEqual([
+      expect.objectContaining({ text: "paper mode. no real money moves.", reply_parameters: { message_id: 2, allow_sending_without_reply: true } }),
+      expect.objectContaining({ text: "paper mode. no real money moves." }),
+    ]);
+  });
+
+  it("sends the setup line, then the link on its own with its preview, to a member without a wallet", async () => {
+    await offer();
+    await testBot.message("call", { from: maya });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(testBot.sends().slice(3)).toEqual([
+      expect.objectContaining({ text: "one link, once. then it's all in here.", reply_parameters: { message_id: 2, allow_sending_without_reply: true } }),
+      { chat_id: String(group.id), text: "https://bluff.example/setup" },
+    ]);
+    expect(testBot.db.prepare("SELECT count(*) AS count FROM money_confirmations").get()).toEqual({ count: 0 });
   });
 });
