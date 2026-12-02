@@ -1,4 +1,4 @@
-// Processes the Linq webhook events the HTTP server stored before answering 200: in order per chat,
+// Processes the iMessage (messages.dev) webhook events the HTTP server stored before answering 200: in order per chat,
 // each marked done once handled, transient failures retried with backoff, and anything left over
 // from before a restart finished on start. The handler must be idempotent by event ID.
 import type { ChatEvent } from "./events.ts";
@@ -8,7 +8,7 @@ const retryBaseMs = 1_000;
 const maxAttempts = 6;
 const pruneEveryMs = 60 * 60_000;
 
-export class LinqInbox {
+export class IMessageInbox {
   private readonly storage: IMessageStorage;
   private readonly handle: (event: ChatEvent, eventId: string) => Promise<void>;
   private readonly logger: Pick<Console, "warn">;
@@ -33,7 +33,7 @@ export class LinqInbox {
       try {
         this.storage.pruneInbox(Date.now());
       } catch {
-        this.logger.warn("Linq inbox prune failed");
+        this.logger.warn("iMessage inbox prune failed");
       }
     };
     prune();
@@ -69,11 +69,11 @@ export class LinqInbox {
       } catch {
         const attempts = next.attempts + 1;
         if (attempts >= maxAttempts) {
-          this.logger.warn("Linq event failed for good", { eventId: next.eventId });
+          this.logger.warn("iMessage event failed for good", { eventId: next.eventId });
           this.storage.finishEvent(next.seq, "failed", Date.now());
           continue;
         }
-        this.logger.warn("Linq event failed, will retry", { eventId: next.eventId, attempts });
+        this.logger.warn("iMessage event failed, will retry", { eventId: next.eventId, attempts });
         const delay = retryBaseMs * 2 ** (attempts - 1);
         this.storage.retryEvent(next.seq, attempts, Date.now() + delay);
         this.later(delay);

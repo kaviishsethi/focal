@@ -1,5 +1,5 @@
 {
-  "about": "The demo thread: sam's take, the card, sam calls it, maya names herself and tails for $10, and dev (no wallet yet) gives the card a 👍. Then dev and jo name themselves, sam posts dinner split 4 ways, 👍s Bluff's readback, and maya pays her share. Linq's API is mocked: Bluff's sends get the IDs b1000000-0000-4000-8000-000000000001, …002 and so on, so the card is …003 and the readback …008.",
+  "about": "The demo thread on messages.dev: sam's take, the card, sam calls it, maya names herself and tails for $10 by replying to the card, dev (no wallet yet) gives the card a 👍, and jo calls it with a 👍. Then sam posts dinner split 4 ways, 👍s Bluff's readback, and maya 👍s her share to pay. messages.dev's API is mocked: Bluff's sends become msg_bluff0001, msg_bluff0002 and so on (GUIDs B1000000-0000-4000-8000-000000000001, …), so the card is msg_bluff0003, the readback msg_bluff0009 and maya's share line msg_bluff0010.",
   "line": "+12025550100",
   "members": [
     {
@@ -22,7 +22,7 @@
   ],
   "beliefs": [
     {
-      "messageId": "a0000001-0000-4000-8000-000000000001",
+      "messageId": "msg_demo01",
       "subject": "NVIDIA",
       "assetClass": "equity",
       "direction": "up",
@@ -32,11 +32,11 @@
   ],
   "splits": [
     {
-      "messageId": "a0000010-0000-4000-8000-000000000010",
+      "messageId": "msg_demo11",
       "intent": {
         "kind": "start",
         "messageIds": [
-          "a0000010-0000-4000-8000-000000000010"
+          "msg_demo11"
         ],
         "total": "$184",
         "count": "4",

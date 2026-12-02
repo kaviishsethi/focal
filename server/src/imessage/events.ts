@@ -1,122 +1,125 @@
+// messages.dev's webhook deliveries, parsed into the events the inbox stores. Every delivery is
+// { event, data, timestamp, delivery_id }; a redelivery has a new delivery ID but the same object, so
+// events are keyed by the object's own ID (msg_…, rxn_…), never by the delivery.
 import { z } from "zod";
 import { handle } from "./handle.ts";
 
 export const envelope = z.object({
-  api_version: z.literal("v3"),
-  webhook_version: z.literal("2026-02-03"),
-  event_id: z.guid(),
-  event_type: z.string().min(1),
+  event: z.string().min(1),
   data: z.record(z.string(), z.unknown()),
+  timestamp: z.number(),
+  delivery_id: z.string().optional(),
 });
 
-const timestamp = z.iso.datetime({ offset: true }).transform((value) => Date.parse(value));
-const handleObject = z.object({ handle, is_me: z.boolean().optional() });
-const part = z.looseObject({ type: z.string() });
-const media = z.object({
-  id: z.string(),
-  url: z.string(),
-  filename: z.string(),
-  mime_type: z.string(),
-  size_bytes: z.int().nonnegative(),
-}).transform(({ id, url, filename, mime_type, size_bytes }) => ({
-  id, url, filename, mimeType: mime_type, sizeBytes: size_bytes,
-}));
+const prefixed = (prefix: string) => z.string().regex(new RegExp(`^${prefix}[A-Za-z0-9_-]+$`));
+const messageId = prefixed("msg_");
+const chatId = prefixed("cht_");
+const sentAt = z.number().int().nonnegative();
+const attachment = z.object({
+  filename: z.string().nullish(),
+  mime_type: z.string().nullish(),
+  size: z.number().nullish(),
+  url: z.string().nullish(),
+});
 const message = z.object({
-  chat: z.object({
-    id: z.string(),
-    is_group: z.boolean().nullish(),
-    owner_handle: handleObject.nullish(),
-  }),
-  id: z.string(),
-  sender_handle: handleObject,
-  parts: z.array(part),
-  reply_to: z.object({ message_id: z.string() }).nullish(),
-  sent_at: timestamp.nullish(),
+  id: messageId,
+  chat_id: chatId,
+  guid: z.string().min(1),
+  sender: z.string().nullish(),
+  text: z.string().nullish(),
+  attachments: z.array(attachment).default([]),
+  is_from_me: z.boolean(),
+  is_audio_message: z.boolean().nullish(),
+  sent_at: sentAt,
+  outbox_id: z.string().nullish(),
+  reply_to_guid: z.string().nullish(),
 });
 const reaction = z.object({
-  chat_id: z.string(),
-  message_id: z.string(),
-  reaction_id: z.string(),
-  reaction_type: z.string(),
-  part_index: z.int().nonnegative(),
-  custom_emoji: z.string().nullish(),
+  id: prefixed("rxn_"),
+  message_id: z.string().min(1),
+  chat_id: chatId,
+  type: z.string(),
+  sender: z.string().nullish(),
   is_from_me: z.boolean(),
-  from_handle: handleObject.nullish(),
-  from: handle.optional(),
-  reacted_at: timestamp,
-});
-const participant = z.object({
-  chat_id: z.string(),
-  participant: handleObject.nullish(),
-  handle: handle.optional(),
-  added_at: timestamp.optional(),
-  removed_at: timestamp.optional(),
+  added: z.boolean(),
+  sent_at: sentAt,
 });
 
-export type ChatEvent =
-  | { type: "message.received"; chatId: string; isGroup: boolean | null; messageId: string;
-      senderHandle: string; text: string; media: z.output<typeof media>[];
-      /** Every part is text: no media, links or anything else. */
-      textOnly: boolean;
-      replyTo?: string; sentAt: number | null }
-  | { type: "reaction.added" | "reaction.removed"; chatId: string; messageId: string;
-      reactionId: string; reactionType: string; partIndex: number; emoji?: string;
-      senderHandle: string; isFromMe: boolean; reactedAt: number }
-  | { type: "participant.added" | "participant.removed"; chatId: string;
-      participantHandle: string; at: number };
-
-export interface ParsedEvent {
-  event: ChatEvent;
-  memberHandle?: string;
-  receivingLine?: string;
-  /** Bluff's own message, reaction or membership (is_me, is_from_me): recorded, never processed. */
-  fromMe: boolean;
+export interface Media {
+  url: string;
+  mimeType: string;
 }
 
-export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>): ParsedEvent | undefined {
+export type ChatEvent =
+  | { type: "message.received"; chatId: string; messageId: string; guid: string; senderHandle: string;
+      text: string; media: Media[];
+      /** The member's typed words alone: text, with no attachment and not a voice memo. */
+      textOnly: boolean;
+      /** The replied-to message's iMessage GUID, which the transport maps to its msg_ ID. */
+      replyToGuid?: string; sentAt: number }
+  | { type: "reaction.added" | "reaction.removed"; chatId: string;
+      /** The message reacted to: a msg_ ID, or a GUID the transport maps to one. */
+      messageId: string; reactionId: string; reactionType: string; senderHandle: string; added: boolean;
+      sentAt: number };
+
+/** A message on Bluff's line, from either side: what maps a GUID, and one of Bluff's outbox items, to its msg_ ID. */
+export interface LineMessage {
+  messageId: string;
+  guid: string;
+  chatId: string;
+  fromMe: boolean;
+  /** The obx_ item it was sent from, on Bluff's own messages. */
+  outboxId?: string;
+  sentAt: number;
+}
+
+export interface ParsedEvent {
+  /** The object's own ID: a message's msg_ ID, or a reaction's rxn_ ID with whether it was added. */
+  eventId: string;
+  /** Bluff's own message or reaction (is_from_me): recorded, never processed. */
+  event?: ChatEvent;
+  message?: LineMessage;
+  memberHandle?: string;
+}
+
+/** A supported delivery as the inbox stores it, or undefined for an event Bluff doesn't take. Throws on a malformed one. */
+export function parseEvent({ event: type, data }: z.infer<typeof envelope>): ParsedEvent | undefined {
   switch (type) {
-    case "message.received": {
-      const { chat, id, sender_handle, parts, reply_to, sent_at } = message.parse(data);
-      const text = parts.flatMap((item) => item.type === "text" || item.type === "link"
-        ? [z.string().parse(item.value)] : []).join("\n");
-      const fromMe = sender_handle.is_me === true;
+    case "message.received":
+    case "message.sent": {
+      const value = message.parse(data);
+      const line: LineMessage = {
+        messageId: value.id, guid: value.guid, chatId: value.chat_id, fromMe: value.is_from_me,
+        outboxId: value.outbox_id ?? undefined, sentAt: value.sent_at,
+      };
+      if (value.is_from_me) return { eventId: value.id, message: line };
+      if (type === "message.sent") throw new Error("A message.sent that isn't Bluff's");
+      const senderHandle = handle.parse(value.sender);
+      const media = value.attachments.flatMap(({ url, mime_type }) => url && mime_type ? [{ url, mimeType: mime_type }] : []);
       return {
-        memberHandle: fromMe ? undefined : sender_handle.handle,
-        receivingLine: chat.owner_handle?.handle,
-        fromMe,
+        eventId: value.id, message: line, memberHandle: senderHandle,
         event: {
-          type, chatId: chat.id, isGroup: chat.is_group ?? null, messageId: id,
-          senderHandle: sender_handle.handle, text,
-          textOnly: parts.length > 0 && parts.every((item) => item.type === "text"),
-          media: parts.filter((item) => item.type === "media").map((item) => media.parse(item)),
-          replyTo: reply_to?.message_id, sentAt: sent_at ?? null,
+          type, chatId: value.chat_id, messageId: value.id, guid: value.guid, senderHandle, text: value.text ?? "", media,
+          textOnly: typeof value.text === "string" && value.text !== "" && value.attachments.length === 0
+            && value.is_audio_message !== true,
+          replyToGuid: value.reply_to_guid ?? undefined, sentAt: value.sent_at,
         },
       };
     }
     case "reaction.added":
     case "reaction.removed": {
       const value = reaction.parse(data);
-      const senderHandle = handle.parse(value.from_handle?.handle ?? value.from);
+      if (value.added !== (type === "reaction.added")) throw new Error("A reaction whose added flag contradicts its event");
+      // Added and removed are told apart in case messages.dev keeps one rxn_ ID for both.
+      const eventId = `${value.id}:${value.added ? "added" : "removed"}`;
+      if (value.is_from_me) return { eventId };
+      const senderHandle = handle.parse(value.sender);
       return {
-        memberHandle: value.is_from_me ? undefined : senderHandle,
-        fromMe: value.is_from_me,
+        eventId, memberHandle: senderHandle,
         event: {
-          type, chatId: value.chat_id, messageId: value.message_id, reactionId: value.reaction_id,
-          reactionType: value.reaction_type, partIndex: value.part_index, emoji: value.custom_emoji ?? undefined,
-          senderHandle, isFromMe: value.is_from_me, reactedAt: value.reacted_at,
+          type, chatId: value.chat_id, messageId: value.message_id, reactionId: value.id, reactionType: value.type,
+          senderHandle, added: value.added, sentAt: value.sent_at,
         },
-      };
-    }
-    case "participant.added":
-    case "participant.removed": {
-      const value = participant.parse(data);
-      const participantHandle = handle.parse(value.participant?.handle ?? value.handle);
-      const at = type === "participant.added" ? value.added_at : value.removed_at;
-      if (at === undefined) throw new Error("Missing participant event timestamp");
-      return {
-        memberHandle: value.participant?.is_me ? undefined : participantHandle,
-        fromMe: value.participant?.is_me === true,
-        event: { type, chatId: value.chat_id, participantHandle, at },
       };
     }
   }

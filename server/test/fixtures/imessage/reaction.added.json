@@ -1,0 +1,17 @@
+{
+  "event": "reaction.added",
+  "data": {
+    "id": "rxn_abc123",
+    "message_id": "msg_out789",
+    "chat_id": "cht_def456",
+    "line_handle": "+15551234567",
+    "type": "love",
+    "sender": "+15559876543",
+    "is_from_me": false,
+    "added": true,
+    "sent_at": 1710000002000,
+    "synced_at": 1710000002001
+  },
+  "timestamp": 1710000002123,
+  "delivery_id": "dlv_abc333"
+}

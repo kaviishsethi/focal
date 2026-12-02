@@ -28,7 +28,7 @@ const legacyOfferColumns = "id beliefId groupId memberId kind key side offeredAt
 
 // Tables other modules keep in the same database file.
 const sharedTables = new Set([
-  "linq_webhook_events", "linq_inbox", "imessage_members", "linq_line_messages", "linq_pair_messages",
+  "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_chats", "imessage_requests",
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
   "splits", "payment_requests", "posted_messages", "share_events",
@@ -359,7 +359,7 @@ export class BotStorage {
 
   /**
    * The card an unthreaded call is for: the group's newest card, not swept as ignored, that the call
-   * was sent after by the chat's own order (sentAfter): message IDs on Telegram, Linq's sent time on
+   * was sent after by the chat's own order (sentAfter): message IDs on Telegram, messages.dev's sent time on
    * iMessage, where ties between cards go to the one stored last. When the newest card the call could
    * follow can't be ordered against it, the call matches nothing.
    */

@@ -1,9 +1,10 @@
-// `npm run linq:replay -w server <fixture-dir>`: the demo rehearsal without a Linq account. Feeds
-// recorded Linq webhooks through the inbox and the whole chat loop on a virtual clock, with Linq's API,
-// the belief reader and Privy mocked, and prints the thread with what Bluff would send.
+// `npm run imessage:replay -w server <fixture-dir>`: the demo rehearsal without a messages.dev account.
+// Feeds recorded messages.dev webhooks through the inbox and the whole chat loop on a virtual clock, with
+// messages.dev's API, the belief reader and Privy mocked, and prints the thread with what Bluff would send.
+// Each of Bluff's sends comes back as a message.sent delivery, the way messages.dev reports it.
 //
-// The directory holds the webhook envelopes as *.json, delivered in file-name order at each one's
-// created_at, and scenario.json:
+// The directory holds the webhook deliveries as *.json, delivered in file-name order at each one's
+// timestamp, and scenario.json:
 //   line     Bluff's number
 //   members  [{ handle, name?, wallet }]: wallet true gives the member a wallet with Bluff's signer on
 //   beliefs  [{ messageId, subject, assetClass, direction, horizon, confidence, tell? }]: what the
@@ -33,11 +34,13 @@ import { modelIntent, SplitStorage, toIntent } from "../split/index.ts";
 import { base58 } from "../split/pay.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import { WalletStorage } from "../wallets/storage.ts";
+import { MessagesDevClient } from "./client.ts";
+import type { Tapback } from "./client.ts";
 import { envelope, parseEvent } from "./events.ts";
-import { LinqInbox } from "./inbox.ts";
-import { LinqClient } from "./linq.ts";
+import type { ParsedEvent } from "./events.ts";
+import { IMessageInbox } from "./inbox.ts";
 import { IMessageStorage } from "./storage.ts";
-import { createLinqTransport, tapbacks } from "./transport.ts";
+import { createIMessageTransport, tapbacks } from "./transport.ts";
 
 const scenario = z.object({
   line: z.string(),
@@ -60,8 +63,9 @@ export const replayAddress = (handle: string) => base58(createHash("sha256").upd
 /** Moves time forward to `at`, running every timer due on the way. */
 export type AdvanceTo = (at: number) => Promise<void>;
 
-/** Bluff's sends get these IDs, in order, so a fixture can reply to the card. */
-export const replayMessageId = (n: number) => `b1000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** Bluff's sends get these IDs and GUIDs, in order, so a fixture can react to the card and reply to it. */
+export const replayMessageId = (n: number) => `msg_bluff${String(n).padStart(4, "0")}`;
+export const replayGuid = (n: number) => `B1000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tailMs = 10 * 60_000;
 
 export async function replay(
@@ -70,9 +74,10 @@ export async function replay(
 ): Promise<void> {
   const setup = scenario.parse(JSON.parse(readFileSync(join(dir, "scenario.json"), "utf8")));
   const deliveries = readdirSync(dir).filter((file) => file.endsWith(".json") && file !== "scenario.json").sort()
-    .map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")) as { created_at: string });
-  const first = Date.parse(deliveries[0]?.created_at ?? "");
-  if (!Number.isFinite(first)) throw new Error("No webhook fixtures with created_at");
+    .map((file) => envelope.parse(JSON.parse(readFileSync(join(dir, file), "utf8"))));
+  const first = deliveries[0]?.timestamp;
+  if (first === undefined) throw new Error("No webhook fixtures");
+  const chats = new Set(deliveries.map(({ data }) => String(data.chat_id)));
   await advanceTo(first);
 
   const db = new DatabaseSync(":memory:");
@@ -99,22 +104,30 @@ export async function replay(
   const who = (handle: string) => members.name(handle, handleFallback(handle));
 
   let sent = 0;
+  let outbox = 0;
+  const pending = () => Response.json({ id: `obx_replay${++outbox}`, status: "pending" }, { status: 201 });
   const fetchMock: typeof fetch = async (input, init) => {
-    const path = String(input);
+    const path = String(input).replace("https://api.messages.dev/v1", "");
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (path.endsWith("/typing")) return new Response(null, { status: 204 });
-    if (path.endsWith("/reactions")) {
-      const target = /\/messages\/([^/]+)\/reactions$/.exec(path)?.[1];
-      print(`${clock()}  bluff reacts ${body.custom_emoji ?? body.type}${re(target)}`);
-      return Response.json({ status: "accepted" }, { status: 202 });
+    if (path.startsWith("/chats?")) return Response.json({ data: [...chats].map((id) => ({ id, is_group: true })) });
+    if (path === "/typing") return pending();
+    if (path === "/reactions") {
+      print(`${clock()}  bluff reacts ${tapbacks[body.type as Tapback]}${re(body.message_id)}`);
+      return pending();
     }
-    const id = replayMessageId(++sent);
-    const part = body.message.parts[0] as { type: string; value: string };
-    texts.set(id, part.value.split("\n")[0]!);
-    const lines = part.value.split("\n");
-    print(`${clock()}  bluff${re(body.message.reply_to?.message_id)}: ${lines[0]}`);
+    const n = ++sent;
+    const lines = String(body.text).split("\n");
+    texts.set(replayMessageId(n), lines[0]!);
+    texts.set(replayGuid(n), lines[0]!);
+    print(`${clock()}  bluff${re(body.reply_to)}: ${lines[0]}`);
     for (const line of lines.slice(1)) print(`${" ".repeat(13)}${line}`);
-    return Response.json({ chat_id: /\/chats\/([^/]+)\//.exec(path)?.[1], message: { id } }, { status: 202 });
+    const response = pending();
+    const outboxId = `obx_replay${outbox}`;
+    // messages.dev reports the message the outbox item became on the message.sent webhook.
+    setTimeout(() => deliver({ eventId: replayMessageId(n), message: {
+      messageId: replayMessageId(n), guid: replayGuid(n), chatId: body.to, fromMe: true, outboxId, sentAt: Date.now(),
+    } }), 0);
+    return response;
   };
 
   const readBeliefs = async (window: ChatWindow): Promise<Belief[]> => setup.beliefs.flatMap((found) => {
@@ -127,11 +140,11 @@ export async function replay(
     }] : [];
   });
 
-  const previousToken = process.env.LINQ_API_TOKEN;
-  process.env.LINQ_API_TOKEN = "replay";
-  const linq = createLinqTransport(new LinqClient(imessage, fetchMock), setup.line, (groupId) => members.handles(groupId));
-  if (previousToken === undefined) delete process.env.LINQ_API_TOKEN;
-  else process.env.LINQ_API_TOKEN = previousToken;
+  const previousKey = process.env.MESSAGES_DEV_API_KEY;
+  process.env.MESSAGES_DEV_API_KEY = "replay";
+  const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, setup.line, fetchMock), imessage);
+  if (previousKey === undefined) delete process.env.MESSAGES_DEV_API_KEY;
+  else process.env.MESSAGES_DEV_API_KEY = previousKey;
   const quiet = { info: () => {}, warn: (message: string) => print(`${clock()}  (log: ${message})`) };
   const splits = createSplitHandler({
     splits: new SplitStorage(db), messages: storage, logger: quiet, reads: {
@@ -143,31 +156,36 @@ export async function replay(
     },
   });
   const loop = createChatLoop({
-    transport: linq.transport, storage, members, identities: new ChatIdentities(db), wallets,
+    transport: messagesDev.transport, storage, members, identities: new ChatIdentities(db), wallets,
     executor: executor(db), splits, catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [],
     setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
   });
-  const inbox = new LinqInbox(imessage, async (event, eventId) => {
-    const inbound = linq.inbound(event, eventId);
+  const inbox = new IMessageInbox(imessage, async (event, eventId) => {
+    const inbound = await messagesDev.inbound(event, eventId);
     if (inbound) await loop.receive(inbound);
   }, quiet);
+  // The same steps the webhook takes after verifying the signature.
+  const deliver = (parsed: ParsedEvent) => {
+    if (!imessage.acceptEvent(parsed, Date.now())) return;
+    messagesDev.delivered();
+    inbox.kick();
+  };
   inbox.start();
 
   try {
-    for (const raw of deliveries) {
-      await advanceTo(Date.parse(raw.created_at));
-      const received = envelope.parse(raw);
+    for (const received of deliveries) {
+      await advanceTo(received.timestamp);
       const parsed = parseEvent(received);
       const event = parsed?.event;
       if (event?.type === "message.received") {
         texts.set(event.messageId, event.text);
-        print(`${clock()}  ${who(event.senderHandle)}${re(event.replyTo)}: ${event.text}`);
+        texts.set(event.guid, event.text);
+        print(`${clock()}  ${who(event.senderHandle)}${re(event.replyToGuid)}: ${event.text}`);
       } else if (event?.type === "reaction.added" || event?.type === "reaction.removed") {
-        const emoji = event.reactionType === "custom" ? event.emoji : tapbacks[event.reactionType] ?? event.reactionType;
-        print(`${clock()}  ${who(event.senderHandle)} ${event.type === "reaction.added" ? "reacts" : "removes"} ${emoji}${re(event.messageId)}`);
+        const emoji = tapbacks[event.reactionType as Tapback] ?? event.reactionType;
+        print(`${clock()}  ${who(event.senderHandle)} ${event.added ? "reacts" : "removes"} ${emoji}${re(event.messageId)}`);
       }
-      // The same two steps the webhook takes after verifying the signature.
-      if (imessage.acceptEvent(received.event_id, parsed, Date.now()) && parsed) inbox.kick();
+      if (parsed) deliver(parsed);
     }
     await advanceTo(Date.now() + tailMs);
   } finally {
@@ -226,7 +244,7 @@ function virtualClock(start: number): AdvanceTo {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2];
   if (!dir) {
-    console.error("usage: npm run linq:replay -w server <fixture-dir>");
+    console.error("usage: npm run imessage:replay -w server <fixture-dir>");
     process.exitCode = 1;
   } else {
     try {

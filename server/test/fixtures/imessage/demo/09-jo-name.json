@@ -1,0 +1,22 @@
+{
+  "event": "message.received",
+  "data": {
+    "id": "msg_demo09",
+    "line_id": "ln_demo",
+    "line_handle": "+12025550100",
+    "chat_id": "cht_demo5f0c2a1e",
+    "guid": "A0000009-0000-4000-8000-000000000009",
+    "sender": "+14155550104",
+    "text": "call me jo",
+    "attachments": [],
+    "service": "imessage",
+    "is_from_me": false,
+    "is_audio_message": false,
+    "sent_at": 1796173450000,
+    "synced_at": 1796173450001,
+    "outbox_id": null,
+    "reply_to_guid": null
+  },
+  "timestamp": 1796173450120,
+  "delivery_id": "dlv_demo09"
+}

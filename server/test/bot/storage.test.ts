@@ -336,7 +336,7 @@ describe("which card a call is for", () => {
     expect(storage.cardForReply("telegram", "-1", "10", { messageId: "101", at: now })).toMatchObject({ offerId: "card-100" });
   });
 
-  it("orders iMessage calls by Linq's sent time, and declines a call whose order against the newest card is a tie", () => {
+  it("orders iMessage calls by messages.dev's sent time, and declines a call whose order against the newest card is a tie", () => {
     const { newest } = cards("imessage", [["a", now], ["b", now + 1_000]]);
     expect(newest({ messageId: "call", at: now + 1_001 })).toBe("card-b");
     expect(newest({ messageId: "call", at: now + 999 })).toBe("card-a");

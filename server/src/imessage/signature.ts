@@ -1,34 +1,23 @@
+// messages.dev signs each delivery: X-Webhook-Signature is the lowercase hex HMAC-SHA256 of
+// `${X-Webhook-Timestamp}.${rawBody}` under the webhook's secret, and the timestamp is Unix ms.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 
 const timestampToleranceMs = 5 * 60_000;
 
-export function webhookKey(): Buffer {
-  const secret = process.env.LINQ_WEBHOOK_SECRET;
-  const encoded = secret?.startsWith("whsec_") ? secret.slice(6) : "";
-  const key = Buffer.from(encoded, "base64");
-  if (!key.length || key.toString("base64").replace(/=+$/, "") !== encoded.replace(/=+$/, "")) {
-    throw new Error("A valid LINQ_WEBHOOK_SECRET is required");
-  }
-  return key;
+export function webhookSecret(): string {
+  const secret = process.env.MESSAGES_DEV_WEBHOOK_SECRET?.trim();
+  if (!secret) throw new Error("MESSAGES_DEV_WEBHOOK_SECRET is required");
+  return secret;
 }
 
-export function verifySignature(
-  key: Buffer, body: Buffer, headers: IncomingHttpHeaders, now = Date.now(),
-): boolean {
-  const webhookId = headers["webhook-id"];
-  const timestamp = headers["webhook-timestamp"];
-  const signature = headers["webhook-signature"];
-  if (typeof webhookId !== "string" || !webhookId || typeof timestamp !== "string"
-    || !/^\d+$/.test(timestamp) || typeof signature !== "string"
-    || Math.abs(now - Number(timestamp) * 1_000) > timestampToleranceMs) {
+export function verifySignature(secret: string, body: Buffer, headers: IncomingHttpHeaders, now = Date.now()): boolean {
+  const timestamp = headers["x-webhook-timestamp"];
+  const signature = headers["x-webhook-signature"];
+  if (typeof timestamp !== "string" || !/^\d{1,16}$/.test(timestamp) || typeof signature !== "string"
+    || !/^[0-9a-f]{64}$/.test(signature) || Math.abs(now - Number(timestamp)) > timestampToleranceMs) {
     return false;
   }
-
-  const expected = createHmac("sha256", key).update(`${webhookId}.${timestamp}.`).update(body).digest();
-  return signature.split(" ").some((candidate) => {
-    if (!/^v1,[A-Za-z0-9+/]{43}=$/.test(candidate)) return false;
-    const received = Buffer.from(candidate.slice(3), "base64");
-    return timingSafeEqual(expected, received);
-  });
+  const expected = createHmac("sha256", secret).update(`${timestamp}.`).update(body).digest();
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }

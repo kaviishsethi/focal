@@ -47,7 +47,7 @@ async function serve(ids: SignerIds | null = IDS, withPrivy = true) {
 }
 
 beforeEach(() => {
-  vi.stubEnv("LINQ_WEBHOOK_SECRET", `whsec_${Buffer.alloc(32, 17).toString("base64")}`);
+  vi.stubEnv("MESSAGES_DEV_WEBHOOK_SECRET", "whsec_test_not_a_real_secret");
   db = new DatabaseSync(":memory:");
   storage = new WalletStorage(db);
   identities = new ChatIdentities(db);

@@ -13,7 +13,7 @@
     "privy:init": "node --env-file-if-exists=../.env src/wallets/init.ts",
     "venues:smoke": "node --env-file-if-exists=../.env src/venues/smoke.ts",
     "start": "node --env-file-if-exists=../.env src/main.ts",
-    "linq:replay": "node src/imessage/replay.ts",
+    "imessage:replay": "node src/imessage/replay.ts",
     "reconcile": "node --env-file-if-exists=../.env src/execution/bin/reconcile.ts",
     "live:test": "node --env-file-if-exists=../.env src/execution/bin/live-test.ts"
   },

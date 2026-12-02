@@ -216,7 +216,7 @@ describe("the prefilter", () => {
     await h.message(dev, "see you at 7");
     expect(h.reads.intent).not.toHaveBeenCalled();
 
-    await h.message(sam, "split this with maya", { media: [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }] });
+    await h.message(sam, "split this with maya", { media: [{ url: "https://files.messages.example/r.jpg", mimeType: "image/jpeg" }] });
     await h.message(maya, "fries are overrated");
     await h.message(maya, "i had the fries");
     await h.message(sam, "add 20%");
@@ -476,7 +476,7 @@ describe("chat round 3: confirmations", () => {
     await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
     await h.message(sam, dinner);
     const readback = h.sends().at(-1)!;
-    const media = [{ url: "https://cdn.linq.example/p.jpg", mimeType: "image/png" }];
+    const media = [{ url: "https://files.messages.example/p.jpg", mimeType: "image/png" }];
     await h.message(sam, "yes", { replyTo: readback.id, original: false });
     await h.message(sam, "yes", { replyTo: readback.id, original: false, media });
     expect(h.db.prepare("SELECT status FROM splits").get()).toEqual({ status: "draft" });
@@ -796,7 +796,7 @@ describe("receipts", () => {
     h = harness();
     h.fund(sam);
     await h.join([sam, "sam"], [maya, "maya"]);
-    const photo = await h.message(sam, "split this with maya", { media: [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }] });
+    const photo = await h.message(sam, "split this with maya", { media: [{ url: "https://files.messages.example/r.jpg", mimeType: "image/jpeg" }] });
     expect(h.reads.receipt).toHaveBeenCalledExactlyOnceWith({ data: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: "image/jpeg" });
     expect(h.sends().at(-1)).toMatchObject({
       text: "$22 at harbor grill. sam paid. sam, maya. $11 each. sam, 👍 if that's right.", replyTo: photo.messageId,
@@ -806,7 +806,7 @@ describe("receipts", () => {
   it("holds a photo without a caption for the poster's split message", async () => {
     h = harness();
     await h.join([sam, "sam"], [maya, "maya"]);
-    const photo = await h.message(sam, "", { media: [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }] });
+    const photo = await h.message(sam, "", { media: [{ url: "https://files.messages.example/r.jpg", mimeType: "image/jpeg" }] });
     expect(h.reads.receipt).toHaveBeenCalledOnce();
     expect(h.sends()).toEqual([]);
     await h.message(sam, "split this with maya");
@@ -816,7 +816,7 @@ describe("receipts", () => {
   it("says it can't read a receipt that doesn't add up, and stays quiet on a photo that isn't one", async () => {
     const off = { ...harborGrill, total: "25.00" };
     h = harness({ reads: { receipt: async () => ({ ...toReceipt(off), usage: null }) } });
-    const media = [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }];
+    const media = [{ url: "https://files.messages.example/r.jpg", mimeType: "image/jpeg" }];
     const photo = await h.message(sam, "", { media });
     expect(h.sends().at(-1)).toMatchObject({ text: "can't read that receipt. what was the total", replyTo: photo.messageId });
     h.reads.receipt.mockImplementation(async () => ({ rejection: "unreadable", usage: null }));
@@ -830,19 +830,19 @@ describe("receipts", () => {
     h = harness({ convert });
     h.fund(sam);
     await h.join([sam, "sam"], [maya, "maya"]);
-    await h.message(sam, "split this with maya", { media: [{ url: "https://cdn.linq.example/r.heic", mimeType: "image/heic" }] });
+    await h.message(sam, "split this with maya", { media: [{ url: "https://files.messages.example/r.heic", mimeType: "image/heic" }] });
     expect(convert).toHaveBeenCalledExactlyOnceWith(new Uint8Array([0xff, 0xd8, 0xff]));
     expect(h.reads.receipt).toHaveBeenCalledExactlyOnceWith({ data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" });
 
     convert.mockRejectedValueOnce(new Error("no sips"));
-    await h.message(sam, "", { media: [{ url: "https://cdn.linq.example/s.heif", mimeType: "image/heif" }] });
+    await h.message(sam, "", { media: [{ url: "https://files.messages.example/s.heif", mimeType: "image/heif" }] });
     expect(h.reads.receipt).toHaveBeenCalledOnce();
     expect(h.logger.warn).toHaveBeenCalledWith("receipt conversion failed", { groupId });
   });
 
   it("reads nothing when the photo can't be fetched", async () => {
     h = harness({ download: async () => { throw new MediaFetchError(); } });
-    await h.message(sam, "", { media: [{ url: "https://cdn.linq.example/r.jpg", mimeType: "image/jpeg" }] });
+    await h.message(sam, "", { media: [{ url: "https://files.messages.example/r.jpg", mimeType: "image/jpeg" }] });
     expect(h.reads.receipt).not.toHaveBeenCalled();
     expect(h.logger.warn).toHaveBeenCalledWith("receipt download failed", { groupId });
   });

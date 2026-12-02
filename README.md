@@ -22,8 +22,8 @@ Planning lives in Notion under **Bluff HQ**.
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. Size comes from confidence, capped by maximum loss | `server/src/basket/` |
-| **Chat loop** | One loop on iMessage (Linq) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call", "call 20" or a 👍) from anyone in the group | `server/src/bot/` |
-| **iMessage via Linq** | HTTP server, verified webhooks, a durable inbox and the Linq API client | `server/src/http/`, `server/src/imessage/` |
+| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call", "call 20" or a 👍) from anyone in the group | `server/src/bot/` |
+| **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments; the chat flow is in progress | `server/src/split/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
@@ -41,8 +41,12 @@ Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typech
 Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
 `TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and payments stay in paper mode unless `BLUFF_LIVE=1` and the
 signer's keys and an RPC URL are present.
-`npm run linq:replay -w server <fixture-dir>` plays recorded iMessage webhooks through the whole loop, with no Linq
-account.
+The iMessage loop runs on messages.dev with `MESSAGES_DEV_API_KEY`, `MESSAGES_DEV_WEBHOOK_SECRET` and
+`MESSAGES_DEV_LINE` (Bluff's line as messages.dev's `from` takes it: its +1… number or Apple ID). Point the line's
+webhook at `POST /messages-dev/webhook` with `message.received`, `message.sent`, `reaction.added` and
+`reaction.removed`; Bluff learns what each of its sends became from `message.sent`.
+`npm run imessage:replay -w server <fixture-dir>` plays recorded messages.dev webhooks through the whole loop, with no
+account (`server/test/fixtures/imessage/demo/` is the demo thread).
 
 ## Success criterion
 

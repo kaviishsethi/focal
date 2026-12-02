@@ -62,11 +62,6 @@ export class ChatMembers {
     this.db.prepare("DELETE FROM chat_members WHERE group_id = ? AND handle = ?").run(groupId, handle);
   }
 
-  handles(groupId: string): string[] {
-    return this.db.prepare("SELECT handle FROM chat_members WHERE group_id = ? ORDER BY handle")
-      .all(groupId).map(({ handle }) => String(handle));
-  }
-
   list(groupId: string): GroupMember[] {
     return this.db.prepare("SELECT handle, fallback FROM chat_members WHERE group_id = ? ORDER BY handle")
       .all(groupId).map(({ handle, fallback }) => ({ handle: String(handle), name: this.name(String(handle), String(fallback)) }));

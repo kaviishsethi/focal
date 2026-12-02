@@ -8,7 +8,7 @@ const dares = ["you keep saying that", "never put a dollar on it"] as const;
 const assetNames = Object.values(assets).flatMap(({ aliases }) => [...aliases]);
 
 export function dareLine(messageId: string): string {
-  // Telegram IDs are numbers; Linq's are GUIDs, so those pick by their characters.
+  // Telegram IDs are numbers; iMessage's are msg_ IDs, so those pick by their characters.
   const seed = /^\d+$/.test(messageId)
     ? Number(messageId)
     : [...messageId].reduce((sum, character) => sum + character.charCodeAt(0), 0);
@@ -57,6 +57,8 @@ export const lines = {
   setup: "one link, once. then it's all in here.",
   /** To an iMessage email: its setup link went to them in a 1:1 message, never the group. */
   sentLink: "sent you the link.",
+  /** To an iMessage email that has never texted Bluff's line, which it must before Bluff can send it the link. */
+  textFirst: "text me first. then call again.",
   paused: "you paused me. /access to turn me back on.",
   gone: "that one's gone.",
   tooBig: "say it again with the amount.",

@@ -1,106 +1,154 @@
-// iMessage through Linq: the chat loop's transport, and the mapping from stored webhook events to
-// the loop's inbound events. Linq gives no display names, so the fallback name is "…1234".
+// iMessage through messages.dev: the chat loop's transport, and the mapping from stored webhook
+// events to the loop's inbound events. A message's canonical ID is its msg_ ID; a reply names its
+// parent by GUID, which storage maps back. messages.dev gives no display names, so the fallback
+// name is "…1234".
 import { fetchCapped } from "../bot/media.ts";
 import { ChatSendError, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
-import type { ChatEvent } from "./events.ts";
-import { LinqError } from "./linq.ts";
-import type { LinqClient } from "./linq.ts";
+import { MessagesDevError, tapbackTypes } from "./client.ts";
+import type { MessagesDevClient, Tapback } from "./client.ts";
+import type { ChatEvent, LineMessage } from "./events.ts";
+import type { IMessageStorage } from "./storage.ts";
 
-/** Sent message IDs kept to recognise replies to Bluff. */
-const rememberedSends = 1_000;
-/** iMessage's tapbacks as emoji. A custom reaction carries its own emoji; stickers have none. */
-export const tapbacks: Record<string, string> = {
+/** How long a send waits for messages.dev's message.sent before it counts as ambiguous. */
+export const deliveryTimeoutMs = 30_000;
+
+/** iMessage's tapbacks as emoji. There are no custom emoji. */
+export const tapbacks: Record<Tapback, string> = {
   love: "❤️", like: "👍", dislike: "👎", laugh: "😂", emphasize: "‼️", question: "❓",
 };
 
-export function createLinqTransport(
-  client: Pick<LinqClient, "sendText" | "sendLink" | "addReaction" | "startTyping" | "createChat">,
-  /** Bluff's own number (LINQ_LINE). */
-  line: string,
-  /** The group's known members: who a send goes to, for Linq's per-pair limit. */
-  recipients: (groupId: string) => readonly string[],
-  /** Fetches media from Linq's URLs. */
+/** Bluff's 👀 ("on it") has no tapback, so it goes out as this one. */
+export const eyesTapback: Tapback = "like";
+
+/** The tapback Bluff sends for an emoji. Throws for one with no tapback. */
+export function tapbackFor(emoji: string): Tapback {
+  if (emoji === "👀") return eyesTapback;
+  const type = tapbackTypes.find((candidate) => tapbacks[candidate] === emoji);
+  if (!type) throw new Error(`No iMessage tapback for ${emoji}`);
+  return type;
+}
+
+export function createIMessageTransport(
+  client: Pick<MessagesDevClient, "sendMessage" | "sendReaction" | "typing" | "outboxStatus" | "isGroup">,
+  storage: Pick<IMessageStorage, "sentMessage" | "lineMessage" | "isGroup" | "setGroup">,
+  /** Fetches media from messages.dev's attachment URLs. */
   request: typeof fetch = fetch,
 ) {
-  const sent = new Set<string>();
+  /** Sends waiting for their message.sent, by outbox item. */
+  const waiting = new Map<string, () => void>();
+
+  /**
+   * The message an outbox item became. Waits for message.sent; past the timeout, one outbox check
+   * tells a failed send (refused) from one that may still have gone (ambiguous).
+   */
+  async function deliver(outboxId: string, signal?: AbortSignal): Promise<LineMessage> {
+    const found = storage.sentMessage(outboxId);
+    if (found) return found;
+    const arrived = await new Promise<boolean>((resolve) => {
+      const done = (value: boolean) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        waiting.delete(outboxId);
+        resolve(value);
+      };
+      const abort = () => done(false);
+      const timer = setTimeout(() => done(false), deliveryTimeoutMs);
+      waiting.set(outboxId, () => {
+        if (storage.sentMessage(outboxId)) done(true);
+      });
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+    });
+    const sent = arrived ? storage.sentMessage(outboxId) : undefined;
+    if (sent) return sent;
+    if (signal?.aborted) throw new ChatSendError(true);
+    const status = await client.outboxStatus(outboxId).catch(() => undefined);
+    throw new ChatSendError(status !== "failed");
+  }
+
+  async function sendTo(to: string, text: string, replyTo: string | undefined, signal?: AbortSignal): Promise<LineMessage> {
+    let outboxId: string;
+    try {
+      outboxId = await client.sendMessage(to, text, replyTo);
+    } catch (error) {
+      // Anything thrown before messages.dev answered, other than an error marked ambiguous, was never sent.
+      const known = error instanceof MessagesDevError;
+      throw new ChatSendError(known && error.ambiguous, { contactFirst: known && error.code === "contact_has_not_messaged" });
+    }
+    return deliver(outboxId, signal);
+  }
 
   const transport: ChatTransport = {
     app: "imessage",
     cardFormat: "text",
-    // Linq allows 30 messages a minute per pair; a typing indicator lasts about 85 seconds.
-    limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
-    async send(groupId, text, { replyTo, link }) {
-      const route = { chatId: groupId, from: line, to: recipients(groupId).filter((handle) => handle !== line) };
+    // messages.dev's guidance is a message a second per line, which the client keeps across every chat;
+    // its typing indicator shows for a few seconds.
+    limits: { messages: 60, windowMs: 60_000, typingRefreshMs: 5_000 },
+    // A bare link goes as plain text: iMessage previews it either way.
+    send: async (groupId, text, { replyTo }, signal) => (await sendTo(groupId, text, replyTo, signal)).messageId,
+    async react(groupId, messageId, emoji) {
+      const type = tapbackFor(emoji);
       try {
-        const { messageId } = link
-          ? await client.sendLink(route, text)
-          : await client.sendText(route, text, replyTo === undefined ? undefined : { messageId: replyTo });
-        sent.add(messageId);
-        if (sent.size > rememberedSends) sent.delete(sent.values().next().value!);
-        return messageId;
-      } catch (error) {
-        // Anything thrown before Linq answered, other than a LinqError marked ambiguous, was never sent.
-        throw new ChatSendError(error instanceof LinqError && error.ambiguous);
-      }
-    },
-    async react(_groupId, messageId, emoji) {
-      try {
-        await client.addReaction(messageId, { type: "custom", emoji });
+        await client.sendReaction(groupId, messageId, type);
       } catch {
         // Best effort.
       }
     },
     async typing(groupId) {
-      await client.startTyping(groupId);
+      await client.typing(groupId);
     },
     download: (media, limits) => fetchCapped(media.url, limits, request),
-    // A new 1:1 chat from Bluff's line to this handle: what reaches an iMessage email privately.
+    // A 1:1 message from Bluff's line to this handle: what reaches an Apple ID privately. It must have
+    // messaged the line first (contactFirst otherwise).
     async direct(handle, text) {
-      try {
-        await client.createChat(line, [handle], text);
-      } catch (error) {
-        throw new ChatSendError(error instanceof LinqError && error.ambiguous);
-      }
+      await sendTo(handle, text, undefined);
     },
   };
 
-  /** The loop's view of a stored Linq event. Group chats only. */
-  function inbound(event: ChatEvent, eventId: string, now = Date.now()): InboundEvent | undefined {
+  /** Call when a webhook was stored: a waiting send may have its message.sent. */
+  function delivered(): void {
+    for (const check of [...waiting.values()]) check();
+  }
+
+  /** Whether a chat is a group, asked of messages.dev once and then kept. */
+  async function isGroup(chatId: string): Promise<boolean> {
+    const known = storage.isGroup(chatId);
+    if (known !== undefined) return known;
+    // A chat missing from the newest ones is taken as a group, the way an unknown one always was.
+    const group = (await client.isGroup(chatId)) ?? true;
+    storage.setGroup(chatId, group);
+    return group;
+  }
+
+  /** The loop's view of a stored event. Group chats only. */
+  async function inbound(event: ChatEvent, eventId: string): Promise<InboundEvent | undefined> {
+    if (!(await isGroup(event.chatId))) return;
     switch (event.type) {
       case "message.received": {
-        if (event.isGroup === false) return;
-        const directed = /\bbluff\b/i.test(event.text) || (event.replyTo !== undefined && sent.has(event.replyTo));
+        const parent = event.replyToGuid === undefined ? undefined : storage.lineMessage(event.replyToGuid);
+        // A parent the line never saw keeps its GUID: it matches no card.
+        const replyTo = parent?.messageId ?? event.replyToGuid;
         return {
           kind: "message", eventId, groupId: event.chatId, messageId: event.messageId, handle: event.senderHandle,
-          fallbackName: handleFallback(event.senderHandle), text: event.text,
-          media: event.media.map(({ url, mimeType }) => ({ url, mimeType })),
-          // Without Linq's sent time a call can't be matched to the cards posted before it. An event
-          // stored before textOnly existed has none, so it's chatter too.
-          original: event.textOnly === true && event.sentAt !== null,
-          at: event.sentAt ?? now, replyTo: event.replyTo, directed, directedText: event.text,
+          fallbackName: handleFallback(event.senderHandle), text: event.text, media: event.media,
+          original: event.textOnly, at: event.sentAt, replyTo,
+          directed: /\bbluff\b/i.test(event.text) || parent?.fromMe === true, directedText: event.text,
         };
       }
       case "reaction.added":
       case "reaction.removed": {
-        if (event.isFromMe) return;
-        const emoji = event.reactionType === "custom" ? event.emoji : tapbacks[event.reactionType];
-        if (emoji === undefined) return;
+        if (!Object.hasOwn(tapbacks, event.reactionType)) return;
+        const emoji = tapbacks[event.reactionType as Tapback];
         return {
-          kind: "reaction", eventId, groupId: event.chatId, messageId: event.messageId, handle: event.senderHandle,
-          fallbackName: handleFallback(event.senderHandle), emoji, added: event.type === "reaction.added",
-          at: event.reactedAt,
+          kind: "reaction", eventId, groupId: event.chatId,
+          messageId: storage.lineMessage(event.messageId)?.messageId ?? event.messageId,
+          handle: event.senderHandle, fallbackName: handleFallback(event.senderHandle), emoji, added: event.added,
+          at: event.sentAt,
         };
       }
-      case "participant.added":
-      case "participant.removed":
-        if (event.participantHandle === line) return;
-        return {
-          kind: "membership", eventId, groupId: event.chatId, handle: event.participantHandle,
-          fallbackName: handleFallback(event.participantHandle), joined: event.type === "participant.added", at: event.at,
-        };
     }
   }
 
-  return { transport, inbound };
+  return { transport, inbound, delivered };
 }

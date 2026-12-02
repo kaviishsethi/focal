@@ -51,3 +51,11 @@ Re-check the Jupiter shapes against live responses before integration.
 - The recorded `CreateOrder2` orders bear out what their two strings are: the order account is
   PDA("order", owner, first string) and the position PDA("position", second string, owner, isYes), so the second is the
   hashed market ID (`decode.test.ts`).
+
+## iMessage (`imessage/`)
+
+- `message.received.json`, `message.sent.json`, `reaction.added.json` and `reaction.removed.json` are messages.dev
+  webhook deliveries built from the examples in its docs (`concepts/webhooks.md` and `llms.txt`, read 2 Dec 2026), with
+  the docs' 555 numbers. No account has sent one yet. The removal reuses the addition's `rxn_` ID, the case Bluff
+  guards against.
+- `demo/` is the demo thread as messages.dev deliveries, constructed, for `npm run imessage:replay` and its test.

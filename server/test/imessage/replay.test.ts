@@ -15,7 +15,7 @@ import { WalletStorage } from "../../src/wallets/storage.ts";
 import { fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, landedAs } from "../execution/fakes.ts";
 import { fakePrivy } from "../wallets/helpers.ts";
 
-const demo = fileURLToPath(new URL("../fixtures/linq/demo/", import.meta.url));
+const demo = fileURLToPath(new URL("../fixtures/imessage/demo/", import.meta.url));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -24,8 +24,8 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
-describe("linq:replay", () => {
-  it("rehearses the demo: a take, a card, a call, a tail, then a bill split and paid", async () => {
+describe("imessage:replay", () => {
+  it("rehearses the demo on messages.dev payloads: a take, a card, calls by text, reply and 👍, then a bill split, a 👍 readback and a 👍 to pay", async () => {
     const printed: string[] = [];
     await replay(demo, async (at) => {
       if (at > Date.now()) await vi.advanceTimersByTimeAsync(at - Date.now());
@@ -33,7 +33,7 @@ describe("linq:replay", () => {
     expect(printed).toEqual([
       "+0:00  sam: lol jensen's cooking again, i'm not selling",
       "+0:20  …0102: he says that every quarter",
-      "+1:30  bluff: never put a dollar on it",
+      "+1:30  bluff: you keep saying that",
       "+1:31  bluff: $4.92 long nvda. card's below. call?",
       "+1:32  bluff ↳ \"lol jensen's cooking aga…\": lol jensen's cooking again, i'm not selling",
       "             bullish NVDA · a few weeks · medium",
@@ -44,12 +44,12 @@ describe("linq:replay", () => {
       "             call?",
       "+2:30  …0102: lmao call it sam",
       "+2:40  sam: call",
-      "+2:40  bluff reacts 👀 ↳ \"call\"",
+      "+2:40  bluff reacts 👍 ↳ \"call\"",
       "+2:41  bluff ↳ \"call\": paper mode. no real money moves.",
       "+2:55  …0102: call me maya",
       "+2:55  bluff reacts 👍 ↳ \"call me maya\"",
       "+3:05  maya ↳ \"lol jensen's cooking aga…\": call 10",
-      "+3:05  bluff reacts 👀 ↳ \"call 10\"",
+      "+3:05  bluff reacts 👍 ↳ \"call 10\"",
       "+3:06  bluff ↳ \"call 10\": paper mode. no real money moves.",
       "+3:20  …0103 reacts 👍 ↳ \"lol jensen's cooking aga…\"",
       "+3:21  bluff ↳ \"lol jensen's cooking aga…\": one link, once. then it's all in here.",
@@ -59,23 +59,26 @@ describe("linq:replay", () => {
       "+4:00  bluff reacts 👍 ↳ \"call me dev\"",
       "+4:10  …0104: call me jo",
       "+4:10  bluff reacts 👍 ↳ \"call me jo\"",
+      "+4:20  jo reacts 👍 ↳ \"lol jensen's cooking aga…\"",
+      "+4:20  bluff reacts 👍 ↳ \"lol jensen's cooking aga…\"",
+      "+4:21  bluff ↳ \"lol jensen's cooking aga…\": paper mode. no real money moves.",
       "+5:00  sam: dinner was $184, split 4 with maya, dev and jo",
       "+5:01  bluff ↳ \"dinner was $184, split 4…\": $184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.",
       "+5:30  sam reacts 👍 ↳ \"$184. sam paid. sam, may…\"",
       "+5:31  bluff ↳ \"dinner was $184, split 4…\": maya, you're $46 to sam. 👍 to pay.",
       "+5:32  bluff ↳ \"dinner was $184, split 4…\": dev, you're $46 to sam. tap to pay.",
-      `+5:33  bluff: solana:${replayAddress("+14155550101")}?amount=46&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`
-        + "&reference=<random>&label=Bluff&message=bill%20split",
+      `+5:33  bluff: solana:${replayAddress("+14155550101")}?amount=46&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&reference=<random>`
+        + "&label=Bluff&message=bill%20split",
       "+5:34  bluff ↳ \"dinner was $184, split 4…\": jo, you're $46 to sam. 👍 to pay.",
-      "+6:00  maya: pay",
-      "+6:00  bluff reacts 👀 ↳ \"pay\"",
+      "+6:00  maya reacts 👍 ↳ \"maya, you're $46 to sam.…\"",
+      "+6:00  bluff reacts 👍 ↳ \"maya, you're $46 to sam.…\"",
       "+6:01  bluff ↳ \"dinner was $184, split 4…\": paper mode. no real money moves.",
     ]);
   });
 });
 
-describe("linq:replay with the live executor", () => {
-  it("takes maya's recorded \"pay\" to the live executor, which signs her $46 once and marks it paid", async () => {
+describe("imessage:replay with the live executor", () => {
+  it("takes maya's recorded 👍 to pay to the live executor, which signs her $46 once and marks it paid", async () => {
     const maya = "+14155550102";
     const privy = fakePrivy();
     const chain = fakeChain();
@@ -111,14 +114,14 @@ describe("linq:replay with the live executor", () => {
       return live;
     });
     // The calls reached it too; what they came to is the execution tests' business.
-    expect(live!.callBasket).toHaveBeenCalledTimes(2);
+    expect(live!.callBasket).toHaveBeenCalledTimes(3);
     expect(live!.payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handle: maya, amountMicros: 46_000_000n, resumed: false }));
     const shareSends = privy.signAndSendTransaction.mock.calls.filter(([wallet]) => wallet === `replay-${maya}`);
     expect(shareSends).toHaveLength(1);
-    // Paid with its landing, and said the way a live share is: 👀 on her "pay", no paper line.
+    // Paid with its landing, and said the way a live share is: 👀 (a 👍 tapback on iMessage) on her 👍, no paper line.
     expect(markPaid).toHaveBeenCalledOnce();
     expect(markPaid!.mock.results[0]).toEqual({ type: "return", value: undefined });
-    expect(printed.at(-1)).toMatch(/^\+6:\d\d  bluff reacts 👀 ↳ "pay"$/);
+    expect(printed.at(-1)).toMatch(/^\+6:\d\d  bluff reacts 👍 ↳ "maya, you're \$46 to sam\.…"$/);
     expect(printed).not.toContain("             paper mode. no real money moves.");
   });
 });

@@ -21,8 +21,8 @@ async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
 
 interface HttpOptions {
   storage: IMessageStorage;
-  /** Linq's webhook signing key (signature.ts webhookKey); without it the webhook route is off. */
-  webhookKey?: Buffer;
+  /** messages.dev's webhook signing secret (signature.ts webhookSecret); without it the webhook route is off. */
+  webhookSecret?: string;
   /** Called after a new event is stored and acknowledged: the inbox processes it from storage. */
   onAccepted?: () => void;
   /** The /api/setup/ routes behind the setup and access pages. */
@@ -32,7 +32,7 @@ interface HttpOptions {
   logger?: Pick<Console, "warn">;
 }
 
-export function createHttpServer({ storage, webhookKey: key, onAccepted, setupApi, webRoot, logger = console }: HttpOptions) {
+export function createHttpServer({ storage, webhookSecret: secret, onAccepted, setupApi, webRoot, logger = console }: HttpOptions) {
   const server = createServer({
     requestTimeout: httpConfig.requestTimeoutMs,
     connectionsCheckingInterval: 1_000,
@@ -55,8 +55,8 @@ export function createHttpServer({ storage, webhookKey: key, onAccepted, setupAp
       await setupApi(request, response, path);
       return;
     }
-    if (request.method === "POST" && path === "/webhooks/linq" && key) {
-      await webhook(request, response, key);
+    if (request.method === "POST" && path === "/messages-dev/webhook" && secret) {
+      await webhook(request, response, secret);
       return;
     }
     const head = request.method === "HEAD";
@@ -64,14 +64,14 @@ export function createHttpServer({ storage, webhookKey: key, onAccepted, setupAp
     response.writeHead(404).end();
   }
 
-  async function webhook(request: IncomingMessage, response: ServerResponse, key: Buffer): Promise<void> {
+  async function webhook(request: IncomingMessage, response: ServerResponse, secret: string): Promise<void> {
     const body = await readBody(request);
     if (!body) {
       response.writeHead(413, { Connection: "close" }).end();
       request.resume();
       return;
     }
-    if (!verifySignature(key, body, request.headers)) {
+    if (!verifySignature(secret, body, request.headers)) {
       response.writeHead(401).end();
       return;
     }
@@ -86,16 +86,15 @@ export function createHttpServer({ storage, webhookKey: key, onAccepted, setupAp
       return;
     }
 
-    const { event_id: eventId } = received;
-    // Stored before the 200, so a crash after it loses nothing: the inbox finishes it on restart.
-    const accepted = storage.acceptEvent(eventId, parsed);
-    response.writeHead(200).end();
-    if (!accepted) return;
     if (!parsed) {
-      logger.warn("Ignored Linq webhook", { eventId });
+      response.writeHead(200).end();
+      logger.warn("Ignored iMessage webhook", { event: received.event });
       return;
     }
-    onAccepted?.();
+    // Stored before the 200, so a crash after it loses nothing: the inbox finishes it on restart.
+    const accepted = storage.acceptEvent(parsed);
+    response.writeHead(200).end();
+    if (accepted) onAccepted?.();
   }
 
   let shutdown: Promise<void> | undefined;

@@ -1,5 +1,5 @@
-// `npm run start -w server`: one process for the HTTP server (Linq webhooks, the setup API and the
-// web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
+// `npm run start -w server`: one process for the HTTP server (messages.dev's iMessage webhooks, the setup
+// API and the web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
 // A missing setting turns its part off with a note naming the setting. Values are never logged.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,12 +18,12 @@ import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
 import { createHttpServer } from "./http/server.ts";
-import { phoneHandle } from "./imessage/handle.ts";
-import { LinqInbox } from "./imessage/inbox.ts";
-import { LinqClient } from "./imessage/linq.ts";
-import { webhookKey } from "./imessage/signature.ts";
+import { MessagesDevClient } from "./imessage/client.ts";
+import { handle } from "./imessage/handle.ts";
+import { IMessageInbox } from "./imessage/inbox.ts";
+import { webhookSecret } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
-import { createLinqTransport } from "./imessage/transport.ts";
+import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
@@ -112,22 +112,22 @@ async function run(): Promise<void> {
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
     });
 
-    let key: Buffer | undefined;
-    try {
-      key = webhookKey();
-    } catch {
-      off("iMessage", "LINQ_WEBHOOK_SECRET");
-    }
-    let inbox: LinqInbox | undefined;
+    // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
+    let secret: string | undefined;
+    let inbox: IMessageInbox | undefined;
+    let delivered: (() => void) | undefined;
     const loops = new Map<ChatApp, ChatLoop>();
-    const line = env.LINQ_LINE?.trim();
-    if (!env.LINQ_API_TOKEN?.trim()) off("iMessage", "LINQ_API_TOKEN");
-    else if (!line || !phoneHandle.safeParse(line).success) off("iMessage", "LINQ_LINE to Bluff's number in +1… form");
-    else if (key) {
-      const linq = createLinqTransport(new LinqClient(imessage), line, (groupId) => members.handles(groupId));
-      const loop: ChatLoop = createChatLoop(loopDeps(linq.transport));
-      inbox = new LinqInbox(imessage, async (event, eventId) => {
-        const inbound = linq.inbound(event, eventId);
+    const line = env.MESSAGES_DEV_LINE?.trim();
+    if (!env.MESSAGES_DEV_API_KEY?.trim()) off("iMessage", "MESSAGES_DEV_API_KEY");
+    else if (!env.MESSAGES_DEV_WEBHOOK_SECRET?.trim()) off("iMessage", "MESSAGES_DEV_WEBHOOK_SECRET");
+    else if (!line || !handle.safeParse(line).success) off("iMessage", "MESSAGES_DEV_LINE to Bluff's line, its +1… number or Apple ID");
+    else {
+      secret = webhookSecret();
+      const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, line), imessage);
+      delivered = messagesDev.delivered;
+      const loop: ChatLoop = createChatLoop(loopDeps(messagesDev.transport));
+      inbox = new IMessageInbox(imessage, async (event, eventId) => {
+        const inbound = await messagesDev.inbound(event, eventId);
         if (inbound) await loop.receive(inbound);
       });
       loops.set("imessage", loop);
@@ -136,8 +136,11 @@ async function run(): Promise<void> {
 
     const service = createHttpServer({
       storage: imessage,
-      webhookKey: inbox && key,
-      onAccepted: () => inbox?.kick(),
+      webhookSecret: secret,
+      onAccepted: () => {
+        delivered?.();
+        inbox?.kick();
+      },
       setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       webRoot: httpConfig.webRoot,
     });

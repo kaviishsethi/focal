@@ -1,8 +1,8 @@
-// What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through Linq
+// What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through messages.dev
 // (imessage/transport.ts) each provide one.
 import type { ChatApp } from "../wallets/identities.ts";
 
-/** A photo or file on a message. `url` is where the transport fetches it: a URL on Linq, a file ID on Telegram. */
+/** A photo or file on a message. `url` is where the transport fetches it: a URL on iMessage, a file ID on Telegram. */
 export interface InboundMedia {
   url: string;
   mimeType: string;
@@ -21,7 +21,7 @@ export interface InboundMessage {
   text: string;
   media: readonly InboundMedia[];
   /**
-   * The member's own typed words: not forwarded, no media, and (on iMessage) with Linq's sent time.
+   * The member's own typed words: not forwarded, no media (on iMessage, text alone, not a voice memo).
    * Only an original message can be a command; anything else is chatter.
    */
   original: boolean;
@@ -100,8 +100,9 @@ export interface ChatTransport {
   /** Fetches a message's media within the cap and timeout. Throws an error that carries no URL. */
   download(media: InboundMedia, limits: MediaLimits): Promise<Uint8Array>;
   /**
-   * One private message to a chat identity, never in a group: a 1:1 iMessage (Linq's create-chat), or
-   * the private chat a Telegram user opened with the bot. Throws ChatSendError.
+   * One private message to a chat identity, never in a group: a 1:1 iMessage from Bluff's line, or
+   * the private chat a Telegram user opened with the bot. Throws ChatSendError: `contactFirst` when
+   * the handle has never messaged Bluff's line, which iMessage requires first.
    */
   direct?(handle: string, text: string): Promise<void>;
   /** Telegram's deep link that opens a private chat with the bot, carrying `token` as its start parameter. */
@@ -111,7 +112,7 @@ export interface ChatTransport {
 /**
  * Whether an event came after Bluff posted a message, by the chat's own order. On Telegram that is
  * the message ID, which only grows within a chat (its timestamps are whole seconds). On iMessage it is
- * Linq's sent time against when Bluff's send returned. Undefined when the order can't be told; then
+ * the member's sent time (messages.dev's sent_at) against when Bluff's send returned. Undefined when the order can't be told; then
  * nothing is matched.
  */
 export function sentAfter(
@@ -132,14 +133,19 @@ export interface MediaLimits {
   timeoutMs: number;
 }
 
-/** A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept. */
+/**
+ * A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept.
+ * `contactFirst`: refused because the recipient has never messaged Bluff's iMessage line.
+ */
 export class ChatSendError extends Error {
   readonly ambiguous: boolean;
+  readonly contactFirst: boolean;
 
-  constructor(ambiguous: boolean) {
+  constructor(ambiguous: boolean, { contactFirst = false }: { contactFirst?: boolean } = {}) {
     super(ambiguous ? "Chat send may have been posted" : "Chat send was refused");
     this.name = "ChatSendError";
     this.ambiguous = ambiguous;
+    this.contactFirst = contactFirst && !ambiguous;
   }
 }
 

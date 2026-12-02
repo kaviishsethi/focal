@@ -1,0 +1,17 @@
+{
+  "event": "reaction.added",
+  "data": {
+    "id": "rxn_demo13",
+    "message_id": "msg_bluff0010",
+    "chat_id": "cht_demo5f0c2a1e",
+    "line_handle": "+12025550100",
+    "type": "like",
+    "sender": "+14155550102",
+    "is_from_me": false,
+    "added": true,
+    "sent_at": 1796173560000,
+    "synced_at": 1796173560001
+  },
+  "timestamp": 1796173560120,
+  "delivery_id": "dlv_demo13"
+}

@@ -1,5 +1,5 @@
 // Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls, and hand
-// split events to the split flow. The transport (Telegram or Linq) only moves messages.
+// split events to the split flow. The transport (Telegram or iMessage through messages.dev) only moves messages.
 //
 // What survives a restart: stored messages (a group with any newer than its last read is read again
 // on start), each card and when it was posted, and each call. A call's claim and its confirmation are
@@ -186,7 +186,8 @@ export function createChatLoop({
    *   - a Telegram user: the setup line, then a deep link that opens a private chat with the bot, where
    *     only that user's /start gets the tokened web link (start)
    *   - an iMessage email: the tokened link in a 1:1 iMessage to that handle; the group hears "sent you
-   *     the link."
+   *     the link." One that has never texted Bluff's line can't be sent to: the group hears "text me
+   *     first. then call again." instead, and the private send is never retried.
    * `labelled` puts the executor's label on the group line, for a reply about a call.
    */
   async function sendSetup(
@@ -205,7 +206,8 @@ export function createChatLoop({
     if (!transport.direct) return say([line]);
     try {
       await transport.direct(handle, `${setupUrl}?t=${identities.issue(app, handle, Date.now(), "web")}`);
-    } catch {
+    } catch (error) {
+      if (error instanceof ChatSendError && error.contactFirst) return say([[label(lines.textFirst), { replyTo, topicId }]]);
       if (!pacing.stopped) logger.warn("private setup link failed", { groupId });
       return;
     }
