@@ -1,36 +1,44 @@
 # Bluff
 
-**Put your money where your mouth is.** A silent bot in your Telegram group chat picks up what you actually believe
-from normal conversation, offers a basket of real Solana positions that backs it, and tells you bluntly when you were
-wrong.
+**Put your money where your mouth is.** Bluff is a chat account you add to your group chat, iMessage first. It picks up
+what you actually believe from normal conversation, offers a basket of real Solana positions that backs it, keeps the
+group posted, and splits the bill when you eat out. There is no app: members call baskets and pay their shares by
+replying in the chat.
 
 Bluff is the entry for the Solana Foundation's
-[Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon.
-Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, and judging runs through 15 Dec.
+[Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon, in the
+brief's Consumer category. Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, and judging runs through 15 Dec.
 
-**Read first:** [docs/VISION.md](docs/VISION.md) is the source of truth for what Bluff is, the principles, and where it
-stands. [docs/CHARACTER.md](docs/CHARACTER.md) is the persona bible. [GLOSSARY.md](GLOSSARY.md) holds the words the
-product and the code share. Planning lives in Notion under **Bluff HQ**: the concept page, plus the Decisions, Ideas and
-Roadmap databases.
+**Read first:**
+- [docs/VISION.md](docs/VISION.md) is the source of truth for what Bluff is and its principles.
+- [docs/CHARACTER.md](docs/CHARACTER.md) is the persona bible.
+- [GLOSSARY.md](GLOSSARY.md) holds the words the product and the code share.
+
+Planning lives in Notion under **Bluff HQ**.
 
 ## What's here
 
-Nothing is built yet. Bluff does one loop: read the chat, offer a basket, the member buys and holds it, Bluff tracks it
-in the chat. The parts below are that loop.
-
 | Part | What it does | Where |
 | --- | --- | --- |
-| **Telegram bot** | Joins the group by one link and reads every message without being tagged (privacy mode off, or group admin). Waits, types, sometimes only reacts | — |
-| **Belief reader** | Turns whole threads into beliefs: subject, direction, time horizon, confidence, plus the exact quote | — |
-| **Basket builder** | Matches a belief to live markets: a Phoenix perp, plus a Jupiter event market when one exists. Size from confidence, capped by a per-user maximum loss | — |
-| **Mini App** | Opens over the chat from the card's Call button. Signs the member in with Telegram (Privy), creates their wallet, adds funds the first time, and has them sign the basket | — |
-| **Tracking** | Follows each basket a member bought and posts updates on how it's doing in the chat | — |
+| **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
+| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. Size comes from confidence, capped by maximum loss | `server/src/basket/` |
+| **Telegram bot** | Reads the group, waits and types like a person, and posts offers in voice | `server/src/bot/` |
+| **iMessage via Linq** | HTTP server, verified webhooks and the Linq API client | `server/src/http/`, `server/src/imessage/` |
+| **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event | in progress |
+| **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
+| **Setup page** | The one link: phone sign-in, wallet, limits, and Apple Pay or USDC | in progress |
+| **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
 
-Two rules hold everywhere: **the model reads; code decides** (sizes, caps, matches, orders and outcomes come from
-deterministic code), and **members own their baskets** (Bluff builds them and tracks them in the chat; it never
-holds a position).
+Two rules hold everywhere:
+- **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.
+- **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only inside
+  the limits they set.
+
+Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
 ## Success criterion
 
-A new friend goes from being added to the group to holding a live basket in **under sixty seconds**: one link to join,
-a wallet on the first tap, a one-step deposit, one card and one confirm.
+A new friend goes from being added to the group to holding a live basket in **under sixty seconds**:
+1. someone adds Bluff to the group
+2. one setup link: phone sign-in, limits, Apple Pay
+3. "call" in the chat

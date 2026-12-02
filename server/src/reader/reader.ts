@@ -26,15 +26,19 @@ export interface Reading {
 let defaultClient: OpenAI | undefined;
 
 // Known assets key on their symbol, so a re-read that says "NVDA" instead of "NVIDIA" keeps the same id.
-// An event belief keys on its message, stance and first topic: a re-read may word the claim differently, but two
-// different takes in one message ("OpenAI IPOs and the Fed cuts") keep their own ids.
+// An event belief keys on its message, stance and whole topic set: a re-read may word the claim differently, but two
+// different takes in one message ("OpenAI IPOs and the Fed cuts") keep their own ids, even when they share a topic.
 export function beliefId(groupId: string, quoteMessageId: string, key: string, side: string): string {
   const hashed = JSON.stringify([groupId, quoteMessageId, findAsset(key) ?? key.trim().toLowerCase(), side]);
   return createHash("sha256").update(hashed).digest("hex").slice(0, 32);
 }
 
 const blank = (text: string | null) => text !== null && !text.trim();
-const topicKey = (topic: string) => topic.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+// Normalised topics (lowercased, alphanumerics only), deduplicated and sorted; topics that normalise to nothing are left out.
+export function topicKeys(topics: readonly string[]): string[] {
+  return [...new Set(topics.map((topic) => topic.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))]
+    .filter(Boolean).sort();
+}
 
 // Fail closed: anything the model got wrong is dropped, never repaired.
 export function toBeliefs(output: unknown, window: ChatWindow): { beliefs: Belief[]; drops: Drop[] } {
@@ -74,7 +78,7 @@ export function toBeliefs(output: unknown, window: ChatWindow): { beliefs: Belie
 
     const id = fields.kind === "price"
       ? beliefId(window.groupId, message.messageId, findAsset(fields.subject) ?? fields.ticker ?? fields.subject, fields.direction)
-      : beliefId(window.groupId, message.messageId, `event:${topicKey(fields.topics[0] ?? "")}`, fields.stance);
+      : beliefId(window.groupId, message.messageId, `event:${JSON.stringify(topicKeys(fields.topics))}`, fields.stance);
     if (beliefs.some((belief) => belief.id === id)) return drop("duplicate", message.messageId);
     const base = {
       id,

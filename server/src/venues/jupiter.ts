@@ -108,7 +108,10 @@ export class JupiterClient {
       const row = read.get(category);
       if (!(row?.payload instanceof Uint8Array)) continue;
       try {
-        this.cache.set(category, deserialize(row.payload) as CategoryCache);
+        const cached = deserialize(row.payload) as CategoryCache;
+        // Older snapshots joined the two rule fields and cannot supply settlement-rule boundaries.
+        if (cached.markets.some((market) => market.rulesPrimary === undefined || market.rulesSecondary === undefined)) continue;
+        this.cache.set(category, cached);
       } catch {
         this.warn(`jupiter ${category} cache could not be restored`);
       }
@@ -215,7 +218,8 @@ export class JupiterClient {
         metadata: { title: candidate.eventTitle },
       }, pricing);
       if (!market || market.status !== "open" || market.closesAt <= asOf || market.closesAt !== candidate.closesAt
-        || market.title !== candidate.title || market.rules !== candidate.rules) continue;
+        || market.title !== candidate.title || market.rulesPrimary !== candidate.rulesPrimary
+        || market.rulesSecondary !== candidate.rulesSecondary) continue;
       const book = record(await this.http.get(`/orderbook/${path}`));
       if (!book || (!Array.isArray(book.yes_dollars) && !Array.isArray(book.no_dollars))) continue;
       const asks = parseBook(book);

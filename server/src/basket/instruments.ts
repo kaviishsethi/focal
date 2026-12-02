@@ -11,18 +11,15 @@ export function findAsset(subject: string): string | undefined {
     assets[symbol as keyof typeof assets].aliases.some((alias) => alias === normalized));
 }
 
-function only(hits: readonly Instrument[]): Instrument | undefined {
-  return hits.length === 1 ? hits[0] : undefined;
-}
-
 function wholeWord(text: string, word: string): boolean {
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(text);
 }
 
 /**
- * Ticker and subject resolve separately, on whole strings, and must agree: when only the ticker resolves, the subject
- * must still name that instrument. Any ambiguity, disagreement or asset-class mismatch resolves to nothing.
+ * Ticker, name and curated alias each resolve separately, on whole strings. Any path with more than one hit means no
+ * instrument, with no fall back to the others. The paths that resolve must agree, and when only the ticker resolves,
+ * the subject must still name that instrument. Any disagreement or asset-class mismatch resolves to nothing.
  */
 export function resolveInstrument(belief: PriceBelief, instruments: readonly Instrument[]): Instrument | undefined {
   if (belief.assetClass === "other") return undefined;
@@ -31,19 +28,24 @@ export function resolveInstrument(belief: PriceBelief, instruments: readonly Ins
   const ticker = belief.ticker === null ? "" : normalize(belief.ticker);
   const subject = normalize(belief.subject);
   const curated = findAsset(belief.subject);
-  const byTicker = ticker === "" ? undefined : only(instruments.filter(({ symbol }) =>
-    ticker === symbol.toLowerCase() || ticker === thousands(symbol)));
-  const bySubject = subject === "" ? undefined : only(instruments.filter(({ symbol, name }) =>
-    subject === name?.toLowerCase() || subject === thousands(symbol) || symbol === curated));
+  const byTicker = ticker === "" ? [] : instruments.filter(({ symbol }) =>
+    ticker === symbol.toLowerCase() || ticker === thousands(symbol));
+  const byName = subject === "" ? [] : instruments.filter(({ name }) => subject === name?.toLowerCase());
+  const byAlias = subject === "" ? [] : instruments.filter(({ symbol }) =>
+    subject === thousands(symbol) || symbol === curated);
+  if ([byTicker, byName, byAlias].some((hits) => hits.length > 1)) return undefined;
+  const [fromTicker] = byTicker;
+  const fromSubject = [...new Set([...byName, ...byAlias])];
+  if (fromSubject.length > 1) return undefined;
 
-  let instrument = bySubject;
-  if (byTicker) {
-    if (bySubject && bySubject !== byTicker) return undefined;
-    const { symbol, name } = byTicker;
-    if (!bySubject && ![symbol, thousands(symbol), name].some((word) => word && wholeWord(belief.subject, word))) {
+  let instrument = fromSubject[0];
+  if (fromTicker) {
+    if (instrument && instrument !== fromTicker) return undefined;
+    const { symbol, name } = fromTicker;
+    if (!instrument && ![symbol, thousands(symbol), name].some((word) => word && wholeWord(belief.subject, word))) {
       return undefined;
     }
-    instrument = byTicker;
+    instrument = fromTicker;
   }
   return instrument?.assetClass === belief.assetClass ? instrument : undefined;
 }

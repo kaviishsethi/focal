@@ -210,9 +210,9 @@ describe("offer", () => {
 
   it("counts all recent offers including future timestamps against the daily cap", () => {
     const history: PastOffer[] = [
-      { kind: "price", symbol: "BTC", direction: "up", status: "open", offeredAt: now - hour },
-      { kind: "price", symbol: "SOL", direction: "down", status: "ignored", offeredAt: now - 2 * hour },
-      { kind: "event", eventId: "POLY-1", outcome: "yes", status: "called", offeredAt: now - 3 * hour },
+      { keys: [{ kind: "price", symbol: "BTC", direction: "up" }], status: "open", offeredAt: now - hour },
+      { keys: [{ kind: "price", symbol: "SOL", direction: "down" }], status: "ignored", offeredAt: now - 2 * hour },
+      { keys: [{ kind: "event", eventId: "POLY-1", outcome: "yes" }], status: "called", offeredAt: now - 3 * hour },
     ];
     expect(decide({}, catalog, history)).toEqual({ kind: "none", reason: "daily_cap" });
     const ageFirst = (hoursAgo: number) => [
@@ -225,11 +225,15 @@ describe("offer", () => {
 
   it("blocks same-direction repeats regardless of status or age", () => {
     for (const status of ["open", "called", "ignored"] as const) {
-      const earlier: PastOffer = { kind: "price", symbol: "NVDA", direction: "up", status, offeredAt: now - 25 * hour };
+      const earlier: PastOffer = {
+        keys: [{ kind: "price", symbol: "NVDA", direction: "up" }], status, offeredAt: now - 25 * hour,
+      };
       expect(decide({ subject: "nvda" }, catalog, [earlier])).toEqual({ kind: "none", reason: "repeat" });
     }
-    expect(decide({}, catalog, [{ kind: "price", symbol: "NVDA", direction: "up", status: "ignored", offeredAt: now + hour }]))
-      .toEqual({ kind: "none", reason: "repeat" });
+    const future: PastOffer = {
+      keys: [{ kind: "price", symbol: "NVDA", direction: "up" }], status: "ignored", offeredAt: now + hour,
+    };
+    expect(decide({}, catalog, [future])).toEqual({ kind: "none", reason: "repeat" });
   });
 
   it.each([
@@ -240,7 +244,9 @@ describe("offer", () => {
     ["called", 25, "none"],
     ["ignored", 23, "offer"],
   ] as const)("evaluates an opposite-direction %s offer aged %s hours", (status, hoursAgo, expected) => {
-    const earlier: PastOffer = { kind: "price", symbol: "NVDA", direction: "up", status, offeredAt: now - hoursAgo * hour };
+    const earlier: PastOffer = {
+      keys: [{ kind: "price", symbol: "NVDA", direction: "up" }], status, offeredAt: now - hoursAgo * hour,
+    };
     const opposite = decide({ direction: "down" }, catalog, [earlier]);
     if (expected === "none") expect(opposite).toEqual({ kind: "none", reason: "repeat" });
     else expect(opposite.kind).toBe("offer");
@@ -454,8 +460,9 @@ describe("Call", () => {
     }
     expect(requote(paired, { ...catalog, events: events({ closesAt: now + 45 * day }) }, now).kind).toBe("basket");
     expect(requote(paired, { ...catalog, asOf: now - 60_001 }, now)).toEqual({ kind: "none", reason: "stale_prices" });
-    expect(requote(paired, { ...catalog, asOf: now + day }, now + day).kind).toBe("basket");
-    expect(requote(paired, catalog, now + day + 1)).toEqual({ kind: "none", reason: "expired" });
+    // Expired once the lifetime has passed, at exactly the lifetime.
+    expect(requote(paired, { ...catalog, asOf: now + day - 1 }, now + day - 1).kind).toBe("basket");
+    expect(requote(paired, { ...catalog, asOf: now + day }, now + day)).toEqual({ kind: "none", reason: "expired" });
     const perps = catalog.perps.map((market) =>
       market.symbol === "NVDA" ? { ...market, mark: 10_000_000_000n } : market);
     expect(requote(paired, { ...catalog, perps }, now)).toEqual({ kind: "none", reason: "too_small" });

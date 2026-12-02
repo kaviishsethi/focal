@@ -1,7 +1,7 @@
 # Bluff
 
-Bluff lives in Telegram group chats: it hears what people believe, offers a basket that backs it, and keeps score. These
-are the words the product and the code share.
+Bluff lives in group chats, iMessage first and Telegram too. It hears what people believe, offers a basket that backs
+it, keeps score and splits the bill. These are the words the product and the code share.
 
 ## Who's in the chat
 
@@ -10,7 +10,7 @@ The bot in the group, and the product: the deadpan friend who keeps the receipts
 _Avoid_: assistant, AI, agent, tool
 
 **Group**:
-One Telegram group chat Bluff has joined.
+One group chat Bluff has joined (iMessage or Telegram).
 _Avoid_: channel, room, server
 
 **Member**:
@@ -44,7 +44,41 @@ _Avoid_: challenge, bet (a dare is backed by real positions, not a side bet)
 
 **Maximum loss**:
 The per-member cap on what one basket can lose. Size scales with confidence and never passes it.
-_Avoid_: limit, budget, stake
+_Avoid_: budget, stake
+
+**Setup**:
+The one link a member opens the first time. They sign in with their phone number, which creates their wallet. They set
+their limits, add money, and authorise Bluff to act inside those limits.
+_Avoid_: onboarding, signup, app
+
+**Limits**:
+The dollar caps a member sets on what Bluff may spend for them: per basket, per day, and per payment. They sit on top
+of the maximum loss.
+_Avoid_: allowance, budget
+
+**Confirm**:
+A member's "call", "pay" or 👍 in the chat. It's the only thing that lets Bluff move that member's money, and only
+inside their limits.
+_Avoid_: approve, sign (in anything a person reads)
+
+## Money in the group
+
+**Split**:
+A bill shared by members of a group, read from a chat line or a receipt photo. Every change gives it a new revision.
+_Avoid_: expense, tab
+
+**Share**:
+One member's exact part of a split, in whole cents. The shares always add up to the bill.
+_Avoid_: portion, cut
+
+**Readback**:
+Bluff's restatement of a split in its own words, with every number from code. The payer confirms it before any share
+can be paid.
+_Avoid_: summary, preview
+
+**Receipt**:
+The on-chain record of a belief, stamped on Solana so anyone can verify what was said and when.
+_Avoid_: proof, log
 
 ## Tracking
 
@@ -59,4 +93,4 @@ _Avoid_: alert, notification, report
 Ellipsis Labs' on-chain perps order book on Solana (about 110 markets: crypto, US stocks, gold, FX).
 
 **Jupiter Prediction**:
-Jupiter's event markets with order books (beta), aggregated from Polymarket and Kalshi.
+Jupiter's event markets with order books (beta), currently sourced from Polymarket. A leg can be YES or NO.

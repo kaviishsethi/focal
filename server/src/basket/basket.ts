@@ -1,12 +1,12 @@
 import { BPS, config, MICRO_PER_CENT } from "./config.ts";
 import { claimWindow, matchClaim } from "./claims.ts";
-import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent } from "./event.ts";
+import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent, rulesHash } from "./event.ts";
 import { resolveInstrument } from "./instruments.ts";
 import { isEligiblePerp, sizePerp } from "./perp.ts";
 import { cleanChatText, renderOffer } from "./render.ts";
 import type {
-  Basket, Belief, Catalog, EventBelief, Leg, MarketRelation, Member, NoOfferReason, OfferDecision, OfferKey,
-  PastOffer, PriceBelief, RequoteDecision,
+  Basket, Belief, Catalog, EventBelief, EventLeg, Leg, MarketRelation, Member, NoOfferReason, OfferDecision,
+  OfferKey, PastOffer, PriceBelief, RequoteDecision,
 } from "./types.ts";
 
 function maxLossOf(legs: readonly Leg[]): bigint {
@@ -23,15 +23,33 @@ function none(reason: NoOfferReason): OfferDecision {
   return { kind: "none", reason };
 }
 
-export function offerKey(basket: Basket): OfferKey {
+// A price basket keys on its asset and direction, and every event leg of any basket keys on its event and outcome.
+export function offerKeys(basket: Basket): OfferKey[] {
   const { belief, instrument, legs } = basket;
-  if (belief.kind === "price") {
-    if (!instrument) throw new RangeError("A price belief's basket needs its instrument");
-    return { kind: "price", symbol: instrument.symbol, direction: belief.direction };
+  const events = legs.flatMap((leg): OfferKey[] =>
+    leg.kind === "event" ? [{ kind: "event", eventId: leg.eventId, outcome: leg.outcome }] : []);
+  if (belief.kind === "event") {
+    if (legs.length !== 1 || events.length !== 1) throw new RangeError("An event belief's basket has one event leg");
+    return events;
   }
-  const [leg] = legs;
-  if (leg?.kind !== "event") throw new RangeError("An event belief's basket has one event leg");
-  return { kind: "event", eventId: leg.eventId, outcome: leg.outcome };
+  if (!instrument) throw new RangeError("A price belief's basket needs its instrument");
+  return [{ kind: "price", symbol: instrument.symbol, direction: belief.direction }, ...events];
+}
+
+function offerExpired(offeredAt: number, now: number): boolean {
+  return now - offeredAt >= config.offerLifetimeMs;
+}
+
+// Called, or open and not yet expired.
+function isActive(offer: PastOffer, now: number): boolean {
+  return offer.status === "called" || (offer.status === "open" && !offerExpired(offer.offeredAt, now));
+}
+
+// Keyed on the position, not the stance: "won't be 4.2%" and "different from 4.2%" can both be NO on one market.
+// The same event and outcome is a repeat forever; either outcome is a repeat while an earlier offer on it is active.
+function isEventRepeat(leg: EventLeg, history: readonly PastOffer[], now: number): boolean {
+  return history.some((offer) => offer.keys.some((key) => key.kind === "event" && key.eventId === leg.eventId
+    && (key.outcome === leg.outcome || isActive(offer, now))));
 }
 
 /**
@@ -59,16 +77,17 @@ function decidePrice(
     return none("daily_cap");
   }
   // Phoenix keeps one isolated position per asset, so opposite legs would net against each other.
-  if (history.some((offer) => offer.kind === "price" && offer.symbol === symbol
-    && (offer.direction === belief.direction || offer.status === "called"
-      || (offer.status === "open" && offer.offeredAt > now - config.offerLifetimeMs)))) {
+  if (history.some((offer) => offer.keys.some((key) => key.kind === "price" && key.symbol === symbol
+    && (key.direction === belief.direction || isActive(offer, now))))) {
     return none("repeat");
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return none("stale_prices");
 
   const budget = budgetOf(belief, member);
   const perpMarket = catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
-  const event = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now);
+  // A market the member was already offered, by either kind of basket, gets no second leg.
+  const matched = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now);
+  const event = matched && !isEventRepeat(matched, history, now) ? matched : null;
   const legs: Leg[] = [];
   if (perpMarket && isEligiblePerp(perpMarket)) {
     const pairedPerp = event && sizePerp(perpMarket, belief.direction, budget - event.deposit);
@@ -82,6 +101,7 @@ function decidePrice(
   if (legs.length === 0 && event && budget >= event.deposit) legs.push(event);
   if (legs.length === 0) {
     if (perpMarket || event) return none("too_small");
+    if (matched) return none("repeat");
     const priced = catalog.perps.some((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n);
     return none(priced ? "no_market" : "no_price");
   }
@@ -98,13 +118,7 @@ function decideEvent(
   if (blocked) return none(blocked);
   const leg = matchClaim(belief, catalog.events, relations, now);
   if (!leg) return none("no_market");
-  // Keyed on the position, not the stance: "won't be 4.2%" and "different from 4.2%" can both be NO on one market.
-  // Either outcome on the event is a repeat while an earlier offer on it is called or still open.
-  if (history.some((offer) => offer.kind === "event" && offer.eventId === leg.eventId
-    && (offer.outcome === leg.outcome || offer.status === "called"
-      || (offer.status === "open" && offer.offeredAt > now - config.offerLifetimeMs)))) {
-    return none("repeat");
-  }
+  if (isEventRepeat(leg, history, now)) return none("repeat");
   const basket = { belief, instrument: null, offeredAt: now, legs: [leg], budget: budgetOf(belief, member), maxLoss: leg.deposit };
   return { kind: "offer", basket, text: renderOffer(basket) };
 }
@@ -120,7 +134,7 @@ export function decideOffer(
 }
 
 export function requote(basket: Basket, freshCatalog: Catalog, now: number): RequoteDecision {
-  if (now - basket.offeredAt > config.offerLifetimeMs) return { kind: "none", reason: "expired" };
+  if (offerExpired(basket.offeredAt, now)) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
   const { belief, instrument } = basket;
@@ -138,16 +152,18 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       if (!repriced) return { kind: "none", reason: "too_small" };
       legs.push(repriced);
     } else {
+      // Storage expires legacy open offers without fingerprints during migration. Reject any that still reach requote.
+      if (leg.rulesHash === undefined) return { kind: "none", reason: "market_changed" };
       const market = freshCatalog.events.find(
         (market) => market.marketId === leg.marketId && market.eventId === leg.eventId,
       );
       if (!market || !isOpenEvent(market, now)) return { kind: "none", reason: "market_closed" };
-      // The market must still ask the same question, on the same side, inside the belief's window.
+      // The market must still ask the same question under the same rules, on the same side, inside the belief's window.
       const parsed = instrument && parseEvent(market, instrument);
       const sameTemplate = !instrument || (parsed && belief.kind === "price" && parsed.direction === belief.direction
         && parsed.kind === leg.condition && parsed.strike === leg.strike);
-      if (market.eventTitle !== leg.eventTitle || market.title !== leg.title || !sameTemplate
-        || !inWindow(market, window, now)) {
+      if (market.eventTitle !== leg.eventTitle || market.title !== leg.title || rulesHash(market) !== leg.rulesHash
+        || !sameTemplate || !inWindow(market, window, now)) {
         return { kind: "none", reason: "market_changed" };
       }
       const repriced = instrument ? quoteEvent(market, instrument) : quoteClaim(market, leg.outcome);

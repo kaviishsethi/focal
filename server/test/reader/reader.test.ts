@@ -7,6 +7,9 @@ import type { BeliefClient } from "../../src/reader/reader.ts";
 import type { ChatWindow, ModelBelief } from "../../src/reader/types.ts";
 import { loadWindows, now } from "./windows.ts";
 
+// An event belief's id key: its normalised, sorted topic set.
+const eventKey = (...topics: string[]) => `event:${JSON.stringify(topics)}`;
+
 const window: ChatWindow = {
   groupId: "group-1",
   messages: [
@@ -122,7 +125,7 @@ describe("validation", () => {
     const { beliefs, drops } = validate({ ...eventRead, subject: "Solana", direction: "up" });
     expect(drops).toEqual([]);
     expect(beliefs).toEqual([{
-      id: beliefId("group-1", "12", "event:solana", "yes"),
+      id: beliefId("group-1", "12", eventKey("solana", "upgrade"), "yes"),
       groupId: "group-1", memberId: "sam", messageIds: ["12"], quote: "lowkey think sol pumps this week",
       kind: "event", claim: "Solana's network upgrade ships this week", stance: "yes", topics: ["Solana", "upgrade"],
       horizon: "weeks", confidence: "medium", tell: null, at: now,
@@ -142,11 +145,12 @@ describe("validation", () => {
   it("keeps a price view and an event view from the same message", () => {
     const both = validate(read, { ...eventRead, quoteMessageId: "10", quote: "jensen's cooking again" });
     expect(both.beliefs.map((belief) => belief.kind)).toEqual(["price", "event"]);
-    expect(reasons(eventRead, { ...eventRead, claim: "Something else happens", topics: ["SOLANA!", "other"] }))
+    // The same normalised topic set, in any order and casing, is the same take re-worded.
+    expect(reasons(eventRead, { ...eventRead, claim: "Something else happens", topics: ["upgrade", "SOLANA!"] }))
       .toEqual(["duplicate"]);
   });
 
-  it("keeps distinct event takes in one message apart, keyed on their first topic", () => {
+  it("keeps distinct event takes in one message apart, keyed on their whole topic set", () => {
     const text = "OpenAI IPOs and the Fed cuts in December";
     const take = { ...eventRead, quoteMessageId: "20", quote: text, horizon: "weeks" };
     const { beliefs, drops } = toBeliefs({ beliefs: [
@@ -155,8 +159,22 @@ describe("validation", () => {
     ] }, { groupId: "group-1", messages: [{ messageId: "20", memberId: "sam", memberName: "sam", text, at: now }] });
     expect(drops).toEqual([]);
     expect(beliefs.map((belief) => belief.id)).toEqual([
-      beliefId("group-1", "20", "event:openai", "yes"), beliefId("group-1", "20", "event:fed", "yes"),
+      beliefId("group-1", "20", eventKey("december", "ipo", "openai"), "yes"),
+      beliefId("group-1", "20", eventKey("december", "fed", "ratecut"), "yes"),
     ]);
+  });
+
+  it("keeps two event takes sharing a first topic apart", () => {
+    const text = "The Fed cuts in December, and the Fed resumes QE next year";
+    const take = { ...eventRead, quoteMessageId: "21", quote: text, horizon: "months" };
+    const { beliefs, drops } = toBeliefs({ beliefs: [
+      { ...take, claim: "The Fed cuts rates in December", topics: ["Fed", "rate cut", "December"] },
+      { ...take, claim: "The Fed resumes QE next year", topics: ["Fed", "QE", "next year"] },
+    ] }, { groupId: "group-1", messages: [{ messageId: "21", memberId: "sam", memberName: "sam", text, at: now }] });
+    expect(drops).toEqual([]);
+    expect(beliefs.map((belief) => belief.kind === "event" && belief.claim))
+      .toEqual(["The Fed cuts rates in December", "The Fed resumes QE next year"]);
+    expect(new Set(beliefs.map((belief) => belief.id)).size).toBe(2);
   });
 
   it("drops invalid enums and missing fields but keeps the valid beliefs beside them", () => {
