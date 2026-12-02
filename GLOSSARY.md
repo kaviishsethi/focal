@@ -14,7 +14,7 @@ One group chat Bluff has joined (iMessage or Telegram).
 _Avoid_: channel, room, server
 
 **Member**:
-A person in a group. Each member has their own wallet, maximum loss and offer cap.
+A person in a group. Each member has their own wallet and offer cap.
 _Avoid_: user (in anything a person reads), trader, player
 
 ## From talk to trade
@@ -34,7 +34,7 @@ One position inside a basket, with the reason it's there. A member can drop any 
 _Avoid_: order, component
 
 **Offer**:
-A basket shown to a member as one card with one button. A member gets a few a day at most, and none when no market
+A basket shown to a member as one card in the chat. A member gets a few a day at most, and none when no market
 matches.
 _Avoid_: suggestion, recommendation, advice
 
@@ -43,22 +43,22 @@ An offer in Bluff's voice: "if you're so confident, why don't you actually put y
 _Avoid_: challenge, bet (a dare is backed by real positions, not a side bet)
 
 **Maximum loss**:
-The per-member cap on what one basket can lose. Size scales with confidence and never passes it.
+The most one basket can lose: its amount, because every leg is a 1x perp or an event deposit.
 _Avoid_: budget, stake
 
 **Setup**:
 The one link a member opens the first time. They sign in with their phone number, which creates their wallet. They set
-their limits, add money, and authorise Bluff to act inside those limits.
+Bluff to act for them on their calls, and add money.
 _Avoid_: onboarding, signup, app
 
-**Limits**:
-The dollar caps a member sets on what Bluff may spend for them: per basket, per day, and per payment. They sit on top
-of the maximum loss.
-_Avoid_: allowance, budget
+**Amount**:
+The dollars a member puts on a basket when they call it: the suggested amount, sized by confidence, or their own
+("call 20"). Bluff never spends more than that on the basket. There are no fixed spending limits.
+_Avoid_: limit, allowance, budget
 
 **Confirm**:
 A member's "call", "pay" or 👍 in the chat. It's the only thing that lets Bluff move that member's money, and only
-inside their limits.
+for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group

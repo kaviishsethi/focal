@@ -4,7 +4,7 @@ Written on 1 Dec 2026 from the concept the founder developed on a call with Grok
 Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - iMessage first
 - Bluff is only a chat account
-- members set up once with their own limits
+- members set up once; after that, the amount a member calls is the limit for that basket
 - bill splitting
 - Privy pays network fees
 - on-chain receipts
@@ -60,13 +60,15 @@ tracks it in the chat.
    - **An event view** is "the Fed cuts in December" or "no way OpenAI IPOs before 2027".
 3. **Builds a basket.** It matches the belief against live markets: a perp on any Phoenix market, plus a Jupiter event
    market (YES or NO) when one matches exactly.
-   - Size scales with confidence and is capped by the basket's maximum loss and by the member's own limits.
+   - The card suggests an amount, sized by confidence.
    - Every leg shows why it's there, and the member can drop any leg.
 4. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
-   replying "call" or giving the card a 👍, and Bluff places it from their wallet, inside their limits.
+   replying "call" or giving the card a 👍 for the suggested amount, or "call 20" for their own amount.
+   - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
+   - For a 1x perp or an event deposit, it's also the most the member can lose.
 5. **One-time setup.** The first time, Bluff sends a setup link. The member signs in with their phone number (Privy),
-   which creates their non-custodial Solana wallet, and sets their dollar limits. They add money with Apple Pay or a USDC
-   transfer. After that, everything happens in the chat.
+   which creates their non-custodial Solana wallet, and lets Bluff act for them on their calls. They add money with
+   Apple Pay or a USDC transfer. After that, everything happens in the chat.
 6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
    posts updates in the chat. What triggers an update, and how often, is decided later.
 7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
@@ -78,8 +80,8 @@ Bluff also splits bills, because the group's money already lives in the chat.
 1. **Someone posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt.
 2. **Bluff reads it back in its own words, with every number from code.** For example: "$184 at the thai place. sam
    paid. 4 of you. $46 each." The payer confirms that readback.
-3. **Each member pays their share.** A member confirms their own line, and Bluff pays it in USDC from their wallet,
-   inside their limits. Members without a Bluff wallet get a Solana Pay link instead.
+3. **Each member pays their share.** A member confirms their own line, and Bluff pays exactly that share in USDC from
+   their wallet. Members without a Bluff wallet get a Solana Pay link instead.
 
 Itemised receipts work the same way: members claim what they had ("i had the tacos"), and tax and tip are shared in
 proportion. Any change to a split resets it to a new readback and new confirmations.
@@ -106,8 +108,8 @@ The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is t
 A new friend goes from being added to the group to holding a live basket in under sixty seconds.
 
 - **Join:** someone adds Bluff's contact to the group. There are no setup screens for the group.
-- **Set up:** one link. The member signs in with their phone number, sets their limits and adds money with Apple Pay.
-- **Call:** they reply "call" or 👍 the card. There are no wallet pop-ups or venue screens.
+- **Set up:** one link. The member signs in with their phone number and adds money with Apple Pay.
+- **Call:** they reply "call" (or "call 20") or 👍 the card. There are no wallet pop-ups or venue screens.
 - **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
 
 ## 6. Venues
@@ -133,17 +135,17 @@ and confirmation are fast and cheap enough that a $5 dare taken mid-conversation
   will sometimes misfire.
 - **Members own their baskets.** A member buys into a basket of perps and prediction markets and holds it in their own
   wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
-- **Members set the limits; Bluff acts only on a confirmation.**
-  - Each member authorises Bluff once, with their own dollar limits.
-  - Bluff moves their money only when they confirm in the chat ("call", "pay", or a 👍), and only inside those limits.
+- **Bluff acts only on a confirmation, for the amount confirmed.**
+  - Each member authorises Bluff once, at setup. After that, Bluff moves their money only when they confirm in the chat
+    ("call", "call 20", "pay", or a 👍), and only for the amount that confirmation covers.
   - Privy's policies restrict which programs Bluff can touch at all.
-  - Members can lower their limits, pause Bluff or revoke it at any time.
+  - Members can pause Bluff or revoke it at any time.
 - **Fees and receipts.** Privy pays members' network fees. Bluff's own small key signs only the on-chain receipts of
   beliefs, never anyone's money.
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
-- **Small and capped.** Any amount down to one lot on each venue. Size follows confidence and never passes the
-  maximum loss or the member's limits.
+- **The amount is the limit.** There are no fixed spending limits. Bluff suggests an amount from confidence, the
+  member's call sets it (any amount down to one lot on each venue), and Bluff never spends past it.
 - **Rare offers.** A few a day at most, none without a real market.
 - **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 
@@ -155,7 +157,7 @@ within 60 seconds. Later the group splits dinner through Bluff, and Bluff posts 
 ## 9. Open risks
 
 - **Distribution** (the biggest): answered by living in the group chats people already use.
-- **Trust:** answered by limits each member sets, a confirmation for every money movement, Privy policies, and showing
-  the exact quote and every number.
+- **Trust:** answered by a confirmation for every money movement, never past the amount confirmed, plus Privy policies
+  and showing the exact quote and every number.
 - **Inference misfires:** answered by showing the exact quote with every offer and failing closed on ambiguity.
 - **Market coverage:** the basket is only as good as the markets it can match, so check Jupiter's live markets early.

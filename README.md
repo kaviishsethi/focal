@@ -26,13 +26,13 @@ Planning lives in Notion under **Bluff HQ**.
 | **iMessage via Linq** | HTTP server, verified webhooks and the Linq API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
-| **Setup page** | The one link: phone sign-in, wallet, limits, and Apple Pay or USDC | in progress |
+| **Setup page** | The one link: phone sign-in, wallet, letting Bluff act on your calls, and Apple Pay or USDC | in progress |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.
-- **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only inside
-  the limits they set.
+- **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only for the
+  amount they confirmed.
 
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
@@ -40,5 +40,5 @@ Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typech
 
 A new friend goes from being added to the group to holding a live basket in **under sixty seconds**:
 1. someone adds Bluff to the group
-2. one setup link: phone sign-in, limits, Apple Pay
+2. one setup link: phone sign-in and Apple Pay
 3. "call" in the chat
