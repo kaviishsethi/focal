@@ -7,9 +7,11 @@
     "test": "vitest run",
     "demo": "node demo.ts",
     "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
+    "eval:split": "node --env-file-if-exists=../.env test/split/eval.ts",
     "bot": "node --env-file-if-exists=../.env src/bot/main.ts"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/debug": "4.1.13",
     "@types/node": "22.15.3",
     "@types/node-fetch": "2.6.13",
