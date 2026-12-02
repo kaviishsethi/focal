@@ -1,745 +1,1382 @@
 [
-  {
-    "symbol": "NVDA",
-    "assetId": 39,
-    "marketStatus": "active",
-    "commodityMetadata": {
-      "isCommodity": true,
-      "isReopen": false,
-      "isAfterHours": false,
-      "status": "active",
-      "afterHoursRadius": {
-        "value": 0,
-        "decimals": 3,
-        "ui": "0.000"
-      }
-    },
-    "metadata": {
-      "earningsDates": [
-        "2027-02-24T00:00:00Z"
-      ],
-      "earningsDatesV2": [
-        {
-          "date": "2027-02-24",
-          "time": "amc"
-        }
-      ],
-      "name": "NVIDIA",
-      "description": "NVDA tracks the price of 1 share of NVIDIA Corporation (NASDAQ: NVDA) common stock. This is a perpetual futures contract cash-settled against the real-time market price of NVDA. NVIDIA designs graphics processing units (GPUs) and AI computing platforms, with chips powering gaming, data centers, artificial intelligence, and advanced computing applications worldwide.",
-      "classifications": [
-        "featured"
-      ],
-      "assetClass": "equities",
-      "logoUri": "https://phoenixcdn.trade/logos/NVDA/625b14891bf1562684704d0f8f2b3b536b9ca13d2d2ae96f9094f0b728259f25.svg",
-      "coinGeckoId": null,
-      "coinMarketCapId": null,
-      "tokensXyzAssetId": null,
-      "calendar": {
-        "id": "us_equities_extended",
-        "description": "us_equities_extended",
-        "calendarUri": "https://phoenixcdn.trade/calendars/us_equities_extended.json",
-        "contentSha256": "8d308a62612513793d193699742ae06d90bb8ccda487f7f1e9f535f419c3768e",
-        "nextMarketTransitionUtc": "2026-12-05T01:00:00Z"
-      },
-      "displayColor": "#76B900",
-      "circulatingSupply": 24100000000.0
-    },
-    "marketPubkey": "AzySnZQCNjkQMtm5ZDd2FjKYTjBoNb5Bv5Dsm3WyRkbj",
-    "splinePubkey": "2t9xoesj3HtbmfyTKgsh6F5SBUZgZKGDtL3QwmMaw7xv",
-    "tickSize": 10,
-    "baseLotsDecimals": 3,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 20.0,
-        "maxSizeBaseLots": 31975443,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 31975444,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 31975445,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 31975446,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 1.0,
-      "upnlForWithdrawalsBps": 100,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 329,
-    "maxFundingRatePerIntervalPercentage": 0.2098615806595649,
-    "openInterestCapBaseLots": "31975443",
-    "maxLiquidationSizeBaseLots": "1490000",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "8694366",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "15461"
-    }
-  },
-  {
-    "symbol": "SOL",
-    "assetId": 0,
-    "marketStatus": "active",
-    "metadata": {
-      "earningsDates": [],
-      "earningsDatesV2": [],
-      "name": "Solana",
-      "description": "Solana is a blockchain for smart contracts and decentralized applications with a focus on scalability.",
-      "classifications": [
-        "solana",
-        "l1",
-        "featured"
-      ],
-      "assetClass": "crypto",
-      "logoUri": "https://phoenixcdn.trade/logos/SOL/b82944495839f0a92b535eaa8923ea68283b875e8c444840b9eff4fac8819c01.svg",
-      "coinGeckoId": "solana",
-      "coinMarketCapId": 5426,
-      "tokensXyzAssetId": null,
-      "displayColor": "#9945FF",
-      "circulatingSupply": 587296838.8226068
-    },
-    "marketPubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
-    "splinePubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
-    "tickSize": 100,
-    "baseLotsDecimals": 2,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 25.0,
-        "maxSizeBaseLots": 32164684,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 32164685,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 32164686,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 32164687,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 70.0,
-      "upnlForWithdrawalsBps": 7000,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 1605,
-    "maxFundingRatePerIntervalPercentage": 0.22125723738626962,
-    "openInterestCapBaseLots": "32164684",
-    "maxLiquidationSizeBaseLots": "500000",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "2889791",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "51362"
-    }
-  },
-  {
-    "symbol": "TSLA",
-    "assetId": 42,
-    "marketStatus": "active",
-    "commodityMetadata": {
-      "isCommodity": true,
-      "isReopen": false,
-      "isAfterHours": false,
-      "status": "active",
-      "afterHoursRadius": {
-        "value": 0,
-        "decimals": 3,
-        "ui": "0.000"
-      }
-    },
-    "metadata": {
-      "earningsDates": [
-        "2027-01-27T00:00:00Z"
-      ],
-      "earningsDatesV2": [
-        {
-          "date": "2027-01-27",
-          "time": "amc"
-        }
-      ],
-      "name": "Tesla",
-      "description": "TSLA-PERP tracks the value of 1 share of common stock in Tesla, Inc. (NASDAQ: TSLA) Tesla designs and manufactures electric vehicles, battery energy storage systems, and solar products. The company is a global leader in EV production and autonomous driving technology.",
-      "assetClass": "equities",
-      "logoUri": "https://phoenixcdn.trade/logos/TSLA/c61faa4743f931d5bac1b24424d5be564dfb24e0e89ebfc03f636530ddba8f84.svg",
-      "coinGeckoId": null,
-      "coinMarketCapId": null,
-      "tokensXyzAssetId": null,
-      "calendar": {
-        "id": "us_equities_extended",
-        "description": "us_equities_extended",
-        "calendarUri": "https://phoenixcdn.trade/calendars/us_equities_extended.json",
-        "contentSha256": "8d308a62612513793d193699742ae06d90bb8ccda487f7f1e9f535f419c3768e",
-        "nextMarketTransitionUtc": "2026-12-05T01:00:00Z"
-      },
-      "displayColor": "#E82127",
-      "circulatingSupply": 3949547394.0
-    },
-    "marketPubkey": "9ZKCwuQDRYkxoMhwk8aiKfYmUYfymdtnYhprf995JmD2",
-    "splinePubkey": "2QmJ5bTxadZm9o9vGt5PTU6ho9u3yz5d5xCM5VsSuQeH",
-    "tickSize": 10,
-    "baseLotsDecimals": 3,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 20.0,
-        "maxSizeBaseLots": 13602112,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 13602113,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 13602114,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 13602115,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 1.0,
-      "upnlForWithdrawalsBps": 100,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 908,
-    "maxFundingRatePerIntervalPercentage": 0.21474351394177327,
-    "openInterestCapBaseLots": "13602112",
-    "maxLiquidationSizeBaseLots": "1360212",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "524901",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "27083"
-    }
-  },
-  {
-    "symbol": "ETH",
-    "assetId": 2,
-    "marketStatus": "active",
-    "metadata": {
-      "earningsDates": [],
-      "earningsDatesV2": [],
-      "name": "Ethereum",
-      "description": "Ethereum is an open-source blockchain for smart contracts and decentralized applications. It was founded in 2013 by Vitalik Buterin. Users built on top of the network using smart contracts, which led to the popularization of DeFi, NFTs, DAOs, and more.",
-      "classifications": [
-        "l1",
-        "featured"
-      ],
-      "assetClass": "crypto",
-      "logoUri": "https://phoenixcdn.trade/logos/ETH/b3e3b01e539aed5885ba95670767e8a88bb5c43f1db39c7cbeccec1aeb1899a7.svg",
-      "coinGeckoId": "ethereum",
-      "coinMarketCapId": 1027,
-      "tokensXyzAssetId": null,
-      "displayColor": "#627EEA",
-      "circulatingSupply": 122058930.79155314
-    },
-    "marketPubkey": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
-    "splinePubkey": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
-    "tickSize": 100,
-    "baseLotsDecimals": 3,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 25.0,
-        "maxSizeBaseLots": 24146424,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 24146425,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 24146426,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 24146427,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 70.0,
-      "upnlForWithdrawalsBps": 7000,
-      "cancelOrder": 70.0,
-      "cancelOrderBps": 7000
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 3837,
-    "maxFundingRatePerIntervalPercentage": 0.23063052232974698,
-    "openInterestCapBaseLots": "24146424",
-    "maxLiquidationSizeBaseLots": "241464",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "349365",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "-21714"
-    }
-  },
-  {
-    "symbol": "GOLD",
-    "assetId": 65556,
-    "marketStatus": "active",
-    "commodityMetadata": {
-      "isCommodity": true,
-      "isReopen": false,
-      "isAfterHours": false,
-      "status": "active",
-      "afterHoursRadius": {
-        "value": 0,
-        "decimals": 3,
-        "ui": "0.000"
-      }
-    },
-    "metadata": {
-      "earningsDates": [],
-      "earningsDatesV2": [],
-      "name": "Gold",
-      "description": "GOLD tracks the spot price of gold (XAU/USD), quoted in USD per troy ounce.",
-      "searchAliases": [
-        "XAU"
-      ],
-      "assetClass": "commodities",
-      "logoUri": "https://phoenixcdn.trade/logos/GOLD/f745ce39bc4dac585e4b10077ff7c54e2f8192c0aa21b244e6122def06f9fe7e.svg",
-      "coinGeckoId": "tether-gold",
-      "coinMarketCapId": 39344,
-      "tokensXyzAssetId": null,
-      "calendar": {
-        "id": "cme_commodities",
-        "description": "cme_commodities",
-        "calendarUri": "https://phoenixcdn.trade/calendars/cme_commodities.json",
-        "contentSha256": "8ae2de7be9ecf3fdecc3f8e0fde6f8cfb5c7accf49768d64e29f26cb2c902288",
-        "nextMarketTransitionUtc": "2026-12-02T22:00:00Z"
-      },
-      "displayColor": "#D4AF37",
-      "circulatingSupply": null
-    },
-    "marketPubkey": "7B7hDscDNBGFpNGypFygoiANCpdM3JR2PY3JbvPvQtmk",
-    "splinePubkey": "4Xf7mkyTyWfiWnRo4oHjfwopSF46aLk8XciWotfG8voB",
-    "tickSize": 100,
-    "baseLotsDecimals": 3,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 25.0,
-        "maxSizeBaseLots": 696379,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 696380,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 696381,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 696382,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 0.0,
-      "upnlForWithdrawalsBps": 0,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 7845,
-    "maxFundingRatePerIntervalPercentage": 0.21860283668180677,
-    "openInterestCapBaseLots": "696379",
-    "maxLiquidationSizeBaseLots": "20000",
-    "isolatedOnly": true,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "13030",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "265440"
-    }
-  },
-  {
-    "symbol": "AAPL",
-    "assetId": 40,
-    "marketStatus": "active",
-    "commodityMetadata": {
-      "isCommodity": true,
-      "isReopen": false,
-      "isAfterHours": false,
-      "status": "active",
-      "afterHoursRadius": {
-        "value": 0,
-        "decimals": 3,
-        "ui": "0.000"
-      }
-    },
-    "metadata": {
-      "earningsDates": [
-        "2027-02-04T00:00:00Z"
-      ],
-      "earningsDatesV2": [
-        {
-          "date": "2027-02-04",
-          "time": "amc"
-        }
-      ],
-      "name": "Apple",
-      "description": "AAPL tracks the price of 1 share of Apple Inc. (NASDAQ: AAPL) common stock. This is a perpetual futures contract cash-settled against the real-time market price of AAPL. Apple designs and sells consumer electronics, software, and services and is one of the world's largest publicly traded companies by market capitalization.",
-      "classifications": [
-        "featured"
-      ],
-      "assetClass": "equities",
-      "logoUri": "https://phoenixcdn.trade/logos/AAPL/b051c10671321f665ba528b9ee32ad500c0410cf06d44e99a3fabdf6ecccacee.svg",
-      "coinGeckoId": null,
-      "coinMarketCapId": null,
-      "tokensXyzAssetId": null,
-      "calendar": {
-        "id": "us_equities_extended",
-        "description": "us_equities_extended",
-        "calendarUri": "https://phoenixcdn.trade/calendars/us_equities_extended.json",
-        "contentSha256": "8d308a62612513793d193699742ae06d90bb8ccda487f7f1e9f535f419c3768e",
-        "nextMarketTransitionUtc": "2026-12-05T01:00:00Z"
-      },
-      "displayColor": "#FFFFFF",
-      "circulatingSupply": 14594180000.0
-    },
-    "marketPubkey": "5pheia5Tou27SJnJjQdrRUMpbWmXF5jU7cXMLBt8upzz",
-    "splinePubkey": "DAc9d2y8M2Bc2KuN2VRUWdBWN8idBfJF9Z9gS57eVASq",
-    "tickSize": 10,
-    "baseLotsDecimals": 3,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 20.0,
-        "maxSizeBaseLots": 10320000,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 10321000,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 10322000,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 10323000,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 1.0,
-      "upnlForWithdrawalsBps": 100,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 823,
-    "maxFundingRatePerIntervalPercentage": 0.2340461835968604,
-    "openInterestCapBaseLots": "10320000",
-    "maxLiquidationSizeBaseLots": "1030000",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "247806",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "10710"
-    }
-  },
-  {
-    "symbol": "BTC",
-    "assetId": 1,
-    "marketStatus": "active",
-    "metadata": {
-      "earningsDates": [],
-      "earningsDatesV2": [],
-      "name": "Bitcoin",
-      "description": "Bitcoin is a decentralized digital currency that allows for peer-to-peer transactions without the need for a central authority or intermediary. It operates on a blockchain that launched in 2009 and was founded by the anonymous Satoshi Nakamoto. It was the first blockchain that gained popularity.",
-      "classifications": [
-        "l1",
-        "featured"
-      ],
-      "assetClass": "crypto",
-      "logoUri": "https://phoenixcdn.trade/logos/BTC/29e92755162f3146841609e71d09b81142196df38b3d7301c82d4cb51dd692dd.svg",
-      "coinGeckoId": "bitcoin",
-      "coinMarketCapId": 1,
-      "tokensXyzAssetId": null,
-      "displayColor": "#F7931A",
-      "circulatingSupply": 20086206.0
-    },
-    "marketPubkey": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
-    "splinePubkey": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
-    "tickSize": 100,
-    "baseLotsDecimals": 4,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 40.0,
-        "maxSizeBaseLots": 7350672,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7350673,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7350674,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7350675,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 70.0,
-      "upnlForWithdrawalsBps": 7000,
-      "cancelOrder": 70.0,
-      "cancelOrderBps": 7000
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 13279,
-    "maxFundingRatePerIntervalPercentage": 0.22195293173764793,
-    "openInterestCapBaseLots": "7350672",
-    "maxLiquidationSizeBaseLots": "73507",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "522118",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "71540"
-    }
-  },
-  {
-    "symbol": "PUMP",
-    "assetId": 26,
-    "marketStatus": "active",
-    "metadata": {
-      "earningsDates": [],
-      "earningsDatesV2": [],
-      "name": "Pump.fun",
-      "description": "Pump.fun is a token launchpad on Solana with social elements. New tokens trade on a bonding curve before graduating to its PumpSwap exchange. PUMP is the project's token, and Pump.fun uses part of its revenue to buy back and burn it.",
-      "classifications": [
-        "solana",
-        "defi"
-      ],
-      "assetClass": "crypto",
-      "logoUri": "https://phoenixcdn.trade/logos/PUMP/9fc5eff135f51f2a89a5108d9e739609f3f3d833b6d491d4afa76e8d78f529bf.svg",
-      "coinGeckoId": "pump-fun",
-      "coinMarketCapId": 36507,
-      "tokensXyzAssetId": null,
-      "displayColor": "#00FF7F",
-      "circulatingSupply": 467764525623.1365
-    },
-    "marketPubkey": "EwveokQBpaTiGkwCHm2yVdwogHm26PRwponFDt7EjEhz",
-    "splinePubkey": "4RaR6tfT53to2dxU9XJT9jdBoS8bPGdDau51ALZa2f3A",
-    "tickSize": 10,
-    "baseLotsDecimals": -2,
-    "takerFee": 0.00035,
-    "makerFee": 5e-05,
-    "leverageTiers": [
-      {
-        "maxLeverage": 10.0,
-        "maxSizeBaseLots": 7044238,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7044239,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7044240,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      },
-      {
-        "maxLeverage": 1.0,
-        "maxSizeBaseLots": 7044241,
-        "limitOrderRiskFactor": 100.0,
-        "limitOrderRiskFactorBps": 10000
-      }
-    ],
-    "riskFactors": {
-      "maintenance": 50.0,
-      "maintenanceBps": 5000,
-      "backstop": 20.0,
-      "backstopBps": 2000,
-      "highRisk": 10.0,
-      "highRiskBps": 1000,
-      "upnl": 100.0,
-      "upnlBps": 10000,
-      "upnlForWithdrawals": 1.0,
-      "upnlForWithdrawalsBps": 100,
-      "cancelOrder": 75.0,
-      "cancelOrderBps": 7500
-    },
-    "fundingIntervalSeconds": 3600,
-    "fundingPeriodSeconds": 28800,
-    "maxFundingRatePerInterval": 668,
-    "maxFundingRatePerIntervalPercentage": 0.231430155210643,
-    "openInterestCapBaseLots": "7044238",
-    "maxLiquidationSizeBaseLots": "273224",
-    "isolatedOnly": false,
-    "statsSnapshot": {
-      "slot": 476375298,
-      "slotIndex": 438,
-      "openInterestBaseLots": "181089",
-      "fundingStartIntervalTimestamp": "1796169600",
-      "cumulativeFundingRate": "19739"
-    }
+ {
+  "symbol": "QQQ",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "QQQ",
+   "assetClass": "equities"
   }
+ },
+ {
+  "symbol": "ANSEM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "ANSEM",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AMZN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Amazon",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "NVDA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "NVIDIA",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "CRM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Salesforce",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "NFLX",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Netflix",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "AMD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "AMD",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "WLD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Worldcoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "PONS",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Pons",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "BP",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Backpack",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AMAT",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Applied Materials",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "DRV",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Derive",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "SILVER",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Silver",
+   "assetClass": "commodities"
+  }
+ },
+ {
+  "symbol": "CSCO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Cisco Systems",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SOL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Solana",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MU",
+  "marketStatus": "active",
+  "baseLotsDecimals": 4,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Micron",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "NBIS",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Nebius",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "MSTR",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Strategy",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "VIRTUAL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Virtuals Protocol",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "CHIP",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "USD.AI",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AAVE",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Aave",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "INTC",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Intel",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "RENDER",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Render",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "NET",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Cloudflare",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "RAY",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Raydium",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "XLM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Stellar",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "VVV",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Venice Token",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "TSLA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Tesla",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "HYPE",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Hyperliquid",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "IBM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "International Business Machines",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "PANW",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Palo Alto Networks Inc",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "CRCL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Circle Internet Group",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "KLAC",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "KLA Corporation",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ZEC",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Zcash",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "LIT",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Lighter",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "GOOGL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Google",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "OPEN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Opendoor",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ZRO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "LayerZero",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MORPHO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Morpho",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MRVL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Marvell Technology, Inc.",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SHAZ",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "SharonAI Holdings Inc",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "EURUSD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 1,
+  "takerFee": 3.5e-05,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Euro",
+   "assetClass": null
+  }
+ },
+ {
+  "symbol": "ETH",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Ethereum",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "PEARL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Pearl",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "XRP",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Ripple",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MET",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Meteora",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AVAX",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Avalanche",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "PLTR",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Palantir",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "PUMP",
+  "marketStatus": "active",
+  "baseLotsDecimals": -2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Pump.fun",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "TLT",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "20+ Year Treasury Bond ETF (Derivatives)",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "META",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Meta",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "GBPUSD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 1,
+  "takerFee": 3.5e-05,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Pound Sterling",
+   "assetClass": null
+  }
+ },
+ {
+  "symbol": "DOGE",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 1,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Dogecoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "kBONK",
+  "marketStatus": "active",
+  "baseLotsDecimals": -2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Bonk",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "LLY",
+  "marketStatus": "active",
+  "baseLotsDecimals": 4,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Eli Lilly and Company",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "LTC",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Litecoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "SPCX",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "SpaceX",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "DELL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Dell Technologies",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ORCL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Oracle Corporation",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "COIN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Coinbase",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ASML",
+  "marketStatus": "active",
+  "baseLotsDecimals": 4,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "ASML",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "CRV",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Curve DAO",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ADA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Cardano",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "LINK",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Chainlink",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "QCOM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Qualcomm",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "BABA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Alibaba",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SOXL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Direxion Daily Semiconductor",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "IREN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "IREN Limited",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "FET",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Artificial Superintelligence Alliance",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "TAO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Bittensor",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ORE",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Ore",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MRNA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Moderna",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "JTO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Jito",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "kSHIB",
+  "marketStatus": "active",
+  "baseLotsDecimals": -2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Shiba Inu",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "WTIOIL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "West Texas Intermediate",
+   "assetClass": "commodities"
+  }
+ },
+ {
+  "symbol": "GOLD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Gold",
+   "assetClass": "commodities"
+  }
+ },
+ {
+  "symbol": "FARTCOIN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Fartcoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "COPPER",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Copper",
+   "assetClass": "commodities"
+  }
+ },
+ {
+  "symbol": "SKR",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 1,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "Seeker",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ENA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Ethena",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "kPEPE",
+  "marketStatus": "active",
+  "baseLotsDecimals": -2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Pepe",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "SKHY",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "SK hynix",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "AVGO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Broadcom",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "FIL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Filecoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "METADAO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "MetaDAO",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ARB",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Arbitrum",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "HOOD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Robinhood",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "CRWV",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "CoreWeave",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SPY",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": null,
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "MON",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 1,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Monad",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "USDJPY",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 1,
+  "takerFee": 3.5e-05,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Yen",
+   "assetClass": null
+  }
+ },
+ {
+  "symbol": "NEAR",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "NEAR Protocol",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "CBRS",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Cerebras",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "MSFT",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Microsoft",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ORCA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Orca",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ONDO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Ondo",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AERO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Aerodrome Finance",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "TXN",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Texas Instruments",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SUI",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Sui",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "TSM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "TSMC",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "AAPL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Apple",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "SNDK",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Sandisk",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "TRX",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Tron",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "MEGA",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "MegaETH",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "BTC",
+  "marketStatus": "active",
+  "baseLotsDecimals": 4,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Bitcoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "XPL",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Plasma",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "SNOW",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Snowflake",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "UNI",
+  "marketStatus": "active",
+  "baseLotsDecimals": 1,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Uniswap",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "CRDO",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Credo",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "BNB",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "BNB",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "CRWD",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "CrowdStrike Holdings",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "STONK",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": true,
+  "metadata": {
+   "name": "STONK",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "JUP",
+  "marketStatus": "active",
+  "baseLotsDecimals": 0,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Jupiter",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "ARM",
+  "marketStatus": "active",
+  "baseLotsDecimals": 3,
+  "tickSize": 10,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "ARM",
+   "assetClass": "equities"
+  }
+ },
+ {
+  "symbol": "ANT",
+  "marketStatus": "active",
+  "baseLotsDecimals": 2,
+  "tickSize": 100,
+  "takerFee": 0.00035,
+  "isolatedOnly": false,
+  "metadata": {
+   "name": "Anthropic",
+   "assetClass": "equities"
+  }
+ }
 ]

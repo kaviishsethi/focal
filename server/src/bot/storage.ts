@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { config } from "../basket/index.ts";
+import { config, offerKey } from "../basket/index.ts";
 import type { Basket, Belief, PastOffer } from "../basket/index.ts";
 import type { ChatMessage, ChatWindow } from "../reader/types.ts";
 import { botConfig } from "./config.ts";
@@ -29,12 +29,14 @@ export class BotStorage {
       CREATE INDEX IF NOT EXISTS messages_retention ON messages (at);
       CREATE TABLE IF NOT EXISTS beliefs (
         id TEXT PRIMARY KEY, groupId TEXT NOT NULL, memberId TEXT NOT NULL, messageIds TEXT NOT NULL,
-        quote TEXT NOT NULL, subject TEXT NOT NULL, direction TEXT NOT NULL, horizon TEXT NOT NULL,
-        confidence TEXT NOT NULL, tell TEXT, at INTEGER NOT NULL, createdAt INTEGER NOT NULL
+        quote TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('price', 'event')),
+        subject TEXT, ticker TEXT, assetClass TEXT, direction TEXT, claim TEXT, stance TEXT, topics TEXT,
+        horizon TEXT NOT NULL, confidence TEXT NOT NULL, tell TEXT, at INTEGER NOT NULL, createdAt INTEGER NOT NULL
       ) STRICT;
       CREATE TABLE IF NOT EXISTS offers (
         id TEXT PRIMARY KEY, beliefId TEXT NOT NULL REFERENCES beliefs(id),
-        groupId TEXT NOT NULL, memberId TEXT NOT NULL, symbol TEXT NOT NULL, direction TEXT NOT NULL,
+        groupId TEXT NOT NULL, memberId TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('price', 'event')),
+        key TEXT NOT NULL, side TEXT NOT NULL,
         offeredAt INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('open', 'called', 'ignored')),
         basket TEXT NOT NULL, messageId TEXT
       ) STRICT;
@@ -68,26 +70,35 @@ export class BotStorage {
   }
 
   addBelief(belief: Belief, now: number): boolean {
-    const { id, groupId, memberId, messageIds, quote, subject, direction, horizon, confidence, tell, at } = belief;
+    const { id, groupId, memberId, messageIds, quote, kind, horizon, confidence, tell, at } = belief;
+    const price = belief.kind === "price" ? belief : undefined;
+    const event = belief.kind === "event" ? belief : undefined;
     return this.db.prepare(`
-      INSERT INTO beliefs (id, groupId, memberId, messageIds, quote, subject, direction, horizon, confidence, tell, at, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
-    `).run(id, groupId, memberId, JSON.stringify(messageIds), quote, subject, direction, horizon, confidence, tell, at, now)
-      .changes === 1;
+      INSERT INTO beliefs (id, groupId, memberId, messageIds, quote, kind, subject, ticker, assetClass, direction,
+        claim, stance, topics, horizon, confidence, tell, at, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+    `).run(id, groupId, memberId, JSON.stringify(messageIds), quote, kind, price?.subject ?? null, price?.ticker ?? null,
+      price?.assetClass ?? null, price?.direction ?? null, event?.claim ?? null, event?.stance ?? null,
+      event ? JSON.stringify(event.topics) : null, horizon, confidence, tell, at, now).changes === 1;
   }
 
   history(memberId: string): PastOffer[] {
-    return this.db.prepare(`
-      SELECT symbol, direction, offeredAt, status FROM offers WHERE memberId = ?
-    `).all(memberId) as unknown as PastOffer[];
+    const rows = this.db.prepare(`
+      SELECT kind, key, side, offeredAt, status FROM offers WHERE memberId = ?
+    `).all(memberId) as unknown as { kind: string; key: string; side: string; offeredAt: number; status: PastOffer["status"] }[];
+    return rows.map(({ kind, key, side, offeredAt, status }) => kind === "price"
+      ? { kind, symbol: key, direction: side === "down" ? "down" : "up", offeredAt, status }
+      : { kind: "event", eventId: key, stance: side === "no" ? "no" : "yes", offeredAt, status });
   }
 
   reserveOffer(id: string, basket: Basket): void {
-    const { belief, symbol, offeredAt } = basket;
+    const { belief, offeredAt } = basket;
+    const offer = offerKey(basket);
+    const [key, side] = offer.kind === "price" ? [offer.symbol, offer.direction] : [offer.eventId, offer.stance];
     this.db.prepare(`
-      INSERT INTO offers (id, beliefId, groupId, memberId, symbol, direction, offeredAt, status, basket)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
-    `).run(id, belief.id, belief.groupId, belief.memberId, symbol, belief.direction, offeredAt,
+      INSERT INTO offers (id, beliefId, groupId, memberId, kind, key, side, offeredAt, status, basket)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+    `).run(id, belief.id, belief.groupId, belief.memberId, offer.kind, key, side, offeredAt,
       JSON.stringify(basket, (_key, value) => typeof value === "bigint" ? value.toString() : value));
   }
 

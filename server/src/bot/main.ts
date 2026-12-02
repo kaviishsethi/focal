@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import debug from "debug";
 import OpenAI from "openai";
+import { readMarkets } from "../reader/markets.ts";
 import { readBeliefs } from "../reader/reader.ts";
 import { createBot } from "./bot.ts";
 import { recordedCatalog } from "./catalog.ts";
@@ -29,6 +30,11 @@ async function run(): Promise<void> {
       storage: new BotStorage(db),
       catalog: recordedCatalog(),
       readBeliefs: (window, now) => readBeliefs(window, now, { client }),
+      readMarkets: async (belief, candidates, now) => {
+        const reading = await readMarkets(belief, candidates, now, { client });
+        if (reading.dropped) console.warn("market relations dropped", { beliefId: belief.id, count: reading.dropped });
+        return reading.relations;
+      },
       logger: console,
     });
     let shutdown: Promise<unknown> | undefined;

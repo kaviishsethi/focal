@@ -20,9 +20,9 @@ it("purges expired messages and marks only expired open offers ignored, keeping 
     storage.addMessage("-1", edge);
 
     const belief: Belief = {
-      id: "belief", groupId: "-1", memberId: "7", messageIds: ["1"],
-      quote: "nvda is going higher", subject: "NVIDIA", direction: "up", horizon: "weeks",
-      confidence: "high", tell: null, at: old.at,
+      kind: "price", id: "belief", groupId: "-1", memberId: "7", messageIds: ["1"],
+      quote: "nvda is going higher", subject: "NVIDIA", ticker: "NVDA", assetClass: "equity", direction: "up",
+      horizon: "weeks", confidence: "high", tell: null, at: old.at,
     };
     expect(storage.addBelief(belief, now)).toBe(true);
     expect(storage.addBelief(belief, now)).toBe(false);
@@ -44,6 +44,10 @@ it("purges expired messages and marks only expired open offers ignored, keeping 
     });
     expect(storage.basket("expired")).toEqual(basket);
     expect(storage.basket("missing")).toBeUndefined();
+
+    expect(storage.history("7")).toContainEqual({
+      kind: "price", symbol: "NVDA", direction: "up", status: "called", offeredAt: basket.offeredAt,
+    });
 
     storage.sweep(now);
     expect(db.prepare("SELECT messageId FROM messages").all()).toEqual([{ messageId: "2" }]);
@@ -69,6 +73,32 @@ it("reads only the latest thirty messages in the last two hours, in chronologica
       Array.from({ length: 30 }, (_, index) => index + 2),
     );
     expect(window.messages[0]?.replyTo).toBe("1");
+  } finally {
+    db.close();
+  }
+});
+
+it("keeps an event belief and its NO basket losslessly, keyed on event and stance", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const storage = new BotStorage(db);
+    const belief: Belief = {
+      kind: "event", id: "event", groupId: "-1", memberId: "7", messageIds: ["1"], quote: "unemployment won't hit 4.2%",
+      claim: "The November unemployment rate comes in at 4.2%", stance: "no", topics: ["unemployment", "4.2%"],
+      horizon: "week", confidence: "high", tell: null, at: now,
+    };
+    expect(storage.addBelief(belief, now)).toBe(true);
+    const decision = decideOffer(belief, { id: "7", name: "Sam" }, [], recordedCatalog().forTime(now), now,
+      [{ marketId: "POLY-6937485", relation: "yes_if_true" }]);
+    if (decision.kind !== "offer") throw new Error(decision.reason);
+    storage.reserveOffer("offer", decision.basket);
+    expect(storage.basket("offer")).toEqual(decision.basket);
+    expect(storage.history("7")).toEqual([
+      { kind: "event", eventId: "POLY-1357780", stance: "no", status: "open", offeredAt: now },
+    ]);
+    const again = decideOffer(belief, { id: "7", name: "Sam" }, storage.history("7"), recordedCatalog().forTime(now), now,
+      [{ marketId: "POLY-6937485", relation: "yes_if_true" }]);
+    expect(again).toEqual({ kind: "none", reason: "repeat" });
   } finally {
     db.close();
   }

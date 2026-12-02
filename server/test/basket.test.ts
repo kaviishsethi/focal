@@ -1,25 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
-  config, decideOffer, dropLeg, formatMoney, parseJupiterMarkets, parseJupiterYesAsks, parsePhoenixMarkets,
+  config, decideOffer, dropLeg, formatMoney, parseJupiterAsks, parseJupiterMarkets, parsePhoenixMarkets,
   renderOffer, renderUpdate, requote,
 } from "../src/basket/index.ts";
-import type { Belief, Catalog, EventMarket, Member, OfferDecision, PastOffer } from "../src/basket/index.ts";
+import type {
+  AssetClass, Catalog, EventMarket, Instrument, Member, OfferDecision, PastOffer, PriceBelief,
+} from "../src/basket/index.ts";
 import { BPS, MICRO_PER_USD } from "../src/basket/config.ts";
 import { parseEvent, quoteEvent } from "../src/basket/event.ts";
+import { findAsset } from "../src/basket/instruments.ts";
 import { divideUp } from "../src/basket/money.ts";
 import { loadCatalog, now, readFixture } from "./fixtures/load.ts";
 
 const hour = 3_600_000;
 const day = 24 * hour;
-const catalog = loadCatalog(true);
+const catalog = loadCatalog("explicit");
 const member: Member = { id: "sam", name: "Sam", maxLossMicro: config.defaultMaxLossMicro };
-const thread: Belief = {
+const thread: PriceBelief = {
+  kind: "price",
   id: "belief",
   groupId: "demo",
   memberId: member.id,
   messageIds: ["sam-1", "maya-1"],
   quote: "lol jensen's cooking again, i'm not selling",
   subject: "NVIDIA",
+  ticker: "NVDA",
+  assetClass: "equity",
   direction: "up",
   horizon: "weeks",
   confidence: "medium",
@@ -27,8 +33,22 @@ const thread: Belief = {
   at: now,
 };
 
-function decide(override: Partial<Belief> = {}, prices = catalog, history: PastOffer[] = []) {
-  return decideOffer({ ...thread, ...override }, member, history, prices, now);
+const curatedClasses: Record<string, AssetClass> = {
+  BTC: "crypto", ETH: "crypto", SOL: "crypto", NVDA: "equity", TSLA: "equity", AAPL: "equity", GOLD: "commodity",
+};
+
+// Overriding the subject alone reads it with no ticker, in the curated asset's class ("other" when unknown).
+function decide(override: Partial<PriceBelief> = {}, prices = catalog, history: PastOffer[] = []) {
+  const read: Partial<PriceBelief> = override.subject === undefined ? {} : {
+    ticker: null, assetClass: curatedClasses[findAsset(override.subject) ?? ""] ?? "other",
+  };
+  return decideOffer({ ...thread, ...read, ...override }, member, history, prices, now);
+}
+
+function instrument(symbol: string): Instrument {
+  const found = catalog.instruments.find((candidate) => candidate.symbol === symbol);
+  if (!found) throw new Error(`Missing instrument ${symbol}`);
+  return found;
 }
 
 function offered(result: OfferDecision) {
@@ -64,11 +84,18 @@ describe("catalog", () => {
     ]);
   });
 
-  it("parses the curated Phoenix rows beside recorded PUMP with negative lot decimals", () => {
+  it("parses all 115 recorded Phoenix rows and skips only the perp specs that fail validation", () => {
     const markets = readFixture("phoenix-markets.json");
     expect(markets).toContainEqual(expect.objectContaining({ symbol: "PUMP", baseLotsDecimals: -2 }));
-    expect(parsePhoenixMarkets(markets, readFixture("phoenix-marks.json")).map(({ symbol }) => symbol))
-      .toEqual(["NVDA", "SOL", "TSLA", "ETH", "GOLD", "AAPL", "BTC"]);
+    const { instruments, perps } = parsePhoenixMarkets(markets, readFixture("phoenix-marks.json"));
+    expect(instruments).toHaveLength(115);
+    expect(instruments.filter((candidate) => !perps.some((perp) => perp.symbol === candidate.symbol))
+      .map(({ symbol }) => symbol)).toEqual(["PUMP", "kBONK", "kSHIB", "kPEPE"]);
+    expect(perps.filter((perp) => perp.mark !== null).map(({ symbol }) => symbol).sort())
+      .toEqual(["AAPL", "BTC", "GOLD", "NVDA", "SOL", "TSLA"]);
+    expect(instruments).toContainEqual({ symbol: "EURUSD", name: "Euro", assetClass: "fx" });
+    expect(instruments).toContainEqual({ symbol: "SPY", name: null, assetClass: "equity" });
+    expect(parsePhoenixMarkets([{ symbol: "BAD" }, ...markets as unknown[]], []).instruments).toHaveLength(115);
   });
 });
 
@@ -102,14 +129,14 @@ describe("offer", () => {
     ]);
     expect(paired.text.chatLines).toEqual(["$4.92 long nvda and $5 on yes. card's below. call?"]);
     expect(paired.text.card.lines.at(-2)).toBe("yes · NVDA hits $176 by dec 31 · $5");
-    const recorded = loadCatalog(false);
+    const recorded = loadCatalog("recorded");
     const thin = recorded.events.find((market) => market.marketId === "POLY-7405315");
     expect(thin?.yesAsks.slice(0, 3)).toEqual([
       { price: 440_000n, contractsMicro: 5_000_000n },
       { price: 460_000n, contractsMicro: 5_000_000n },
       { price: 890_000n, contractsMicro: 495_000_000n },
     ]);
-    expect(quoteEvent({ ...recordedEvent("POLY-7405315"), sellYesPriceUsd: 340_000n }, "NVDA")).toBeNull();
+    expect(quoteEvent({ ...recordedEvent("POLY-7405315"), sellYesPriceUsd: 340_000n }, instrument("NVDA"))).toBeNull();
     expect(offered(decide({ confidence: "high" }, recorded)).basket.legs).toMatchObject([{ kind: "perp" }]);
   });
 
@@ -168,7 +195,9 @@ describe("offer", () => {
 
   it("distinguishes unknown subjects, unavailable markets and stale prices", () => {
     expect(decide({ subject: "short nvidia" })).toEqual({ kind: "none", reason: "unknown_subject" });
-    expect(decide({ subject: "ETH" })).toEqual({ kind: "none", reason: "no_market" });
+    expect(decide({ subject: "ETH" })).toEqual({ kind: "none", reason: "no_price" });
+    const inactive = { ...catalog, perps: catalog.perps.map((market) => ({ ...market, marketStatus: "paused" })) };
+    expect(decide({}, { ...inactive, events: [] })).toEqual({ kind: "none", reason: "no_market" });
     // Constructed ETH catalog: Phoenix recorded the market but no mark.
     const constructedEth = { ...catalog, perps: catalog.perps.map((market) =>
       market.symbol === "ETH" ? { ...market, mark: 2_000_000_000n } : market) };
@@ -181,9 +210,9 @@ describe("offer", () => {
 
   it("counts all recent offers including future timestamps against the daily cap", () => {
     const history: PastOffer[] = [
-      { symbol: "BTC", direction: "up", status: "open", offeredAt: now - hour },
-      { symbol: "SOL", direction: "down", status: "ignored", offeredAt: now - 2 * hour },
-      { symbol: "AAPL", direction: "up", status: "called", offeredAt: now - 3 * hour },
+      { kind: "price", symbol: "BTC", direction: "up", status: "open", offeredAt: now - hour },
+      { kind: "price", symbol: "SOL", direction: "down", status: "ignored", offeredAt: now - 2 * hour },
+      { kind: "event", eventId: "POLY-1", stance: "yes", status: "called", offeredAt: now - 3 * hour },
     ];
     expect(decide({}, catalog, history)).toEqual({ kind: "none", reason: "daily_cap" });
     const ageFirst = (hoursAgo: number) => [
@@ -196,10 +225,10 @@ describe("offer", () => {
 
   it("blocks same-direction repeats regardless of status or age", () => {
     for (const status of ["open", "called", "ignored"] as const) {
-      const earlier: PastOffer = { symbol: "NVDA", direction: "up", status, offeredAt: now - 25 * hour };
+      const earlier: PastOffer = { kind: "price", symbol: "NVDA", direction: "up", status, offeredAt: now - 25 * hour };
       expect(decide({ subject: "nvda" }, catalog, [earlier])).toEqual({ kind: "none", reason: "repeat" });
     }
-    expect(decide({}, catalog, [{ symbol: "NVDA", direction: "up", status: "ignored", offeredAt: now + hour }]))
+    expect(decide({}, catalog, [{ kind: "price", symbol: "NVDA", direction: "up", status: "ignored", offeredAt: now + hour }]))
       .toEqual({ kind: "none", reason: "repeat" });
   });
 
@@ -211,7 +240,7 @@ describe("offer", () => {
     ["called", 25, "none"],
     ["ignored", 23, "offer"],
   ] as const)("evaluates an opposite-direction %s offer aged %s hours", (status, hoursAgo, expected) => {
-    const earlier: PastOffer = { symbol: "NVDA", direction: "up", status, offeredAt: now - hoursAgo * hour };
+    const earlier: PastOffer = { kind: "price", symbol: "NVDA", direction: "up", status, offeredAt: now - hoursAgo * hour };
     const opposite = decide({ direction: "down" }, catalog, [earlier]);
     if (expected === "none") expect(opposite).toEqual({ kind: "none", reason: "repeat" });
     else expect(opposite.kind).toBe("offer");
@@ -222,27 +251,28 @@ describe("event matching", () => {
   const btc = { subject: "BTC", horizon: "week" } as const;
   const weekly = recordedEvent("POLY-7425153");
   const monthly = recordedEvent("POLY-7494883");
-  const eventFor = (events: EventMarket[], override: Partial<Belief> = btc) =>
+  const eventFor = (events: EventMarket[], override: Partial<PriceBelief> = btc) =>
     offered(decide(override, { ...catalog, perps: [], events })).basket.legs[0];
 
   it("parses recorded thresholds and arrow strikes, and rejects unrelated venue titles", () => {
-    expect(parseEvent(weekly, "BTC")).toEqual({ direction: "up", kind: "above", strike: "$60,000" });
-    expect(parseEvent(monthly, "BTC")).toEqual({ direction: "up", kind: "hit_up", strike: "$65,000" });
-    expect(parseEvent(recordedEvent("POLY-7494887"), "BTC")).toEqual({
+    const btcInstrument = instrument("BTC");
+    expect(parseEvent(weekly, btcInstrument)).toEqual({ direction: "up", kind: "above", strike: "$60,000" });
+    expect(parseEvent(monthly, btcInstrument)).toEqual({ direction: "up", kind: "hit_up", strike: "$65,000" });
+    expect(parseEvent(recordedEvent("POLY-7494887"), btcInstrument)).toEqual({
       direction: "down", kind: "hit_down", strike: "$55,000",
     });
-    expect(parseEvent(recordedEvent("POLY-7500987"), "NVDA")).toBeUndefined();
-    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin Up or Down - December 5" }, "BTC")).toBeUndefined();
-    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin price on December 5?" }, "BTC")).toBeUndefined();
-    expect(parseEvent({ ...weekly, title: "60,000-62,000" }, "BTC")).toBeUndefined();
+    expect(parseEvent(recordedEvent("POLY-7500987"), instrument("NVDA"))).toBeUndefined();
+    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin Up or Down - December 5" }, btcInstrument)).toBeUndefined();
+    expect(parseEvent({ ...weekly, eventTitle: "Bitcoin price on December 5?" }, btcInstrument)).toBeUndefined();
+    expect(parseEvent({ ...weekly, title: "60,000-62,000" }, btcInstrument)).toBeUndefined();
   });
 
   it("accepts the recorded hit title without a question mark", () => {
-    expect(parseEvent({ ...monthly, eventTitle: "What price will Bitcoin hit November 30-December 6" }, "BTC"))
+    expect(parseEvent({ ...monthly, eventTitle: "What price will Bitcoin hit November 30-December 6" }, instrument("BTC")))
       .toEqual({ direction: "up", kind: "hit_up", strike: "$65,000" });
     expect(parseEvent({
       ...recordedEvent("POLY-7335898"), eventTitle: "What will NVIDIA (NVDA) hit in December 2026",
-    }, "NVDA")).toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
+    }, instrument("NVDA"))).toEqual({ direction: "up", kind: "hit_up", strike: "$176" });
   });
 
   const nvdaClose = recordedEvent("POLY-7405315");
@@ -276,7 +306,7 @@ describe("event matching", () => {
 
   it("uses the last day of the window for a midnight New York close", () => {
     expect(monthly.closesAt).toBe(Date.parse("2027-01-01T05:00:00Z"));
-    expect(quoteEvent(monthly, "BTC")?.description).toBe("BTC hits $65,000 by dec 31");
+    expect(quoteEvent(monthly, instrument("BTC"))?.description).toBe("BTC hits $65,000 by dec 31");
   });
 
   it("selects the closest eligible YES price inside the requested horizon", () => {
@@ -303,10 +333,11 @@ describe("event matching", () => {
       const check = (delta: number) => decide({ ...btc, horizon }, {
         ...catalog, perps: [], events: [{ ...weekly, closesAt: now + delta }],
       });
-      expect(check(min)).toEqual({ kind: "none", reason: "no_market" });
+      // With no perps in the catalog, an instrument without an event leg has no price at all.
+      expect(check(min)).toEqual({ kind: "none", reason: "no_price" });
       expect(check(min + 1).kind).toBe("offer");
       expect(check(max).kind).toBe("offer");
-      expect(check(max + 1)).toEqual({ kind: "none", reason: "no_market" });
+      expect(check(max + 1)).toEqual({ kind: "none", reason: "no_price" });
     }
   });
 
@@ -321,7 +352,7 @@ describe("event matching", () => {
       { eventTitle: "Bitcoin Up or Down - December 5" }, { yesAsks: [] },
     ]) {
       expect(decide(btc, { ...catalog, perps: [], events: [{ ...weekly, ...changes }] })).toEqual({
-        kind: "none", reason: "no_market",
+        kind: "none", reason: "no_price",
       });
     }
     for (const buyYesPriceUsd of [150_000n, 850_000n]) {
@@ -333,32 +364,33 @@ describe("event matching", () => {
   });
 
   it("accepts a 10¢ spread and rejects 10.01¢ or a missing sell quote", () => {
-    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 370_000n }, "BTC")).not.toBeNull();
-    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 369_900n }, "BTC")).toBeNull();
-    expect(quoteEvent({ ...weekly, sellYesPriceUsd: null }, "BTC")).toBeNull();
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 370_000n }, instrument("BTC"))).not.toBeNull();
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: 369_900n }, instrument("BTC"))).toBeNull();
+    expect(quoteEvent({ ...weekly, sellYesPriceUsd: null }, instrument("BTC"))).toBeNull();
   });
 
   it("rejects an out-of-band best ask or average even with an in-band buy quote", () => {
     for (const price of [149_999n, 900_000n]) {
-      expect(quoteEvent({ ...weekly, yesAsks: [{ price, contractsMicro: 100_000_000n }] }, "BTC")).toBeNull();
+      expect(quoteEvent({ ...weekly, yesAsks: [{ price, contractsMicro: 100_000_000n }] }, instrument("BTC"))).toBeNull();
     }
     expect(quoteEvent({
       ...weekly, buyYesPriceUsd: 850_000n, sellYesPriceUsd: 800_000n,
       yesAsks: [{ price: 850_000n, contractsMicro: 1_000_000n }, { price: 890_000n, contractsMicro: 100_000_000n }],
-    }, "BTC")).toBeNull();
+    }, instrument("BTC"))).toBeNull();
   });
 
   it("sorts fractional book depth and caps consumed asks five cents above the lower price", () => {
-    const yesAsks = parseJupiterYesAsks({
+    const { yes: yesAsks, no: noAsks } = parseJupiterAsks({
       no_dollars: [["0.95", 0], ["0.50", 100], ["0.55", 5.5]],
       yes_dollars: [["0.11", 50]],
     });
+    expect(noAsks).toEqual([{ price: 890_000n, contractsMicro: 50_000_000n }]);
     const leg = eventFor([{ ...weekly, buyYesPriceUsd: 450_000n, yesAsks: [...yesAsks].reverse() }]);
     expect(leg).toMatchObject({
       averagePrice: 472_934n, estimatedContractsMicro: 10_160_014n, estimatedPayout: 10_160_014n,
     });
-    expect(quoteEvent({ ...weekly, buyYesPriceUsd: 449_999n, yesAsks }, "BTC")).toBeNull();
-    expect(quoteEvent({ ...weekly, yesAsks: [yesAsks[0]!, { ...yesAsks[1]!, price: 500_001n }] }, "BTC"))
+    expect(quoteEvent({ ...weekly, buyYesPriceUsd: 449_999n, yesAsks }, instrument("BTC"))).toBeNull();
+    expect(quoteEvent({ ...weekly, yesAsks: [yesAsks[0]!, { ...yesAsks[1]!, price: 500_001n }] }, instrument("BTC")))
       .toBeNull();
   });
 
@@ -380,6 +412,7 @@ describe("Call", () => {
     const asOf = now + 1_000;
     const fresh: Catalog = {
       asOf,
+      instruments: catalog.instruments,
       perps: catalog.perps.map((market) => market.symbol === "NVDA" ? { ...market, mark: 160_000_000n } : market),
       events: catalog.events.map((market) => market.marketId === "POLY-7335898"
         ? { ...market, buyYesPriceUsd: 480_000n, yesAsks: [{ price: 480_000n, contractsMicro: 100_000_000n }] }

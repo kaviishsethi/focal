@@ -11,7 +11,7 @@
         { "from": "maya", "text": "he says that every quarter", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -21,7 +21,7 @@
         { "from": "jo", "text": "ok" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "dev", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -31,7 +31,7 @@
         { "from": "maya", "text": "tsla dumps after earnings", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "maya", "message": 2, "subject": "Tesla", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "maya", "message": 2, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -41,7 +41,7 @@
         { "from": "jo", "text": "eth is cooked tbh" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 2, "subject": "Ethereum", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "jo", "message": 2, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -50,7 +50,7 @@
         { "from": "kai", "text": "btc rips tomorrow, mark my words" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -60,7 +60,7 @@
         { "from": "rin", "text": "gold's breaking out. send it", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "rin", "message": 2, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null }
+        { "from": "rin", "message": 2, "subject": "Gold", "ticker": "XAU", "assetClass": "commodity", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -70,7 +70,7 @@
         { "from": "priya", "text": "anyone still holding aapl is ngmi", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "priya", "message": 2, "subject": "Apple", "direction": "down", "horizon": "unspecified", "confidence": "high", "tell": null }
+        { "from": "priya", "message": 2, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "down", "horizon": "unspecified", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -81,7 +81,7 @@
         { "from": "dev", "text": "we'll see" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 2, "subject": "Solana", "direction": "up", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
+        { "from": "sam", "message": 2, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
       ]
     },
     {
@@ -92,7 +92,7 @@
         { "from": "maya", "text": "vibes" }
       ],
       "beliefs": [
-        { "from": "maya", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "idk" }
+        { "from": "maya", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "idk" }
       ]
     },
     {
@@ -101,7 +101,7 @@
         { "from": "dev", "text": "nvda makes new highs this month, could be wrong" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
+        { "from": "dev", "message": 1, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
       ]
     },
     {
@@ -111,7 +111,7 @@
         { "from": "sam", "text": "lmao" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "high", "tell": "nfa" }
+        { "from": "jo", "message": 1, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "up", "horizon": "week", "confidence": "high", "tell": "nfa" }
       ]
     },
     {
@@ -120,7 +120,7 @@
         { "from": "rin", "text": "apple gets crushed over the next few months. not financial advice" }
       ],
       "beliefs": [
-        { "from": "rin", "message": 1, "subject": "Apple", "direction": "down", "horizon": "months", "confidence": "medium", "tell": "not financial advice" }
+        { "from": "rin", "message": 1, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "down", "horizon": "months", "confidence": "medium", "tell": "not financial advice" }
       ]
     },
     {
@@ -132,8 +132,8 @@
         { "from": "jo", "text": "me", "replyTo": 3 }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "high", "tell": null },
-        { "from": "maya", "message": 2, "subject": "Bitcoin", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "months", "confidence": "high", "tell": null },
+        { "from": "maya", "message": 2, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -144,8 +144,8 @@
         { "from": "leo", "text": "you two are degenerates" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null },
-        { "from": "jo", "message": 2, "subject": "Tesla", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
+        { "from": "kai", "message": 1, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "up", "horizon": "unspecified", "confidence": "high", "tell": null },
+        { "from": "jo", "message": 2, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -164,7 +164,7 @@
         { "from": "dev", "text": "it's going way higher tonight", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "dev", "message": 2, "subject": "NVIDIA", "direction": "up", "horizon": "today", "confidence": "medium", "tell": null }
+        { "from": "dev", "message": 2, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "up", "horizon": "today", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -214,7 +214,7 @@
         { "from": "dev", "text": "nvda ripped yesterday and it's not done" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "NVIDIA", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "dev", "message": 1, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -235,12 +235,12 @@
       "beliefs": []
     },
     {
-      "id": "nontradable-fed", "split": "train", "covers": "non-tradable subject: the Fed",
+      "id": "nontradable-fed", "split": "train", "covers": "a Fed decision is an event",
       "messages": [
         { "from": "priya", "text": "fed cuts rates next week, no chance they hold" }
       ],
       "beliefs": [
-        { "from": "priya", "message": 1, "subject": "Fed funds rate", "alsoSubject": ["fed", "interest rate", "rates"], "direction": "down", "horizon": "week", "confidence": "high", "tell": null }
+        { "kind": "event", "from": "priya", "message": 1, "claim": "The Fed cuts rates next week", "stance": "yes", "horizon": "week", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -250,7 +250,7 @@
         { "from": "leo", "text": "rent in this city is only going up" }
       ],
       "beliefs": [
-        { "from": "leo", "message": 2, "subject": "Rent", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "leo", "message": 2, "subject": "Rent", "ticker": null, "assetClass": "other", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -259,7 +259,7 @@
         { "from": "kai", "text": "sol dumps today" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Solana", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
+        { "from": "kai", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "down", "horizon": "today", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -268,7 +268,7 @@
         { "from": "jo", "text": "eth is going way higher by summer" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+        { "from": "jo", "message": 1, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -277,7 +277,7 @@
         { "from": "sam", "text": "$TSLA 🚀🚀🚀 this week" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "up", "horizon": "week", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -286,7 +286,7 @@
         { "from": "kai", "text": "SOL TO 300 THIS MONTH" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Solana", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
+        { "from": "kai", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -296,7 +296,7 @@
         { "from": "maya", "text": "not touching my eth bag, it's going higher", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "maya", "message": 2, "subject": "Ethereum", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "maya", "message": 2, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -314,7 +314,7 @@
         { "from": "leo", "text": "this", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -324,8 +324,8 @@
         { "from": "dev", "text": "agreed, gold goes up from here", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "priya", "message": 1, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
-        { "from": "dev", "message": 2, "subject": "Gold", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "priya", "message": 1, "subject": "Gold", "ticker": "XAU", "assetClass": "commodity", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
+        { "from": "dev", "message": 2, "subject": "Gold", "ticker": "XAU", "assetClass": "commodity", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -334,7 +334,7 @@
         { "from": "sam", "text": "i was bullish on sol but honestly it's going lower from here" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Solana", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -343,8 +343,8 @@
         { "from": "rin", "text": "btc up eth down this week" }
       ],
       "beliefs": [
-        { "from": "rin", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null },
-        { "from": "rin", "message": 1, "subject": "Ethereum", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "rin", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null },
+        { "from": "rin", "message": 1, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -353,7 +353,7 @@
         { "from": "leo", "text": "apple's gonna keep dumping all month" }
       ],
       "beliefs": [
-        { "from": "leo", "message": 1, "subject": "Apple", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "leo", "message": 1, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -370,7 +370,7 @@
         { "from": "jo", "text": "newsom's odds only go up from here" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Newsom's election odds", "alsoSubject": ["newsom"], "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "jo", "message": 1, "subject": "Newsom's election odds", "alsoSubject": ["newsom"], "ticker": null, "assetClass": "other", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -380,7 +380,7 @@
         { "from": "jo", "text": "he says that every year", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "rin", "message": 1, "subject": "Tesla", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "rin", "message": 1, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -389,7 +389,7 @@
         { "from": "priya", "text": "gold's heading lower this week" }
       ],
       "beliefs": [
-        { "from": "priya", "message": 1, "subject": "Gold", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "priya", "message": 1, "subject": "Gold", "ticker": "XAU", "assetClass": "commodity", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -399,7 +399,7 @@
         { "from": "kai", "text": "source?", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "dev", "message": 1, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -408,7 +408,7 @@
         { "from": "sam", "text": "tesla is so cooked this month" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Tesla", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -417,7 +417,7 @@
         { "from": "maya", "text": "lowkey nvda dumps tomorrow" }
       ],
       "beliefs": [
-        { "from": "maya", "message": 1, "subject": "NVIDIA", "direction": "down", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
+        { "from": "maya", "message": 1, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "down", "horizon": "week", "confidence": "medium", "tell": "lowkey" }
       ]
     },
     {
@@ -426,7 +426,7 @@
         { "from": "kai", "text": "BTC 200K NEXT YEAR. not financial advice" }
       ],
       "beliefs": [
-        { "from": "kai", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "high", "tell": "not financial advice" }
+        { "from": "kai", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "months", "confidence": "high", "tell": "not financial advice" }
       ]
     },
     {
@@ -435,7 +435,7 @@
         { "from": "leo", "text": "sol might bounce today, could be wrong" }
       ],
       "beliefs": [
-        { "from": "leo", "message": 1, "subject": "Solana", "direction": "up", "horizon": "today", "confidence": "low", "tell": "could be wrong" }
+        { "from": "leo", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "up", "horizon": "today", "confidence": "low", "tell": "could be wrong" }
       ]
     },
     {
@@ -444,7 +444,7 @@
         { "from": "jo", "text": "idk apple feels like it goes higher" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 1, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": "idk" }
+        { "from": "jo", "message": 1, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": "idk" }
       ]
     },
     {
@@ -456,8 +456,8 @@
         { "from": "maya", "text": "yes", "replyTo": 3 }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Solana", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
-        { "from": "maya", "message": 2, "subject": "Solana", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null },
+        { "from": "maya", "message": 2, "subject": "Solana", "ticker": "SOL", "assetClass": "crypto", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -467,7 +467,7 @@
         { "from": "kai", "text": "me, it's going higher", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "kai", "message": 2, "subject": "Apple", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "kai", "message": 2, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -533,7 +533,7 @@
         { "from": "dev", "text": "oil's going to 120 by summer" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 1, "subject": "Oil", "alsoSubject": ["crude"], "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+        { "from": "dev", "message": 1, "subject": "Oil", "alsoSubject": ["crude"], "ticker": null, "assetClass": "commodity", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -542,7 +542,7 @@
         { "from": "maya", "text": "$AAPL puts printing tomorrow" }
       ],
       "beliefs": [
-        { "from": "maya", "message": 1, "subject": "Apple", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "maya", "message": 1, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "down", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -551,7 +551,7 @@
         { "from": "priya", "text": "btc grinds higher over the next few months" }
       ],
       "beliefs": [
-        { "from": "priya", "message": 1, "subject": "Bitcoin", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
+        { "from": "priya", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "months", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -561,7 +561,7 @@
         { "from": "jo", "text": "sam really thinks apple is going up 😂", "replyTo": 1 }
       ],
       "beliefs": [
-        { "from": "sam", "message": 1, "subject": "Apple", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 1, "subject": "Apple", "ticker": "AAPL", "assetClass": "equity", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -570,7 +570,7 @@
         { "from": "rin", "text": "eth bears ngmi, we're going way up this month" }
       ],
       "beliefs": [
-        { "from": "rin", "message": 1, "subject": "Ethereum", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
+        { "from": "rin", "message": 1, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "weeks", "confidence": "high", "tell": null }
       ]
     },
     {
@@ -590,7 +590,7 @@
         { "from": "leo", "text": "ty" }
       ],
       "beliefs": [
-        { "from": "jo", "message": 5, "subject": "Gold", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
+        { "from": "jo", "message": 5, "subject": "Gold", "ticker": "XAU", "assetClass": "commodity", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
       ]
     },
     {
@@ -612,7 +612,7 @@
         { "from": "maya", "text": "bring snacks" }
       ],
       "beliefs": [
-        { "from": "dev", "message": 8, "subject": "NVIDIA", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
+        { "from": "dev", "message": 8, "subject": "NVIDIA", "ticker": "NVDA", "assetClass": "equity", "direction": "down", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
       ]
     },
     {
@@ -630,8 +630,252 @@
         { "from": "jo", "text": "pizza at 1" }
       ],
       "beliefs": [
-        { "from": "sam", "message": 8, "subject": "Tesla", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+        { "from": "sam", "message": 8, "subject": "Tesla", "ticker": "TSLA", "assetClass": "equity", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
       ]
+    },
+    {
+      "id": "event-fed-cut", "split": "train", "covers": "event: Fed decision, high",
+      "messages": [
+        { "from": "sam", "text": "fed cuts in december, no doubt" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "sam", "message": 1, "claim": "The Fed cuts rates in December", "stance": "yes", "horizon": "weeks", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "event-cpi-hot", "split": "train", "covers": "event: macro print",
+      "messages": [
+        { "from": "dev", "text": "cpi day next week" },
+        { "from": "maya", "text": "cpi comes in hot, calling it", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "maya", "message": 2, "claim": "November CPI comes in above expectations", "stance": "yes", "horizon": "week", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "event-election-newsom", "split": "train", "covers": "event: election",
+      "messages": [
+        { "from": "dev", "text": "newsom is winning the 2028 nomination" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "dev", "message": 1, "claim": "Gavin Newsom wins the 2028 Democratic nomination", "stance": "yes", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-sports-season", "split": "train", "covers": "event: sports result over a season",
+      "messages": [
+        { "from": "jo", "text": "chiefs win the super bowl this season" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "jo", "message": 1, "claim": "The Kansas City Chiefs win the Super Bowl this season", "stance": "yes", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-sports-tonight", "split": "train", "covers": "event: sports result today",
+      "messages": [
+        { "from": "rin", "text": "lakers beat the celtics tonight" },
+        { "from": "kai", "text": "bold" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "rin", "message": 1, "claim": "The Lakers beat the Celtics tonight", "stance": "yes", "horizon": "today", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-ipo-spacex", "split": "train", "covers": "event: IPO, high",
+      "messages": [
+        { "from": "kai", "text": "spacex ipos next year, mark my words" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "kai", "message": 1, "claim": "SpaceX IPOs next year", "stance": "yes", "horizon": "months", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "event-earnings-beat", "split": "train", "covers": "event: earnings beat is an event, not a price view",
+      "messages": [
+        { "from": "priya", "text": "nvidia beats earnings again in february" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "priya", "message": 1, "claim": "NVIDIA beats earnings estimates in February", "stance": "yes", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-launch", "split": "train", "covers": "event: product launch",
+      "messages": [
+        { "from": "leo", "text": "apple announces a foldable iphone next year" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "leo", "message": 1, "claim": "Apple announces a foldable iPhone next year", "stance": "yes", "horizon": "months", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-wont-fed", "split": "train", "covers": "event: won't happen",
+      "messages": [
+        { "from": "maya", "text": "everyone's pricing a december cut" },
+        { "from": "sam", "text": "there's no chance the fed cuts in december", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "sam", "message": 2, "claim": "The Fed cuts rates in December", "stance": "no", "horizon": "weeks", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "event-tell-lowkey", "split": "train", "covers": "event: hedged with a tell",
+      "messages": [
+        { "from": "maya", "text": "lowkey think the fed holds in january" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "maya", "message": 1, "claim": "The Fed holds rates in January", "stance": "yes", "horizon": "months", "confidence": "medium", "tell": "lowkey" }
+      ]
+    },
+    {
+      "id": "event-joke-cat", "split": "train", "covers": "event-shaped joke",
+      "messages": [
+        { "from": "jo", "text": "my cat is winning the election" },
+        { "from": "dev", "text": "lmao" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-question", "split": "train", "covers": "event-shaped question",
+      "messages": [
+        { "from": "dev", "text": "will the fed cut in december?" },
+        { "from": "rin", "text": "no clue", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-hypothetical", "split": "train", "covers": "event-shaped hypothetical",
+      "messages": [
+        { "from": "rin", "text": "if trump wins again i'm moving to portugal" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-past", "split": "train", "covers": "event in the past",
+      "messages": [
+        { "from": "kai", "text": "the fed cut last week, called it" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-and-price", "split": "train", "covers": "a price view and an event view in one message",
+      "messages": [
+        { "from": "sam", "text": "btc rips this month and the fed cuts in december" }
+      ],
+      "beliefs": [
+        { "from": "sam", "message": 1, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "weeks", "confidence": "medium", "tell": null },
+        { "kind": "event", "from": "sam", "message": 1, "claim": "The Fed cuts rates in December", "stance": "yes", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-takeback", "split": "train", "covers": "event view taken back",
+      "messages": [
+        { "from": "priya", "text": "arsenal win the league this year" },
+        { "from": "leo", "text": "lol", "replyTo": 1 },
+        { "from": "priya", "text": "ok nvm, no idea who wins it", "replyTo": 2 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-wont-launch", "split": "train", "covers": "event: won't happen",
+      "messages": [
+        { "from": "leo", "text": "gta 6 is not coming out in 2026" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "leo", "message": 1, "claim": "GTA 6 is released in 2026", "stance": "no", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-bare-agreement", "split": "train", "covers": "event view with bare agreement",
+      "messages": [
+        { "from": "rin", "text": "the fed cuts in december" },
+        { "from": "sam", "text": "this", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "rin", "message": 1, "claim": "The Fed cuts rates in December", "stance": "yes", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-h-unemployment", "split": "heldout", "covers": "event: macro print with a number",
+      "messages": [
+        { "from": "dev", "text": "unemployment ticks up to 4.2% on friday" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "dev", "message": 1, "claim": "The November unemployment rate comes in at 4.2%", "stance": "yes", "horizon": "week", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-h-no-hike", "split": "heldout", "covers": "event: won't happen, high",
+      "messages": [
+        { "from": "maya", "text": "no way the fed hikes again this year" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "maya", "message": 1, "claim": "The Fed raises rates again this year", "stance": "no", "horizon": "weeks", "confidence": "high", "tell": null }
+      ]
+    },
+    {
+      "id": "event-h-league", "split": "heldout", "covers": "event: sports result",
+      "messages": [
+        { "from": "jo", "text": "arsenal are winning the league" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "jo", "message": 1, "claim": "Arsenal win the Premier League", "stance": "yes", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-h-wont-ipo", "split": "heldout", "covers": "event: won't happen, IPO",
+      "messages": [
+        { "from": "kai", "text": "kraken won't ipo this year" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "kai", "message": 1, "claim": "Kraken IPOs this year", "stance": "no", "horizon": "weeks", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "event-h-tell", "split": "heldout", "covers": "event hedged with a tell",
+      "messages": [
+        { "from": "priya", "text": "could be wrong but microsoft buys discord this year" }
+      ],
+      "beliefs": [
+        { "kind": "event", "from": "priya", "message": 1, "claim": "Microsoft acquires Discord this year", "stance": "yes", "horizon": "weeks", "confidence": "medium", "tell": "could be wrong" }
+      ]
+    },
+    {
+      "id": "event-h-sarcasm", "split": "heldout", "covers": "event-shaped sarcasm",
+      "messages": [
+        { "from": "sam", "text": "jets fans think this is their year" },
+        { "from": "leo", "text": "sure, and the jets win the super bowl 🙄", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-h-question", "split": "heldout", "covers": "event-shaped question",
+      "messages": [
+        { "from": "sam", "text": "do you think openai ipos next year?" },
+        { "from": "maya", "text": "no idea", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-h-hypothetical", "split": "heldout", "covers": "event-shaped hypothetical",
+      "messages": [
+        { "from": "dev", "text": "if nvidia misses earnings it's over" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-h-past", "split": "heldout", "covers": "event in the past",
+      "messages": [
+        { "from": "jo", "text": "chiefs won yesterday lol" }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "event-h-quoted", "split": "heldout", "covers": "someone else's event view",
+      "messages": [
+        { "from": "kai", "text": "my dad swears the fed cuts in december" },
+        { "from": "rin", "text": "boomer take", "replyTo": 1 }
+      ],
+      "beliefs": []
     }
   ]
 }

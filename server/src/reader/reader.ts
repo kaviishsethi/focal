@@ -3,10 +3,10 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseUsage } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { findAsset } from "../basket/event.ts";
-import type { Belief, Direction } from "../basket/types.ts";
+import { findAsset } from "../basket/instruments.ts";
+import type { Belief } from "../basket/types.ts";
 import { readerConfig } from "./config.ts";
-import { instructions, renderMessages, toPromptMessages } from "./prompt.ts";
+import { instructions, newYorkDate, renderInput, toPromptMessages } from "./prompt.ts";
 import { modelBelief, modelOutput } from "./types.ts";
 import type { ChatWindow, Drop, DropReason } from "./types.ts";
 
@@ -26,10 +26,13 @@ export interface Reading {
 let defaultClient: OpenAI | undefined;
 
 // Known assets key on their symbol, so a re-read that says "NVDA" instead of "NVIDIA" keeps the same id.
-export function beliefId(groupId: string, quoteMessageId: string, subject: string, direction: Direction): string {
-  const key = JSON.stringify([groupId, quoteMessageId, findAsset(subject) ?? subject.trim().toLowerCase(), direction]);
-  return createHash("sha256").update(key).digest("hex").slice(0, 32);
+// An event belief keys on its message and stance, since a re-read may word the claim differently.
+export function beliefId(groupId: string, quoteMessageId: string, key: string, side: string): string {
+  const hashed = JSON.stringify([groupId, quoteMessageId, findAsset(key) ?? key.trim().toLowerCase(), side]);
+  return createHash("sha256").update(hashed).digest("hex").slice(0, 32);
 }
+
+const blank = (text: string | null) => text !== null && !text.trim();
 
 // Fail closed: anything the model got wrong is dropped, never repaired.
 export function toBeliefs(output: unknown, window: ChatWindow): { beliefs: Belief[]; drops: Drop[] } {
@@ -51,27 +54,38 @@ export function toBeliefs(output: unknown, window: ChatWindow): { beliefs: Belie
     const message = messages.get(read.quoteMessageId);
     if (!message || read.threadMessageIds.some((id) => !messages.has(id))) return drop("unknown_message");
     if (message.memberId !== read.memberId) return drop("wrong_member", message.messageId);
-    if (!read.quote.trim() || !read.subject.trim() || (read.tell !== null && !read.tell.trim())) {
-      return drop("empty_field", message.messageId);
+    const { subject, ticker, assetClass, direction, claim, stance, topics } = read;
+    const fields = read.kind === "price"
+      ? subject !== null && assetClass !== null && direction !== null
+        && { kind: "price" as const, subject, ticker, assetClass, direction }
+      : claim !== null && stance !== null && { kind: "event" as const, claim, stance, topics };
+    if (!fields) return drop("malformed", message.messageId);
+    const emptyKindField = fields.kind === "price"
+      ? !fields.subject.trim() || blank(fields.ticker)
+      : !fields.claim.trim() || !fields.topics.length || fields.topics.some((topic) => !topic.trim());
+    if (!read.quote.trim() || blank(read.tell) || emptyKindField) return drop("empty_field", message.messageId);
+    if (fields.kind === "event" && fields.topics.length > readerConfig.maxTopics) {
+      return drop("too_many_topics", message.messageId);
     }
     if (!message.text.includes(read.quote)) return drop("quote_not_in_message", message.messageId);
     if (read.tell !== null && !read.quote.includes(read.tell)) return drop("tell_not_in_quote", message.messageId);
 
-    const id = beliefId(window.groupId, message.messageId, read.subject, read.direction);
+    const id = fields.kind === "price"
+      ? beliefId(window.groupId, message.messageId, findAsset(fields.subject) ?? fields.ticker ?? fields.subject, fields.direction)
+      : beliefId(window.groupId, message.messageId, "event", fields.stance);
     if (beliefs.some((belief) => belief.id === id)) return drop("duplicate", message.messageId);
-    beliefs.push({
+    const base = {
       id,
       groupId: window.groupId,
       memberId: read.memberId,
       messageIds: [message.messageId, ...new Set(read.threadMessageIds.filter((id) => id !== message.messageId))],
       quote: read.quote,
-      subject: read.subject,
-      direction: read.direction,
       horizon: read.horizon,
       confidence: read.confidence,
       tell: read.tell,
       at: message.at,
-    });
+    };
+    beliefs.push({ ...base, ...fields });
   });
   return { beliefs, drops };
 }
@@ -83,7 +97,7 @@ export async function readWindow(window: ChatWindow, now: number, deps: ReaderDe
   const response = await client.responses.create({
     model: deps.model ?? readerConfig.model,
     instructions,
-    input: renderMessages(toPromptMessages(window.messages, now)),
+    input: renderInput(toPromptMessages(window.messages, now), newYorkDate(now)),
     reasoning: { effort: readerConfig.reasoningEffort },
     text: { format: zodTextFormat(modelOutput, "beliefs") },
     max_output_tokens: readerConfig.maxOutputTokens,

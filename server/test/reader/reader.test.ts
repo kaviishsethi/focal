@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readerConfig } from "../../src/reader/config.ts";
-import { examples, renderMessages, toPromptMessages } from "../../src/reader/prompt.ts";
+import { examples, newYorkDate, renderInput, renderMessages, toPromptMessages } from "../../src/reader/prompt.ts";
 import { beliefId, readBeliefs, readWindow, toBeliefs } from "../../src/reader/reader.ts";
 import type { BeliefClient } from "../../src/reader/reader.ts";
 import type { ChatWindow, ModelBelief } from "../../src/reader/types.ts";
@@ -17,15 +17,36 @@ const window: ChatWindow = {
 };
 
 const read: ModelBelief = {
+  kind: "price",
   memberId: "sam",
   quoteMessageId: "10",
   threadMessageIds: ["11"],
   quote: "jensen's cooking again",
   subject: "NVIDIA",
+  ticker: "NVDA",
+  assetClass: "equity",
   direction: "up",
+  claim: null,
+  stance: null,
+  topics: [],
   horizon: "weeks",
   confidence: "medium",
   tell: null,
+};
+
+const eventRead: ModelBelief = {
+  ...read,
+  kind: "event",
+  quoteMessageId: "12",
+  threadMessageIds: [],
+  quote: "lowkey think sol pumps this week",
+  subject: null,
+  ticker: null,
+  assetClass: null,
+  direction: null,
+  claim: "Solana's network upgrade ships this week",
+  stance: "yes",
+  topics: ["Solana", "upgrade"],
 };
 
 function validate(...beliefs: unknown[]) {
@@ -53,7 +74,10 @@ describe("validation", () => {
       memberId: "sam",
       messageIds: ["10", "11"],
       quote: "jensen's cooking again",
+      kind: "price",
       subject: "NVIDIA",
+      ticker: "NVDA",
+      assetClass: "equity",
       direction: "up",
       horizon: "weeks",
       confidence: "medium",
@@ -87,9 +111,38 @@ describe("validation", () => {
     expect(reasons({ ...hedged, quote: "think sol pumps this week", tell: "lowkey" })).toEqual(["tell_not_in_quote"]);
   });
 
-  it("drops empty quotes, subjects and tells, which would otherwise match anything", () => {
-    expect(reasons({ ...read, quote: "" }, { ...read, quote: " " }, { ...read, subject: "" }, { ...read, tell: "" }))
-      .toEqual(Array(4).fill("empty_field"));
+  it("drops empty quotes, subjects, tickers and tells, which would otherwise match anything", () => {
+    expect(reasons(
+      { ...read, quote: "" }, { ...read, quote: " " }, { ...read, subject: "" }, { ...read, tell: "" },
+      { ...read, ticker: " " },
+    )).toEqual(Array(5).fill("empty_field"));
+  });
+
+  it("keeps an event belief with its claim, stance and topics, ignoring price fields", () => {
+    const { beliefs, drops } = validate({ ...eventRead, subject: "Solana", direction: "up" });
+    expect(drops).toEqual([]);
+    expect(beliefs).toEqual([{
+      id: beliefId("group-1", "12", "event", "yes"),
+      groupId: "group-1", memberId: "sam", messageIds: ["12"], quote: "lowkey think sol pumps this week",
+      kind: "event", claim: "Solana's network upgrade ships this week", stance: "yes", topics: ["Solana", "upgrade"],
+      horizon: "weeks", confidence: "medium", tell: null, at: now,
+    }]);
+  });
+
+  it("drops an event belief without a claim, stance or topics, or with more than six topics", () => {
+    expect(reasons(
+      { ...eventRead, claim: null }, { ...eventRead, stance: null }, { ...read, direction: null }, { ...read, assetClass: null },
+    )).toEqual(Array(4).fill("malformed"));
+    expect(reasons({ ...eventRead, claim: " " }, { ...eventRead, topics: [] }, { ...eventRead, topics: ["Solana", ""] }))
+      .toEqual(Array(3).fill("empty_field"));
+    expect(reasons({ ...eventRead, topics: ["a", "b", "c", "d", "e", "f", "g"] })).toEqual(["too_many_topics"]);
+    expect(validate({ ...eventRead, topics: ["a", "b", "c", "d", "e", "f"] }).drops).toEqual([]);
+  });
+
+  it("keeps a price view and an event view from the same message", () => {
+    const both = validate(read, { ...eventRead, quoteMessageId: "10", quote: "jensen's cooking again" });
+    expect(both.beliefs.map((belief) => belief.kind)).toEqual(["price", "event"]);
+    expect(reasons(eventRead, { ...eventRead, claim: "Something else happens" })).toEqual(["duplicate"]);
   });
 
   it("drops invalid enums and missing fields but keeps the valid beliefs beside them", () => {
@@ -166,7 +219,10 @@ describe("reading a window", () => {
       memberId: "1001",
       messageIds: ["1", "2"],
       quote: "lol jensen's cooking again, i'm not selling",
+      kind: "price",
       subject: "NVIDIA",
+      ticker: "NVDA",
+      assetClass: "equity",
       direction: "up",
       horizon: "weeks",
       confidence: "medium",
@@ -184,9 +240,10 @@ describe("reading a window", () => {
       reasoning: { effort: "low" },
       store: false,
       text: { format: { type: "json_schema", strict: true } },
-      input: renderMessages(toPromptMessages(demo.window.messages, now)),
+      input: renderInput(toPromptMessages(demo.window.messages, now), "2026-12-02"),
     });
     expect(options).toEqual({ timeout: readerConfig.timeoutMs });
+    expect(newYorkDate(Date.parse("2026-12-02T04:59:59Z"))).toBe("2026-12-01");
   });
 
   it("makes no call for an empty window", async () => {
@@ -225,11 +282,16 @@ describe("prompt examples", () => {
       expect(labelled?.split).toBe("train");
       if (!labelled) return;
       expect(renderMessages(example.messages)).toBe(renderMessages(toPromptMessages(labelled.window.messages, now)));
-      expect(example.beliefs.map(({ memberId, quoteMessageId, direction, horizon, confidence, tell }) =>
-        ({ memberId, messageId: quoteMessageId, direction, horizon, confidence, tell }))).toEqual(
-        labelled.expected.map(({ memberId, messageId, direction, horizon, confidence, tell }) =>
-          ({ memberId, messageId, direction, horizon, confidence, tell })),
-      );
+      expect(example.beliefs.map(({ kind, memberId, quoteMessageId, ticker, assetClass, direction, stance, ...rest }) => ({
+        kind, memberId, messageId: quoteMessageId, horizon: rest.horizon, confidence: rest.confidence, tell: rest.tell,
+        ...kind === "price" ? { ticker, assetClass, direction } : { stance },
+      }))).toEqual(labelled.expected.map((expected) => ({
+        kind: expected.kind, memberId: expected.memberId, messageId: expected.messageId, horizon: expected.horizon,
+        confidence: expected.confidence, tell: expected.tell,
+        ...expected.kind === "price"
+          ? { ticker: expected.ticker, assetClass: expected.assetClass, direction: expected.direction }
+          : { stance: expected.stance },
+      })));
       for (const belief of example.beliefs) expect(toBeliefs({ beliefs: [belief] }, labelled.window).drops).toEqual([]);
     },
   );

@@ -7,6 +7,8 @@
     "test": "vitest run",
     "demo": "node demo.ts",
     "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
+    "eval:markets": "node --env-file-if-exists=../.env test/markets/eval.ts",
+    "convert": "node --env-file-if-exists=../.env src/convert.ts",
     "bot": "node --env-file-if-exists=../.env src/bot/main.ts"
   },
   "devDependencies": {

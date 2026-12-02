@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Transformer } from "grammy";
 import type { Message, Update } from "grammy/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Belief } from "../../src/basket/index.ts";
+import type { Belief, EventBelief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
 import { createBot, reactToCalledOffer } from "../../src/bot/bot.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
@@ -15,15 +15,22 @@ const group = { id: -123, type: "group", title: "Test" } as const;
 const start = Date.parse("2026-12-02T01:00:00Z");
 const demoQuote = "lol jensen's cooking again, i'm not selling";
 
+const classes: Record<string, "crypto" | "equity"> = {
+  NVIDIA: "equity", NVDA: "equity", TSLA: "equity", Solana: "crypto", SOL: "crypto", BTC: "crypto",
+};
+
 function belief(window: ChatWindow, subject = "NVIDIA", position = 0): Belief {
   const source = window.messages[position]!;
   return {
+    kind: "price",
     id: [window.groupId, source.messageId, subject].join("_"),
     groupId: window.groupId,
     memberId: source.memberId,
     messageIds: [source.messageId],
     quote: source.text,
     subject,
+    ticker: null,
+    assetClass: classes[subject] ?? "equity",
     direction: "up",
     horizon: "weeks",
     confidence: "medium",
@@ -37,8 +44,10 @@ async function harness() {
   const storage = new BotStorage(db);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const readBeliefs = vi.fn<(window: ChatWindow, now: number) => Promise<Belief[]>>().mockResolvedValue([]);
+  const readMarkets = vi.fn<(belief: EventBelief, candidates: readonly EventMarket[], now: number) =>
+    Promise<MarketRelation[]>>().mockResolvedValue([]);
   const service = createBot("99:offline-test-token", {
-    catalog: recordedCatalog(), storage, readBeliefs, logger, random: () => 0,
+    catalog: recordedCatalog(), storage, readBeliefs, readMarkets, logger, random: () => 0,
   });
   const calls: { method: string; payload: unknown; at: number }[] = [];
   let reactionAllowed = true;
@@ -81,7 +90,7 @@ async function harness() {
   }
 
   return {
-    ...service, db, logger, readBeliefs, message, calls,
+    ...service, db, logger, readBeliefs, readMarkets, message, calls,
     rejectReactions: () => { reactionAllowed = false; },
     rejectSends: (description: string) => { sendFailure = description; },
     sends: () => calls.filter(({ method }) => method === "sendMessage").map(({ payload }) => payload),
@@ -222,7 +231,7 @@ describe("offers", () => {
     await testBot.message('lowkey nvda > 160 & < 200 "easy"');
     await vi.advanceTimersByTimeAsync(58_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
-    expect(testBot.db.prepare("SELECT symbol FROM offers").all()).toEqual([{ symbol: "NVDA" }]);
+    expect(testBot.db.prepare("SELECT kind, key, side FROM offers").all()).toEqual([{ kind: "price", key: "NVDA", side: "up" }]);
     expect(testBot.sends().slice(0, 3)).toEqual([
       expect.objectContaining({ text: "you keep saying that" }),
       expect.objectContaining({ text: "'lowkey' is a tell. half size." }),
@@ -279,10 +288,70 @@ describe("offers", () => {
     for (const id of [-1, -2, -3, -4]) await testBot.message("a different belief", { chat: { ...group, id } });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 4 });
-    expect(testBot.db.prepare("SELECT symbol, status FROM offers ORDER BY groupId").all()).toEqual([
-      { symbol: "NVDA", status: "open" }, { symbol: "BTC", status: "open" }, { symbol: "SOL", status: "open" },
+    expect(testBot.db.prepare("SELECT key, status FROM offers ORDER BY groupId").all()).toEqual([
+      { key: "NVDA", status: "open" }, { key: "BTC", status: "open" }, { key: "SOL", status: "open" },
     ]);
     expect(testBot.sends()).toHaveLength(9);
+  });
+});
+
+describe("event offers", () => {
+  const quote = "no way unemployment hits 4.2% on friday";
+  function eventBelief(window: ChatWindow): EventBelief {
+    const source = window.messages[0]!;
+    return {
+      kind: "event", id: `${window.groupId}_${source.messageId}_event`, groupId: window.groupId,
+      memberId: source.memberId, messageIds: [source.messageId], quote: source.text,
+      claim: "The November unemployment rate comes in at 4.2%", stance: "no", topics: ["unemployment", "4.2%"],
+      horizon: "week", confidence: "high", tell: null, at: source.at,
+    };
+  }
+
+  it("reads the candidate markets once, then stores and renders a NO offer", async () => {
+    testBot.readBeliefs.mockImplementation(async (window) => [eventBelief(window)]);
+    testBot.readMarkets.mockImplementation(async (_belief, candidates) => candidates.map(({ marketId }) =>
+      ({ marketId, relation: marketId === "POLY-6937485" ? "yes_if_true" : "partial" })));
+    await testBot.message(quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(testBot.readMarkets).toHaveBeenCalledOnce();
+    expect(testBot.readMarkets.mock.calls[0]?.[1].map(({ marketId }) => marketId)).toContain("POLY-6937485");
+    expect(testBot.db.prepare("SELECT kind, claim, stance, topics, subject FROM beliefs").get()).toEqual({
+      kind: "event", claim: "The November unemployment rate comes in at 4.2%", stance: "no",
+      topics: JSON.stringify(["unemployment", "4.2%"]), subject: null,
+    });
+    const row = testBot.db.prepare("SELECT id, kind, key, side FROM offers").get()!;
+    expect(row).toMatchObject({ kind: "event", key: "POLY-1357780", side: "no" });
+    expect(testBot.sends()).toEqual([
+      expect.objectContaining({ text: "never put a dollar on it" }),
+      expect.objectContaining({ text: "$5 on no. card's below. call?" }),
+      expect.objectContaining({
+        text: `<blockquote>${quote}</blockquote>\nsays it won't · this week · high\n`
+          + "no · November Unemployment Rate — 4.2% · $5\nmax loss $5\n\n<b>test prices from dec 2</b>",
+      }),
+    ]);
+    const stored = new BotStorage(testBot.db).basket(String(row.id));
+    expect(stored?.legs).toMatchObject([{ outcome: "no", marketId: "POLY-6937485", deposit: 5_000_000n }]);
+    expect(JSON.stringify(testBot.logger.warn.mock.calls)).not.toMatch(/unemployment/);
+  });
+
+  it("skips the market read when nothing could be offered, and logs a failed read with ids only", async () => {
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [{
+      ...eventBelief(window), claim: "The Chiefs win the Super Bowl", topics: ["Chiefs"],
+    }]);
+    await testBot.message("chiefs win it all");
+    await vi.advanceTimersByTimeAsync(60_000);
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [{ ...eventBelief(window), confidence: "low" }]);
+    await testBot.message(quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(testBot.readMarkets).not.toHaveBeenCalled();
+
+    testBot.readBeliefs.mockImplementationOnce(async (window) => [{ ...eventBelief(window), id: "fails" }]);
+    testBot.readMarkets.mockRejectedValueOnce(new Error(quote));
+    await testBot.message(quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(testBot.readMarkets).toHaveBeenCalledOnce();
+    expect(testBot.logger.warn).toHaveBeenCalledExactlyOnceWith("market read failed", { groupId: "-123", beliefId: "fails" });
+    expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM offers").get()).toEqual({ count: 0 });
   });
 });
 

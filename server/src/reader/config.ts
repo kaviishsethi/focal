@@ -4,4 +4,6 @@ export const readerConfig = {
   maxOutputTokens: 4_000,
   timeoutMs: 60_000,
   promptCacheKey: "bluff-belief-reader",
+  marketPromptCacheKey: "bluff-market-reader",
+  maxTopics: 6,
 } as const;

@@ -1,8 +1,18 @@
 import { z } from "zod";
-import { assets, MICRO_PER_USD } from "./config.ts";
-import type { AssetSymbol } from "./config.ts";
+import { MICRO_PER_USD } from "./config.ts";
 import { decimalToMicro } from "./money.ts";
-import type { EventMarket, PerpMarket, YesAsk } from "./types.ts";
+import type { AssetClass, Ask, EventMarket, Instrument, PerpMarket } from "./types.ts";
+
+const assetClasses: Record<string, AssetClass> = { equities: "equity", crypto: "crypto", commodities: "commodity" };
+
+const phoenixIdentity = z.object({
+  symbol: z.string().min(1),
+  metadata: z.object({
+    name: z.string().min(1).nullish(),
+    // Phoenix leaves FX markets (EURUSD, GBPUSD, USDJPY) without a class.
+    assetClass: z.string().nullish(),
+  }),
+});
 
 const phoenixMarket = z.object({
   symbol: z.string(),
@@ -18,24 +28,34 @@ const phoenixMarks = z.array(z.object({
   markPrice: z.object({ price: z.number().nonnegative() }),
 }));
 
-export function parsePhoenixMarkets(markets: unknown, marks: unknown): PerpMarket[] {
+// Rows are validated one at a time, so one bad row (PUMP's negative lot decimals) costs only that row.
+export function parsePhoenixMarkets(
+  markets: unknown, marks: unknown,
+): { instruments: Instrument[]; perps: PerpMarket[] } {
   const markBySymbol = new Map(phoenixMarks.parse(marks).map(({ symbol, markPrice }) =>
     [symbol, decimalToMicro(markPrice.price)] as const));
-  return z.array(z.unknown()).parse(markets).filter((row) =>
-    typeof row === "object" && row !== null && "symbol" in row
-    && typeof row.symbol === "string" && Object.hasOwn(assets, row.symbol),
-  ).map((row) => {
-    const market = phoenixMarket.parse(row);
-    const symbol = market.symbol as AssetSymbol;
-    return {
-      ...market,
-      symbol,
-      takerFee: decimalToMicro(market.takerFee),
+  const instruments: Instrument[] = [];
+  const perps: PerpMarket[] = [];
+  for (const row of z.array(z.unknown()).parse(markets)) {
+    const identity = phoenixIdentity.safeParse(row);
+    if (!identity.success) continue;
+    const { symbol, metadata } = identity.data;
+    const assetClass = metadata.assetClass == null ? "fx" : assetClasses[metadata.assetClass];
+    if (assetClass === undefined || instruments.some((instrument) => instrument.symbol === symbol)) continue;
+    instruments.push({ symbol, name: metadata.name ?? null, assetClass });
+
+    const market = phoenixMarket.safeParse(row);
+    if (!market.success) continue;
+    perps.push({
+      ...market.data,
+      takerFee: decimalToMicro(market.data.takerFee),
       mark: markBySymbol.get(symbol) ?? null,
-    };
-  });
+    });
+  }
+  return { instruments, perps };
 }
 
+const price = z.int().nonnegative();
 const jupiterEvents = z.object({
   data: z.array(z.object({
     eventId: z.string(),
@@ -47,33 +67,39 @@ const jupiterEvents = z.object({
       status: z.string(),
       closeTime: z.int().nonnegative().max(8_640_000_000_000).nullish(),
       pricing: z.object({
-        buyYesPriceUsd: z.int().nonnegative().nullable(),
-        sellYesPriceUsd: z.int().nonnegative().nullish(),
+        buyYesPriceUsd: price.nullable(),
+        sellYesPriceUsd: price.nullish(),
+        buyNoPriceUsd: price.nullish(),
+        sellNoPriceUsd: price.nullish(),
         volume: z.number().nonnegative().default(0),
       }),
     })),
   })),
 });
 
+const level = z.tuple([z.string(), z.number().nonnegative()]);
 const jupiterBook = z.object({
-  no_dollars: z.array(z.tuple([z.string(), z.number().nonnegative()])),
+  yes_dollars: z.array(level).default([]),
+  no_dollars: z.array(level).default([]),
 });
 
-export function parseJupiterYesAsks(book: unknown): YesAsk[] {
-  // A resting NO bid at p is available to a YES buyer at $1 minus p.
-  return jupiterBook.parse(book).no_dollars.flatMap(([bid, quantity]) => {
+// A resting bid on one outcome at p is available to a buyer of the other outcome at $1 minus p.
+export function parseJupiterAsks(book: unknown): { yes: Ask[]; no: Ask[] } {
+  const asks = (bids: readonly (readonly [string, number])[]) => bids.flatMap(([bid, quantity]) => {
     const price = MICRO_PER_USD - decimalToMicro(bid);
     const contractsMicro = decimalToMicro(quantity);
-    return price > 0n && price < MICRO_PER_USD && contractsMicro > 0n
-      ? [{ price, contractsMicro }]
-      : [];
+    return price > 0n && price < MICRO_PER_USD && contractsMicro > 0n ? [{ price, contractsMicro }] : [];
   }).sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0);
+  const parsed = jupiterBook.parse(book);
+  return { yes: asks(parsed.no_dollars), no: asks(parsed.yes_dollars) };
 }
 
 export function parseJupiterMarkets(events: unknown, books: ReadonlyMap<string, unknown>): EventMarket[] {
+  const toPrice = (value: number | null | undefined) => value == null ? null : BigInt(value);
   return jupiterEvents.parse(events).data.flatMap((event) =>
     event.markets.flatMap((market) => {
       if (market.closeTime == null || (market.eventId !== undefined && market.eventId !== event.eventId)) return [];
+      const asks = books.has(market.marketId) ? parseJupiterAsks(books.get(market.marketId)) : { yes: [], no: [] };
       return [{
         marketId: market.marketId,
         eventId: market.eventId ?? event.eventId,
@@ -81,10 +107,13 @@ export function parseJupiterMarkets(events: unknown, books: ReadonlyMap<string, 
         title: market.title,
         status: market.status,
         closesAt: market.closeTime * 1_000,
-        buyYesPriceUsd: market.pricing.buyYesPriceUsd === null ? null : BigInt(market.pricing.buyYesPriceUsd),
-        sellYesPriceUsd: market.pricing.sellYesPriceUsd == null ? null : BigInt(market.pricing.sellYesPriceUsd),
+        buyYesPriceUsd: toPrice(market.pricing.buyYesPriceUsd),
+        sellYesPriceUsd: toPrice(market.pricing.sellYesPriceUsd),
+        buyNoPriceUsd: toPrice(market.pricing.buyNoPriceUsd),
+        sellNoPriceUsd: toPrice(market.pricing.sellNoPriceUsd),
         volume: market.pricing.volume,
-        yesAsks: books.has(market.marketId) ? parseJupiterYesAsks(books.get(market.marketId)) : [],
+        yesAsks: asks.yes,
+        noAsks: asks.no,
       }];
     }));
 }

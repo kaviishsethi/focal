@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
-import { decideOffer } from "../basket/index.ts";
-import type { Belief } from "../basket/index.ts";
+import { decideOffer, eventBlock, retrieveMarkets } from "../basket/index.ts";
+import type { Belief, EventBelief, EventMarket, MarketRelation } from "../basket/index.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { Cadence } from "./cadence.ts";
 import type { CatalogProvider } from "./catalog.ts";
@@ -17,11 +17,14 @@ interface BotDeps {
   storage: BotStorage;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
+  readMarkets: (belief: EventBelief, candidates: readonly EventMarket[], now: number) => Promise<MarketRelation[]>;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
 }
 
-export function createBot(token: string, { storage, catalog, readBeliefs, logger, random = Math.random }: BotDeps) {
+export function createBot(
+  token: string, { storage, catalog, readBeliefs, readMarkets, logger, random = Math.random }: BotDeps,
+) {
   const bot = new Bot(token);
   // A retry after an ambiguous send failure could post the same message twice.
   bot.api.config.use(
@@ -42,14 +45,36 @@ export function createBot(token: string, { storage, catalog, readBeliefs, logger
     const newBeliefs = beliefs.filter((belief) => storage.addBelief(belief, now));
     if (pacing.stopped || newBeliefs.length === 0) return;
     const positions = new Map(window.messages.map((message, index) => [message.messageId, index]));
-    const currentCatalog = catalog.forTime(now);
-    const candidates = newBeliefs.flatMap((belief) => {
+    const sources = new Map(newBeliefs.flatMap((belief) => {
       const index = positions.get(belief.messageIds[0] ?? "");
       const source = index === undefined ? undefined : window.messages[index];
-      if (source === undefined || index === undefined) return [];
+      return source === undefined || index === undefined ? [] : [[belief.id, { index, source }] as const];
+    }));
+    const currentCatalog = catalog.forTime(now);
+    const member = (belief: Belief) => ({ id: belief.memberId, name: sources.get(belief.id)?.source.memberName ?? "" });
 
-      const member = { id: belief.memberId, name: source.memberName };
-      const decision = decideOffer(belief, member, storage.history(member.id), currentCatalog, now);
+    // Event beliefs need the model's reading of their candidate markets; skip the call when nothing could be offered.
+    const relations = new Map<string, MarketRelation[]>();
+    for (const belief of newBeliefs) {
+      if (belief.kind !== "event" || !sources.has(belief.id)
+        || eventBlock(belief, member(belief), storage.history(belief.memberId), currentCatalog, now)) continue;
+      const markets = retrieveMarkets(belief, currentCatalog.events, now);
+      if (markets.length === 0) continue;
+      try {
+        relations.set(belief.id, await readMarkets(belief, markets, now));
+      } catch {
+        logger.warn("market read failed", { groupId, beliefId: belief.id });
+      }
+      if (pacing.stopped) return;
+    }
+
+    // No awaits from here to the reservation, so history can't change between deciding and reserving.
+    const candidates = newBeliefs.flatMap((belief) => {
+      const located = sources.get(belief.id);
+      if (!located) return [];
+      const decision = decideOffer(
+        belief, member(belief), storage.history(belief.memberId), currentCatalog, now, relations.get(belief.id),
+      );
       if (decision.kind !== "offer") return [];
 
       const card = offerCard(decision.text);
@@ -57,7 +82,7 @@ export function createBot(token: string, { storage, catalog, readBeliefs, logger
         logger.warn("offer card too long", { groupId, beliefId: belief.id });
         return [];
       }
-      return [{ index, source, decision, card }];
+      return [{ ...located, decision, card }];
     });
     candidates.sort((a, b) => b.index - a.index);
 
