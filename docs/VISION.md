@@ -6,6 +6,7 @@ Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - Bluff is only a chat account
 - members set up once; after that, the amount a member calls is the limit for that basket
 - bill splitting
+- anyone in the group can tail a basket
 - Privy pays network fees
 - on-chain receipts
 
@@ -66,6 +67,8 @@ tracks it in the chat.
    replying "call" or giving the card a 👍 for the suggested amount, or "call 20" for their own amount.
    - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
    - For a 1x perp or an event deposit, it's also the most the member can lose.
+   - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
+     is copy trading inside the chat.
 5. **One-time setup.** The first time, Bluff sends a setup link. The member signs in with their phone number (Privy),
    which creates their non-custodial Solana wallet, and lets Bluff act for them on their calls. They add money with
    Apple Pay or a USDC transfer. After that, everything happens in the chat.
@@ -140,8 +143,9 @@ and confirmation are fast and cheap enough that a $5 dare taken mid-conversation
     ("call", "call 20", "pay", or a 👍), and only for the amount that confirmation covers.
   - Privy's policies restrict which programs Bluff can touch at all.
   - Members can pause Bluff or revoke it at any time.
-- **Fees and receipts.** Privy pays members' network fees. Bluff's own small key signs only the on-chain receipts of
-  beliefs, never anyone's money.
+- **Fees and receipts.** Privy pays members' network fees where it can. Jupiter's event orders need a little SOL of
+  the member's own, so before their first event leg Bluff swaps about $0.50 of their USDC into SOL. Bluff's own small
+  key signs only the on-chain receipts of beliefs, never anyone's money.
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
 - **The amount is the limit.** There are no fixed spending limits. Bluff suggests an amount from confidence, the

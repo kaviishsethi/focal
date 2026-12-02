@@ -34,13 +34,17 @@ One position inside a basket, with the reason it's there. A member can drop any 
 _Avoid_: order, component
 
 **Offer**:
-A basket shown to a member as one card in the chat. A member gets a few a day at most, and none when no market
-matches.
+A basket shown as one card in the chat, built from one member's belief. That member gets a few a day at most, and
+none when no market matches. Anyone in the group can call it.
 _Avoid_: suggestion, recommendation, advice
 
 **Dare**:
 An offer in Bluff's voice: "if you're so confident, why don't you actually put your money where your mouth is".
 _Avoid_: challenge, bet (a dare is backed by real positions, not a side bet)
+
+**Tail**:
+Calling a basket built from someone else's belief, for your own amount from your own wallet.
+_Avoid_: copy, follow
 
 **Maximum loss**:
 The most one basket can lose: its amount, because every leg is a 1x perp or an event deposit.

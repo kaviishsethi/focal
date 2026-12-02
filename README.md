@@ -28,7 +28,7 @@ Planning lives in Notion under **Bluff HQ**.
 | **Bill splitting** | A receipt or chat line becomes a readback, exact shares and confirmed payments | in progress |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
 | **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
-| **Live venue data** | Fresh Phoenix and Jupiter catalogs | in progress |
+| **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.

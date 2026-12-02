@@ -51,7 +51,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 ## 6. Running bits
 
 - **"call?":** every offer ends with that one word. The member calls it by replying "call" or giving the card a 👍, or
-  names their own amount: "call 20".
+  names their own amount: "call 20". Anyone in the group can call it, not just the member whose take it was.
 - **One offer, once:** an ignored offer is never repeated.
 - **Every number is read back:** before money moves, Bluff states it in its own words, and the person whose money it is
   confirms.
