@@ -51,7 +51,7 @@ export function splitReads(client: SplitClient): SplitReads {
 
 export interface SplitChatDeps {
   splits: SplitStorage;
-  messages: Pick<BotStorage, "window">;
+  messages: Pick<BotStorage, "window" | "speakers">;
   reads?: SplitReads;
   /** HEIC or HEIF photo to JPEG. Defaults to macOS's sips (heic.ts); throws when it can't. */
   convert?: (data: Uint8Array) => Promise<Uint8Array>;
@@ -249,6 +249,12 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     };
   }
 
+  /** Members of the group, by their record's handle, who sent their own words in it lately, up to this message. */
+  function speakersFor(context: SplitContext, event: InboundMessage): string[] {
+    const handles = new Set(context.members.map(({ handle }) => handle));
+    return messages.speakers(event.groupId, event.at - splitConfig.recentSpeakersMs, event.at).filter((handle) => handles.has(handle));
+  }
+
   /** A receipt photo: read, then held for the message asking to split it. True when Bluff answered it. */
   async function receipt(context: SplitContext, event: InboundMessage, read: SplitReads, asks: boolean): Promise<boolean> {
     const media = event.media.find((item) => receiptTypes.has(item.mimeType) || heicTypes.has(item.mimeType));
@@ -285,7 +291,7 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     const posted = held && event.at - held.at <= splitConfig.followUpMs ? held.posted : undefined;
     let split: Split | undefined;
     try {
-      split = startSplit(intent, { id: randomUUID(), groupId: event.groupId, receipt: posted });
+      split = startSplit(intent, { id: randomUUID(), groupId: event.groupId, receipt: posted, speakers: speakersFor(context, event) });
     } catch (error) {
       if (!(error instanceof TwoAmounts)) throw error;
       await context.reply(event.messageId, whichAmountText());

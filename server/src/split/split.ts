@@ -80,11 +80,20 @@ function receiptItems(receipt: Receipt): Item[] {
 // both (TwoAmounts). Its payer is that source's author: the author of the amount's message, or the member who posted
 // the receipt. The payer, whoever asked, and whoever was named are in; the rest of the count, or anyone named who has
 // no member id yet, holds an open seat.
-export function startSplit(intent: Start, at: { id: string; groupId: string; receipt?: PostedReceipt }): Split | undefined {
+// `speakers` are the members who sent their own words in the group lately (splitConfig.recentSpeakersMs), from Bluff's
+// stored messages, never Bluff. A bare count ("split 4", nobody named or left out) that they number exactly, with the
+// payer and whoever asked among them, seats them all; the readback names every one and the payer's 👍 on it is the
+// check. Any other number of them leaves the seats open, to be asked about.
+export function startSplit(
+  intent: Start, at: { id: string; groupId: string; receipt?: PostedReceipt; speakers?: readonly string[] },
+): Split | undefined {
   if ((intent.total === null) !== (intent.sourceMessageId === null)) throw new RangeError("A chat amount needs its message");
   if (at.receipt && intent.total !== null) throw new TwoAmounts("A start takes its amount from the chat or a receipt");
   const payerId = at.receipt ? at.receipt.memberId : intent.payerId;
-  const memberIds = unique([payerId, intent.payerId, ...intent.memberIds]);
+  let memberIds = unique([payerId, intent.payerId, ...intent.memberIds]);
+  const bare = intent.count !== null && intent.memberIds.length === 0 && intent.names.length === 0 && !intent.leftOut;
+  const spoken = bare ? unique([...memberIds, ...(at.speakers ?? [])]) : [];
+  if (bare && spoken.length === intent.count) memberIds = spoken;
   const openSeats = intent.count === null ? intent.names.length : intent.count - memberIds.length;
   if (openSeats < intent.names.length) throw new RangeError("The count is smaller than the people named");
   const base = { id: at.id, groupId: at.groupId, revision: 1, payerId, memberIds, mode: "even" as const, openSeats, claims: {},

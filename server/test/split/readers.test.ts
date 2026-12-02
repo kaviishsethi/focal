@@ -170,6 +170,14 @@ describe("intent validation", () => {
     });
   });
 
+  it("marks a start whose words leave someone out, so a bare count never seats the recent speakers", () => {
+    expect(say("dinner was $80, split 4", "1007", {})).not.toHaveProperty("intent.leftOut");
+    for (const text of ["dinner was $80, split 4 without jo", "dinner was $80, split 4, jo's out", "dinner was $80, split 4, kai didn't come",
+      "dinner was $80, split 4 except kai"]) {
+      expect(say(text, "1007", {}), text).toHaveProperty("intent.leftOut", true);
+    }
+  });
+
   describe("the payer is whoever posted the amount; a message saying someone else paid starts nothing", () => {
     it("makes the author of the amount's message the payer", () => {
       // sam: "dinner was $184, split 4". Nobody said who paid, so it is sam, who will confirm the readback.

@@ -91,6 +91,43 @@ describe("even split", () => {
   });
 });
 
+describe("a bare count and the recent speakers", () => {
+  const at = (speakers: string[], receipt?: PostedReceipt) => ({ id: "s", groupId: "g", speakers, receipt });
+
+  it("seats all four when exactly four members have spoken, the payer among them", () => {
+    const split = startSplit(start({ total: usd(184), count: 4 }), at(["dev", "jo", "maya", "sam"]))!;
+    expect(split).toMatchObject({ memberIds: ["sam", "dev", "jo", "maya"], openSeats: 0 });
+    expect(unresolved(split, allocate(split))).toBe(false);
+    expect(amounts(split)).toEqual({ sam: usd(46), dev: usd(46), jo: usd(46), maya: usd(46) });
+  });
+
+  it("counts the payer once, whether or not their own message is among the speakers", () => {
+    expect(startSplit(start({ total: usd(184), count: 4 }), at(["dev", "jo", "maya"]))).toMatchObject({ openSeats: 0 });
+    // A receipt posted without a caption isn't stored; its poster still pays and is counted.
+    const read = startSplit(start({ count: 4, payerId: "maya" }), at(["dev", "jo", "maya"], posted(receipt)))!;
+    expect(read).toMatchObject({ payerId: "sam", memberIds: ["sam", "maya", "dev", "jo"], openSeats: 0 });
+  });
+
+  it.each([
+    ["five", ["dev", "jo", "kai", "maya", "sam"]],
+    ["three", ["dev", "maya", "sam"]],
+  ])("leaves the seats open with %s speakers", (_, speakers) => {
+    const split = startSplit(start({ total: usd(184), count: 4 }), at(speakers))!;
+    expect(split).toMatchObject({ memberIds: ["sam"], openSeats: 3 });
+  });
+
+  it("changes nothing when anyone is named or left out", () => {
+    const four = ["dev", "jo", "maya", "sam"];
+    expect(startSplit(start({ total: usd(184), count: 4, memberIds: ["maya"] }), at(four)))
+      .toMatchObject({ memberIds: ["sam", "maya"], openSeats: 2 });
+    expect(startSplit(start({ total: usd(184), count: 4, names: ["priya"] }), at(four)))
+      .toMatchObject({ memberIds: ["sam"], openSeats: 3 });
+    expect(startSplit(start({ total: usd(184), count: 4, leftOut: true }), at(four)))
+      .toMatchObject({ memberIds: ["sam"], openSeats: 3 });
+    expect(startSplit(start({ total: usd(184) }), at(four))).toMatchObject({ memberIds: ["sam"], openSeats: 0 });
+  });
+});
+
 describe("itemised split", () => {
   const base = startSplit(start({ memberIds: ["maya", "dev"] }), { id: "s", groupId: "g", receipt: posted(receipt) });
   if (!base) throw new Error("no split");
