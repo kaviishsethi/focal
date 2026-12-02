@@ -65,6 +65,10 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | Bought | a 👀 reaction |
 | Update, up | "sam. nvda's up 6% since you called it. you're up $0.30" |
 | Update, down | "sam. nvda's down 8% since you called it. you're down $0.40" |
+| Update, several on one card | "nvda's up 12% since the call. sam +$0.60, maya +$1.20" |
+| Update, an event bet | "sam. your “25 bps decrease” bet is down 10% since you called it. you're down $0.50" |
+| Event resolved, won | "25 bps decrease. sam, you called it. you're up $5" / "it resolved yes. sam, you called it. you're up $5" |
+| Event resolved, lost | "it resolved no. sam, you're down $5" |
 | "are you a bot?" | "yeah. still better at this than you." |
 | "what should i buy?" | "i don't do picks. say what you think and i'll back it." |
 | "what do you think of tsla?" | "i don't have takes. you do." |
