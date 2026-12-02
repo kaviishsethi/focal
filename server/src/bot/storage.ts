@@ -34,16 +34,18 @@ export class UnknownBotSchemaError extends Error {
 function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
+  const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
+  const columnNames = (table: string) => columns.all(table).map(({ name }) => name).join(" ");
   for (const { name, type } of objects) {
     if (type !== "table" || typeof name !== "string") throw new UnknownBotSchemaError();
     if (sharedTables.has(name)) continue;
+    if (name === "jupiter_catalog_v1" && columnNames(name) === "category payload") continue;
     if (!Object.hasOwn(botColumns, name)) throw new UnknownBotSchemaError();
     tables.add(name);
   }
   if (version === 0 && tables.size === 0) return 0;
-  const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
   const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
-    columns.all(table).map(({ name }) => name).join(" ") === expected;
+    columnNames(table) === expected;
   if (matches("messages") && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers") && matches("offer_keys")) return 2;

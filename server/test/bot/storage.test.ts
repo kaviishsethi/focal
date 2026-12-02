@@ -229,3 +229,20 @@ it("starts a fresh database at v2 and rejects a future version", () => {
     db.close();
   }
 });
+
+it("migrates and reopens a live catalog database while rejecting an unknown cache layout", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(legacySchema);
+    db.exec(`CREATE TABLE jupiter_catalog_v1 (category TEXT PRIMARY KEY, payload BLOB NOT NULL);
+      INSERT INTO jupiter_catalog_v1 VALUES ('crypto', X'01');`);
+    new BotStorage(db);
+    new BotStorage(db);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("SELECT hex(payload) AS payload FROM jupiter_catalog_v1").get()).toEqual({ payload: "01" });
+    db.exec("ALTER TABLE jupiter_catalog_v1 ADD COLUMN unknown TEXT");
+    expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
+  } finally {
+    db.close();
+  }
+});

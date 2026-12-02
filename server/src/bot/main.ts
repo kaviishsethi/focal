@@ -5,8 +5,8 @@ import debug from "debug";
 import OpenAI from "openai";
 import { readMarkets } from "../reader/markets.ts";
 import { readBeliefs } from "../reader/reader.ts";
+import { LiveCatalogProvider } from "../venues/catalog.ts";
 import { createBot } from "./bot.ts";
-import { recordedCatalog } from "./catalog.ts";
 import { botConfig } from "./config.ts";
 import { telegramAbortController } from "./pacing.ts";
 import { BotStorage, UnknownBotSchemaError } from "./storage.ts";
@@ -25,11 +25,12 @@ async function run(): Promise<void> {
   const db = new DatabaseSync(botConfig.databasePath);
   try {
     const storage = new BotStorage(db);
+    const catalog = new LiveCatalogProvider(db);
     const startup = telegramAbortController();
     const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
     const service = createBot(token, {
       storage,
-      catalog: recordedCatalog(),
+      catalog,
       readBeliefs: (window, now) => readBeliefs(window, now, { client }),
       readMarkets: async (belief, candidates, now) => {
         const reading = await readMarkets(belief, candidates, now, { client });
@@ -37,11 +38,12 @@ async function run(): Promise<void> {
       },
       logger: console,
     });
+    catalog.start();
     let shutdown: Promise<unknown> | undefined;
     const stop = () => {
       if (shutdown) return;
       startup.abort();
-      shutdown = Promise.allSettled([service.stop(), service.bot.stop()]);
+      shutdown = Promise.allSettled([catalog.stop(), service.stop(), service.bot.stop()]);
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
