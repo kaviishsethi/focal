@@ -3,10 +3,10 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
 import { decideOffer, eventBlock, retrieveMarkets } from "../basket/index.ts";
-import type { Belief, EventBelief, EventMarket, MarketRelation } from "../basket/index.ts";
+import type { Belief } from "../basket/index.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { Cadence } from "./cadence.ts";
-import type { CatalogProvider } from "./catalog.ts";
+import type { CatalogProvider, PreparedOffer, ReadMarkets } from "./catalog.ts";
 import { botConfig } from "./config.ts";
 import { Pacing } from "./pacing.ts";
 import type { TelegramSignal } from "./pacing.ts";
@@ -17,7 +17,7 @@ interface BotDeps {
   storage: BotStorage;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
-  readMarkets: (belief: EventBelief, candidates: readonly EventMarket[], now: number) => Promise<MarketRelation[]>;
+  readMarkets: ReadMarkets;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
 }
@@ -53,15 +53,22 @@ export function createBot(
     const currentCatalog = catalog.forTime(now);
     const member = (belief: Belief) => ({ id: belief.memberId, name: sources.get(belief.id)?.source.memberName ?? "" });
 
-    // Event beliefs need the model's reading of their candidate markets; skip the call when nothing could be offered.
-    const relations = new Map<string, MarketRelation[]>();
+    const prepared = new Map<string, PreparedOffer>();
     for (const belief of newBeliefs) {
-      if (belief.kind !== "event" || !sources.has(belief.id)
-        || eventBlock(belief, member(belief), storage.history(belief.memberId), currentCatalog, now)) continue;
-      const markets = retrieveMarkets(belief, currentCatalog.events, now);
-      if (markets.length === 0) continue;
+      if (!sources.has(belief.id)) continue;
+      if (belief.kind === "event"
+        && eventBlock(belief, member(belief), storage.history(belief.memberId), currentCatalog, now)) continue;
       try {
-        relations.set(belief.id, await readMarkets(belief, markets, now));
+        if (catalog.prepareBelief) {
+          prepared.set(belief.id, await catalog.prepareBelief(belief, readMarkets));
+        } else if (belief.kind === "event") {
+          const markets = retrieveMarkets(belief, currentCatalog.events, now);
+          if (markets.length) {
+            const relations = await readMarkets(belief, markets, now);
+            prepared.set(belief.id, (member, history) =>
+              decideOffer(belief, member, history, currentCatalog, now, relations));
+          }
+        }
       } catch {
         logger.warn("market read failed", { groupId, beliefId: belief.id });
       }
@@ -69,15 +76,19 @@ export function createBot(
     }
 
     // No awaits from here to the reservation, so history can't change between deciding and reserving.
+    const decisionAt = catalog.prepareBelief ? Date.now() : now;
     const candidates = newBeliefs.flatMap((belief) => {
       const located = sources.get(belief.id);
       if (!located) return [];
-      const decision = decideOffer(
-        belief, member(belief), storage.history(belief.memberId), currentCatalog, now, relations.get(belief.id),
-      );
+      const decide = prepared.get(belief.id);
+      if (catalog.prepareBelief && !decide) return [];
+      const history = storage.history(belief.memberId);
+      const decision = decide
+        ? decide(member(belief), history, decisionAt)
+        : decideOffer(belief, member(belief), history, currentCatalog, now);
       if (decision.kind !== "offer") return [];
 
-      const card = offerCard(decision.text);
+      const card = offerCard(decision.text, !catalog.prepareBelief);
       if (card === undefined) {
         logger.warn("offer card too long", { groupId, beliefId: belief.id });
         return [];
@@ -172,7 +183,7 @@ export function createBot(
       logger.warn("storage sweep failed");
     }
   }, botConfig.sweepMs);
-  logger.info(botConfig.recordedPricesLog);
+  if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
 
   return {
     bot,

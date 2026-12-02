@@ -1,0 +1,339 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { config, parseJupiterMarkets, retrieveMarkets } from "../../src/basket/index.ts";
+import type { Belief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
+import { LiveCatalogProvider } from "../../src/venues/catalog.ts";
+import { JupiterClient, jupiterCategories, jupiterCrawlIntervalMs } from "../../src/venues/jupiter.ts";
+import { PhoenixClient } from "../../src/venues/phoenix.ts";
+import { loadCatalog, now, readFixture } from "../fixtures/load.ts";
+
+interface FixtureEvent {
+  eventId: string;
+  category: string;
+  metadata: { title: string };
+  markets: { marketId: string }[];
+}
+
+const phoenixMarkets = readFixture("phoenix-markets.json");
+const marks = readFixture("phoenix-marks.json") as { symbol: string; markPrice: { price: number } }[];
+const fixtureEvents = (readFixture("jupiter-catalog.json") as { data: FixtureEvent[] }).data;
+const thinBooks = readFixture("jupiter-thin-book.json") as Record<string, unknown>;
+const btc = { kind: "price", subject: "bitcoin", ticker: "BTC", assetClass: "crypto", direction: "up" } as const;
+const base = {
+  id: "belief", memberId: "1", groupId: "group", messageIds: ["1"], quote: "quote",
+  at: now, confidence: "high", horizon: "week", tell: null,
+} as const;
+const member = { id: "1", name: "Sam" };
+const page = (data: readonly unknown[], hasNext = false) => Response.json({ data, pagination: { hasNext } });
+
+beforeEach(() => vi.stubEnv("JUPITER_API_KEY", ""));
+afterEach(() => vi.unstubAllEnvs());
+
+function makeClock() {
+  let time = now;
+  const advance = (ms: number) => { time += ms; };
+  return { advance, now: () => time, sleep: async (ms: number) => { advance(ms); } };
+}
+
+function phoenixBody(path: string, at: number) {
+  if (path === "/v1/view/exchange/markets") return Response.json(phoenixMarkets);
+  if (path === "/v1/markets/stats/latest") return Response.json({
+    markets: [
+      ...marks.map(({ symbol, markPrice }) => ({ symbol, mark_price: markPrice.price, timestamp_ms: String(at) })),
+      { symbol: "ETH", mark_price: "bad", timestamp_ms: at },
+    ],
+  });
+  return Response.json(readFixture("phoenix-ob_NVDA.json"));
+}
+
+function jupiterBody(url: URL) {
+  const { pathname, searchParams } = url;
+  const id = decodeURIComponent(pathname.split("/").at(-1) ?? "");
+  if (pathname.endsWith("/events")) {
+    return page(fixtureEvents.filter(({ category }) => category === searchParams.get("category")));
+  }
+  if (pathname.includes("/markets/")) {
+    for (const event of fixtureEvents) {
+      const market = event.markets.find(({ marketId }) => marketId === id);
+      if (market) return Response.json({ ...market, eventId: event.eventId });
+    }
+  }
+  if (id === "POLY-6937481" && pathname.includes("/orderbook/")) {
+    return Response.json({ yes_dollars: [["0.35", 100]], no_dollars: [["0.63", 100]] });
+  }
+  if (pathname.includes("/orderbook/")) return Response.json(thinBooks[id] ?? {
+    yes_dollars: [["0.4", 100]], no_dollars: [["0.4", 100]],
+  });
+  return new Response(null, { status: 404 });
+}
+
+it("uses recorded market specs, marks and book shapes through the live adapters", async () => {
+  const clock = makeClock();
+  const phoenix = new PhoenixClient({ ...clock, fetch: async (input, init) => {
+    expect(init?.method).toBe("GET");
+    return phoenixBody(new URL(String(input)).pathname, clock.now());
+  } });
+  await phoenix.refreshMarkets();
+  await phoenix.refreshMarks();
+  const actual = phoenix.forTime(now);
+  const expected = loadCatalog("recorded");
+  expect(actual.instruments).toEqual(expected.instruments);
+  expect(actual.perps).toEqual(expected.perps.filter(({ mark }) => mark !== null));
+  expect(phoenix.mark("BTC")).toMatchObject({ fetchedAt: now });
+  expect(await phoenix.orderbook("NVDA")).toEqual(readFixture("phoenix-ob_NVDA.json"));
+
+  const jupiter = new JupiterClient(undefined, { ...clock, fetch: async (input) => jupiterBody(new URL(String(input))) });
+  await jupiter.crawl();
+  const expectedOpen = expected.events.filter(({ status, closesAt, category }) => status === "open"
+    && closesAt > now && category !== "sports").map((market) => ({ ...market, yesAsks: [], noAsks: [] }));
+  expect(new Map(jupiter.events().map((market) => [market.marketId, market])))
+    .toEqual(new Map(expectedOpen.map((market) => [market.marketId, market])));
+  const id = Object.keys(thinBooks)[0]!;
+  const quote = (await jupiter.refreshMarkets([id])).get(id);
+  expect(quote?.market).toEqual(expected.events.find(({ marketId }) => marketId === id));
+});
+
+it("paces crawl, event details and quotes through the same limiter and honors Retry-After", async () => {
+  const clock = makeClock();
+  const calls: number[] = [];
+  const jupiter = new JupiterClient(undefined, { ...clock, fetch: async (input) => {
+    calls.push(clock.now() - now);
+    if (calls.length === 2) return new Response(null, { status: 429, headers: { "retry-after": "20" } });
+    return jupiterBody(new URL(String(input)));
+  } });
+  await Promise.all([jupiter.page("crypto"), jupiter.page("tech"), jupiter.page("finance")]);
+  expect(calls).toEqual([0, 2_100]);
+  clock.advance(19_999);
+  await jupiter.page("crypto");
+  expect(calls).toHaveLength(2);
+  clock.advance(1);
+  const first = await jupiter.page("crypto");
+  const candidate = first?.markets.find(({ closesAt, status }) => closesAt > clock.now() && status === "open");
+  expect(candidate).toBeDefined();
+  await jupiter.refreshMarkets([candidate!.marketId], [candidate!]);
+  expect(calls).toEqual([0, 2_100, 22_100, 24_200, 26_300]);
+});
+
+it("uses the keyed pacing when the environment has a key and backs off on 5xx", async () => {
+  vi.stubEnv("JUPITER_API_KEY", "mock-key");
+  const clock = makeClock();
+  const calls: number[] = [];
+  const jupiter = new JupiterClient(undefined, { ...clock, fetch: async (_input, init) => {
+    expect(new Headers(init?.headers).get("x-api-key")).toBe("mock-key");
+    calls.push(clock.now() - now);
+    return calls.length === 2 ? new Response(null, { status: 503 }) : page([]);
+  } });
+  await jupiter.page("crypto");
+  await jupiter.page("finance");
+  await jupiter.page("sports");
+  clock.advance(5_000);
+  await jupiter.page("sports");
+  expect(calls).toEqual([0, 1_000, 6_000]);
+});
+
+it("removes stale marks while preserving Phoenix instruments", async () => {
+  const clock = makeClock();
+  const phoenix = new PhoenixClient({ ...clock, fetch: async (input) => {
+    return phoenixBody(new URL(String(input)).pathname, now);
+  } });
+  await phoenix.refreshMarkets();
+  clock.advance(config.maxCatalogAgeMs);
+  await phoenix.refreshMarks();
+  expect(phoenix.forTime(clock.now()).perps.find(({ symbol }) => symbol === "BTC")?.mark).toBe(59_859_000_000n);
+  expect(phoenix.forTime(clock.now()).asOf).toBe(now);
+  clock.advance(1);
+  expect(phoenix.forTime(clock.now()).perps).toEqual([]);
+  expect(phoenix.forTime(clock.now()).instruments.some(({ symbol }) => symbol === "BTC")).toBe(true);
+});
+
+it.each([403, 451, 400])("latches a refusal (%i) for the process and suppresses cached legs", async (status) => {
+  const clock = makeClock();
+  const warnings = vi.fn();
+  const db = new DatabaseSync(":memory:");
+  let blocked = false;
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    if (blocked) return status === 400
+      ? Response.json({ error: { code: "GEO_BLOCKED" } }, { status })
+      : new Response(null, { status });
+    return url.hostname === "api.jup.ag" ? jupiterBody(url) : phoenixBody(url.pathname, now);
+  });
+  const options = { ...clock, fetch: fetcher, warn: warnings };
+  const jupiter = new JupiterClient(db, options);
+  const live = new LiveCatalogProvider(db, options);
+  try {
+    await jupiter.crawl();
+    expect(jupiter.events().length).toBeGreaterThan(0);
+    live.start();
+    await vi.waitFor(() => expect(live.forTime(clock.now()).perps.length).toBeGreaterThan(0));
+    blocked = true;
+    const persisted = new LiveCatalogProvider(db, options);
+    try {
+      expect(persisted.forTime(clock.now()).events.length).toBeGreaterThan(0);
+      const id = persisted.forTime(clock.now()).events[0]!.marketId;
+      await persisted.refreshMarkets([id]);
+      expect(persisted.forTime(clock.now()).events).toEqual([]);
+      const before = fetcher.mock.calls.length;
+      await persisted.refreshMarkets([id]);
+      expect(fetcher.mock.calls).toHaveLength(before);
+    } finally {
+      await persisted.stop();
+    }
+    // A Phoenix refusal also discards previously usable marks.
+    const phoenix = new PhoenixClient(options);
+    blocked = false;
+    await phoenix.refreshMarkets();
+    await phoenix.refreshMarks();
+    expect(phoenix.forTime(clock.now()).perps.length).toBeGreaterThan(0);
+    blocked = true;
+    await phoenix.orderbook("NVDA");
+    await phoenix.refreshMarks();
+    expect(phoenix.forTime(clock.now()).perps).toEqual([]);
+    expect(warnings.mock.calls).toEqual([
+      ["jupiter refused requests from this location"], ["phoenix refused requests from this location"],
+    ]);
+  } finally {
+    await live.stop();
+    db.close();
+  }
+});
+
+it("walks offsets and preserves the last complete category after a failed page and restart", async () => {
+  const clock = makeClock();
+  const dir = mkdtempSync(join(tmpdir(), "bluff-venues-"));
+  const path = join(dir, "bluff.sqlite");
+  let db = new DatabaseSync(path);
+  let broken = false;
+  const offsets: string[] = [];
+  const rows = fixtureEvents.filter(({ category, markets }) => category === "crypto" && markets.length);
+  const opts = { ...clock, fetch: async (input: string | URL | Request) => {
+    const query = new URL(String(input)).searchParams;
+    if (query.get("category") !== "crypto") return page([]);
+    const start = query.get("start")!;
+    offsets.push(start);
+    if (start === "0") return page(broken ? rows.slice(1, 2) : rows.slice(0, 1).concat({
+      ...rows[0]!, eventId: "bad", markets: [{ marketId: "bad" }],
+    }), true);
+    return broken ? new Response(null, { status: 500 }) : page(rows.slice(1));
+  } };
+  try {
+    const jupiter = new JupiterClient(db, opts);
+    await jupiter.crawl();
+    const original = jupiter.events();
+    expect(original.length).toBeGreaterThan(0);
+    expect(offsets).toEqual(["0", "100"]);
+    clock.advance(jupiterCrawlIntervalMs);
+    broken = true;
+    await jupiter.crawl();
+    expect(jupiter.events()).toEqual(original);
+    expect(offsets).toEqual(["0", "100", "0", "100"]);
+    expect(statSync(path).size).toBeLessThan(512 * 1_024);
+    db.close();
+    db = new DatabaseSync(path);
+    expect(new LiveCatalogProvider(db, opts).forTime(clock.now()).events).toEqual(original);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+it("refreshes exactly the event retrieval and price template markets before the decision", async () => {
+  const clock = makeClock();
+  const db = new DatabaseSync(":memory:");
+  const calls: string[] = [];
+  const opts = { ...clock, fetch: async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "api.jup.ag") return phoenixBody(url.pathname, clock.now());
+    if (/\/(markets|orderbook)\//.test(url.pathname)) {
+      calls.push(url.pathname.replace("/prediction/v1", ""));
+    }
+    return jupiterBody(url);
+  } };
+  await new JupiterClient(db, opts).crawl();
+  const provider = new LiveCatalogProvider(db, opts);
+  const eventBelief: Belief = {
+    ...base, messageIds: ["1"], kind: "event", claim: "November Unemployment Rate is 4.1%", topics: ["unemployment"], stance: "yes",
+  };
+  const priceBelief: Belief = { ...base, messageIds: ["1"], ...btc };
+  const read = vi.fn(async (_belief, candidates: readonly EventMarket[]): Promise<MarketRelation[]> =>
+    candidates.map(({ marketId, eventTitle, title }) => ({
+      marketId, relation: eventTitle === "November Unemployment Rate" && title === "4.1%" ? "yes_if_true" : "unrelated",
+    })));
+  const roundTrips = (candidates: readonly string[]) =>
+    candidates.flatMap((id) => [`/markets/${encodeURIComponent(id)}`, `/orderbook/${encodeURIComponent(id)}`]);
+  try {
+    provider.start();
+    await vi.waitFor(() => expect(provider.forTime(clock.now()).perps.length).toBeGreaterThan(0));
+    const eventIds = retrieveMarkets(eventBelief, provider.forTime(clock.now()).events, clock.now()).map(({ marketId }) => marketId);
+    const decideEvent = await provider.prepareBelief(eventBelief, read);
+    expect(calls).toEqual(roundTrips(eventIds));
+    expect(decideEvent(member, [], clock.now()).kind).toBe("offer");
+    expect(decideEvent(member, [], clock.now() + config.maxCatalogAgeMs + 1)).toEqual({ kind: "none", reason: "no_market" });
+
+    calls.length = 0;
+    await provider.prepareBelief(priceBelief, read);
+    const templates = fixtureEvents.find(({ eventId }) => eventId === "POLY-1473863")!;
+    const priceIds = parseJupiterMarkets({ data: [templates] }, new Map())
+      .filter(({ status, closesAt }) => status === "open" && closesAt > clock.now()).map(({ marketId }) => marketId);
+    expect(priceIds.length).toBeGreaterThan(0);
+    expect(calls).toEqual(roundTrips(priceIds));
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    await provider.stop();
+    db.close();
+  }
+});
+
+it("hydrates only relevant sports events and makes their markets eligible for quote reads", async () => {
+  const db = new DatabaseSync(":memory:");
+  const clock = makeClock();
+  const calls: string[] = [];
+  const game = { eventId: "sport-1", category: "sports", metadata: { title: "Celtics vs. Knicks" } };
+  const market = {
+    marketId: "winner-1", eventId: game.eventId, title: "Celtics win", closeTime: (now + 86_400_000) / 1_000,
+    pricing: { buyYesPriceUsd: 600_000, sellYesPriceUsd: 590_000 }, status: "open",
+  };
+  const opts = { ...clock, fetch: async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const path = url.pathname.replace("/prediction/v1", "");
+    if (path === "/events") {
+      if (url.searchParams.get("category") !== "sports") return page([]);
+      expect(url.searchParams.get("includeMarkets")).toBe("false");
+      return page([game, { ...game, eventId: "sport-2", metadata: { title: "Hawks vs. Lakers" } }]);
+    }
+    calls.push(path);
+    if (path === "/events/sport-1") return Response.json({ ...game, markets: [market] });
+    if (path === "/markets/winner-1") return Response.json(market);
+    if (path === "/orderbook/winner-1") return Response.json({ no_dollars: [["invalid", 99], ["0.4", 200]] });
+    return new Response(null, { status: 404 });
+  } };
+  try {
+    await new JupiterClient(db, opts).crawl();
+    const provider = new LiveCatalogProvider(db, opts);
+    const belief: Belief = { ...base, messageIds: ["1"], kind: "event", claim: "Celtics win", topics: ["celtics"], stance: "yes" };
+    const decide = await provider.prepareBelief(belief, async (_belief, [{ marketId } = { marketId: "" }]) =>
+      [{ marketId, relation: "yes_if_true" }]);
+    expect(decide(member, [], clock.now()).kind).toBe("offer");
+    expect(calls).toEqual(["/events/sport-1", "/markets/winner-1", "/orderbook/winner-1"]);
+    await provider.stop();
+  } finally {
+    db.close();
+  }
+});
+
+it("includes every Jupiter category in crawl requests", async () => {
+  const clock = makeClock();
+  const categories: string[] = [];
+  const jupiter = new JupiterClient(undefined, { ...clock, fetch: async (input) => {
+    const query = new URL(String(input)).searchParams;
+    const category = query.get("category")!;
+    expect(query.get("includeMarkets")).toBe(String(category !== "sports"));
+    categories.push(category);
+    return page([]);
+  } });
+  await jupiter.crawl();
+  expect(categories).toEqual([...jupiterCategories]);
+});
