@@ -38,6 +38,16 @@ function isGeoBlock(value: unknown): boolean {
   return ["code", "error", "message", "detail"].some((key) => isGeoBlock(Reflect.get(value, key)));
 }
 
+/**
+ * A trading call's result. "not_sent": refused before any request left (stopped, refused location,
+ * or cooling down). "no_response": the request may have reached the venue. Otherwise the status and
+ * parsed body, which the caller reads; nothing is logged.
+ */
+export type SendResult =
+  | { kind: "not_sent" }
+  | { kind: "no_response" }
+  | { kind: "response"; status: number; body: unknown };
+
 export function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : undefined;
@@ -57,7 +67,10 @@ export class VenueHttp {
   private readonly base: string;
   private readonly headers: HeadersInit;
   private readonly spacingMs: number;
-  private queue = Promise.resolve();
+  // Two lanes through one rate limit: trading calls go ahead of the catalog crawl's reads.
+  private readonly urgent: (() => Promise<void>)[] = [];
+  private readonly normal: (() => Promise<void>)[] = [];
+  private draining = false;
   private nextRequestAt = 0;
   private cooldownUntil = 0;
   private failures = 0;
@@ -79,9 +92,63 @@ export class VenueHttp {
   stop(): void { this.shutdown.abort(); }
 
   get(path: string): Promise<unknown> {
-    const request = this.queue.then(() => this.request(path)).catch(() => undefined);
-    this.queue = request.then(() => undefined);
-    return request;
+    return this.schedule(this.normal, () => this.request(path), undefined);
+  }
+
+  /** A trading call (an order build or an execute), ahead of every queued read. Never retried. */
+  send(method: "GET" | "POST", path: string, body?: unknown): Promise<SendResult> {
+    return this.schedule(this.urgent, () => this.trade(method, path, body), { kind: "no_response" });
+  }
+
+  private schedule<T>(lane: (() => Promise<void>)[], work: () => Promise<T>, failed: T): Promise<T> {
+    return new Promise((resolve) => {
+      lane.push(() => work().then(resolve, () => resolve(failed)));
+      queueMicrotask(() => void this.drain());
+    });
+  }
+
+  private async drain(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      for (let next = this.urgent.shift() ?? this.normal.shift(); next; next = this.urgent.shift() ?? this.normal.shift()) {
+        await next();
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
+
+  private async trade(method: "GET" | "POST", path: string, payload: unknown): Promise<SendResult> {
+    const { signal } = this.shutdown;
+    if (this.blocked || signal.aborted || this.now() < this.cooldownUntil) return { kind: "not_sent" };
+    const wait = this.nextRequestAt - this.now();
+    if (wait > 0) await this.sleep(wait, signal);
+    if (signal.aborted) return { kind: "not_sent" };
+    this.nextRequestAt = this.now() + this.spacingMs;
+    let response: Response;
+    try {
+      response = await this.fetch(this.base + path, {
+        method,
+        redirect: "error",
+        cache: "no-store",
+        headers: { ...this.headers as Record<string, string>, ...payload === undefined ? {} : { "content-type": "application/json" } },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      });
+    } catch {
+      return { kind: "no_response" };
+    }
+    const raw = await readBody(response).catch(() => "");
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = undefined;
+    }
+    // A plain 403 here can be a missing API key, so only a location block latches the client.
+    if (response.status === 451 || isGeoBlock(body) || (body === undefined && isGeoBlock(raw.slice(0, 4_096)))) this.refuse();
+    return { kind: "response", status: response.status, body };
   }
 
   private refuse(): undefined {

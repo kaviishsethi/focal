@@ -1,6 +1,6 @@
 import { assets, MICRO_PER_USD } from "../basket/config.ts";
 import { formatMoney } from "../basket/index.ts";
-import type { OfferText } from "../basket/index.ts";
+import type { Leg, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
 import type { ExecutorOutcome } from "./executor.ts";
 
@@ -76,3 +76,38 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
     case "ambiguous": return "not sure that went through. checking.";
   }
 }
+
+/** A leg as Bluff names it in a report: "long sol $3.90", "yes on fed cuts in december $5". */
+export function legName(leg: Leg): string {
+  const what = leg.kind === "perp" ? `${leg.side} ${leg.symbol.toLowerCase()}` : `${leg.outcome} on ${leg.description.toLowerCase()}`;
+  return `${what} ${formatMoney(leg.kind === "perp" ? leg.collateral : leg.deposit)}`;
+}
+
+/** in: it holds now. waiting: placed, the keeper hasn't filled it yet. unfilled: placed, never filled. */
+export type LegResult = "in" | "waiting" | "unfilled" | "not_in" | "unsure";
+
+const joined = (names: readonly string[]) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/**
+ * What Bluff says after a live call, one message each. Nothing when every leg went in and no gas
+ * was swapped: the 👀 says it. gasMicros is the swap that landed, or 0.
+ */
+export function basketLines(gasMicros: bigint, legs: readonly { name: string; result: LegResult }[]): string[] {
+  const named = (result: LegResult) => legs.filter((leg) => leg.result === result).map((leg) => leg.name);
+  const [landed, waiting, unfilled, missed, unsure] = [named("in"), named("waiting"), named("unfilled"), named("not_in"), named("unsure")];
+  const gas = gasMicros > 0n ? `about ${formatMoney(gasMicros)} of that went to sol for network fees. it stays yours.` : undefined;
+  const partial = landed.length + waiting.length > 0 && missed.length + unfilled.length + unsure.length > 0;
+  if (landed.length + waiting.length + unfilled.length + unsure.length === 0) {
+    return gas ? ["didn't go through.", gas, "nothing else moved."] : [];
+  }
+  return [
+    ...partial && landed.length ? [`${joined(landed)} went in.`] : [],
+    ...waiting.length ? [`${joined(waiting)} is in, waiting to fill.`] : [],
+    ...unfilled.length ? [`${joined(unfilled)} didn't fill.`] : [],
+    ...missed.length ? [`${joined(missed)} didn't go through. nothing moved on ${missed.length > 1 ? "those" : "it"}.`] : [],
+    ...unsure.length ? [`not sure about ${joined(unsure)} yet. checking.`] : [],
+    ...gas ? [gas] : [],
+  ];
+}
+

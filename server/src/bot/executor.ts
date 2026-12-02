@@ -2,13 +2,20 @@
 // executor with real orders and transfers behind this interface.
 import type { DatabaseSync } from "node:sqlite";
 
-export type ExecutorOutcome =
+export type ExecutorOutcome = (
   | { kind: "done" }
   | { kind: "insufficient_funds" }
   | { kind: "below_minimum"; minimumMicros: bigint }
   | { kind: "failed" }
   /** May have moved money. Never retried. */
-  | { kind: "ambiguous" };
+  | { kind: "ambiguous" }
+) & {
+  /**
+   * What Bluff says about it, one message each, in place of the outcome's usual line (after the 👀
+   * for "done"): the gas swap, or which legs of a partial basket went in.
+   */
+  lines?: readonly string[];
+};
 
 export interface BasketCall {
   groupId: string;

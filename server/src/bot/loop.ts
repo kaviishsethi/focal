@@ -265,10 +265,11 @@ export function createChatLoop({
     if (outcome.kind === "done" || outcome.kind === "ambiguous") storage.markCalled(card.offerId);
     if (outcome.kind === "done") {
       await transport.react(groupId, replyTo, "👀").catch(() => {});
-      if (executor.label) say(executor.label);
+      const texts = [...executor.label ? [executor.label] : [], ...outcome.lines ?? []];
+      if (texts.length) say(...texts);
       return;
     }
-    say(outcomeLine(outcome, amountMicros)!);
+    say(...outcome.lines?.length ? outcome.lines : [outcomeLine(outcome, amountMicros)!]);
   }
 
   async function message(event: InboundMessage): Promise<void> {

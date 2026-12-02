@@ -3,7 +3,7 @@ import { deserialize, serialize } from "node:v8";
 import { parseJupiterAsks, parseJupiterMarkets } from "../basket/index.ts";
 import type { EventMarket } from "../basket/index.ts";
 import { pathSegment, record, VenueHttp } from "./http.ts";
-import type { VenueOptions } from "./http.ts";
+import type { SendResult, VenueOptions } from "./http.ts";
 
 export const jupiterCategories = ["crypto", "sports", "politics", "esports", "culture", "economics", "tech", "finance"] as const;
 export const jupiterCrawlIntervalMs = 30 * 60_000;
@@ -226,6 +226,11 @@ export class JupiterClient {
       quotes.set(id, { market: { ...market, category: candidate.category, yesAsks: asks.yes, noAsks: asks.no }, asOf });
     }
     return this.refused ? new Map() : quotes;
+  }
+
+  /** A trading call through the same rate limit as the crawl, ahead of it (execution/jupiter.ts). */
+  trade(method: "GET" | "POST", path: string, body?: unknown): Promise<SendResult> {
+    return this.http.send(method, path, body);
   }
 
   stop(): void { this.http.stop(); }

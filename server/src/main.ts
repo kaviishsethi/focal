@@ -8,6 +8,7 @@ import debug from "debug";
 import OpenAI from "openai";
 import { botConfig } from "./bot/config.ts";
 import { PaperExecutor } from "./bot/executor.ts";
+import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
 import { ChatMembers } from "./bot/members.ts";
@@ -21,11 +22,14 @@ import { LinqClient } from "./imessage/linq.ts";
 import { webhookKey } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
 import { createLinqTransport } from "./imessage/transport.ts";
+import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
+import { JupiterClient } from "./venues/jupiter.ts";
+import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
-import { createPrivy, loadSignerIds } from "./wallets/privy.ts";
+import { createPrivy, loadAuthorizationKey, loadSignerIds } from "./wallets/privy.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
 const off = (part: string, setting: string) => console.warn(`${part} is off: set ${setting}`);
@@ -43,12 +47,31 @@ async function run(): Promise<void> {
     const imessage = new IMessageStorage(db);
     const storage = new BotStorage(db);
     const members = new ChatMembers(db, wallets);
-    const executor = new PaperExecutor(db);
-    const catalog = new LiveCatalogProvider(db);
+    // Orders go through the catalog's own Jupiter client, so they share its rate limit.
+    const jupiter = new JupiterClient(db);
+    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
 
     const privy = createPrivy();
     const ids = loadSignerIds();
     if (!privy || !ids) off("Setup", "PRIVY_APP_ID and PRIVY_APP_SECRET, then run npm run privy:init");
+    let authorizationKey: string | null = null;
+    try {
+      authorizationKey = loadAuthorizationKey();
+    } catch {
+      console.warn("Bluff's authorization key file is unreadable");
+    }
+    const choice = chooseExecutor({ env, privy, authorizationKey, ids });
+    let executor: Executor;
+    if (choice.live) {
+      const live = createLiveExecution({ db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice });
+      executor = live.executor;
+      // Settle whatever a stop left open; nothing new waits on it.
+      void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));
+      console.info("Live execution is on");
+    } else {
+      if (choice.missing) off("Live execution", choice.missing);
+      executor = new PaperExecutor(db);
+    }
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
