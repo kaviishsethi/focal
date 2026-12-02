@@ -36,6 +36,9 @@ const sam = "+14155550001";
 const maya = "+14155550002";
 const dev = "+14155550003";
 const jo = "+14155550004";
+const kai = "+14155550005";
+// The line Bluff chats from; it is never a member of the group.
+const bluffLine = "+14155550000";
 const address = (handle: string) => base58(createHash("sha256").update(handle).digest());
 const bill = "dinner was $184, split 4 with maya, dev and jo";
 
@@ -53,6 +56,8 @@ const recorded: Record<string, Partial<ModelIntent>> = {
   "split this with maya": { kind: "start", memberIds: [maya] },
   "i had the fries": { kind: "claim", claims: [{ itemId: "2", memberIds: [maya] }] },
   "maya paid, split it 4 ways": { kind: "start", count: "4" },
+  "dinner was $184, split 4": { kind: "start", total: "$184", count: "4" },
+  "dinner was $184, split 4 without kai": { kind: "start", total: "$184", count: "4" },
 };
 
 const harborGrill: ModelReceipt = {
@@ -146,7 +151,7 @@ function harness(options: {
   const since = (count: number) => sends().slice(count);
   const paid = () => db.prepare("SELECT handle, ref, amount_micros FROM paper_executions WHERE kind = 'share'").all();
   return {
-    db, logger, posted, reads, message, react, redeliver, fund, join, sends, since, paid, splitStorage, wallets, identities,
+    db, logger, posted, reads, message, react, redeliver, fund, join, sends, since, paid, splitStorage, wallets, identities, storage,
     get loop() {
       return loop;
     },
@@ -358,6 +363,66 @@ describe("a split in the chat", () => {
     await h.join([sam, "sam"], [maya, "maya"]);
     const said = await h.message(sam, "maya paid, split it 4 ways");
     expect(h.sends().at(-1)).toMatchObject({ text: "maya, if you paid, say the amount and i'll split it.", replyTo: said.messageId });
+  });
+});
+
+describe("a bare \"split 4\" and who has spoken", () => {
+  const readback = "$184. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.";
+  const four: [string, string][] = [[sam, "sam"], [maya, "maya"], [dev, "dev"], [jo, "jo"]];
+
+  it("seats the four members who spoke in the last day, names them in the readback, and stays put on a redelivery", async () => {
+    h = harness();
+    await h.join(...four);
+    const source = await h.message(sam, "dinner was $184, split 4");
+    expect(h.sends().at(-1)).toMatchObject({ text: readback, replyTo: source.messageId });
+
+    const before = h.sends().length;
+    await h.redeliver(source);
+    expect(h.since(before)).toEqual([]);
+    expect(h.reads.intent).toHaveBeenCalledTimes(1);
+    expect(h.db.prepare("SELECT COUNT(*) AS count FROM splits").get()).toEqual({ count: 1 });
+  });
+
+  it.each([
+    ["five members spoke", [...four, [kai, "kai"]] as [string, string][]],
+    ["three members spoke", four.slice(0, 3)],
+  ])("asks who else was in when %s", async (_, speakers) => {
+    h = harness();
+    await h.join(...speakers);
+    await h.message(sam, "dinner was $184, split 4");
+    expect(h.sends().at(-1)?.text).toBe("who else was in");
+  });
+
+  it("keeps today's behaviour when the start names someone or leaves someone out", async () => {
+    h = harness();
+    await h.join(...four);
+    await h.message(sam, "dinner was $184, split 4 without kai");
+    expect(h.sends().at(-1)?.text).toBe("who else was in");
+
+    await h.loop.stop();
+    h.db.close();
+    h = harness();
+    await h.join([sam, "sam"], [maya, "maya"], [dev, "dev"], [jo, "jo"], [kai, "kai"]);
+    await h.message(sam, bill);
+    expect(h.sends().at(-1)?.text).toBe(readback);
+  });
+
+  it("counts no one who spoke over a day ago, Bluff, or a member who only forwarded something", async () => {
+    h = harness();
+    await h.join([dev, "dev"]);
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
+    await h.message(sam, "dinner was $184, split 4");
+    expect(h.sends().at(-1)?.text).toBe("who else was in");
+
+    await h.loop.stop();
+    h.db.close();
+    h = harness();
+    await h.join([sam, "sam"], [maya, "maya"], [jo, "jo"]);
+    h.storage.addMessage(groupId, { messageId: "bluff-line", memberId: bluffLine, memberName: "Bluff", text: "hi", at: Date.now(), original: true });
+    await h.message(dev, "look at this", { original: false });
+    await h.message(sam, "dinner was $184, split 4");
+    expect(h.sends().at(-1)?.text).toBe("who else was in");
   });
 });
 

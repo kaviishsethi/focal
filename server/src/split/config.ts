@@ -11,6 +11,8 @@ export const splitConfig = {
   maxSeats: 20,
   // How soon after their message with the amount a member's "split 4" may follow it.
   followUpMs: 2 * 60_000,
+  // A bare "split 4" seats the members who sent their own words in the group this recently, when they number exactly 4.
+  recentSpeakersMs: 24 * 60 * 60_000,
   maxTipBps: 10_000n,
   // The largest bill Bluff splits, in micro-USD.
   maxTotal: 10_000n * MICRO_PER_USD,

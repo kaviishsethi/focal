@@ -361,7 +361,7 @@ export function createChatLoop({
     const forReader = recent && !call && !callMe;
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
-      replyTo: event.replyTo, topicId: event.topicId,
+      replyTo: event.replyTo, topicId: event.topicId, original: event.original,
     }, forReader ? app : undefined);
     if (fresh && forReader) cadence.message(groupId);
 

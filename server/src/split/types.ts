@@ -98,9 +98,10 @@ export type SplitIntent =
   | { kind: "none" }
   // payerId: the author of sourceMessageId, the message the amount came from, or of the newest message when the chat
   // says no amount (a receipt then supplies it). names: people said to be in the split who have no member id in the
-  // window yet; they hold open seats.
+  // window yet; they hold open seats. leftOut: a source's words leave someone out or may ("not jo", "without jo",
+  // "jo's out"), whether or not Bluff knows who; a bare count then never seats the recent speakers.
   | { kind: "start"; messageIds: string[]; sourceMessageId: string | null; payerId: string; memberIds: string[];
-      names: string[]; count: number | null; total: bigint | null; tip: Tip | null }
+      names: string[]; count: number | null; total: bigint | null; tip: Tip | null; leftOut?: true }
   | { kind: "claim"; messageIds: string[]; revision: number; claims: { itemId: string; memberIds: string[] }[] }
   | { kind: "tip"; messageIds: string[]; revision: number; tip: Tip }
   // close: "it was just us" or "that's everyone" closes the open seats. messageIds is the correction's one message, which

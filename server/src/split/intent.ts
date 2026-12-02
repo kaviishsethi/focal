@@ -139,6 +139,10 @@ const totalCues = phrases("total", "bill", "actually", "wait", "oops", "sorry", 
   "came to", "should be", "make it");
 const addCues = phrases("there", "too", "also", "came", "joined", "in", "add", "with");
 const removeCues = phrases("out", "left", "remove", "drop", "skip", "minus", "without");
+// Words that leave someone out of a start, or may: with any in a source, or any negation, a bare "split 4" never seats
+// the recent speakers. Reading too many here only means Bluff asks who was in.
+const leaveOutWords = new Set(["without", "except", "excluding", "minus", "but", "besides", "out", "left", "skip", "drop",
+  "remove"]);
 const closeCues = phrases("just us", "only us", "that's everyone", "thats everyone", "that's all of us", "nobody else", "no one else");
 // "on me" and "my treat" mean nobody owes anything: no split at all.
 const noSplit = phrases("on me", "my treat", "my shout", "i got this", "on the house");
@@ -423,9 +427,10 @@ export function toIntent(
       const seated = 1 + memberIds.length + read.names.length;
       if (count < Math.max(2, seated) || count > splitConfig.maxSeats) return { rejection: "bad_count" };
     }
+    const leavesOut = sources.some((message) => wordsOf(message.text).some(({ text }) => leaveOutWords.has(text) || isNegation(text)));
     const intent: SplitIntent = {
       kind: "start", messageIds, sourceMessageId: bill?.message.messageId ?? null, payerId, memberIds, names: read.names, count,
-      total, tip,
+      total, tip, ...(leavesOut ? { leftOut: true as const } : {}),
     };
     try {
       startSplit(intent, { id: "check", groupId: window.groupId });

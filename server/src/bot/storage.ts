@@ -35,13 +35,14 @@ const sharedTables = new Set([
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
 ]);
 const botColumns = {
-  messages: "groupId messageId memberId memberName text at replyTo topicId",
+  messages: "groupId messageId memberId memberName text at replyTo topicId original",
   beliefs: "id groupId memberId messageIds quote kind subject ticker assetClass direction claim stance topics horizon confidence tell at createdAt",
   offers: offerColumns,
   offer_keys: "offerId kind key side",
   reads: "groupId app readThrough",
 };
 const v3ReadColumns = "groupId app readAt";
+const v4MessageColumns = "groupId messageId memberId memberName text at replyTo topicId";
 
 /** A card's basket as offered, from the offers table on `db`. */
 export function readBasket(db: DatabaseSync, id: string): Basket | undefined {
@@ -56,7 +57,7 @@ export class UnknownBotSchemaError extends Error {
   }
 }
 
-function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 {
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
   const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
@@ -71,11 +72,12 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 {
   if (version === 0 && tables.size === 0) return 0;
   const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
     columnNames(table) === expected;
-  if (matches("messages") && matches("beliefs")) {
+  if (matches("messages", version === 5 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers", v2OfferColumns) && matches("offer_keys")) return 2;
     if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads", v3ReadColumns)) return 3;
     if (version === 4 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 4;
+    if (version === 5 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 5;
   }
   throw new UnknownBotSchemaError();
 }
@@ -161,7 +163,12 @@ function initializeSchema(db: DatabaseSync): void {
         ALTER TABLE reads RENAME COLUMN readAt TO readThrough;
         UPDATE reads SET readThrough = NULL;
       `);
-      if (schema < 4) db.exec("PRAGMA user_version = 4;");
+      // v5: whether each message is the member's own typed words (InboundMessage.original). Messages stored before v5
+      // are taken as not, so they never seat anyone in a bare "split 4".
+      if (schema < 5) db.exec(`
+        ALTER TABLE messages ADD COLUMN original INTEGER NOT NULL DEFAULT 0;
+        PRAGMA user_version = 5;
+      `);
       if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
         || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {
         throw new UnknownBotSchemaError();
@@ -188,14 +195,14 @@ export class BotStorage {
    * Stores a message once. With `awaitRead`, the group is marked as waiting for a read on that chat
    * app in the same transaction, so a stop between the two can't lose the read.
    */
-  addMessage(groupId: string, message: GroupMessage, awaitRead?: ChatApp): boolean {
-    const { messageId, memberId, memberName, text, at, replyTo, topicId } = message;
+  addMessage(groupId: string, message: GroupMessage & { original?: boolean }, awaitRead?: ChatApp): boolean {
+    const { messageId, memberId, memberName, text, at, replyTo, topicId, original = false } = message;
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const added = this.db.prepare(`
-        INSERT INTO messages (groupId, messageId, memberId, memberName, text, at, replyTo, topicId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (groupId, messageId) DO NOTHING
-      `).run(groupId, messageId, memberId, memberName, text, at, replyTo ?? null, topicId ?? null).changes === 1;
+        INSERT INTO messages (groupId, messageId, memberId, memberName, text, at, replyTo, topicId, original)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (groupId, messageId) DO NOTHING
+      `).run(groupId, messageId, memberId, memberName, text, at, replyTo ?? null, topicId ?? null, original ? 1 : 0).changes === 1;
       if (added && awaitRead) {
         this.db.prepare("INSERT INTO reads (groupId, app) VALUES (?, ?) ON CONFLICT DO NOTHING").run(groupId, awaitRead);
       }
@@ -245,6 +252,13 @@ export class BotStorage {
         topicId: topicId ?? undefined,
       })),
     };
+  }
+
+  /** Who sent their own typed words (original messages) in the group from `since` through `now`: each handle once. */
+  speakers(groupId: string, since: number, now: number): string[] {
+    return this.db.prepare(`
+      SELECT DISTINCT memberId FROM messages WHERE groupId = ? AND original = 1 AND at BETWEEN ? AND ? ORDER BY memberId
+    `).all(groupId, since, now).map(({ memberId }) => String(memberId));
   }
 
   addBelief(belief: Belief, now: number): boolean {
