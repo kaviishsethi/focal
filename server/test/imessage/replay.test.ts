@@ -40,6 +40,7 @@ describe("linq:replay", () => {
       "+3:06  bluff ↳ \"call 10\": paper mode. no real money moves.",
       "+3:20  …0103 reacts 👍 ↳ \"lol jensen's cooking aga…\"",
       "+3:21  bluff ↳ \"lol jensen's cooking aga…\": one link, once. then it's all in here.",
+      "             paper mode. no real money moves.",
       "+3:22  bluff: https://bluff.example/setup",
     ]);
   });

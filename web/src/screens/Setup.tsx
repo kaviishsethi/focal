@@ -6,12 +6,15 @@
 //   5. done, back to the chat
 // A member who comes back lands on the first step they haven't finished, so one who already has a
 // name skips step 2.
+// A link with ?t= (sent to a Telegram member or an iMessage email) ties that chat to the member right
+// after sign in, once. A spent or expired one says so with the same centred hero as the other notes.
 // Step 2 follows Bevel's "First Name Entry" (Appllama onb_besu7), as do Lyfta (onb_nsnsm) and Zest
 // (onb_3pmb5): a centred question, one field with the keyboard up, continue disabled until it's a
 // name. The button sits under the field, not at the bottom, so the keyboard never covers it.
 // Step 3 follows Feenko's "Bank Connection Intro" (Appllama oth_gv11i): chip, a headline that
 // states the boundary, a one-line subhead, three icon rows, one button and a caption.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ApiError } from "../api.ts";
 import { bounded, displayName, type ReadyState } from "../contract.ts";
 import { positive } from "../money.ts";
 import { useSession } from "../session.ts";
@@ -27,15 +30,45 @@ function firstUnfinished(state: ReadyState, skipped: boolean): Step {
   return "done";
 }
 
-export function Setup() {
+/** Sends the setup link's token once the member is signed in, and only once. */
+function useChatLink(token: string | null, signedIn: boolean) {
+  const api = useApi();
+  const [status, setStatus] = useState<"linking" | "linked" | "expired" | "failed">(token ? "linking" : "linked");
+  const sent = useRef(false);
+  const send = () => {
+    if (!token) return;
+    sent.current = true;
+    setStatus("linking");
+    api.link(token).then(() => {
+      setStatus("linked");
+      // A spent token is no use on a reload.
+      window.history.replaceState(null, "", "/setup");
+    }, (e: unknown) => setStatus(e instanceof ApiError && e.status === 410 ? "expired" : "failed"));
+  };
+  useEffect(() => {
+    if (signedIn && !sent.current) send();
+  });
+  return { status, retry: send };
+}
+
+export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   const session = useSession();
   const { state, set, failed, reload } = useSetupState();
+  const link = useChatLink(linkToken, session.address !== null);
   const [skipped, setSkipped] = useState(false);
   // Whether this visit started already set up: only then does Done link to /access.
   const [returning, setReturning] = useState<boolean | null>(null);
 
   if (state?.status === "not_ready") return <Hero title="bluff isn't set up yet" sub="try the link again in a bit." />;
   if (session.ready && !session.address) return <SignIn title="set up bluff" />;
+  if (link.status === "expired") return <Hero title="that link's expired" sub="say call in the chat for a new one." />;
+  if (link.status === "failed") {
+    return (
+      <Hero title="couldn't link your chat">
+        <ActionBar label="try again" onPress={link.retry} error="couldn't reach bluff. try again." />
+      </Hero>
+    );
+  }
   if (failed) {
     return (
       <Hero title="couldn't load your setup">
@@ -43,7 +76,7 @@ export function Setup() {
       </Hero>
     );
   }
-  if (!state) return <main className="page" aria-busy="true" />;
+  if (!state || link.status === "linking") return <main className="page" aria-busy="true" />;
 
   const step = firstUnfinished(state, skipped);
   if (returning === null) setReturning(step === "done");

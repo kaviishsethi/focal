@@ -51,6 +51,33 @@ describe("/setup", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("ties the chat a setup link came from to the member right after sign in, once", async () => {
+    const token = "AAAAAAAAAAAAAAAAAAAAAA";
+    window.history.replaceState(null, "", `/setup?t=${token}`);
+    const { user, requests } = renderApp(`/setup?t=${token}`);
+    await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
+    await heading("what should bluff call you?");
+    expect(requests.filter((r) => r.path === "/api/setup/link")).toEqual([
+      { method: "POST", path: "/api/setup/link", authorization: "Bearer mock-access-token", body: { token } },
+    ]);
+    expect(window.location.search).toBe("");
+  });
+
+  it("says a spent or expired setup link has expired", async () => {
+    renderApp("/setup?t=expiredAAAAAAAAAAAAAAA", "signed-in");
+    await heading("that link's expired");
+    expect(screen.getByText("say call in the chat for a new one.")).toBeTruthy();
+  });
+
+  it("offers a retry when the link can't reach bluff", async () => {
+    let fail = true;
+    const { user } = renderApp("/setup?t=AAAAAAAAAAAAAAAAAAAAAA", "named", {}, (r) => (r.path === "/api/setup/link" && fail ? 502 : undefined));
+    await heading("couldn't link your chat");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "try again" }));
+    await heading("bluff moves money only when you say so");
+  });
+
   it("lets a member skip adding money", async () => {
     const { user } = renderApp("/setup", "named");
     await user.click(await screen.findByRole("button", { name: "let bluff act on my calls" }));

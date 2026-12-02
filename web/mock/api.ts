@@ -18,6 +18,8 @@ export function createMockBackend(name: PresetName = "new") {
   const preset = structuredClone(PRESETS[name]);
   const wallet = { signers: preset.walletSigners, balanceUsd: preset.balanceUsd };
   const bluff = { ready: preset.ready, paused: preset.paused, signer: "none" as Signer, signers: preset.signers, name: preset.displayName };
+  /** Setup-link tokens already spent. "expired-…" tokens never work. */
+  const spent = new Set<string>();
 
   // Same rule as the server's verifySigner: Bluff's key quorum, under exactly its one policy.
   const check = (): Signer => {
@@ -59,6 +61,13 @@ export function createMockBackend(name: PresetName = "new") {
       case "POST resume":
         bluff.paused = route === "POST pause";
         return { status: 200, body: state() };
+      case "POST link": {
+        const token = String((body as { token?: unknown } | null)?.token ?? "");
+        if (!/^[A-Za-z0-9_-]{22}$/.test(token)) return { status: 400, body: { error: "invalid_token" } };
+        if (spent.has(token) || token.startsWith("expired")) return { status: 410, body: { error: "link_expired" } };
+        spent.add(token);
+        return { status: 200, body: state() };
+      }
       case "POST revoked":
         bluff.signer = check();
         return bluff.signer === "none" ? { status: 200, body: state() } : { status: 409, body: { error: "still_on" } };

@@ -56,6 +56,8 @@ const participant = z.object({
 export type ChatEvent =
   | { type: "message.received"; chatId: string; isGroup: boolean | null; messageId: string;
       senderHandle: string; text: string; media: z.output<typeof media>[];
+      /** Every part is text: no media, links or anything else. */
+      textOnly: boolean;
       replyTo?: string; sentAt: number | null }
   | { type: "reaction.added" | "reaction.removed"; chatId: string; messageId: string;
       reactionId: string; reactionType: string; partIndex: number; emoji?: string;
@@ -85,6 +87,7 @@ export function parseEvent({ event_type: type, data }: z.infer<typeof envelope>)
         event: {
           type, chatId: chat.id, isGroup: chat.is_group ?? null, messageId: id,
           senderHandle: sender_handle.handle, text,
+          textOnly: parts.length > 0 && parts.every((item) => item.type === "text"),
           media: parts.filter((item) => item.type === "media").map((item) => media.parse(item)),
           replyTo: reply_to?.message_id, sentAt: sent_at ?? null,
         },

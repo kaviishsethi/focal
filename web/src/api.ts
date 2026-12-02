@@ -18,6 +18,8 @@ export interface Api {
   resume(): Promise<SetupState>;
   /** Tells the server the signers were removed; it checks with Privy before recording it. */
   revoked(): Promise<SetupState>;
+  /** Binds the chat identity a setup link's token was made for (Telegram, or an iMessage email) to this member. 410 once spent or expired. */
+  link(token: string): Promise<SetupState>;
 }
 
 export function createApi(accessToken: () => Promise<string | null>): Api {
@@ -40,5 +42,6 @@ export function createApi(accessToken: () => Promise<string | null>): Api {
     pause: () => request("POST", "pause"),
     resume: () => request("POST", "resume"),
     revoked: () => request("POST", "revoked"),
+    link: (token) => request("POST", "link", { token }),
   };
 }

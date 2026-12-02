@@ -159,6 +159,39 @@ describe("Linq send limits and failures", () => {
     expect(fetchMock).toHaveBeenCalledTimes(31);
   });
 
+  it("caps the line at 30 sends a minute across every chat, even to different members", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async () => Response.json(returnedMessage, { status: 202 }));
+    for (let n = 0; n < 30; n++) {
+      await client.sendText({ chatId, from: chat.from, to: [`+1415555${String(n).padStart(4, "0")}`] }, text);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    const stranger = { chatId: replyId, from: chat.from, to: ["+18885550000"] };
+    await expect(client.sendText(stranger, text)).rejects.toMatchObject({ retryAfterMs: 30_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(30);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await client.sendText(stranger, text);
+    expect(fetchMock).toHaveBeenCalledTimes(31);
+  });
+
+  it("counts a late duplicate delivery against the daily line cap once", () => {
+    const now = Date.now();
+    const eventId = randomUUID();
+    const parsed: ParsedEvent = {
+      memberHandle: chat.to[0], receivingLine: chat.from, fromMe: false,
+      event: {
+        type: "message.received", chatId: chat.chatId, isGroup: true, messageId: randomUUID(), senderHandle: chat.to[0]!,
+        text, media: [], textOnly: true, sentAt: now,
+      },
+    };
+    expect(storage.acceptEvent(eventId, parsed, now)).toBe(true);
+    // Past the dedupe window, but still in the inbox.
+    storage.pruneInbox(now + 61 * 60_000);
+    expect(db.prepare("SELECT count(*) AS count FROM linq_webhook_events").get()).toEqual({ count: 0 });
+    expect(storage.acceptEvent(eventId, parsed, now + 61 * 60_000)).toBe(false);
+    expect(db.prepare("SELECT count(*) AS count FROM linq_line_messages").get()).toEqual({ count: 1 });
+  });
+
   it("blocks a send at the daily line cap, including deduplicated inbound volume", async () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now);
@@ -172,7 +205,7 @@ describe("Linq send limits and failures", () => {
         memberHandle: chat.to[0], receivingLine: chat.from, fromMe: false,
         event: {
           type: "message.received", chatId: chat.chatId, isGroup: true, messageId: randomUUID(), senderHandle: chat.to[0]!,
-          text, media: [], sentAt: now,
+          text, media: [], textOnly: true, sentAt: now,
         },
       };
       expect(storage.acceptEvent(eventId, parsed, now)).toBe(true);

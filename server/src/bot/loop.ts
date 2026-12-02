@@ -1,9 +1,16 @@
 // Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls, and hand
 // split events to the split flow. The transport (Telegram or Linq) only moves messages.
+//
+// What survives a restart: stored messages (a group with any newer than its last read is read again
+// on start), each card and when it was posted, and each call. A call's claim and its confirmation are
+// recorded together, and a call redelivered after a crash is finished under that confirmation.
+// What doesn't, and fails closed: a queued line (a reply or a card not yet sent) is never resent, and
+// a card whose send was ambiguous has no message to look up, so calls on it do nothing.
 import { randomUUID } from "node:crypto";
 import { config, decideOffer, eventBlock, retrieveMarkets, sizeBasket } from "../basket/index.ts";
 import type { Belief } from "../basket/index.ts";
 import type { ChatWindow } from "../reader/types.ts";
+import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { Cadence } from "./cadence.ts";
 import type { CatalogProvider, PreparedOffer, ReadMarkets } from "./catalog.ts";
@@ -11,7 +18,7 @@ import { isThumbsUp, parseCall, parseCallMe } from "./commands.ts";
 import type { Call } from "./commands.ts";
 import { botConfig } from "./config.ts";
 import type { Executor, ExecutorOutcome } from "./executor.ts";
-import type { ChatMembers } from "./members.ts";
+import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
 import { noSplits } from "./splits.ts";
@@ -25,22 +32,25 @@ export interface LoopDeps {
   transport: ChatTransport;
   storage: BotStorage;
   members: ChatMembers;
+  identities: ChatIdentities;
   wallets: Pick<WalletStorage, "member" | "recordConfirmation">;
   executor: Executor;
   splits?: SplitHandler;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: ReadMarkets;
-  /** `${BLUFF_PUBLIC_URL}/setup`, or undefined when BLUFF_PUBLIC_URL isn't set. */
+  /** `${BLUFF_PUBLIC_URL}/setup`, or undefined when BLUFF_PUBLIC_URL isn't set. A call from an identity
+   * that isn't its own member (not an iMessage phone) gets it with a one-time token: `?t=…`. */
   setupUrl?: string;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
 }
 
 export function createChatLoop({
-  transport, storage, members, wallets, executor, splits = noSplits, catalog, readBeliefs, readMarkets, setupUrl,
-  logger, random = Math.random,
+  transport, storage, members, identities, wallets, executor, splits = noSplits, catalog, readBeliefs, readMarkets,
+  setupUrl, logger, random = Math.random,
 }: LoopDeps) {
+  const { app } = transport;
   const pacing = new Pacing(transport, random);
   const pendingStock = new Set<string>();
   const labels = [...catalog.prepareBelief ? [] : [botConfig.recordedPricesLabel], ...executor.label ? [executor.label] : []];
@@ -59,11 +69,15 @@ export function createChatLoop({
     });
   }
 
-  function reply(groupId: string, topicId: number | undefined, replyTo: string, ...texts: string[]): void {
-    void answer(groupId, topicId, texts.map((text) => [text, { replyTo, topicId }] as const)).catch(() => {
+  /** Posts lines in the background; a failure is logged, never retried. */
+  function post(groupId: string, texts: readonly (readonly [string, SendOptions])[]): void {
+    void answer(groupId, texts[0]?.[1].topicId, texts).catch(() => {
       if (!pacing.stopped) logger.warn("reply failed", { groupId });
     });
   }
+
+  /** Every reply about a call carries the executor's label ("paper mode. no real money moves."). */
+  const callText = (text?: string) => [text, executor.label].filter(Boolean).join("\n");
 
   const cadence = new Cadence(async (groupId, readAt) => {
     const stored = storage.window(groupId, readAt);
@@ -74,6 +88,7 @@ export function createChatLoop({
 
     const beliefs = await readBeliefs(window, readAt);
     const now = Date.now();
+    storage.recordRead(groupId, app, readAt);
     // Re-reads are judged against beliefs stored by earlier reads, so two takes in this read can share a topic.
     const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
     const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
@@ -147,7 +162,7 @@ export function createChatLoop({
           const posted = await transport.send(groupId, card, {
             topicId, replyTo: source.messageId, html: transport.cardFormat === "html",
           }, signal);
-          storage.recordCard(offerId, posted);
+          storage.recordCard(offerId, posted, Date.now());
         } catch (error) {
           // Only a refused card can be released: an ambiguous one may be in the chat.
           if (error instanceof ChatSendError && !error.ambiguous) cardAttempted = false;
@@ -164,7 +179,8 @@ export function createChatLoop({
     const group = members.list(event.groupId);
     const found = new Map<string, MemberWallet>();
     for (const { handle } of group) {
-      const wallet = wallets.member(handle);
+      const member = identities.member(app, handle);
+      const wallet = member === undefined ? undefined : wallets.member(member);
       if (wallet) found.set(handle, wallet);
     }
     return {
@@ -173,12 +189,14 @@ export function createChatLoop({
       wallets: found,
       reply: (messageId, text) => answer(event.groupId, undefined, [[text, { replyTo: messageId }]]),
       confirmShare: async ({ reference, revision, amountMicros }) => {
+        // Confirmations are under the member's phone handle; an identity with no member has no wallet.
+        const handle = identities.member(app, event.handle);
+        if (handle === undefined) return { kind: "failed" };
         const confirmation = wallets.recordConfirmation({
-          handle: event.handle, kind: "share", ref: `${reference}#${revision}`, amountMicros, eventId: event.eventId,
-          at: Date.now(),
+          handle, kind: "share", ref: `${reference}#${revision}`, amountMicros, eventId: event.eventId, at: Date.now(),
         });
         return executor.payShare({
-          groupId: event.groupId, reference, revision, handle: event.handle, amountMicros,
+          groupId: event.groupId, reference, revision, handle, amountMicros,
           confirmationId: confirmation.id,
         }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
       },
@@ -186,102 +204,95 @@ export function createChatLoop({
   }
 
   /**
-   * The checks before a call may spend: a live card, a sane amount, a wallet with Bluff's signer, not
-   * paused, and enough for one lot of every leg. Then the member's confirmation, recorded under this
-   * chat event. Undefined (after saying why) when the call stops here.
-   */
-  function confirm(
-    event: InboundMessage | InboundReaction, call: Call, card: Card,
-    say: (...texts: string[]) => void, sendSetup: () => void,
-  ): { id: number; amountMicros: bigint } | undefined {
-    const { groupId, handle, eventId } = event;
-    const now = Date.now();
-    if (now - card.offeredAt >= config.offerLifetimeMs) {
-      members.finishCall(eventId, "expired");
-      return void say(lines.gone);
-    }
-    if (call.kind === "too_big") {
-      members.finishCall(eventId, "too_big");
-      return void say(lines.tooBig);
-    }
-    const basket = storage.basket(card.offerId);
-    if (!basket) throw new Error("A posted card has no basket");
-    const wallet = wallets.member(handle);
-    if (!wallet || wallet.signer !== "active") {
-      members.finishCall(eventId, "no_wallet");
-      return void sendSetup();
-    }
-    if (wallet.paused) {
-      members.finishCall(eventId, "paused");
-      return void say(lines.paused);
-    }
-    const amountMicros = call.kind === "amount" ? call.amountMicros : basket.maxLoss;
-    const sized = sizeBasket(basket, amountMicros);
-    if (sized.kind === "below_minimum") {
-      members.finishCall(eventId, "below_minimum");
-      return void say(belowMinimumLine(amountMicros, sized.minimumMicros));
-    }
-    const { id } = wallets.recordConfirmation({ handle, kind: "basket", ref: card.offerId, amountMicros, eventId, at: now });
-    return { id, amountMicros };
-  }
-
-  /**
-   * A call on a card: by reply or 👍 on that card, or with no reply, the group's newest card while it
-   * lasts. Each event is handled once, and each member gets one basket per card.
+   * A call on a card: by reply or 👍 on that card, or with no reply, the newest card posted before the
+   * call was sent. Each event is handled once, and each member gets one basket per card. Before anything
+   * is confirmed: a live card, not already in, a sane amount, a wallet with Bluff's signer, not paused,
+   * and enough for one lot of every leg.
    */
   async function takeCall(event: InboundMessage | InboundReaction, call: Call, card: Card | undefined, named: boolean): Promise<void> {
     if (!card) return;
-    const { groupId, handle, eventId } = event;
-    const now = Date.now();
-    const expired = now - card.offeredAt >= config.offerLifetimeMs;
-    if (expired && !named) return;
-    const begun = members.beginCall(eventId, card.offerId, handle, now);
-    if (begun === "seen") return;
+    const { groupId, eventId } = event;
     const topicId = event.kind === "message" ? event.topicId : undefined;
     const replyTo = event.kind === "message" ? event.messageId : card.messageId;
-    const say = (...texts: string[]) => reply(groupId, topicId, replyTo, ...texts);
-    // The link goes on its own, so the app shows its preview.
-    const sendSetup = () => void answer(groupId, topicId, [
-      [lines.setup, { replyTo, topicId }],
-      ...setupUrl ? [[setupUrl, { link: true, topicId }] as const] : [],
-    ]).catch(() => {
-      if (!pacing.stopped) logger.warn("reply failed", { groupId });
-    });
-    if (begun === "already_in") return say(lines.alreadyIn);
-    let confirmation: { id: number; amountMicros: bigint } | undefined;
-    try {
-      confirmation = confirm(event, call, card, say, sendSetup);
-    } catch (error) {
-      // Nothing was recorded, so the member may call again.
-      members.finishCall(eventId, "failed");
-      throw error;
-    }
-    if (!confirmation) return;
-    const { amountMicros } = confirmation;
-    const outcome = await executor.callBasket({
-      groupId, offerId: card.offerId, handle, amountMicros, confirmationId: confirmation.id,
-    }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
-    members.finishCall(eventId, outcome.kind);
-    if (outcome.kind === "done" || outcome.kind === "ambiguous") storage.markCalled(card.offerId);
-    if (outcome.kind === "done") {
-      await transport.react(groupId, replyTo, "👀").catch(() => {});
-      if (executor.label) say(executor.label);
+    const say = (text?: string) => {
+      const texts = callText(text);
+      if (texts) post(groupId, [[texts, { replyTo, topicId }]]);
+    };
+
+    const seen = members.seenCall(eventId);
+    if (seen) {
+      if (seen.unfinished) await execute(event, seen.unfinished, true, replyTo, say);
       return;
     }
-    say(outcomeLine(outcome, amountMicros)!);
+    const now = Date.now();
+    if (now - card.offeredAt >= config.offerLifetimeMs) {
+      if (!named) return;
+      members.refuseCall(eventId, card.offerId, event.handle, "expired", now);
+      return say(lines.gone);
+    }
+    // The member behind this chat identity: their phone handle, which keys their wallet.
+    const member = identities.member(app, event.handle);
+    const caller = member ?? event.handle;
+    const refuse = (outcome: CallOutcome, text: string) => {
+      members.refuseCall(eventId, card.offerId, caller, outcome, now);
+      say(text);
+    };
+    if (members.holds(card.offerId, caller)) return refuse("already_in", lines.alreadyIn);
+    if (call.kind === "too_big") return refuse("too_big", lines.tooBig);
+    const basket = storage.basket(card.offerId);
+    if (!basket) throw new Error("A posted card has no basket");
+    const wallet = member === undefined ? undefined : wallets.member(member);
+    if (member === undefined || !wallet || wallet.signer !== "active") {
+      members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
+      // The link goes on its own, so the app shows its preview.
+      const link = setupUrl && (ChatIdentities.isMember(app, event.handle)
+        ? setupUrl : `${setupUrl}?t=${identities.issue(app, event.handle, now)}`);
+      return post(groupId, [[callText(lines.setup), { replyTo, topicId }], ...link ? [[link, { link: true, topicId }] as const] : []]);
+    }
+    if (wallet.paused) return refuse("paused", lines.paused);
+    const amountMicros = call.kind === "amount" ? call.amountMicros : basket.maxLoss;
+    const sized = sizeBasket(basket, amountMicros);
+    if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
+
+    const claimed = members.claimCall(eventId, card.offerId, member, now, () =>
+      wallets.recordConfirmation({ handle: member, kind: "basket", ref: card.offerId, amountMicros, eventId, at: now }).id);
+    if (claimed === "seen") return;
+    if (claimed === "already_in") return say(lines.alreadyIn);
+    await execute(event, { offerId: card.offerId, handle: member, amountMicros, ...claimed }, false, replyTo, say);
+  }
+
+  /** Carries out a confirmed call and answers it. `resumed` when finishing one a crash interrupted. */
+  async function execute(
+    event: InboundMessage | InboundReaction, { offerId, handle, amountMicros, confirmationId }: UnfinishedCall,
+    resumed: boolean, replyTo: string, say: (text?: string) => void,
+  ): Promise<void> {
+    const outcome = await executor.callBasket({
+      groupId: event.groupId, offerId, handle, amountMicros, confirmationId, resumed,
+    }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
+    members.finishCall(event.eventId, outcome.kind);
+    if (outcome.kind === "done" || outcome.kind === "ambiguous") storage.markCalled(offerId);
+    if (outcome.kind === "done") {
+      await transport.react(event.groupId, replyTo, "👀").catch(() => {});
+      return say();
+    }
+    say(outcomeLine(outcome, amountMicros));
   }
 
   async function message(event: InboundMessage): Promise<void> {
     const { groupId, handle } = event;
     const now = Date.now();
-    const call = parseCall(event.text);
-    const callMe = parseCallMe(event.text);
+    // Only the member's own typed words are commands; a forward or a photo caption is chatter.
+    const call = event.original ? parseCall(event.text) : undefined;
+    const callMe = event.original ? parseCallMe(event.text) : undefined;
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
       replyTo: event.replyTo, topicId: event.topicId,
     });
     const recent = event.at >= now - botConfig.read.windowMs;
-    if (fresh && recent && !call && !callMe) cadence.message(groupId);
+    if (fresh && recent && !call && !callMe) {
+      storage.awaitRead(groupId, app);
+      cadence.message(groupId);
+    }
 
     if (await splits.handle(splitContext(event))) return;
 
@@ -291,7 +302,9 @@ export function createChatLoop({
       return;
     }
     if (call) {
-      const card = event.replyTo === undefined ? storage.newestCard(groupId) : storage.cardForReply(groupId, event.replyTo);
+      const card = event.replyTo === undefined
+        ? storage.newestCard(groupId, event.at)
+        : storage.cardForReply(groupId, event.replyTo, event.at);
       return takeCall(event, call, card, event.replyTo !== undefined);
     }
 
@@ -313,6 +326,8 @@ export function createChatLoop({
   if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
   const sweep = () => storage.sweep(Date.now());
   sweep();
+  // Reads the process stopped before: their messages are stored, so no take is lost.
+  for (const groupId of storage.unreadGroups(app, Date.now())) cadence.message(groupId);
   const sweepTimer = setInterval(() => {
     try {
       sweep();

@@ -63,7 +63,7 @@ describe("Linq event mapping", () => {
   it("maps a received message", () => {
     expect(parseEvent(receivedEnvelope)?.event).toEqual({
       type: "message.received", chatId, isGroup: false, messageId, senderHandle,
-      text: "Hello!", media: [], replyTo: undefined, sentAt,
+      text: "Hello!", media: [], textOnly: true, replyTo: undefined, sentAt,
     });
   });
 
@@ -96,6 +96,7 @@ describe("Linq event mapping", () => {
     };
     expect(parseEvent(mixed)?.event).toMatchObject({
       senderHandle: "bluff.member@example.com", replyTo: groupMessageId, text: "Hello from Linq!\nhttps://example.com",
+      textOnly: false,
       media: [{
         id: "f13dda7d-ecac-49eb-b3fe-16fe286abf19", filename: "photo.jpg", mimeType: "image/jpeg",
         sizeBytes: 245678, url: "https://cdn.linqapp.com/attachments/a1b2c3d4/photo.jpg?signature=...",

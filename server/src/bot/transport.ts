@@ -1,5 +1,6 @@
 // What the chat loop needs from a chat app. Telegram (telegram.ts) and iMessage through Linq
 // (imessage/transport.ts) each provide one.
+import type { ChatApp } from "../wallets/identities.ts";
 
 export interface InboundMessage {
   kind: "message";
@@ -13,6 +14,12 @@ export interface InboundMessage {
   fallbackName: string;
   text: string;
   media: readonly { url: string; mimeType: string }[];
+  /**
+   * The member's own typed words: not forwarded, no media, and (on iMessage) with Linq's sent time.
+   * Only an original message can be a command; anything else is chatter.
+   */
+  original: boolean;
+  /** When the member sent it, by the chat app's clock. */
   at: number;
   replyTo?: string;
   topicId?: number;
@@ -57,6 +64,8 @@ export interface SendOptions {
 }
 
 export interface ChatTransport {
+  /** Which chat app this is: a chat identity (handle) is only unique within one. */
+  readonly app: ChatApp;
   /** The card is HTML on Telegram and plain text on iMessage. */
   readonly cardFormat: "html" | "text";
   readonly limits: {

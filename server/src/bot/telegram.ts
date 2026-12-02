@@ -4,7 +4,7 @@ import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
 import { botConfig } from "./config.ts";
-import { ChatSendError } from "./transport.ts";
+import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent } from "./transport.ts";
 
 type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
@@ -22,6 +22,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
   );
 
   const transport: ChatTransport = {
+    app: "telegram",
     cardFormat: "html",
     limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
     async send(groupId, text, { replyTo, topicId, html }, signal) {
@@ -65,9 +66,12 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         groupId: String(chat.id),
         messageId: String(message.message_id),
         handle: String(from.id),
-        fallbackName: [from.first_name, from.last_name].filter(Boolean).join(" "),
+        // Never the profile name: a member's name comes from Bluff's own record.
+        fallbackName: handleFallback(String(from.id)),
         text,
         media: [],
+        // A caption comes with media, and a forward is someone else's words.
+        original: message.text !== undefined && message.forward_origin === undefined && !message.is_automatic_forward,
         at: message.date * 1_000,
         replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
         topicId: message.is_topic_message ? message.message_thread_id : undefined,
@@ -84,7 +88,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const added = emojis(after).filter((emoji) => !had.has(emoji));
       const base = {
         kind: "reaction" as const, groupId: String(chat.id), messageId: String(messageId), handle: String(user.id),
-        fallbackName: [user.first_name, user.last_name].filter(Boolean).join(" "), added: true, at: date * 1_000,
+        fallbackName: handleFallback(String(user.id)), added: true, at: date * 1_000,
       };
       return added.reduce((done, emoji, index) => done.then(() => receive({
         ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,

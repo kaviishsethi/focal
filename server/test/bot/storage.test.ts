@@ -164,7 +164,7 @@ it.each([0, 1])("migrates the 15d6651 layout at user_version %i", (version) => {
     insert.run("2-event", "event", "event", "POLY-1357780", "no", now, "open", '{"legs":[{"kind":"event"}]}');
 
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
     expect(db.prepare("SELECT DISTINCT messageId FROM offers").all()).toEqual([{ messageId: "123" }]);
     const history = storage.history("7");
     expect(history).toEqual([
@@ -217,13 +217,37 @@ it("refuses the older symbol/direction schema without changing it", () => {
   }
 });
 
-it("starts a fresh database at v2 and rejects a future version", () => {
+it("starts a fresh database at v3 and rejects a future version", () => {
   const db = new DatabaseSync(":memory:");
   try {
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
-    db.exec("PRAGMA user_version = 3");
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    db.exec("PRAGMA user_version = 4");
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+  } finally {
+    db.close();
+  }
+});
+
+it("migrates v2 to v3 with no posted time for earlier cards, which only a direct reply reaches", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(legacySchema);
+    new BotStorage(db);
+    // Back to the v2 layout, with a posted card.
+    db.exec("DROP TABLE reads; ALTER TABLE offers DROP COLUMN postedAt; PRAGMA user_version = 2;");
+    db.exec(`INSERT INTO beliefs (id, groupId, memberId, messageIds, quote, kind, horizon, confidence, at, createdAt)
+      VALUES ('b', '-1', '7', '["1"]', 'nvda is going higher', 'price', 'weeks', 'high', 0, 0);
+      INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId)
+      VALUES ('o', 'b', '-1', '7', ${now}, 'open', '{"legs":[{"kind":"perp"}]}', '123');`);
+    const storage = new BotStorage(db);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("SELECT postedAt FROM offers").all()).toEqual([{ postedAt: null }]);
+    expect(storage.newestCard("-1", now + 1)).toBeUndefined();
+    expect(storage.cardForReply("-1", "1", now + 1)).toBeUndefined();
+    expect(storage.cardForReply("-1", "123", now + 1)).toMatchObject({ offerId: "o" });
+    new BotStorage(db);
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
   } finally {
     db.close();
@@ -238,7 +262,7 @@ it("migrates and reopens a live catalog database while rejecting an unknown cach
       INSERT INTO jupiter_catalog_v1 VALUES ('crypto', X'01');`);
     new BotStorage(db);
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
     expect(db.prepare("SELECT hex(payload) AS payload FROM jupiter_catalog_v1").get()).toEqual({ payload: "01" });
     db.exec("ALTER TABLE jupiter_catalog_v1 ADD COLUMN unknown TEXT");
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);

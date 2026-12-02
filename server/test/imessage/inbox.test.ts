@@ -12,7 +12,7 @@ const day = 24 * 60 * minute;
 function parsed(chatId: string, text: string): ParsedEvent {
   const event: ChatEvent = {
     type: "message.received", chatId, isGroup: true, messageId: randomUUID(), senderHandle: "+14155550001",
-    text, media: [], sentAt: Date.now(),
+    text, media: [], textOnly: true, sentAt: Date.now(),
   };
   return { event, memberHandle: "+14155550001", fromMe: false };
 }

@@ -7,10 +7,24 @@ import type { DatabaseSync } from "node:sqlite";
 import type { WalletStorage } from "../wallets/storage.ts";
 import type { GroupMember } from "./splits.ts";
 
-/** What became of a call. Only "done", "ambiguous" and a call still in flight (null) mean the member is in. */
+/**
+ * What became of a call. Only "done", "ambiguous" and a claimed call still in flight (no outcome yet)
+ * mean the member is in.
+ */
 export type CallOutcome =
   | "done" | "ambiguous" | "insufficient_funds" | "below_minimum" | "failed"
   | "already_in" | "expired" | "too_big" | "no_wallet" | "paused";
+
+/** A call claimed under a confirmation but never finished, because the process stopped in between. */
+export interface UnfinishedCall {
+  offerId: string;
+  /** The member's phone handle, which the confirmation is under. */
+  handle: string;
+  confirmationId: number;
+  amountMicros: bigint;
+}
+
+const holding = "(outcome IN ('done', 'ambiguous') OR (outcome IS NULL AND confirmation_id IS NOT NULL))";
 
 export class ChatMembers {
   private readonly db: DatabaseSync;
@@ -28,10 +42,13 @@ export class ChatMembers {
         handle TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at INTEGER NOT NULL
       ) STRICT;
       CREATE TABLE IF NOT EXISTS chat_calls (
-        event_id TEXT PRIMARY KEY, offer_id TEXT NOT NULL, handle TEXT NOT NULL, outcome TEXT, at INTEGER NOT NULL
+        event_id TEXT PRIMARY KEY, offer_id TEXT NOT NULL, handle TEXT NOT NULL, outcome TEXT, at INTEGER NOT NULL,
+        confirmation_id INTEGER
       ) STRICT;
       CREATE INDEX IF NOT EXISTS chat_calls_member ON chat_calls (offer_id, handle);
     `);
+    const columns = db.prepare("SELECT name FROM pragma_table_info('chat_calls')").all().map((c) => c.name);
+    if (!columns.includes("confirmation_id")) db.exec("ALTER TABLE chat_calls ADD COLUMN confirmation_id INTEGER");
   }
 
   see(groupId: string, handle: string, fallback: string, at: number): void {
@@ -70,22 +87,57 @@ export class ChatMembers {
   }
 
   /**
-   * Starts a call, once per chat event. "seen" is a redelivered event, which does nothing again.
-   * "already_in" is a member who holds a basket from this card, or has a call on it in flight.
+   * Whether this chat event was already handled. A call the process stopped in the middle of comes
+   * back as unfinished, to be finished under its confirmation.
    */
-  beginCall(eventId: string, offerId: string, handle: string, at: number): "new" | "seen" | "already_in" {
+  seenCall(eventId: string): { unfinished?: UnfinishedCall } | undefined {
+    const select = this.db.prepare(`
+      SELECT c.offer_id, c.handle, c.outcome, c.confirmation_id, m.amount_micros FROM chat_calls c
+      LEFT JOIN money_confirmations m ON m.id = c.confirmation_id WHERE c.event_id = ?
+    `);
+    select.setReadBigInts(true);
+    const row = select.get(eventId);
+    if (!row) return;
+    if (row.outcome !== null || row.confirmation_id === null || row.amount_micros === null) return {};
+    return { unfinished: {
+      offerId: String(row.offer_id), handle: String(row.handle), confirmationId: Number(row.confirmation_id),
+      amountMicros: BigInt(row.amount_micros as bigint),
+    } };
+  }
+
+  /** Whether the member holds a basket from this card, or has a call on it in flight. */
+  holds(offerId: string, handle: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM chat_calls WHERE offer_id = ? AND handle = ? AND ${holding}`).get(offerId, handle) !== undefined;
+  }
+
+  /** Records a call that stopped before any confirmation, once per chat event. */
+  refuseCall(eventId: string, offerId: string, handle: string, outcome: CallOutcome, at: number): void {
+    this.db.prepare(`
+      INSERT INTO chat_calls (event_id, offer_id, handle, outcome, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+    `).run(eventId, offerId, handle, outcome, at);
+  }
+
+  /**
+   * Claims the call for this chat event and records the member's confirmation (`confirm`, which
+   * joins this transaction) together, so a crash leaves both or neither. "already_in" when the
+   * member holds this card already; then nothing is confirmed.
+   */
+  claimCall(
+    eventId: string, offerId: string, handle: string, at: number, confirm: () => number,
+  ): { confirmationId: number } | "seen" | "already_in" {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      let result: "new" | "seen" | "already_in";
+      let result: { confirmationId: number } | "seen" | "already_in";
       if (this.db.prepare("SELECT 1 FROM chat_calls WHERE event_id = ?").get(eventId)) {
         result = "seen";
+      } else if (this.holds(offerId, handle)) {
+        this.refuseCall(eventId, offerId, handle, "already_in", at);
+        result = "already_in";
       } else {
-        const holding = this.db.prepare(`
-          SELECT 1 FROM chat_calls WHERE offer_id = ? AND handle = ? AND (outcome IS NULL OR outcome IN ('done', 'ambiguous'))
-        `).get(offerId, handle);
-        result = holding ? "already_in" : "new";
-        this.db.prepare("INSERT INTO chat_calls (event_id, offer_id, handle, outcome, at) VALUES (?, ?, ?, ?, ?)")
-          .run(eventId, offerId, handle, holding ? "already_in" : null, at);
+        const confirmationId = confirm();
+        this.db.prepare("INSERT INTO chat_calls (event_id, offer_id, handle, outcome, at, confirmation_id) VALUES (?, ?, ?, NULL, ?, ?)")
+          .run(eventId, offerId, handle, at, confirmationId);
+        result = { confirmationId };
       }
       this.db.exec("COMMIT");
       return result;

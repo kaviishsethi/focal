@@ -22,6 +22,7 @@ import { ChatMembers } from "../bot/members.ts";
 import { BotStorage } from "../bot/storage.ts";
 import { handleFallback } from "../bot/transport.ts";
 import type { ChatWindow } from "../reader/types.ts";
+import { ChatIdentities } from "../wallets/identities.ts";
 import { WalletStorage } from "../wallets/storage.ts";
 import { envelope, parseEvent } from "./events.ts";
 import { LinqInbox } from "./inbox.ts";
@@ -117,8 +118,8 @@ export async function replay(dir: string, advanceTo: AdvanceTo, print: (line: st
   else process.env.LINQ_API_TOKEN = previousToken;
   const quiet = { info: () => {}, warn: (message: string) => print(`${clock()}  (log: ${message})`) };
   const loop = createChatLoop({
-    transport: linq.transport, storage, members, wallets, executor: new PaperExecutor(db), catalog: recordedCatalog(),
-    readBeliefs, readMarkets: async () => [], setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
+    transport: linq.transport, storage, members, identities: new ChatIdentities(db), wallets,
+    executor: new PaperExecutor(db), catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [], setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
   });
   const inbox = new LinqInbox(imessage, async (event, eventId) => {
     const inbound = linq.inbound(event, eventId);

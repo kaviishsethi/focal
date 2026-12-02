@@ -23,6 +23,7 @@ export function createLinqTransport(
   const sent = new Set<string>();
 
   const transport: ChatTransport = {
+    app: "imessage",
     cardFormat: "text",
     // Linq allows 30 messages a minute per pair; a typing indicator lasts about 85 seconds.
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
@@ -62,6 +63,9 @@ export function createLinqTransport(
           kind: "message", eventId, groupId: event.chatId, messageId: event.messageId, handle: event.senderHandle,
           fallbackName: handleFallback(event.senderHandle), text: event.text,
           media: event.media.map(({ url, mimeType }) => ({ url, mimeType })),
+          // Without Linq's sent time a call can't be matched to the cards posted before it. An event
+          // stored before textOnly existed has none, so it's chatter too.
+          original: event.textOnly === true && event.sentAt !== null,
           at: event.sentAt ?? now, replyTo: event.replyTo, directed, directedText: event.text,
         };
       }

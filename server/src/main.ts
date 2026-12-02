@@ -25,6 +25,7 @@ import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { createSetupApi } from "./wallets/api.ts";
+import { ChatIdentities } from "./wallets/identities.ts";
 import { createPrivy, loadSignerIds } from "./wallets/privy.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
@@ -43,6 +44,7 @@ async function run(): Promise<void> {
     const imessage = new IMessageStorage(db);
     const storage = new BotStorage(db);
     const members = new ChatMembers(db, wallets);
+    const identities = new ChatIdentities(db);
     const executor = new PaperExecutor(db);
     const catalog = new LiveCatalogProvider(db);
 
@@ -63,7 +65,7 @@ async function run(): Promise<void> {
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
-      transport, storage, members, wallets, executor, catalog, ...reader,
+      transport, storage, members, identities, wallets, executor, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
     });
 
@@ -91,7 +93,7 @@ async function run(): Promise<void> {
       storage: imessage,
       webhookKey: inbox && key,
       onAccepted: () => inbox?.kick(),
-      setupApi: createSetupApi({ storage: wallets, privy, ids }),
+      setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       webRoot: httpConfig.webRoot,
     });
 
