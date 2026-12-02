@@ -9,6 +9,8 @@ export const splitConfig = {
   usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   label: "Bluff",
   maxSeats: 20,
+  // How soon after their message with the amount a member's "split 4" may follow it.
+  followUpMs: 2 * 60_000,
   maxTipBps: 10_000n,
   // The largest bill Bluff splits, in micro-USD.
   maxTotal: 10_000n * MICRO_PER_USD,

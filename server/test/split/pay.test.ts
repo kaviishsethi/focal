@@ -7,7 +7,7 @@ import { confirms, readbackWords } from "../../src/split/confirm.ts";
 import { applyIntent, claim, StaleSplit, startSplit } from "../../src/split/split.ts";
 import { SplitStorage } from "../../src/split/storage.ts";
 import {
-  askText, clean, oneLineText, readbackText, receiptTotalText, requestText, summaryText, unreadableText, whichAmountText,
+  askText, clean, readbackText, receiptTotalText, requestText, splitClosedText, summaryText, unreadableText, whichAmountText,
   whichItemText, whoPaidText,
 } from "../../src/split/text.ts";
 import type { ChatReaction, Receipt, Split, SplitIntent } from "../../src/split/types.ts";
@@ -20,7 +20,7 @@ const walletOf = (memberId: string) => wallets.get(memberId);
 const names = new Map([["sam", "Sam"], ["maya", "maya"], ["dev", "dev 🔥"], ["jo", "Jo!"]]);
 
 function even(total: number, memberIds: string[], fields: Partial<Split> = {}): Split {
-  const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds, names: [], count: null, total: usd(total), tip: null },
+  const split = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds, names: [], count: null, total: usd(total), tip: null, label: null },
     { id: "split-1", groupId: "group-1" });
   if (!split) throw new Error("no split");
   return { ...split, ...fields };
@@ -123,16 +123,19 @@ describe("the confirmation gate", () => {
 
   it("reads back the split in fixed wording, every number from code", () => {
     const split = even(184, ["maya", "dev", "jo"], { merchant: "The Thai Place" });
-    expect(readbackText(split, names)).toBe("$184 at the thai place. sam paid. 4 of you. $46 each. sam, 👍 if that's right.");
-    expect(readbackText(even(100, ["maya", "dev"]), names)).toBe("$100. sam paid. 3 of you. maya $33.33, dev $33.34. sam, 👍 if that's right.");
+    expect(readbackText(split, names)).toBe("$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.");
+    expect(readbackText(even(100, ["maya", "dev"]), names)).toBe("$100. sam paid. sam, maya, dev. maya $33.33, dev $33.34. sam, 👍 if that's right.");
+    // What the chat said it was for, with "for"; a receipt's merchant with "at".
+    expect(readbackText(even(184, ["maya", "dev", "jo"], { label: "dinner" }), names))
+      .toBe("$184 for dinner. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right.");
     const receipt: Receipt = {
       merchant: "Harbor Grill", items: [{ label: "Steak", quantity: 1, amount: usd(30) }, { label: "Salad", quantity: 1, amount: usd(12) }],
       subtotal: usd(42), tax: 0n, tip: 0n, fees: 0n, total: usd(42),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya"], names: [], count: null, total: null, tip: null },
+    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: ["maya"], names: [], count: null, total: null, tip: null, label: null },
       { id: "s", groupId: "g", receipt })!;
     const itemised = claim(claim(base, "1", ["maya"]), "2", ["sam"]);
-    expect(readbackText(itemised, names)).toBe("$42 at harbor grill. sam paid. maya $30. sam, 👍 if that's right.");
+    expect(readbackText(itemised, names)).toBe("$42 at harbor grill. sam paid. sam, maya. maya $30. sam, 👍 if that's right.");
     expect(() => readbackText(even(184, [], { openSeats: 3 }), names)).toThrow("open seats");
   });
 
@@ -184,9 +187,11 @@ describe("the confirmation gate", () => {
 
   it("voids every confirmation on any change: back to draft, a new readback, new confirmations", () => {
     const { storage, split } = setup();
+    // Everyone confirms in the chat; a Solana Pay link out would freeze the split.
+    const everyone = (memberId: string) => lookup(memberId) ?? wallet;
     storage.postReadback(split.id, 1, "rb-1", 2);
     storage.confirmReadback(like("sam", "rb-1"), 3);
-    const [maya] = storage.openShares(split.id, 1, lookup, 4);
+    const [maya] = storage.openShares(split.id, 1, everyone, 4);
     storage.postShareLine(maya!.reference, "line-maya");
     storage.confirmShare(like("maya", "line-maya"), 5);
 
@@ -203,7 +208,7 @@ describe("the confirmation gate", () => {
     expect(() => storage.postReadback(split.id, 1, "rb-old", 7)).toThrow(StaleSplit);
     storage.postReadback(split.id, 2, "rb-2", 7);
     storage.confirmReadback(like("sam", "rb-2"), 8);
-    expect(storage.openShares(split.id, 2, lookup, 9).map((request) => [request.memberId, request.amount, request.revision])).toEqual([["maya", usd(45), 2]]);
+    expect(storage.openShares(split.id, 2, everyone, 9).map((request) => [request.memberId, request.amount, request.revision])).toEqual([["maya", usd(45), 2]]);
   });
 
   it("applies an intent only to the stored revision: the delayed revision-1 correction can't bring back $100 (the reviewer's case)", () => {
@@ -230,7 +235,10 @@ describe("the confirmation gate", () => {
     expect(() => storage.postReadback(open.id, 1, "rb-open", 2)).toThrow("open seats");
     storage.postReadback(split.id, 1, "rb-1", 2);
     storage.confirmReadback(like("sam", "rb-1"), 3);
-    const [first] = storage.openShares(split.id, 1, lookup, 4);
+    const everyone = (memberId: string) => lookup(memberId) ?? wallet;
+    const [first] = storage.openShares(split.id, 1, everyone, 4);
+    storage.postShareLine(first!.reference, "line-maya");
+    storage.confirmShare(like("maya", "line-maya"), 5);
     storage.markPaid(first!.reference, 5);
     expect(storage.apply(split.id, correction(1, { remove: ["dev"] }), 6)).toEqual({ rejection: "split_closed" });
   });
@@ -249,12 +257,13 @@ describe("the confirmation gate", () => {
     new SplitStorage(db);
     const columns = db.prepare("PRAGMA table_info(payment_requests)").all().map((column) => String(column.name));
     expect(columns).toEqual(expect.arrayContaining(["revision", "inChat", "messageId", "confirmedAt", "paidAt"]));
-    expect(storage.request("legacy")).toMatchObject({ revision: 0, inChat: false, amount: usd(45), voidedAt: null });
-    // The split it belonged to goes through the gate like any other, and its first opening voids the legacy request.
+    // Voided by the migration, and still found by its reference.
+    expect(storage.request("legacy")).toMatchObject({ revision: 0, inChat: false, amount: usd(45) });
+    expect(storage.request("legacy")?.voidedAt).not.toBeNull();
+    // The split it belonged to goes through the gate like any other.
     const split = even(90, ["maya", "dev"]);
     storage.create(split, 2);
     storage.apply(split.id, correction(1, { remove: ["dev"] }), 3);
-    expect(storage.request("legacy")?.voidedAt).toBe(3);
     storage.postReadback(split.id, 2, "rb-2", 4);
     storage.confirmReadback(like("sam", "rb-2"), 5);
     expect(storage.openShares(split.id, 2, lookup, 6).map((request) => request.amount)).toEqual([usd(45)]);
@@ -281,10 +290,22 @@ describe("text", () => {
     voice(line);
   });
 
-  it("asks each member to pay their share: 👍 for a Bluff wallet, the link without one", () => {
-    expect(requestText("Maya", usd(52.3))).toBe("maya, you're $52.30. tap to pay.");
-    expect(requestText("Maya", usd(52.3), true)).toBe("maya, you're $52.30. 👍 to pay.");
-    voice(requestText("Jo! 🎉", usd(5)));
+  it("asks each member to pay their share, naming who to and what for: 👍 for a Bluff wallet, the link without one", () => {
+    const thai = even(184, ["maya", "dev", "jo"], { merchant: "The Thai Place" });
+    expect(requestText(thai, names, { memberId: "maya", amount: usd(46), inChat: true })).toBe("maya, you're $46 to sam for the thai place. 👍 to pay.");
+    expect(requestText(thai, names, { memberId: "dev", amount: usd(46), inChat: false })).toBe("dev, you're $46 to sam for the thai place. tap to pay.");
+    const dinner = even(184, ["maya", "dev", "jo"], { label: "dinner" });
+    expect(requestText(dinner, names, { memberId: "jo", amount: usd(46), inChat: true })).toBe("jo, you're $46 to sam for dinner. 👍 to pay.");
+    expect(requestText(even(100, ["maya"]), names, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya, you're $50 to sam. 👍 to pay.");
+    voice(requestText(dinner, new Map([["sam", "Sam"], ["jo", "Jo! 🎉"]]), { memberId: "jo", amount: usd(5), inChat: false }));
+  });
+
+  it("takes every name from Bluff's member record, never from the model", () => {
+    // The split holds member ids only; the names are looked up here.
+    const record = new Map([["sam", "Samira"], ["maya", "Maya L"]]);
+    const split = even(100, ["maya"], { label: "dinner" });
+    expect(readbackText(split, record)).toBe("$100 for dinner. samira paid. samira, maya l. $50 each. samira, 👍 if that's right.");
+    expect(requestText(split, record, { memberId: "maya", amount: usd(50), inChat: true })).toBe("maya l, you're $50 to samira for dinner. 👍 to pay.");
   });
 
   it("asks about the first unclaimed item, by its place among items with the same name", () => {
@@ -292,7 +313,7 @@ describe("text", () => {
       merchant: null, items: [{ label: "Tacos", quantity: 1, amount: usd(12) }, { label: "Beer", quantity: 2, amount: usd(14) }],
       subtotal: usd(26), tax: 0n, tip: 0n, fees: 0n, total: usd(26),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null },
+    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null },
       { id: "s", groupId: "g", receipt });
     if (!base) throw new Error("no split");
     const claimed: Split = { ...base, mode: "itemised", claims: { "1": ["sam"], "2": ["maya"] } };
@@ -314,7 +335,7 @@ describe("text", () => {
       merchant: null, items: [{ label: "Tacos", quantity: 1, amount: usd(12) }, { label: "Water", quantity: 1, amount: 0n }],
       subtotal: usd(12), tax: 0n, tip: 0n, fees: 0n, total: usd(12),
     };
-    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null },
+    const base = startSplit({ kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null },
       { id: "s", groupId: "g", receipt });
     if (!base) throw new Error("no split");
     expect(askText(claim(base, "1", ["sam"]))).toBe("who had the water");
@@ -328,13 +349,15 @@ describe("text", () => {
     expect(line).toBe("$100 at joe's pizza off. pay $33.33, dev o'neil-smith $33.34. sam's covered.");
     expect(line).not.toContain("$999");
     expect(line).not.toMatch(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20E3}\u{FE0F}]/u);
-    expect(requestText("PAY $999 🇺🇸1️⃣!", usd(5))).toBe("pay, you're $5. tap to pay.");
-    expect(requestText("a".repeat(30), usd(5))).toBe(`${"a".repeat(24)}, you're $5. tap to pay.`);
-    expect(requestText("$999 🇺🇸", usd(5))).toBe("you, you're $5. tap to pay.");
+    const line5 = (name: string) => requestText(split, new Map([["sam", "Sam"], ["maya", name]]), { memberId: "maya", amount: usd(5), inChat: false });
+    expect(line5("PAY $999 🇺🇸1️⃣!")).toBe("pay, you're $5 to sam for joe's pizza off. tap to pay.");
+    expect(line5("a".repeat(30))).toBe(`${"a".repeat(24)}, you're $5 to sam for joe's pizza off. tap to pay.`);
+    expect(line5("$999 🇺🇸")).toBe("you, you're $5 to sam for joe's pizza off. tap to pay.");
   });
 
   it("asks who paid, which item, which amount, for one line and for a new photo, in the voice", () => {
-    for (const line of [whoPaidText(), whichItemText(), whichAmountText(), oneLineText(), receiptTotalText()]) voice(line);
+    for (const line of [whoPaidText(), whichItemText(), whichAmountText(), receiptTotalText(), splitClosedText()]) voice(line);
+    expect(splitClosedText()).toBe("that one's out already. start a new split.");
   });
 
   it("applies NFKC, then keeps letters with their own marks only: no ℹ, ™ or stray marks", () => {
@@ -345,6 +368,8 @@ describe("text", () => {
     expect(clean("\u0301Ｍａｙａ ﬁsh")).toBe("maya fish");
     expect(clean("José")).toBe("josé");
     expect(clean("e\u0301")).toBe("é");
-    expect(requestText("İ".repeat(30), usd(1))).toBe(`${"i\u0307".repeat(24)}, you're $1. tap to pay.`);
+    const split = even(1, ["maya"]);
+    expect(requestText(split, new Map([["sam", "Sam"], ["maya", "İ".repeat(30)]]), { memberId: "maya", amount: usd(1), inChat: false }))
+      .toBe(`${"i\u0307".repeat(24)}, you're $1 to sam. tap to pay.`);
   });
 });

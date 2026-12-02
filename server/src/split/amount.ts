@@ -100,8 +100,9 @@ const billWords = /\b(?:split|splitting|owe|owes|owed|total|bill)\b/;
 // - percent: "20%", "20 %", "20 percent"
 // - count: "split 4", "4 ways", "4 of us", "between 4", with the number in digits or a word up to twelve
 // A number glued into a larger token ("4th", "12:30") is no number. A money-like number that is negative ("-$184",
-// "- $184", "−$184", "($184)"), in another currency ("€184", "184 €", "184 NZD", "C$184") or multiplied ("2k", "$1.2m",
-// "2 grand") is unsafe: the message can't be read for money at all.
+// "- $184", "−$184", "($184)"), in another currency ("€184", "184 €", "184 NZD", "C$184"), multiplied ("2k", "$1.2m",
+// "2 grand") or marked both as money and as a percent ("$184 %", "$20%", "20% dollars") is unsafe: the message can't be
+// read for money at all. Units after a number are checked before the number is read.
 function scan(text: string): { tokens: NumberToken[]; unsafe: boolean } {
   const all = wordsOf(text);
   const saysBill = billWords.test(all.map((word) => word.text).join(" "));
@@ -124,6 +125,13 @@ function scan(text: string): { tokens: NumberToken[]; unsafe: boolean } {
     const before = all[index - 1]?.text ?? "";
     const after = all[index + 1]?.text ?? "";
     const digits = /^[-+]?\$?[-+]?\d/.test(word);
+    const percentAfter = after === "%" || after === "percent";
+    const dollarMarked = word.startsWith("$") || moneyWords.has(percentAfter ? all[index + 2]?.text ?? "" : after);
+    const percentMarked = word.endsWith("%") || percentAfter;
+    if (digits && dollarMarked && percentMarked) {
+      unsafe = true;
+      return;
+    }
     if (digits && (/^[-+]|^\$[-+]/.test(word) || before === "-" || before === "+" || bracketed
       || (/^\p{Sc}+$/u.test(before) && before !== "$") || /^\p{Sc}+$/u.test(after) || otherUnits.has(after)
       || /^\$?\d[\d,.]*(?:k|m|mm|bn|b)$/.test(word) || /\d\p{Sc}$/u.test(word))) {

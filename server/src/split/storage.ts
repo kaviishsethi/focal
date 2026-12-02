@@ -23,10 +23,12 @@ export interface StoredSplit {
   readbackMessageId: string | null;
 }
 
+// split_closed: money is out, so the split can't change. A share is paid, or a Solana Pay link was handed out: that link
+// pays the payer directly and can't be taken back.
 export type ApplyResult = { split: Split; changed: boolean } | { rejection: "no_open_split" | "stale_split" | "split_closed" };
 
 // Columns added since the first schema (857a825), with what an older row gets. A request from before revisions is
-// revision 0, older than any split's, and was never confirmable in the chat.
+// revision 0, older than any split's, was never confirmable in the chat, and is voided on opening.
 const addedColumns: Record<string, Record<string, string>> = {
   payment_requests: {
     revision: "INTEGER NOT NULL DEFAULT 0",
@@ -39,18 +41,25 @@ const addedColumns: Record<string, Record<string, string>> = {
 
 const big = "$bigint";
 const encode = (split: Split) => JSON.stringify(split, (_, value) => (typeof value === "bigint" ? { [big]: String(value) } : value));
-const decode = (data: string): Split => JSON.parse(data, (_, value) =>
-  (value !== null && typeof value === "object" && typeof value[big] === "string" ? BigInt(value[big]) : value));
+// A split stored before labels and receipt lines has no label, and each of its items is a line of its own.
+const decode = (data: string): Split => {
+  const split: Split = JSON.parse(data, (_, value) =>
+    (value !== null && typeof value === "object" && typeof value[big] === "string" ? BigInt(value[big]) : value));
+  return { ...split, label: split.label ?? null, items: split.items.map((item, index) => ({ ...item, line: item.line ?? index })) };
+};
 
 // The split itself, its place in the confirmation order, and every reference ever issued. No money moves without the
 // owner's confirmation in the chat:
 // draft      a change, or the start, is stored; Bluff posts the readback of this revision (postReadback)
 // confirmed  the payer 👍'd that readback or replied "yes" or "right" to it (confirmReadback)
 // settling   the shares of that revision are open (openShares); each member confirms their own line (confirmShare)
-// settled    every share is paid (markPaid)
+// settled    every share of that revision is paid (markPaid)
 // Any change to the split is a compare-and-set on its stored revision, and returns it to draft: the readback and every
-// open share and confirmation of the old revision are void. References are voided, never deleted, so a later step can
-// still match a payment on-chain to a request a change voided.
+// open share and confirmation of the old revision are void. Once a share is paid or a Solana Pay link is out, the split
+// can't change. Every message Bluff posts is bound for good to the one readback revision or share it carries, so a
+// reaction to it can never confirm anything else. References are voided, never deleted, so a later step can still match
+// a payment on-chain to a request a change voided.
+// Every method runs in its own BEGIN IMMEDIATE transaction, or inside the caller's when one is open.
 export class SplitStorage {
   readonly db: DatabaseSync;
 
@@ -66,6 +75,10 @@ export class SplitStorage {
         memberId TEXT NOT NULL, inChat INTEGER NOT NULL, recipient TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL,
         createdAt INTEGER NOT NULL, voidedAt INTEGER, messageId TEXT, confirmedAt INTEGER, paidAt INTEGER
       ) STRICT;
+      -- Every message Bluff posted for a split: a readback of one revision, or one share's line. Never changed.
+      CREATE TABLE IF NOT EXISTS posted_messages (
+        messageId TEXT PRIMARY KEY, splitId TEXT NOT NULL, revision INTEGER NOT NULL, reference TEXT
+      ) STRICT;
     `);
     for (const [table, columns] of Object.entries(addedColumns)) {
       const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => String(column.name)));
@@ -73,6 +86,8 @@ export class SplitStorage {
         if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
       }
     }
+    // Requests from before revisions belong to no confirmed readback.
+    db.prepare("UPDATE payment_requests SET voidedAt = ? WHERE revision = 0 AND voidedAt IS NULL").run(Date.now());
     db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS splits_readback ON splits (readbackMessageId);
       CREATE INDEX IF NOT EXISTS payment_requests_split ON payment_requests (splitId);
@@ -103,7 +118,7 @@ export class SplitStorage {
     return this.transaction(() => {
       const stored = this.get(splitId);
       if (!stored) return { rejection: "no_open_split" };
-      if (stored.status === "settled" || this.anyPaid(splitId)) return { rejection: "split_closed" };
+      if (stored.status === "settled" || this.moneyOut(splitId)) return { rejection: "split_closed" };
       if (intent.revision !== stored.split.revision) return { rejection: "stale_split" };
       const next = applyIntent(stored.split, intent);
       if (next === stored.split) return { split: next, changed: false };
@@ -118,11 +133,13 @@ export class SplitStorage {
   }
 
   // Records Bluff's posted readback of `revision`. Only a draft with nothing open or unclaimed has one; a readback of a
-  // revision that is no longer current is refused, and Bluff posts the current one instead.
+  // revision that is no longer current is refused, and Bluff posts the current one instead. The message stays bound to
+  // this revision: registering it again for the same revision is a retry, and for anything else is refused.
   postReadback(splitId: string, revision: number, messageId: string, now: number): void {
     this.transaction(() => {
       const stored = this.current(splitId, revision, "draft");
       if (unresolved(stored.split, allocate(stored.split))) throw new Error("The split still has open seats or unclaimed items");
+      this.bind(messageId, splitId, revision, null);
       this.db.prepare("UPDATE splits SET readbackMessageId = ?, updatedAt = ? WHERE id = ?").run(messageId, now, splitId);
     });
   }
@@ -131,9 +148,12 @@ export class SplitStorage {
   // else, from anyone else, or on any other message, confirms nothing and returns undefined.
   confirmReadback(reaction: ChatReaction, now: number): StoredSplit | undefined {
     return this.transaction(() => {
-      const row = this.db.prepare("SELECT id FROM splits WHERE readbackMessageId = ? AND status = 'draft'").get(reactedTo(reaction));
-      const stored = row && this.get(String(row.id));
-      if (!stored?.readbackMessageId) return undefined;
+      const posted = this.posted(reactedTo(reaction));
+      if (!posted || posted.reference !== null) return undefined;
+      const stored = this.get(posted.splitId);
+      if (stored?.status !== "draft" || stored.split.revision !== posted.revision || stored.readbackMessageId !== posted.messageId) {
+        return undefined;
+      }
       if (!confirms(reaction, { messageId: stored.readbackMessageId, memberId: stored.split.payerId }, readbackWords)) return undefined;
       this.db.prepare("UPDATE splits SET status = 'confirmed', updatedAt = ? WHERE id = ?").run(now, stored.split.id);
       return { ...stored, status: "confirmed" };
@@ -160,25 +180,28 @@ export class SplitStorage {
     });
   }
 
-  // Records Bluff's posted line for a member who confirms in the chat.
+  // Records Bluff's posted line for a member who confirms in the chat. The message stays bound to this share, and the
+  // share to this message: the same pair again is a retry, and any other pairing is refused.
   postShareLine(reference: string, messageId: string): void {
-    const { changes } = this.db.prepare(
-      "UPDATE payment_requests SET messageId = ? WHERE reference = ? AND voidedAt IS NULL AND inChat = 1",
-    ).run(messageId, reference);
-    if (changes !== 1) throw new StaleSplit("No open share with that reference");
+    this.transaction(() => {
+      const request = this.request(reference);
+      if (!request || !request.inChat || !this.isCurrentShare(reference, request.revision)) {
+        throw new StaleSplit("No open share with that reference");
+      }
+      if (request.messageId !== null && request.messageId !== messageId) throw new Error("That share's line is already posted");
+      this.bind(messageId, request.splitId, request.revision, reference);
+      this.db.prepare("UPDATE payment_requests SET messageId = ? WHERE reference = ?").run(messageId, reference);
+    });
   }
 
   // A member's 👍 on their own line of the current revision, or their "pay" in reply to it. It returns the
   // confirmation once; anything else returns undefined.
   confirmShare(reaction: ChatReaction, now: number): ShareConfirmation | undefined {
     return this.transaction(() => {
-      const [request] = this.rows(
-        "SELECT * FROM payment_requests WHERE messageId = ? AND voidedAt IS NULL AND inChat = 1 AND confirmedAt IS NULL",
-        reactedTo(reaction),
-      );
-      if (!request?.messageId) return undefined;
-      const stored = this.get(request.splitId);
-      if (stored?.status !== "settling" || stored.split.revision !== request.revision) return undefined;
+      const posted = this.posted(reactedTo(reaction));
+      const request = posted?.reference ? this.request(posted.reference) : undefined;
+      if (!request?.messageId || request.messageId !== posted?.messageId || request.confirmedAt !== null) return undefined;
+      if (!request.inChat || !this.isCurrentShare(request.reference, posted.revision)) return undefined;
       if (!confirms(reaction, { messageId: request.messageId, memberId: request.memberId }, shareWords)) return undefined;
       this.db.prepare("UPDATE payment_requests SET confirmedAt = ? WHERE reference = ?").run(now, request.reference);
       return { memberId: request.memberId, splitId: request.splitId, revision: request.revision, amount: request.amount };
@@ -190,26 +213,47 @@ export class SplitStorage {
     const stored = this.get(splitId);
     if (stored?.status !== "settling") return [];
     return this.openRequests(splitId)
-      .filter((request) => request.revision === stored.split.revision && request.confirmedAt !== null && request.paidAt === null)
+      .filter((request) => request.inChat && request.confirmedAt !== null && request.paidAt === null)
       .map(({ memberId, revision, amount }) => ({ memberId, splitId, revision, amount }));
   }
 
-  // Records a payment to a reference. Once every open share of the current revision is paid, the split is settled.
+  // True while `reference` is an open share of its split's current revision, `revision`, and the split is settling:
+  // the check the transfer step repeats inside its own BEGIN IMMEDIATE, just before it moves a confirmed share.
+  isCurrentShare(reference: string, revision: number): boolean {
+    const request = this.request(reference);
+    if (!request || request.voidedAt !== null || request.revision !== revision) return false;
+    const stored = this.get(request.splitId);
+    return stored?.status === "settling" && stored.split.revision === revision;
+  }
+
+  // Records a payment to a reference. A share Bluff moves from a member's wallet is paid only while it is current and
+  // its member confirmed it; anything else throws and records nothing. A Solana Pay payment was made by the member
+  // from outside Bluff, so it is recorded whenever it is observed. Once every open share of the current revision is
+  // paid, the split is settled. Recording the same payment again changes nothing.
   markPaid(reference: string, now: number): void {
     this.transaction(() => {
-      this.db.prepare("UPDATE payment_requests SET paidAt = ? WHERE reference = ? AND paidAt IS NULL").run(now, reference);
       const request = this.request(reference);
-      const stored = request && this.get(request.splitId);
+      if (!request) throw new Error("No request with that reference");
+      if (request.paidAt !== null) return;
+      if (request.inChat && (request.confirmedAt === null || !this.isCurrentShare(reference, request.revision))) {
+        throw new StaleSplit("That share is not confirmed and current");
+      }
+      this.db.prepare("UPDATE payment_requests SET paidAt = ? WHERE reference = ? AND paidAt IS NULL").run(now, reference);
+      const stored = this.get(request.splitId);
       if (stored?.status !== "settling") return;
-      const open = this.openRequests(stored.split.id);
-      if (open.every((share) => share.revision === stored.split.revision && share.paidAt !== null)) {
+      if (this.openRequests(stored.split.id).every((share) => share.paidAt !== null)) {
         this.db.prepare("UPDATE splits SET status = 'settled', updatedAt = ? WHERE id = ?").run(now, stored.split.id);
       }
     });
   }
 
+  // The open requests of the split's current revision.
   openRequests(splitId: string): StoredRequest[] {
-    return this.rows("SELECT * FROM payment_requests WHERE splitId = ? AND voidedAt IS NULL ORDER BY rowid", splitId);
+    return this.rows(`
+      SELECT payment_requests.* FROM payment_requests JOIN splits ON splits.id = payment_requests.splitId
+      WHERE payment_requests.splitId = ? AND payment_requests.voidedAt IS NULL AND payment_requests.revision = splits.revision
+      ORDER BY payment_requests.rowid
+    `, splitId);
   }
 
   request(reference: string): StoredRequest | undefined {
@@ -224,12 +268,38 @@ export class SplitStorage {
     return stored;
   }
 
-  private anyPaid(splitId: string): boolean {
-    return this.db.prepare("SELECT 1 FROM payment_requests WHERE splitId = ? AND voidedAt IS NULL AND paidAt IS NOT NULL")
-      .get(splitId) !== undefined;
+  // A share is paid, or a Solana Pay link was handed out. Either way the split can't change any more.
+  private moneyOut(splitId: string): boolean {
+    return this.db.prepare(
+      "SELECT 1 FROM payment_requests WHERE splitId = ? AND voidedAt IS NULL AND (paidAt IS NOT NULL OR inChat = 0)",
+    ).get(splitId) !== undefined;
+  }
+
+  private posted(messageId: string): { messageId: string; splitId: string; revision: number; reference: string | null } | undefined {
+    const row = this.db.prepare("SELECT * FROM posted_messages WHERE messageId = ?").get(messageId);
+    return row && {
+      messageId: String(row.messageId), splitId: String(row.splitId), revision: Number(row.revision),
+      reference: row.reference === null ? null : String(row.reference),
+    };
+  }
+
+  // Binds a posted message to one readback revision (reference null) or one share. The same binding again is a retry.
+  private bind(messageId: string, splitId: string, revision: number, reference: string | null): void {
+    const posted = this.posted(messageId);
+    if (!posted) {
+      this.db.prepare("INSERT INTO posted_messages (messageId, splitId, revision, reference) VALUES (?, ?, ?, ?)")
+        .run(messageId, splitId, revision, reference);
+      return;
+    }
+    if (posted.splitId !== splitId || posted.revision !== revision || posted.reference !== reference) {
+      throw new Error("That message is already posted for something else");
+    }
   }
 
   private transaction<T>(work: () => T): T {
+    // Inside the caller's transaction, the work is part of it. (isTransaction is Node 22.16+, newer than @types/node
+    // here; without it a nested BEGIN throws, which fails closed.)
+    if ((this.db as DatabaseSync & { isTransaction?: boolean }).isTransaction) return work();
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = work();

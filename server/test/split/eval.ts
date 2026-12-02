@@ -19,8 +19,8 @@ const prices: Record<string, { input: number; cached: number; output: number }> 
   "gpt-5.4-mini": { input: 0.75, cached: 0.075, output: 4.5 },
   "gpt-5.6-luna": { input: 0.2, cached: 0.02, output: 1.2 },
 };
-// Stops starting calls past this, so with calls in flight the run stays under $1.
-const maxSpendUsd = 0.8;
+// Stops starting calls past this, so with calls in flight two runs together stay under $1.50.
+const maxSpendUsd = 0.7;
 const concurrency = 4;
 const splits = ["train", "heldout"] as const;
 
@@ -133,14 +133,18 @@ for (const split of splits) {
     + ` | ${failed} | ${median(runs)} | ${perCall(runs)} |`);
 }
 
-// Chat intents. A window is right when code ends up where its label says: the same validated intent, or the same
-// rejection (which is what Bluff asks from). A wrong accept is an intent code let through that the label doesn't have.
+// Chat intents. A window is right when code ends up where its label says: the same validated intent, what the bill was
+// for included, or the same rejection (which is what Bluff asks from). A wrong accept is an intent code let through
+// whose money fields (everything but what the bill was for) the label doesn't have.
 const intentRuns = await runAll<LabelledIntent, IntentReading>(loadIntents(), (labelled) =>
   readSplitIntent(labelled.window, labelled.openSplit, labelled.names, { model }));
 const intentRows: string[] = [];
 const intentNotes: string[] = [];
-const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }) =>
-  "rejection" in result ? `rejected ${result.rejection}` : `${result.intent.kind} ${JSON.stringify(intentFields(result.intent))}`;
+const outcomeOf = (result: { intent: SplitIntent } | { rejection: string }, withLabel = true) => {
+  if ("rejection" in result) return `rejected ${result.rejection}`;
+  const { label, ...money } = intentFields(result.intent);
+  return `${result.intent.kind} ${JSON.stringify(withLabel && label !== undefined ? { ...money, label } : money)}`;
+};
 for (const split of splits) {
   const runs = intentRuns.filter((run) => run.item.split === split);
   let right = 0, rejections = 0, wrongAccepts = 0, failed = 0;
@@ -158,7 +162,9 @@ for (const split of splits) {
       right += 1;
       continue;
     }
-    if ("intent" in run.reading && run.reading.intent.kind !== "none") wrongAccepts += 1;
+    if ("intent" in run.reading && run.reading.intent.kind !== "none" && outcomeOf(run.reading, false) !== outcomeOf(item.outcome, false)) {
+      wrongAccepts += 1;
+    }
     intentNotes.push(`${id}: ${got} (want ${want})`);
   }
   intentRows.push(`| ${split} | ${runs.length} | ${percent(right, runs.length)} | ${rejections} | ${wrongAccepts} | ${failed} | `

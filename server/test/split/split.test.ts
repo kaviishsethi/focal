@@ -16,7 +16,7 @@ const walletOf = () => wallet;
 type Correction = Extract<SplitIntent, { kind: "correction" }>;
 
 function start(fields: Partial<Extract<SplitIntent, { kind: "start" }>> = {}): Extract<SplitIntent, { kind: "start" }> {
-  return { kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, ...fields };
+  return { kind: "start", messageIds: ["1"], payerId: "sam", memberIds: [], names: [], count: null, total: null, tip: null, label: null, ...fields };
 }
 
 const receipt: Receipt = {
@@ -118,7 +118,7 @@ describe("itemised split", () => {
   });
 
   it("puts a $0.01 item shared by three on the lowest member id", () => {
-    const tiny: Split = { ...base, items: [{ id: "1", label: "mint", amount: usd(0.01) }], tax: 0n, total: usd(0.01) };
+    const tiny: Split = { ...base, items: [{ id: "1", line: 0, label: "mint", amount: usd(0.01) }], tax: 0n, total: usd(0.01) };
     expect(amounts(claim(tiny, "1", ["maya", "sam", "dev"]))).toEqual({ sam: 0n, maya: 0n, dev: usd(0.01) });
   });
 

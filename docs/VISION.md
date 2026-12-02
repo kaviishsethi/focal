@@ -78,10 +78,12 @@ tracks it in the chat.
 Bluff also splits bills, because the group's money already lives in the chat.
 
 1. **Someone posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt.
-2. **Bluff reads it back in its own words, with every number from code.** For example: "$184 at the thai place. sam
-   paid. 4 of you. $46 each." The payer confirms that readback.
-3. **Each member pays their share.** A member confirms their own line, and Bluff pays exactly that share in USDC from
-   their wallet. Members without a Bluff wallet get a Solana Pay link instead.
+2. **Bluff reads it back in its own words, with every number from code.** It names who paid, everyone in the split,
+   and what it was for. For example: "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each." The payer
+   confirms that readback.
+3. **Each member pays their share.** Each line names who it's to and what for: "maya, you're $46 to sam for the thai
+   place." A member confirms their own line, and Bluff pays exactly that share in USDC from their wallet. Members
+   without a Bluff wallet get a Solana Pay link instead.
 
 Itemised receipts work the same way: members claim what they had ("i had the tacos"), and tax and tip are shared in
 proportion. Any change to a split resets it to a new readback and new confirmations.

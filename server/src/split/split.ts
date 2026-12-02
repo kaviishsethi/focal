@@ -61,13 +61,14 @@ function cents(amount: bigint): bigint {
   return amount / MICRO_PER_CENT;
 }
 
-// A receipt line of quantity 2 becomes two items, so "who had the second beer" can be asked and answered.
+// A receipt line of quantity 2 becomes two units of that line, so "who had the second beer" can be asked and answered.
+// A unit's amount is for display; allocate shares the line's total, so which unit someone claims never matters.
 function receiptItems(receipt: Receipt): Item[] {
   const items: Item[] = [];
-  for (const line of receipt.items) {
+  receipt.items.forEach((line, index) => {
     const units = largestRemainder(cents(line.amount), Array<bigint>(line.quantity).fill(1n));
-    for (const unit of units) items.push({ id: String(items.length + 1), label: line.label, amount: unit * MICRO_PER_CENT });
-  }
+    for (const unit of units) items.push({ id: String(items.length + 1), line: index, label: line.label, amount: unit * MICRO_PER_CENT });
+  });
   return items;
 }
 
@@ -79,7 +80,7 @@ export function startSplit(intent: Start, at: { id: string; groupId: string; rec
   if (openSeats < intent.names.length) throw new RangeError("The count is smaller than the people named");
   const base = {
     id: at.id, groupId: at.groupId, revision: 1, payerId: intent.payerId, memberIds, mode: "even" as const, openSeats,
-    claims: {}, tipBps: null,
+    claims: {}, tipBps: null, label: intent.label,
   };
   let split: Split;
   if (at.receipt) {
@@ -88,7 +89,7 @@ export function startSplit(intent: Start, at: { id: string; groupId: string; rec
   } else if (intent.total !== null) {
     assertCents(intent.total, "The total");
     split = {
-      ...base, source: "chat", items: [{ id: "1", label: "bill", amount: intent.total }], tax: 0n, tip: 0n, fees: 0n,
+      ...base, source: "chat", items: [{ id: "1", line: 0, label: "bill", amount: intent.total }], tax: 0n, tip: 0n, fees: 0n,
       total: intent.total, merchant: null,
     };
   } else {
@@ -116,8 +117,10 @@ function tipOn(subtotal: bigint, bps: bigint): bigint {
   return ((cents(subtotal) * bps * 2n + BPS) / (2n * BPS)) * MICRO_PER_CENT;
 }
 
-// Sets the tip, replacing any earlier one. A percent is of the subtotal before tax, rounded half up to the cent.
+// Sets the tip, replacing any earlier one. A percent is of the subtotal before tax, rounded half up to the cent, and
+// at most splitConfig.maxTipBps.
 export function setTip(split: Split, tip: Tip): Split {
+  if ("bps" in tip && (tip.bps < 0n || tip.bps > splitConfig.maxTipBps)) throw new RangeError("The tip is over 100%");
   const subtotal = split.total - split.tax - split.tip - split.fees;
   const amount = "amount" in tip ? tip.amount : tipOn(subtotal, tip.bps);
   assertCents(amount, "The tip");
@@ -192,19 +195,29 @@ export function allocate(split: Split): Allocation {
   } else {
     // An open seat has claimed nothing, so in an itemised split it weighs nothing; it still blocks requests.
     seatWeight = 0n;
-    const counts = split.items.map((item) => BigInt(split.claims[item.id]?.length ?? 0));
-    const scale = counts.reduce((lcm, count) => (count === 0n ? lcm : (lcm * count) / gcd(lcm, count)), 1n);
-    const weightOf = new Map(memberIds.map((id) => [id, 0n]));
-    split.items.forEach((item, index) => {
-      const claimants = split.claims[item.id] ?? [];
-      const count = counts[index] ?? 0n;
-      if (count === 0n) {
-        unclaimedItemIds.push(item.id);
-        unclaimedWeight += cents(item.amount) * scale;
-        return;
-      }
-      for (const id of claimants) weightOf.set(id, (weightOf.get(id) ?? 0n) + (cents(item.amount) * scale) / count);
+    // Each unit weighs its line's total over the line's units, exactly, so "2 miso soup" at $10.01 weighs 500.5¢ a
+    // unit and the odd cent goes by member id, never by which unit was claimed.
+    const lines = new Map<number, { cents: bigint; units: bigint }>();
+    for (const item of split.items) {
+      const line = lines.get(item.line) ?? { cents: 0n, units: 0n };
+      lines.set(item.line, { cents: line.cents + cents(item.amount), units: line.units + 1n });
+    }
+    const parts = split.items.map((item) => {
+      const line = lines.get(item.line) ?? { cents: 0n, units: 1n };
+      return { item, cents: line.cents, divisor: line.units * BigInt(Math.max(1, split.claims[item.id]?.length ?? 0)) };
     });
+    const scale = parts.reduce((lcm, { divisor }) => (lcm * divisor) / gcd(lcm, divisor), 1n);
+    const weightOf = new Map(memberIds.map((id) => [id, 0n]));
+    for (const { item, cents: lineCents, divisor } of parts) {
+      const claimants = split.claims[item.id] ?? [];
+      const weight = (lineCents * scale) / divisor;
+      if (claimants.length === 0) {
+        unclaimedItemIds.push(item.id);
+        unclaimedWeight += weight;
+        continue;
+      }
+      for (const id of claimants) weightOf.set(id, (weightOf.get(id) ?? 0n) + weight);
+    }
     weights = memberIds.map((id) => weightOf.get(id) ?? 0n);
   }
 

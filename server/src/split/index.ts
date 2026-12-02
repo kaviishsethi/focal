@@ -14,6 +14,6 @@ export type { PaymentRequest } from "./pay.ts";
 export { SplitStorage } from "./storage.ts";
 export type { ApplyResult, StoredRequest, StoredSplit } from "./storage.ts";
 export {
-  askText, oneLineText, readbackText, receiptTotalText, requestText, summaryText, tipKeptText, unreadableText,
+  askText, readbackText, receiptTotalText, requestText, splitClosedText, summaryText, tipKeptText, unreadableText,
   whichAmountText, whichItemText, whoPaidText,
 } from "./text.ts";

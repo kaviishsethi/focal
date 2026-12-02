@@ -3,6 +3,9 @@ import { z } from "zod";
 // Money is integer micro-USD; every amount here is a whole number of cents.
 export interface Item {
   id: string;
+  // The receipt line this unit is from. Units of one line are interchangeable: a claim of "a miso soup" takes any
+  // unclaimed one, and the line's total is shared out as a whole, never unit by unit.
+  line: number;
   label: string;
   amount: bigint;
 }
@@ -30,7 +33,10 @@ export interface Split {
   tipBps: bigint | null;
   fees: bigint;
   total: bigint;
+  // The merchant printed on the receipt.
   merchant: string | null;
+  // What the chat said the bill was for ("the thai place", "dinner"), in words checked against the bill's sentence.
+  label: string | null;
 }
 
 export interface Share {
@@ -74,7 +80,7 @@ export type SplitIntent =
   | { kind: "none" }
   // names: people said to be in the split who have no member id in the window yet; they hold open seats.
   | { kind: "start"; messageIds: string[]; payerId: string; memberIds: string[]; names: string[]; count: number | null;
-      total: bigint | null; tip: Tip | null }
+      total: bigint | null; tip: Tip | null; label: string | null }
   | { kind: "claim"; messageIds: string[]; revision: number; claims: { itemId: string; memberIds: string[] }[] }
   | { kind: "tip"; messageIds: string[]; revision: number; tip: Tip }
   // close: "it was just us" or "that's everyone" closes the open seats.
@@ -83,7 +89,7 @@ export type SplitIntent =
 
 export type IntentRejection =
   | "malformed" | "unknown_message" | "not_newest" | "no_action" | "negated" | "unknown_member" | "member_not_named"
-  | "payer_not_stated" | "amount_not_in_message" | "amount_not_in_sentence" | "ambiguous_amount" | "number_omitted"
+  | "payer_not_stated" | "amount_not_in_message" | "ambiguous_amount" | "number_omitted"
   | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item" | "item_not_named"
   | "ambiguous_item" | "receipt_total" | "nothing_to_do" | "stale_split";
 
@@ -125,6 +131,7 @@ export const modelIntent = z.object({
   messageIds: z.array(z.string()),
   total: z.string().nullable(),
   count: z.string().nullable(),
+  label: z.string().nullable(),
   payerId: z.string().nullable(),
   memberIds: z.array(z.string()),
   names: z.array(z.string()),

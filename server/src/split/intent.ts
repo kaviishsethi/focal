@@ -48,7 +48,7 @@ export function renderInput(window: ChatWindow, split: Split | undefined, names:
 }
 
 const none: Omit<ModelIntent, "kind" | "messageIds"> = {
-  total: null, count: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [], tipPercent: null, tipAmount: null,
+  total: null, count: null, label: null, payerId: null, memberIds: [], names: [], removeMemberIds: [], claims: [], tipPercent: null, tipAmount: null,
   closeSeats: false,
 };
 
@@ -61,7 +61,7 @@ export const examples: { windowId: string; input: string; intent: ModelIntent }[
       { id: "1", member: "maya", memberId: "1002", text: "that place was so good" },
       { id: "2", member: "sam", memberId: "1001", text: "dinner was $184, split 4" },
     ].map((line) => JSON.stringify(line)).join("\n"),
-    intent: { ...none, kind: "start", messageIds: ["2"], total: "$184", count: "4" },
+    intent: { ...none, kind: "start", messageIds: ["2"], total: "$184", count: "4", label: "dinner" },
   },
   {
     windowId: "named-with-guest",
@@ -107,14 +107,15 @@ Kinds:
 Claims, tips and corrections need an open split (the first input line is not null); without one they are "none".
 
 Fields. Leave the ones a kind doesn't use null or [].
-- messageIds: the newest message's id, plus the id of the message it replies to when something you return comes from there. Nothing else counts.
-- total (start, correction): the bill amount copied character for character as written, with any sign, currency or suffix: "$184", "184", "$1,184.50", "-$184", "€184", "184 CAD", "2k". Never add or drop cents, and never turn words or per-person amounts into a total; then it is null.
+- messageIds: the newest message's id, plus the id of the message it replies to when something you return comes from there, plus, for a start whose newest message says no amount, the id of the same member's message just before it when the amount is there ("dinner was $184", then "split 4"). Nothing else counts.
+- total (start, correction): the bill amount copied character for character as written, with any sign, currency or suffix: "$184", "184", "$1,184.50", "-$184", "€184", "184 CAD", "2k". It may be in any sentence of the newest message ("brunch came to $96. split four ways"); when the newest message has none, it is the one in the message it replies to or in the same member's message just before it. Never add or drop cents, and never turn words or per-person amounts into a total; then it is null.
+- label (start): what the bill was for, copied word for word from the sentence with the amount: "the thai place" in "$184 at the thai place", "dinner" in "dinner was $184", "groceries". Else null.
 - count (start): how many ways, copied as written ("4", "four"), whenever the message says "split 4", "4 ways", "4 of us" or "between 4"; else null.
-- payerId (start): the memberId of who paid, only when the sentence with the bill says so: "i paid", "i got it", "venmo me" is the speaker; "sam paid" is sam. Otherwise null, and Bluff asks the newest message's author to confirm they paid.
-- memberIds: for start, the ids of the other members named as being in it, without the payer; "split 4" names no one. For correction, the members to add.
+- payerId (start): the memberId of who paid, only when the sentence with the amount says so: "i paid $100", "i got it, $60", "venmo me" is the speaker; "sam paid $60" is sam. Otherwise null: the payer is whoever wrote the message with the amount, and Bluff asks them to confirm. In "maya paid for parking. dinner was $60, split with jo" maya paid for parking, not for the dinner, so it is null.
+- memberIds: for start, the ids of the other members named as being in it, without the payer; "split 4" names no one, and "not jo", "without jo" or "except jo" leaves jo out. For correction, the members to add.
 - names (start): people named as being in it who have no memberId in the window, copied as written.
 - removeMemberIds (correction): the members to take out.
-- claims (claim): one entry per item had: the item's id on the open split and the memberIds of who had it. "i" is the speaker; several members on one item means they shared it. Items with the same label are told apart by their place among them: "the second beer" is the second item labelled Beer. "a beer" when there are several says no place: return the first beer no one has claimed, and Bluff asks which one. Leave out anything that isn't on the open split.
+- claims (claim): one entry per item had: the item's id on the open split and the memberIds of who had it. "i" is the speaker; several members on one item means they shared it. Items with the same label are told apart by their place among them: "the second beer" is the second item labelled Beer. "a miso soup" or "the other miso soup" says no place: return a miso soup no one has claimed, and code picks which. Leave out anything that isn't on the open split.
 - tipPercent (start, tip): the percent as written: "20" for "20%" or "20 percent". tipAmount: a tip in dollars as written: "$30". A bare number after "tip" could be either, so copy it as tipAmount.
 - closeSeats (correction): true only when the newest message says nobody else was in: "it was just us", "that's everyone". Else false.
 
@@ -147,6 +148,9 @@ const paidBy = phrases("paid", "got it", "covered", "picked up");
 const firstPerson = new Set(["i", "me", "my", "mine", "i'm", "im", "i've", "i'd", "i'll", "myself"]);
 const claimVerbs = new Set(["had", "have", "has", "got", "get", "ate", "eat", "ordered", "order", "drank", "drink", "shared",
   "share", "split", "took", "mine"]);
+// The longest label Bluff repeats, in characters, and words that alone say nothing about what the bill was for.
+const maxLabel = 32;
+const emptyLabelWords = new Set(["the", "a", "an", "bill", "total", "check", "tab", "it", "this", "that"]);
 const fillerWords = new Set(["the", "and", "with", "for", "side", "extra", "add", "large", "small", "regular", "half"]);
 
 // The places of `phrase` in `words`, all in one sentence.
@@ -177,6 +181,15 @@ function negated(words: readonly Word[], index: number): boolean {
 function hypothetical(words: readonly Word[], index: number): boolean {
   const sentence = words[index]?.sentence;
   return words.slice(0, index).some((word) => word.sentence === sentence && word.text === "if");
+}
+
+// Left out: negated, or after "without", "except", "excluding" or "minus" within 3 words in its clause. "split with
+// maya, not jo" and "everyone except jo" leave jo out.
+function excluded(words: readonly Word[], index: number): boolean {
+  const here = words[index];
+  if (!here) return false;
+  return negated(words, index) || words.slice(Math.max(0, index - 3), index)
+    .some((word) => word.clause === here.clause && ["without", "except", "excluding", "minus"].includes(word.text));
 }
 
 function isNegation(word: string): boolean {
@@ -210,13 +223,17 @@ function ordinalWords(place: number): string[] {
 // - Every number is a typed token in a source. Its kind and role must match the field: the total is the one bill
 //   amount, a tip amount is money said as a tip, a tip percent a percent said as a tip, a count a count. A number the
 //   message says and the read leaves out is a rejection, and so is any negative, foreign or multiplied amount.
-// - A bill amount is in the same sentence as the ask to split it, or, when the newest message says no amount, in the
-//   message it replies to.
-// - The payer is whoever the sentence with the bill says paid ("i paid", "sam paid"), else the newest message's author.
-//   The model's pick, if any, must agree.
-// - Every member is the speaker saying "i" or "me", or named in the message by their whole name.
-// - A claimed item is named by a word no other item shares, and where items share a label, by its place: "the first
-//   beer" claims the first one only.
+// - The bill amount is the newest message's one bill amount, in any sentence. When the newest message says none, it is
+//   the one bill amount of the message it replies to, or of the same author's message just before it (nobody else in
+//   between, at most two minutes earlier). A negated or hypothetical amount ("if it's $300") is no bill.
+// - The payer is whoever the sentence with the amount says paid ("i paid $100", "sam paid $60"), else the author of the
+//   message the amount came from. The model's pick, if any, must agree.
+// - Every member is the speaker saying "i" or "me", or named in the message by their whole name, and not left out:
+//   "split with maya, not jo" names maya only.
+// - What the bill was for is words from the amount's sentence, or nothing.
+// - A claimed item is named by a word no other item shares. Units of one receipt line are interchangeable: "a miso
+//   soup" takes the first unclaimed one. Items with the same label on different lines, or any said place, need the
+//   place: "the first beer" claims the first one only.
 // `names` is Bluff's record of the group's members, by member id.
 export function toIntent(
   output: unknown,
@@ -234,9 +251,16 @@ export function toIntent(
   const newest = window.messages.at(-1);
   if (!newest || !read.messageIds.includes(newest.messageId)) return { rejection: "not_newest" };
   const replied = newest.replyTo === undefined ? undefined : byId.get(newest.replyTo);
-  const sources = replied ? [replied, newest] : [newest];
-  const messageIds = sources.map((message) => message.messageId);
   const trigger = wordsOf(newest.text);
+  const own = numberTokens(newest.text);
+  // A start may take its amount from the same author's message just before, when the newest says none.
+  const previous = window.messages.at(-2);
+  const earlier = read.kind === "start" && previous && previous !== replied && previous.memberId === newest.memberId
+    && newest.at - previous.at >= 0 && newest.at - previous.at <= splitConfig.followUpMs
+    && !own.some((token) => token.kind === "money" && token.role === "bill") ? previous : undefined;
+  const others = [replied, earlier].filter((message) => message !== undefined);
+  const sources = [...others, newest];
+  const messageIds = sources.map((message) => message.messageId);
 
   const members = new Set([...window.messages.map((message) => message.memberId), ...names.keys(), ...(split?.memberIds ?? [])]);
   const known = (ids: readonly string[]) => ids.every((id) => members.has(id));
@@ -256,6 +280,11 @@ export function toIntent(
       ? words.flatMap((word, index) => (firstPerson.has(word.text) ? [index] : [])) : [];
     return [...self, ...nameIn(words, memberId)];
   };
+  // Where a message names a member as in it: not left out by "not", "without" or "except".
+  const included = (message: ChatMessage, memberId: string): number[] => {
+    const words = wordsOf(message.text);
+    return named(message, memberId).filter((index) => !excluded(words, index));
+  };
   // The members a sentence says paid.
   const payersIn = (message: ChatMessage, sentences: ReadonlySet<number>): Set<string> => {
     const words = wordsOf(message.text);
@@ -272,9 +301,8 @@ export function toIntent(
     return payers;
   };
 
-  // The numbers: those of the newest message, which must all be read, and those of the message it replies to.
-  const own = numberTokens(newest.text);
-  const theirs = replied ? numberTokens(replied.text) : [];
+  // The numbers: those of the newest message, which must all be read, and those of the other sources.
+  const theirs = others.flatMap((message) => numberTokens(message.text));
   const ofKind = (tokens: readonly NumberToken[], kind: NumberToken["kind"], role?: NumberToken["role"]) =>
     tokens.filter((token) => token.kind === kind && (role === undefined || token.role === role));
   const numbersChecked = (fields: { bill: boolean; tip: boolean; count: boolean }): IntentRejection | undefined => {
@@ -289,7 +317,12 @@ export function toIntent(
     }
     return undefined;
   };
-  const tokens = [...theirs, ...own];
+  // A field the newest message supplies is matched against the newest message only: "tip $10" in reply to "tip $30"
+  // can't be read as $30.
+  const tokensFor = (kind: NumberToken["kind"], role?: NumberToken["role"]) => {
+    const supplied = role === "tip" ? [...ofKind(own, "money", "tip"), ...ofKind(own, "percent", "tip")] : ofKind(own, kind, role);
+    return supplied.length ? own : [...theirs, ...own];
+  };
   const money = (token: NumberToken | undefined): bigint | IntentRejection => {
     if (!token) return "amount_not_in_message";
     if (token.value === 0n) return "bad_amount";
@@ -298,12 +331,12 @@ export function toIntent(
   const tipOf = (): Tip | null | IntentRejection => {
     if (read.tipPercent !== null && read.tipAmount !== null) return "malformed";
     if (read.tipPercent !== null) {
-      const token = matchToken(tokens, "percent", read.tipPercent, "tip");
+      const token = matchToken(tokensFor("percent", "tip"), "percent", read.tipPercent, "tip");
       if (!token) return "amount_not_in_message";
       return token.value > splitConfig.maxTipBps ? "bad_amount" : { bps: token.value };
     }
     if (read.tipAmount === null) return null;
-    const tip = money(matchToken(tokens, "money", read.tipAmount, "tip"));
+    const tip = money(matchToken(tokensFor("money", "tip"), "money", read.tipAmount, "tip"));
     return typeof tip === "bigint" ? { amount: tip } : tip;
   };
 
@@ -316,47 +349,65 @@ export function toIntent(
     const numbers = numbersChecked({ bill: read.total !== null, tip: read.tipAmount !== null || read.tipPercent !== null, count: read.count !== null });
     if (numbers) return { rejection: numbers };
 
-    // The bill: the newest message's one bill amount, in a sentence that asks to split it; or, when the newest message
-    // says none, the one bill amount of the message it replies to.
+    // The bill: the newest message's one bill amount, in any sentence; or, when the newest message says none, the one
+    // bill amount of the one other source that has any.
     let bill: { token: NumberToken; message: ChatMessage } | undefined;
     if (read.total !== null) {
-      const mine = matchToken(own, "money", read.total, "bill");
-      const replyBills = ofKind(theirs, "money", "bill");
-      const fromReply = replied && ofKind(own, "money", "bill").length === 0 && replyBills.length === 1
-        ? matchToken(replyBills, "money", read.total, "bill") : undefined;
-      if (mine) bill = { token: mine, message: newest };
-      else if (fromReply && replied) bill = { token: fromReply, message: replied };
+      if (ofKind(own, "money", "bill").length) {
+        const mine = matchToken(own, "money", read.total, "bill");
+        if (mine) bill = { token: mine, message: newest };
+      } else {
+        const billed = others.filter((message) => ofKind(numberTokens(message.text), "money", "bill").length);
+        const [only] = billed;
+        const bills = only ? ofKind(numberTokens(only.text), "money", "bill") : [];
+        const token = billed.length === 1 && bills.length === 1 ? matchToken(bills, "money", read.total, "bill") : undefined;
+        if (token && only) bill = { token, message: only };
+      }
       if (!bill) return { rejection: matchToken(theirs, "money", read.total, "bill") ? "ambiguous_amount" : "amount_not_in_message" };
-      if (bill.message === newest && !actionSentences.has(bill.token.sentence)) return { rejection: "amount_not_in_sentence" };
+      if (negated(wordsOf(bill.message.text), bill.token.index)) return { rejection: "negated" };
     }
     const total = bill ? money(bill.token) : null;
     if (typeof total === "string") return { rejection: total };
 
     const stated = bill ? payersIn(bill.message, new Set([bill.token.sentence])) : payersIn(newest, actionSentences);
     if (stated.size > 1) return { rejection: "payer_not_stated" };
-    const payerId = [...stated][0] ?? newest.memberId;
+    const payerId = [...stated][0] ?? (bill?.message ?? newest).memberId;
     if (read.payerId !== null && read.payerId !== payerId) return { rejection: "payer_not_stated" };
 
     const memberIds = [...new Set(read.memberIds)].filter((id) => id !== payerId);
     if (!known(memberIds)) return { rejection: "unknown_member" };
-    if (memberIds.some((id) => !sources.some((message) => named(message, id).length))) return { rejection: "member_not_named" };
+    if (memberIds.some((id) => !sources.some((message) => included(message, id).length))) return { rejection: "member_not_named" };
     if (read.names.some((name) => {
       const key = nameKey(name);
-      return key === "" || !sources.some((message) => find(wordsOf(message.text), key.split(" ")).length);
+      return key === "" || !sources.some((message) => {
+        const words = wordsOf(message.text);
+        return find(words, key.split(" ")).some((index) => !excluded(words, index));
+      });
     })) {
       return { rejection: "member_not_named" };
+    }
+    // What it was for: the model's words, kept only when they are whole words of the amount's sentence and nothing but
+    // letters. Anything else, and the readback says no label.
+    let label: string | null = null;
+    if (read.label !== null && bill) {
+      const key = nameKey(read.label);
+      const words = wordsOf(bill.message.text);
+      const sentence = bill.token.sentence;
+      const there = key !== "" && find(words, key.split(" ")).some((index) => words[index]?.sentence === sentence);
+      const says = key.split(" ").some((word) => !emptyLabelWords.has(word));
+      if (there && says && clean(read.label) === key && key.length <= maxLabel) label = key;
     }
     const tip = tipOf();
     if (typeof tip === "string") return { rejection: tip };
     let count: number | null = null;
     if (read.count !== null) {
-      const token = matchToken(tokens, "count", read.count);
+      const token = matchToken(tokensFor("count"), "count", read.count);
       if (!token) return { rejection: "amount_not_in_message" };
       count = Number(token.value);
       const seated = 1 + memberIds.length + read.names.length;
       if (count < Math.max(2, seated) || count > splitConfig.maxSeats) return { rejection: "bad_count" };
     }
-    const intent: SplitIntent = { kind: "start", messageIds, payerId, memberIds, names: read.names, count, total, tip };
+    const intent: SplitIntent = { kind: "start", messageIds, payerId, memberIds, names: read.names, count, total, tip, label };
     try {
       startSplit(intent, { id: "check", groupId: window.groupId });
     } catch (error) {
@@ -380,6 +431,10 @@ export function toIntent(
     if (trigger.some((word, index) => (claimVerbs.has(word.text) || labelWords.has(singular(word.text))) && negated(trigger, index))) {
       return { rejection: "negated" };
     }
+    // Claims of a unit of a line with several, said with no place, are given unclaimed units of that line once the
+    // rest are placed.
+    const claims: { itemId: string; memberIds: string[] }[] = [];
+    const anyUnit: { line: number; memberIds: string[] }[] = [];
     for (const [index, entry] of read.claims.entries()) {
       const item = claimed[index];
       if (!item) return { rejection: "unknown_item" };
@@ -391,15 +446,28 @@ export function toIntent(
       const unique = hits.some((word) =>
         split.items.every((other) => !itemWords(other.label).has(word) || clean(other.label) === label));
       if (!unique) return { rejection: "ambiguous_item" };
-      // Items with the same label are told apart by their place, said in the message: "the second beer".
-      const siblings = split.items.filter((other) => clean(other.label) === label);
-      if (siblings.length > 1 && !ordinalWords(siblings.indexOf(item)).some((word) => said.has(word))) {
-        return { rejection: "ambiguous_item" };
-      }
       if (entry.memberIds.length === 0 || !known(entry.memberIds)) return { rejection: "unknown_member" };
-      if (entry.memberIds.some((id) => !named(newest, id).length)) return { rejection: "member_not_named" };
+      if (entry.memberIds.some((id) => !included(newest, id).length)) return { rejection: "member_not_named" };
+      // Items with the same label are told apart by the place the message says: "the second beer". With no place
+      // said, units of one line are interchangeable, but items from different lines need one: "which one".
+      const siblings = split.items.filter((other) => clean(other.label) === label);
+      const placeSaid = siblings.some((_, place) => ordinalWords(place).some((word) => said.has(word)));
+      if (siblings.length > 1 && placeSaid) {
+        if (!ordinalWords(siblings.indexOf(item)).some((word) => said.has(word))) return { rejection: "ambiguous_item" };
+      } else if (siblings.length > 1) {
+        if (siblings.some((other) => other.line !== item.line)) return { rejection: "ambiguous_item" };
+        anyUnit.push({ line: item.line, memberIds: entry.memberIds });
+        continue;
+      }
+      claims.push({ itemId: item.id, memberIds: entry.memberIds });
     }
-    intent = { kind: "claim", messageIds: [newest.messageId], revision, claims: read.claims };
+    for (const { line, memberIds } of anyUnit) {
+      const free = split.items.find((other) => other.line === line && !(split.claims[other.id]?.length)
+        && !claims.some((entry) => entry.itemId === other.id));
+      if (!free) return { rejection: "ambiguous_item" };
+      claims.push({ itemId: free.id, memberIds });
+    }
+    intent = { kind: "claim", messageIds: [newest.messageId], revision, claims };
   } else if (read.kind === "tip") {
     const actions = findAny(trigger, tipActions);
     if (actions.length === 0) return { rejection: "no_action" };

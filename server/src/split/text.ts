@@ -63,16 +63,25 @@ export function summaryText(split: Split, names: ReadonlyMap<string, string>): s
   return `${head} ${body}${covered}`;
 }
 
-// The readback Bluff posts before any money moves, every number from code, for the payer to confirm:
-// "$184 at the thai place. sam paid. 4 of you. $46 each. sam, 👍 if that's right."
+// What the bill was for, as Bluff says it: " at harbor grill" for a receipt's merchant, " for dinner" for what the chat
+// named, or nothing.
+function expense(split: Split, preposition: boolean): string {
+  const merchant = split.merchant ? clean(split.merchant) : "";
+  const label = split.label ? clean(split.label) : "";
+  if (merchant) return ` ${preposition ? "at " : "for "}${merchant}`;
+  return label ? ` for ${label}` : "";
+}
+
+// The readback Bluff posts before any money moves, for the payer to confirm. Every number is from code and every name
+// from Bluff's member record, and it names everyone in the split:
+// "$184 at the thai place. sam paid. sam, maya, dev, jo. $46 each. sam, 👍 if that's right."
 // An itemised split, or an even one whose cents don't divide, lists who owes what instead of "each".
 export function readbackText(split: Split, names: ReadonlyMap<string, string>): string {
   const allocation = allocate(split);
   if (unresolved(split, allocation)) throw new Error("The split still has open seats or unclaimed items");
-  const merchant = split.merchant ? clean(split.merchant) : "";
   const payer = nameOf(names, split.payerId);
-  const parts = [`${formatMoney(split.total)}${merchant ? ` at ${merchant}` : ""}.`, `${payer} paid.`];
-  if (split.mode === "even") parts.push(`${split.memberIds.length} of you.`);
+  const parts = [`${formatMoney(split.total)}${expense(split, true)}.`, `${payer} paid.`,
+    `${split.memberIds.map((memberId) => nameOf(names, memberId)).join(", ")}.`];
   const owing = allocation.shares.filter((share) => share.memberId !== split.payerId && share.amount > 0n);
   const amounts = new Set(allocation.shares.map((share) => share.amount));
   if (owing.length === 0) parts.push("nobody owes anything.");
@@ -81,10 +90,17 @@ export function readbackText(split: Split, names: ReadonlyMap<string, string>): 
   return [...parts, `${payer}, 👍 if that's right.`].join(" ");
 }
 
-// A member's own line. With a Bluff wallet they confirm it in the chat: "maya, you're $52.30. 👍 to pay." Without one
-// it carries the Solana Pay link: "maya, you're $52.30. tap to pay."
-export function requestText(name: string, amount: bigint, inChat = false): string {
-  return `${cleanName(name) || "you"}, you're ${formatMoney(amount)}. ${inChat ? "👍" : "tap"} to pay.`;
+// A member's own line, naming who they pay and what for. With a Bluff wallet they confirm it in the chat:
+// "maya, you're $46 to sam for the thai place. 👍 to pay." Without one it carries the Solana Pay link:
+// "dev, you're $46 to sam for the thai place. tap to pay."
+export function requestText(
+  split: Split,
+  names: ReadonlyMap<string, string>,
+  request: { memberId: string; amount: bigint; inChat: boolean },
+): string {
+  const member = cleanName(names.get(request.memberId) ?? "") || "you";
+  return `${member}, you're ${formatMoney(request.amount)} to ${nameOf(names, split.payerId)}${expense(split, false)}. `
+    + `${request.inChat ? "👍" : "tap"} to pay.`;
 }
 
 // What Bluff asks while the split is still open: "who had the second beer", or "who else was in". Counted, like the
@@ -109,9 +125,9 @@ export function whichAmountText(): string {
   return "which one's the bill";
 }
 
-// When the amount and the ask to split it are in different sentences.
-export function oneLineText(): string {
-  return "say the amount and the split in one line";
+// When a change comes after money is out: a share is paid, or a Solana Pay link was sent.
+export function splitClosedText(): string {
+  return "that one's out already. start a new split.";
 }
 
 // When a claim could be more than one item.
