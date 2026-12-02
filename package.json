@@ -1,10 +1,15 @@
 {
   "name": "bluff",
   "private": true,
-  "workspaces": ["server"],
-  "engines": { "node": ">=22" },
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "typecheck": "npm run typecheck -w server",
-    "test": "npm test -w server"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test": "npm test -w server && npm test -w web"
   }
 }
