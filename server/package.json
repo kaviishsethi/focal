@@ -7,7 +7,8 @@
     "test": "vitest run",
     "demo": "node demo.ts",
     "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
-    "bot": "node --env-file-if-exists=../.env src/bot/main.ts"
+    "bot": "node --env-file-if-exists=../.env src/bot/main.ts",
+    "http": "node --env-file-if-exists=../.env src/http/main.ts"
   },
   "devDependencies": {
     "@types/debug": "4.1.13",
