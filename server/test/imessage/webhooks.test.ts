@@ -78,10 +78,10 @@ describe("messages.dev event parsing", () => {
   it("maps attachments, Apple ID senders, voice memos and replies by GUID", () => {
     const parse = (data: object) => parseEvent({ ...receivedDelivery, data: { ...receivedDelivery.data, ...data } })?.event;
     expect(parse({
-      sender: "Bluff.Member@Example.com", text: "split this", reply_to_guid: "PARENT-GUID",
+      sender: "Bluff.Member@Example.com", text: "look at this", reply_to_guid: "PARENT-GUID",
       attachments: [{ filename: "IMG_1234.jpg", mime_type: "image/jpeg", size: 245760, url: "https://storage.convex.cloud/receipt" }],
     })).toMatchObject({
-      senderHandle: "bluff.member@example.com", replyToGuid: "PARENT-GUID", text: "split this", textOnly: false,
+      senderHandle: "bluff.member@example.com", replyToGuid: "PARENT-GUID", text: "look at this", textOnly: false,
       media: [{ url: "https://storage.convex.cloud/receipt", mimeType: "image/jpeg" }],
     });
     expect(parse({ text: null, is_audio_message: true, attachments: [{ filename: "Audio Message.caf", mime_type: "audio/x-caf", size: 24576, url: null }] }))

@@ -26,7 +26,6 @@ const SCENARIOS = [
   "fade 20",
   "fold",
   "if btc is above 100k friday, maya buys dinner $120",
-  "dinner was $184, split 4",
   "bags",
   "board",
   "all talk",

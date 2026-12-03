@@ -1,5 +1,5 @@
 import type { Outcome } from "../basket/types.ts";
-import type { Split } from "../split/types.ts";
+import type { Bill } from "../bills/types.ts";
 import type { LoserPaysStorage } from "./storage.ts";
 import type { LoserPaysWager, WagerObservation, WagerSettlement } from "./types.ts";
 
@@ -12,7 +12,7 @@ import type { LoserPaysWager, WagerObservation, WagerSettlement } from "./types.
 //   none was. Judged on the marks Bluff reads each tick, so a touch between reads, or while it's down, isn't seen.
 // - event_market: the market's resolution, whenever it comes.
 // Settling records the outcome (once, compare-and-set on active) before anything is said, so a restart never settles
-// twice. No money moves here: the bill is a 1-to-1 split the loser still confirms.
+// twice. No money moves here: the bill is one the loser still confirms.
 
 export const loserPaysConfig = {
   lateMs: 15 * 60_000,
@@ -72,8 +72,8 @@ export function evaluateWager(wager: LoserPaysWager, reads: MarketReads): WagerD
   return decided(wager, conditionTrue, observed(mark));
 }
 
-// The split id a wager's bill goes out as: one per wager, so opening it twice is refused by the split table's key.
-export function settlementSplitId(wagerId: string): string {
+// The id a wager's bill goes out as: one per wager, so opening it twice is refused by the bill table's key.
+export function settlementBillId(wagerId: string): string {
   return `wager-${wagerId}`;
 }
 
@@ -93,26 +93,24 @@ export function settleWagers(input: MarketReads & { storage: LoserPaysStorage })
       continue;
     }
     if (decision.kind !== "decided") continue;
-    const splitId = settlementSplitId(wager.id);
-    const marked = input.storage.markSettled(wager.id, decision, splitId, input.now);
+    const billId = settlementBillId(wager.id);
+    const marked = input.storage.markSettled(wager.id, decision, billId, input.now);
     if (!marked) continue;
     settled.push({
-      wager: marked, splitId, conditionTrue: decision.conditionTrue, winnerHandle: decision.winnerHandle,
+      wager: marked, billId, conditionTrue: decision.conditionTrue, winnerHandle: decision.winnerHandle,
       loserHandle: decision.loserHandle, amount: marked.amount, description: marked.description, observed: decision.observed,
     });
   }
   return { settled, voided };
 }
 
-// A settlement as the split it goes out as, at revision 1: the winner is the payer, the loser the only member, so the
-// loser's share is the whole amount and the winner is never asked. SplitStorage.create stores it in draft like any
-// other split, and nothing moves until the loser confirms their own line.
-export function settlementSplit(settlement: WagerSettlement): Split {
+// A settlement as the bill it goes out as: the winner is the payer, the loser the debtor of the whole amount, and the
+// winner is never asked to pay. BillStorage.create stores it in draft, and nothing moves until the loser confirms
+// their own line.
+export function settlementBill(settlement: WagerSettlement): Bill {
   const { wager, amount } = settlement;
   return {
-    id: settlement.splitId, groupId: wager.groupId, revision: 1, source: "chat", payerId: settlement.winnerHandle,
-    memberIds: [settlement.loserHandle], mode: "even", openSeats: 0,
-    items: [{ id: "1", line: 0, label: settlement.description ?? "bet", amount }], claims: {}, tax: 0n, tip: 0n,
-    tipBps: null, fees: 0n, total: amount, merchant: null, sourceMessageId: wager.sourceMessageId,
+    id: settlement.billId, groupId: wager.groupId, revision: 1, payerId: settlement.winnerHandle,
+    debtorId: settlement.loserHandle, amount, sourceMessageId: wager.sourceMessageId,
   };
 }

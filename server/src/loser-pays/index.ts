@@ -10,5 +10,5 @@ export {
   formatPrice, wagerAskDateLine, wagerCancelledLine, wagerListLine, wagerLockedLine, wagerReadbackLine, wagerSettledLine,
   wagerVoidLine, wagerWaitingLine,
 } from "./voice.ts";
-export { evaluateWager, loserPaysConfig, settlementSplit, settlementSplitId, settleWagers } from "./engine.ts";
+export { evaluateWager, loserPaysConfig, settlementBill, settlementBillId, settleWagers } from "./engine.ts";
 export type { MarketReads, WagerDecision } from "./engine.ts";

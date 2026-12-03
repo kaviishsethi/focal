@@ -10,7 +10,7 @@ function wager(condition: LoserPaysWager["condition"]): LoserPaysWager {
     condition, deadline, amount: usd(40), description: "dinner", opponentHandle: "maya", ifTrueLoserHandle: "maya",
     ifFalseLoserHandle: "sam", id: "w-1", app: "imessage", groupId: "group-1", status: "active", proposerHandle: "sam",
     sourceMessageId: "m-1", readbackMessageId: "r-1", proposerConfirmedAt: 0, opponentConfirmedAt: 0, lockedAt: 0,
-    winnerHandle: null, loserHandle: null, settledSplitId: null, settledAt: null, cancelledAt: null, cancelReason: null, createdAt: 0,
+    winnerHandle: null, loserHandle: null, settledBillId: null, settledAt: null, cancelledAt: null, cancelReason: null, createdAt: 0,
   };
 }
 

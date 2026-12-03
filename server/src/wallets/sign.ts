@@ -4,7 +4,7 @@
 // against the one step it's for, which the caller names:
 //   - share: ComputeBudget, Associated Token CreateIdempotent of the expected USDC account, and one
 //     USDC TransferChecked from the member's own USDC account, by the member, to the expected
-//     destination, carrying the split's reference, for exactly the share
+//     destination, carrying the bill's reference, for exactly the share
 //   - gas: CreateIdempotent of the member's wSOL account, one route_v2 from the member's USDC account
 //     to it, and closing it back to the member
 //   - jupiter_order: one CreateOrder2 owned by the member
@@ -197,7 +197,7 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
         continue;
       }
       if (step.kind !== "share" || data.length !== 10 || data[0] !== TRANSFER_CHECKED || indices.length !== 5) return "token_instruction";
-      // TransferChecked: source, mint, destination, authority, then the split's reference.
+      // TransferChecked: source, mint, destination, authority, then the bill's reference.
       if (indices.some((i) => i >= keys.length)) return "lookup_table_transfer";
       if (at(1) !== USDC_MINT || data[9] !== USDC_DECIMALS) return "not_usdc";
       if (at(0) !== own.usdc) return "wrong_source";

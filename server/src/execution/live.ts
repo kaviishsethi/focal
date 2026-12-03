@@ -4,7 +4,7 @@
 // naming what's missing, never a value.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket } from "../basket/index.ts";
-import type { SplitStorage } from "../split/index.ts";
+import type { BillStorage } from "../bills/index.ts";
 import type { ChatIdentities } from "../wallets/identities.ts";
 import { actionReceipt, findSent } from "../wallets/privy.ts";
 import type { PrivySdk, SignerIds } from "../wallets/privy.ts";
@@ -44,30 +44,30 @@ export function chooseExecutor(pieces: {
 }
 
 /**
- * The split engine as execution uses it. A share is owed by a chat identity (a Telegram user, an
- * iMessage handle); its member is whoever that identity is bound to on the split's own app.
+ * The bill storage as execution uses it. A share is owed by a chat identity (a Telegram user, an
+ * iMessage handle); its member is whoever that identity is bound to on the bill's own app.
  */
-export function splitShares(splits: SplitStorage, identities: Pick<ChatIdentities, "member">): Shares {
+export function billShares(bills: BillStorage, identities: Pick<ChatIdentities, "member">): Shares {
   return {
     request(reference) {
-      const request = splits.request(reference);
+      const request = bills.request(reference);
       if (!request) return undefined;
-      const { app } = splits.scopeOf(request.splitId);
+      const { app } = bills.scopeOf(request.billId);
       const member = app === "imessage" || app === "telegram" ? identities.member(app, request.memberId) : undefined;
       const { recipient, amount, revision, inChat } = request;
       return { member, recipient, amount, revision, inChat, ambiguous: request.ambiguousAt !== null };
     },
-    isCurrentShare: (reference, revision) => splits.isCurrentShare(reference, revision),
-    markPaid: (reference, at) => splits.markPaid(reference, at),
-    settlePayment: (reference, confirmationId, outcome, at) => splits.settlePayment(reference, confirmationId, outcome, at),
+    isCurrentShare: (reference, revision) => bills.isCurrentShare(reference, revision),
+    markPaid: (reference, at) => bills.markPaid(reference, at),
+    settlePayment: (reference, confirmationId, outcome, at) => bills.settlePayment(reference, confirmationId, outcome, at),
   };
 }
 
 export function createLiveExecution(options: {
   db: DatabaseSync;
   wallets: WalletStorage;
-  /** The split engine and chat identities, on the same connection as `db`. */
-  splits: SplitStorage;
+  /** The bill storage and chat identities, on the same connection as `db`. */
+  bills: BillStorage;
   identities: Pick<ChatIdentities, "member">;
   basket(offerId: string): Basket | undefined;
   jupiter: JupiterTrading;
@@ -75,9 +75,9 @@ export function createLiveExecution(options: {
   choice: Extract<LiveChoice, { live: true }>;
   logger?: Pick<Console, "info" | "warn">;
 }) {
-  const { db, wallets, splits, identities, basket, jupiter, quotes, choice, logger = console } = options;
+  const { db, wallets, bills, identities, basket, jupiter, quotes, choice, logger = console } = options;
   const execution = new ExecutionStorage(db);
-  const shares = splitShares(splits, identities);
+  const shares = billShares(bills, identities);
   const chain = createChain(choice.rpcUrl);
   const signer = createSigner({ storage: wallets, privy: choice.privy, authorizationKey: choice.authorizationKey, logger });
   const privy = {

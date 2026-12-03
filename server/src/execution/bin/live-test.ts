@@ -15,7 +15,7 @@ import { getTransactionDecoder } from "@solana/kit";
 import { config as basketConfig } from "../../basket/index.ts";
 import type { EventLeg, PerpLeg } from "../../basket/index.ts";
 import { botConfig } from "../../bot/config.ts";
-import { newReference } from "../../split/pay.ts";
+import { newReference } from "../../bills/pay.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";
 import { USDC_MINT } from "../../wallets/policy.ts";
 import { createPrivy, findSent, loadAuthorizationKey, loadSignerIds } from "../../wallets/privy.ts";

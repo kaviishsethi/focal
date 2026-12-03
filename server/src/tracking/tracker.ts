@@ -25,19 +25,18 @@
 // update already said it, and posting it later would say it twice. A price take whose basket still
 // holds an open event leg beside its perp gets the move and the basket so far, never a verdict. With loser
 // pays on, it decides locked wagers (loser-pays/engine.ts, which records each outcome before anything
-// is said) and posts the outcome; a settled wager's bill is stored as a split whose readback is that
-// line, so the winner's 👍 opens the loser's share through the split flow, and nothing moves until
-// the loser confirms it. Both wait out quiet hours like everything else.
+// is said) and posts the outcome; a settled wager's bill is stored with that line as its readback,
+// so the winner's 👍 opens the loser's share through the bill flow, and nothing moves until the
+// loser confirms it. Both wait out quiet hours like everything else.
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { groupApp, knownResolutions, readTrades } from "../bot/group-state.ts";
-import { settlementSplit, settleWagers, wagerSettledLine, wagerVoidLine } from "../loser-pays/index.ts";
+import { settlementBill, settleWagers, wagerSettledLine, wagerVoidLine } from "../loser-pays/index.ts";
 import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
 import { findDueRoasts } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
-import type { SplitStorage } from "../split/index.ts";
-import type { MemberRecord } from "../split/types.ts";
+import type { BillStorage, MemberRecord } from "../bills/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
 import { handleFallback } from "../bot/transport.ts";
@@ -104,8 +103,8 @@ export interface TrackerDeps {
   social?: SocialStorage;
   /** Loser-pays wagers: with them, locked wagers are decided and said. */
   loserPays?: LoserPaysStorage;
-  /** Where a settled wager's bill goes, as a 1-to-1 split the loser confirms. */
-  splits?: Pick<SplitStorage, "create" | "postReadback">;
+  /** Where a settled wager's bill goes, for the loser to confirm. */
+  bills?: Pick<BillStorage, "create" | "postReadback">;
   /** The demo sandbox runs at any hour: no quiet hours. Off in production. */
   ignoreQuietHours?: boolean;
   /** The clock a check reads; the demo sandbox moves its own forward. Defaults to Date.now. */
@@ -136,7 +135,7 @@ interface Valued {
 }
 
 export function createTracker({
-  db, members, quotes, posters, logger, social, loserPays, splits, ignoreQuietHours = false, now = Date.now,
+  db, members, quotes, posters, logger, social, loserPays, bills, ignoreQuietHours = false, now = Date.now,
 }: TrackerDeps) {
   const quiet = (at: number) => !ignoreQuietHours && isQuiet(at);
   const execution = new ExecutionStorage(db);
@@ -358,9 +357,9 @@ export function createTracker({
     for (const settlement of settled) {
       const { wager } = settlement;
       let billed = false;
-      if (splits) {
+      if (bills) {
         try {
-          splits.create(settlementSplit(settlement), wager.app, at);
+          bills.create(settlementBill(settlement), wager.app, at);
           billed = true;
         } catch {
           logger.warn("wager bill not stored", { wagerId: wager.id });
@@ -374,9 +373,9 @@ export function createTracker({
       const ask = billed ? ` ${cleanChatText(nameOf(settlement.winnerHandle))}, 👍 to send the bill.` : "";
       const posted = await announce(poster, wager.groupId, `${wagerSettledLine(settlement, parties(wager))}${ask}`, wager.sourceMessageId)
         .catch(() => undefined);
-      if (!posted || !billed || !splits) continue;
+      if (!posted || !billed || !bills) continue;
       try {
-        splits.postReadback(settlement.splitId, 1, posted, Date.now());
+        bills.postReadback(settlement.billId, 1, posted, Date.now());
       } catch {
         logger.warn("wager bill readback not bound", { wagerId: wager.id });
       }

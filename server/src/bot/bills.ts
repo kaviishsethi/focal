@@ -1,9 +1,9 @@
-// The seam for the bill-split chat flow (split-chat.ts). The loop hands it every inbound group message
-// and reaction first.
+// The seam for the bill chat flow (bill-chat.ts): a lost wager's bill, confirmed and paid in the chat. The loop hands
+// it every inbound group message and reaction first.
 import type { ChatApp } from "../wallets/identities.ts";
 import type { MemberWallet } from "../wallets/storage.ts";
 import type { ExecutorOutcome } from "./executor.ts";
-import type { InboundMedia, InboundMessage, InboundReaction } from "./transport.ts";
+import type { InboundMessage, InboundReaction } from "./transport.ts";
 
 export interface GroupMember {
   handle: string;
@@ -11,16 +11,10 @@ export interface GroupMember {
   name: string;
 }
 
-export interface SplitContext {
-  /** The chat app the event came from. With the event's group, the scope of every split target. */
+export interface BillContext {
+  /** The chat app the event came from. With the event's group, the scope of every bill target. */
   app: ChatApp;
   event: InboundMessage | InboundReaction;
-  /**
-   * The message's first delivery, sent within the read window. A text message is stored once, so a
-   * redelivered one isn't fresh; a photo with no text isn't stored, and is fresh while it's recent.
-   * Always false for a reaction. Only a fresh message is read by the model.
-   */
-  fresh: boolean;
   members: readonly GroupMember[];
   /** Each member's wallet record, looked up before any transaction. Missing means no wallet yet. */
   wallets: ReadonlyMap<string, MemberWallet>;
@@ -34,12 +28,10 @@ export interface SplitContext {
   react(messageId: string, emoji: string): Promise<void>;
   /** The setup line and link, as a reply, for a member who needs a wallet first. Best effort. */
   setup(messageId: string): Promise<void>;
-  /** A photo from this message, within the receipt size cap and timeout. Throws without saying why. */
-  download(media: InboundMedia): Promise<Uint8Array>;
   /**
    * Records the sender's own confirmation of a share in the amount guard, under this event, and
    * returns its id; undefined when the sender's chat identity has no member. Synchronous, on the same
-   * connection as the split engine, so it joins the engine's claim transaction. There is no handle
+   * connection as the bill storage, so it joins its claim transaction. There is no handle
    * argument: a member can only confirm their own share.
    */
   recordShare(share: { reference: string; revision: number; amountMicros: bigint }): number | undefined;
@@ -52,9 +44,9 @@ export interface SplitContext {
   }): Promise<ExecutorOutcome>;
 }
 
-export interface SplitHandler {
-  /** True when the event was part of a split, so the loop does nothing more with it. */
-  handle(context: SplitContext): Promise<boolean>;
+export interface BillHandler {
+  /** True when the event was part of a bill, so the loop does nothing more with it. */
+  handle(context: BillContext): Promise<boolean>;
 }
 
-export const noSplits: SplitHandler = { handle: async () => false };
+export const noBills: BillHandler = { handle: async () => false };

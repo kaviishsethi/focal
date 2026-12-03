@@ -8,7 +8,7 @@ import { PaperExecutor } from "../../src/bot/executor.ts";
 import type { Executor, ExecutorOutcome } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
-import type { SplitContext, SplitHandler } from "../../src/bot/splits.ts";
+import type { BillContext, BillHandler } from "../../src/bot/bills.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import { ChatSendError, handleFallback } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage, InboundReaction } from "../../src/bot/transport.ts";
@@ -39,7 +39,7 @@ function beliefs(window: ChatWindow): Belief[] {
 type Posted = { kind: "send"; text: string; replyTo?: string; link?: boolean; id: string }
   | { kind: "react"; messageId: string; emoji: string };
 
-function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: SplitHandler; app?: "imessage" | "telegram" } = {}) {
+function harness(options: { executor?: (db: DatabaseSync) => Executor; bills?: BillHandler; app?: "imessage" | "telegram" } = {}) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
@@ -68,12 +68,11 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; splits?: 
     }),
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
-    download: async () => new Uint8Array(),
     direct: async (handle, text) => { directs.push({ handle, text }); },
     ...options.app === "telegram" && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
   };
   const boot = (executor: Executor) => createChatLoop({
-    transport, storage, members, identities, wallets, executor, splits: options.splits, catalog: recordedCatalog(),
+    transport, storage, members, identities, wallets, executor, bills: options.bills, catalog: recordedCatalog(),
     readBeliefs, readMarkets, setupUrl: "https://bluff.example/setup", logger, random: () => 0,
   });
   let loop = boot(options.executor?.(db) ?? new PaperExecutor(db));
@@ -754,12 +753,12 @@ describe("names", () => {
   });
 });
 
-describe("the split seam", () => {
-  it("hands every message and reaction to the split handler with the group's names and wallets", async () => {
-    const seen: SplitContext[] = [];
-    h = harness({ splits: { handle: async (context) => { seen.push(context); return false; } } });
+describe("the bill seam", () => {
+  it("hands every message and reaction to the bill handler with the group's names and wallets", async () => {
+    const seen: BillContext[] = [];
+    h = harness({ bills: { handle: async (context) => { seen.push(context); return false; } } });
     h.fund(sam, "sam");
-    await h.message(sam, "dinner was $184, split 4");
+    await h.message(sam, "lol");
     await h.message(maya, "call me maya");
     await h.react(maya, "msg-1", "❤️");
     await h.react(dev, "msg-1", "👍", { added: false });
@@ -773,15 +772,15 @@ describe("the split seam", () => {
   it("finds a Telegram member's wallet through their binding, and confirms shares under their phone", async () => {
     const payShare = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "done" }));
     const outcomes: ExecutorOutcome[] = [];
-    const seen: SplitContext[] = [];
+    const seen: BillContext[] = [];
     h = harness({
       app: "telegram",
       executor: () => ({ callBasket: vi.fn(), payShare }),
-      splits: {
+      bills: {
         handle: async (context) => {
           seen.push(context);
           if (context.event.kind !== "message" || context.event.text !== "pay") return false;
-          const share = { reference: "split-1", revision: 1, amountMicros: 5_000_000n };
+          const share = { reference: "wager-1", revision: 1, amountMicros: 5_000_000n };
           const confirmationId = context.recordShare(share);
           outcomes.push(confirmationId === undefined
             ? { kind: "failed" }
@@ -797,7 +796,7 @@ describe("the split seam", () => {
     await h.message("7", "pay");
     expect(outcomes).toEqual([{ kind: "failed" }, { kind: "done" }]);
     expect([...seen.at(-1)!.wallets.keys()]).toEqual(["7"]);
-    expect(h.confirmations()).toEqual([expect.objectContaining({ handle: sam, kind: "share", ref: "split-1#1" })]);
+    expect(h.confirmations()).toEqual([expect.objectContaining({ handle: sam, kind: "share", ref: "wager-1#1" })]);
     expect(payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ handle: sam }));
   });
 
@@ -807,11 +806,11 @@ describe("the split seam", () => {
     const outcomes: ExecutorOutcome[] = [];
     h = harness({
       executor: () => ({ callBasket: vi.fn(), payShare }),
-      splits: {
+      bills: {
         handle: async (context) => {
           if (context.event.kind !== "message" || context.event.text !== "pay") return false;
           replies.push(context.reply(context.event.messageId, "maya, you're $46. 👍 to pay."));
-          const share = { reference: "split-1", revision: 2, amountMicros: 46_000_000n };
+          const share = { reference: "wager-1", revision: 2, amountMicros: 46_000_000n };
           outcomes.push(await context.payShare({ ...share, confirmationId: context.recordShare(share)!, resumed: false }));
           return true;
         },
@@ -824,10 +823,10 @@ describe("the split seam", () => {
     expect(await replies[0]).toMatch(/^bluff-/);
     expect(outcomes).toEqual([{ kind: "done" }]);
     expect(h.confirmations()).toEqual([
-      { handle: maya, kind: "share", ref: "split-1#2", amount_micros: 46_000_000, event_id: pay.eventId },
+      { handle: maya, kind: "share", ref: "wager-1#2", amount_micros: 46_000_000, event_id: pay.eventId },
     ]);
     expect(payShare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      groupId, reference: "split-1", revision: 2, handle: maya, amountMicros: 46_000_000n, confirmationId: expect.any(Number),
+      groupId, reference: "wager-1", revision: 2, handle: maya, amountMicros: 46_000_000n, confirmationId: expect.any(Number),
       resumed: false,
     }));
   });

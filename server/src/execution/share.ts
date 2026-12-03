@@ -1,4 +1,4 @@
-// A split share, paid from the member's wallet to the split payer's (design §D): a legacy
+// A bill share, paid from the member's wallet to the bill payer's (design §D): a legacy
 // transaction with no lookup table, sponsored. It creates the payer's USDC account if it's missing,
 // then moves exactly the share with TransferChecked, carrying the Solana Pay reference as a
 // read-only account so the payment can be found by it later.

@@ -1,10 +1,10 @@
 import { config } from "../basket/config.ts";
 import { findAsset } from "../basket/instruments.ts";
 import type { Catalog, Leg } from "../basket/types.ts";
-import { normalizeText, parseAmount } from "../split/amount.ts";
-import { splitConfig } from "../split/config.ts";
-import { clean, nameKey } from "../split/text.ts";
-import type { MemberRecord } from "../split/types.ts";
+import { normalizeText, parseAmount } from "../bills/amount.ts";
+import { billConfig } from "../bills/config.ts";
+import { clean, nameKey } from "../bills/text.ts";
+import type { MemberRecord } from "../bills/types.ts";
 import type { WagerCondition, WagerParse, WagerRefusal } from "./types.ts";
 
 // Reads a loser-pays wager from one chat line, by code alone:
@@ -38,7 +38,7 @@ export interface WagerContext {
   card?: OfferCard;
 }
 
-// The only words that confirm a readback, compared whole the way split's `confirms` compares them, alongside a 👍.
+// The only words that confirm a readback, compared whole the way a bill's `confirms` compares them, alongside a 👍.
 export const wagerConfirmWords = ["deal", "lock", "lock it", "bet", "in", "i'm in", "i’m in", "im in", "yes"] as const;
 export const wagerCancelWords = ["cancel", "off", "call it off", "bet's off", "bets off", "no bet", "nvm", "nah", "no", "pass"] as const;
 
@@ -209,7 +209,7 @@ function readBill(words: readonly string[]): { amount: bigint; description: stri
   const [amount, ...more] = amounts;
   if (amount === undefined) return "no_amount";
   if (more.length || amount <= 0n) return "bad_amount";
-  if (amount > splitConfig.maxTotal) return "over_limit";
+  if (amount > billConfig.maxTotal) return "over_limit";
   const plain = clean(kept.join(" ")).split(" ").filter((word) => word !== "");
   while (plain.length && filler.has(plain[0] ?? "")) plain.shift();
   while (plain.length && filler.has(plain[plain.length - 1] ?? "")) plain.pop();

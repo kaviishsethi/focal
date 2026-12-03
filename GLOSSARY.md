@@ -1,7 +1,7 @@
 # Bluff
 
 Bluff lives in group chats, iMessage first and Telegram too. It hears what people believe, offers a basket that backs
-it, keeps score and splits the bill. These are the words the product and the code share.
+it, and keeps score. These are the words the product and the code share.
 
 ## Who's in the chat
 
@@ -67,17 +67,18 @@ _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group
 
-**Split**:
-A bill shared by members of a group, read from a chat line or a receipt photo. Every change gives it a new revision.
-_Avoid_: expense, tab
+**Bill**:
+What a lost loser-pays bet becomes: the loser owes the winner the bet's exact amount, in USDC. It never changes once
+sent.
+_Avoid_: split, expense, tab
 
 **Share**:
-One member's exact part of a split, in whole cents. The shares always add up to the bill.
+The loser's line on a bill: the amount they pay, which they confirm themselves before Bluff moves it.
 _Avoid_: portion, cut
 
 **Readback**:
-Bluff's restatement of a split in its own words, with every number from code. The payer confirms it before any share
-can be paid.
+Bluff's restatement of a bet or a bill in its own words, with every number from code. The bet's parties confirm a
+bet's readback to lock it; the winner confirms a bill's readback to send it.
 _Avoid_: summary, preview
 
 **Receipt**:

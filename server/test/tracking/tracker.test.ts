@@ -447,7 +447,7 @@ describe("messages", () => {
     const transport: ChatTransport = {
       app: "imessage", cardFormat: "text", limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
       send: async (_group, text, { replyTo }) => { sent.push({ text, replyTo }); return `bluff-${sent.length}`; },
-      react: async () => {}, typing: async () => {}, download: async () => new Uint8Array(),
+      react: async () => {}, typing: async () => {},
     };
     const loop = createChatLoop({
       transport, storage: h.storage, members: h.members, identities: new ChatIdentities(h.db), wallets: h.wallets,

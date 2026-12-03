@@ -29,7 +29,7 @@ function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed, 
 }
 
 const signer = () => createSigner({ storage, privy: privy.sdk, authorizationKey: KEY, logger, now: () => at + 7 });
-/** A share pays the split payer's USDC account, which the test transfers name as DESTINATION, with the reference. */
+/** A share pays the bill payer's USDC account, which the test transfers name as DESTINATION, with the reference. */
 const shareStep: SignStep = { kind: "share", destination: DESTINATION, reference: REFERENCE };
 const share = { sponsor: true, step: shareStep };
 const as = (kind: Exclude<SignStep["kind"], "share">) => ({ sponsor: true, step: { kind } as SignStep });
