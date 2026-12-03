@@ -5,10 +5,12 @@ Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - iMessage first
 - Bluff is only a chat account
 - members set up once; after that, the amount a member calls is the limit for that basket
-- bill splitting
 - anyone in the group can tail a basket
 - Privy pays network fees
 - on-chain receipts
+
+Updated on 3 Dec 2026: bill splitting is out. Bluff is the group's takes as real positions first, and the social game
+around them second. The only money that moves between members is a lost loser-pays bet.
 
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
@@ -18,8 +20,9 @@ This is the source of truth for what Bluff is and where it is going. Decisions a
 **Put your money where your mouth is.**
 
 Bluff is a chat account you add to your group chat, iMessage first. It picks up what you actually believe from normal
-conversation, offers a basket of real Solana positions that backs it, and keeps the group posted on how it's doing. When
-you eat out, it splits the bill.
+conversation, offers a basket of real Solana positions that backs it (a Phoenix perp, plus a Jupiter prediction position
+when one matches), and keeps the group posted on how it's doing. Then it keeps score: every take is logged, checked
+against the market, and roasted or credited, money down or not.
 
 There is no app. Everything happens in the chat, apart from one setup link the first time.
 
@@ -82,44 +85,26 @@ tracks it in the chat.
    - nothing between 11pm and 9am
 7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
 
-## 3. Money in the group
+## 3. The social game
 
-Bluff also splits bills, because the group's money already lives in the chat.
+The second beat: every take counts, money down or not.
 
-1. **The payer posts the bill.** It can be "dinner was $184, split 4", or a photo of the receipt. Whoever posts the
-   amount is the payer. When nobody is named and the count matches the people who've spoken in the chat in the last
-   day, Bluff seats them; otherwise it asks who was in. If the message says someone else paid ("sam paid"), Bluff starts nothing and asks them: "sam,
-   if you paid, say the amount and i'll split it." Only the payer can correct the amount ("wait it was $194").
-2. **Bluff reads it back in its own words, with every number from code.** It replies to the bill's own message, so
-   everyone sees the exact words next to Bluff's numbers. The readback names who paid and everyone in the split:
-   "$184. sam paid. sam, maya, dev, jo. $46 each." Only a receipt's merchant says what it was for: "$184 at harbor
-   grill." The payer confirms that readback. Two members with the same name are told apart by the end of their number:
-   "maya …5678".
-3. **Each member pays their share.** Each line, also a reply to the bill's message, names who it's to: "maya, you're
-   $46 to sam." A member confirms their own line, and Bluff pays exactly that share in USDC from their wallet. Members
-   without a Bluff wallet get a Solana Pay link instead.
-
-Itemised receipts work the same way: members claim what they had ("i had the tacos"), and tax and tip are shared in
-proportion. Any change to a split resets it to a new readback and new confirmations.
-
-**Later: loser pays.** A bill can be tied to a market ("if btc's above 65k friday, maya buys dinner"). When the market
-resolves, Bluff sends the bill to whoever lost.
-
-## 4. Later: the social game
-
-Not in the first build.
-
-- **Leaderboard:** members ranked by profit on the baskets they traded plus their hit rate across every logged belief.
-- **All talk board:** for people who are right but never put money down.
-- **Blunt accountability:** every belief is logged with a timestamp and checked against what actually happened, traded
-  or not. Each belief is also stamped on Solana as a receipt anyone can verify.
+- **Belief receipts:** every belief is logged with a timestamp and stamped on Solana as a receipt anyone can verify.
+- **Blunt accountability:** each belief is checked against what actually happened, traded or not.
   - Wrong: "you said NVDA rips. it's down 8%. you fucked up." (with the loss, if they traded it).
   - Right: "fine. you called it."
+- **Boards:** "bags", "board", "all talk" (for people who are right but never put money down), "rivalries" and
+  "recap". The board ranks members by profit on the baskets they traded plus their hit rate across every logged belief.
+- **Fade and rivalries:** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
 - **Shareable cards:** every resolved belief becomes a card quoting the original message.
+- **Loser pays:** a bet tied to a market ("if btc's above 100k friday, maya buys dinner $120", or "loser pays dinner $80"
+  on a card). Both sides 👍 it, Bluff decides it from the market by code, and the loser gets a bill for exactly that
+  amount. The winner 👍s it to send it, and the loser confirms their own line before Bluff moves that USDC from their
+  wallet; a loser without a Bluff wallet gets a Solana Pay link instead.
 
 The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is the product.
 
-## 5. Success criterion
+## 4. Success criterion
 
 A new friend goes from being added to the group to holding a live basket in under sixty seconds.
 
@@ -128,7 +113,7 @@ A new friend goes from being added to the group to holding a live basket in unde
 - **Call:** they reply "call" (or "call 20") or 👍 the card. There are no wallet pop-ups or venue screens.
 - **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
 
-## 6. Venues
+## 5. Venues
 
 - **Phoenix perps** (Ellipsis Labs): a fully on-chain order book with 115 markets covering crypto, US stocks, ETFs,
   commodities and FX. REST API, WebSocket feeds and the Rise SDK.
@@ -136,16 +121,16 @@ A new friend goes from being added to the group to holding a live basket in unde
   sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
   perp-only baskets.
 
-**Why Solana:** both venues are on Solana, USDC moves between friends in seconds for a fraction of a cent, and fees
-and confirmation are fast and cheap enough that a $5 dare taken mid-conversation is worth doing.
+**Why Solana:** both venues are on Solana, a lost bet's USDC moves between friends in seconds for a fraction of a cent,
+and fees and confirmation are fast and cheap enough that a $5 dare taken mid-conversation is worth doing.
 
-## 7. Principles
+## 6. Principles
 
 - **Go where the chat already is.** Nobody moves their group chat to a new app (Fora and Toaster, both past winners, ran
   into this). Bluff is a contact that joins the chats groups already use.
 - **The model reads; code decides.**
   - The model turns banter into a belief and reads what a market's question means.
-  - Sizes, caps, market matches, sides, orders, splits and outcomes come from deterministic code.
+  - Sizes, caps, market matches, sides, orders, bills and outcomes come from deterministic code.
   - When anything is ambiguous, there's no offer.
 - **Always show the quote.** Every offer carries the exact message it came from, because reading beliefs from banter
   will sometimes misfire.
@@ -167,12 +152,13 @@ and confirmation are fast and cheap enough that a $5 dare taken mid-conversation
 - **Rare offers.** A few a day at most, none without a real market.
 - **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 
-## 8. The demo
+## 7. The demo
 
 Bluff reads a take in the group chat and offers a basket. A new friend gets added, sets up with one link, and calls it
-within 60 seconds. Later the group splits dinner through Bluff, and Bluff posts an update on how the basket is doing.
+within 60 seconds. Later Bluff posts an update on how the basket is doing, and once the market answers a take, the
+group gets its roast or its "fine. you called it."
 
-## 9. Open risks
+## 8. Open risks
 
 - **Distribution** (the biggest): answered by living in the group chats people already use.
 - **Trust:** answered by a confirmation for every money movement, never past the amount confirmed, plus Privy policies
