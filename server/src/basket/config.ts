@@ -34,6 +34,8 @@ export const config = {
   },
   // An event belief usually names its own date, so an unspecified horizon accepts any market closing within 190 days.
   claimUnspecified: { min: 2 * hour, max: 190 * day },
+  // A "months" claim, or one naming a later year ("by end of 2027"), reaches multi-year markets.
+  claimLongDatedMax: 800 * day,
   retrieval: {
     candidates: 12,
     perEvent: 4,

@@ -105,6 +105,17 @@ export class ChatMembers {
     return this.db.prepare(`SELECT 1 FROM chat_calls WHERE offer_id = ? AND handle = ? AND ${holding}`).get(offerId, handle) !== undefined;
   }
 
+  /** Who holds (or has in flight) each of these offers, oldest call first, each handle once. */
+  holders(offerIds: readonly string[]): string[] {
+    const select = this.db.prepare(`SELECT handle FROM chat_calls WHERE offer_id = ? AND ${holding} ORDER BY at, rowid`);
+    return [...new Set(offerIds.flatMap((offerId) => select.all(offerId).map((row) => String(row.handle))))];
+  }
+
+  /** Whether the member holds (or has in flight) any of these offers: a card and its variants. */
+  holdsAny(offerIds: readonly string[], handle: string): boolean {
+    return offerIds.some((offerId) => this.holds(offerId, handle));
+  }
+
   /** Records a call that stopped before any confirmation, once per chat event. */
   refuseCall(eventId: string, offerId: string, handle: string, outcome: CallOutcome, at: number): void {
     this.db.prepare(`
@@ -115,17 +126,18 @@ export class ChatMembers {
   /**
    * Claims the call for this chat event and records the member's confirmation (`confirm`, which
    * joins this transaction) together, so a crash leaves both or neither. "already_in" when the
-   * member holds this card already; then nothing is confirmed.
+   * member holds this card already, or any of `related` (the card and its variants: a member holds
+   * one basket per card, whichever side or leg); then nothing is confirmed.
    */
   claimCall(
-    eventId: string, offerId: string, handle: string, at: number, confirm: () => number,
+    eventId: string, offerId: string, handle: string, at: number, confirm: () => number, related: readonly string[] = [offerId],
   ): { confirmationId: number } | "seen" | "already_in" {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       let result: { confirmationId: number } | "seen" | "already_in";
       if (this.db.prepare("SELECT 1 FROM chat_calls WHERE event_id = ?").get(eventId)) {
         result = "seen";
-      } else if (this.holds(offerId, handle)) {
+      } else if (this.holdsAny([offerId, ...related], handle)) {
         this.refuseCall(eventId, offerId, handle, "already_in", at);
         result = "already_in";
       } else {

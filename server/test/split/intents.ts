@@ -112,7 +112,7 @@ export function loadIntents(): LabelledIntent[] {
     if (want.reject === "other_payer") {
       outcome = { rejection: "other_payer", paidBy: want.paidBy === undefined ? null : id(want.paidBy) };
     } else if (want.reject !== undefined) {
-      outcome = { rejection: want.reject as Exclude<IntentRefusal["rejection"], "other_payer"> };
+      outcome = { rejection: want.reject as Exclude<IntentRefusal["rejection"], "other_payer" | "ambiguous_member"> };
     } else {
       const tip = want.tipPercent !== undefined ? { bps: must(parsePercent(want.tipPercent), "tip") }
         : want.tipAmount !== undefined ? { amount: must(parseAmount(want.tipAmount), "tip") } : null;

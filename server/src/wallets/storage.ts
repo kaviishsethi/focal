@@ -274,7 +274,8 @@ export class WalletStorage {
 
   /**
    * Takes `amountMicros` of a confirmation before anything is signed, or says why not. A basket
-   * confirmation may take 0 once, for a step that moves no USDC.
+   * confirmation may take 0 once, for a step that moves no USDC; a close confirmation (ref
+   * "close:…") takes one 0 per leg it closes, and the guard lets a 0 sign only a close step.
    */
   reserve(confirmationId: number, amountMicros: bigint, at: number): ReserveResult {
     if (amountMicros < 0n) throw new Error("A reservation can't be negative");
@@ -308,7 +309,7 @@ export class WalletStorage {
         if (heldMicros > 0n) return { ok: false, reason: "share_taken" };
       } else if (heldMicros + amountMicros > confirmed.amountMicros) {
         return { ok: false, reason: "over_amount" };
-      } else if (amountMicros === 0n && this.db.prepare(
+      } else if (amountMicros === 0n && !confirmed.ref.startsWith("close:") && this.db.prepare(
         "SELECT 1 FROM money_reservations WHERE confirmation_id = ? AND amount_micros = 0 LIMIT 1",
       ).get(confirmationId)) {
         return { ok: false, reason: "zero_taken" };

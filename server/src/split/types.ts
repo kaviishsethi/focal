@@ -115,13 +115,15 @@ export type IntentRejection =
   | "malformed" | "unknown_message" | "not_newest" | "no_action" | "negated" | "unknown_member" | "member_not_named"
   | "other_payer" | "not_payer" | "amount_not_in_message" | "ambiguous_amount" | "number_omitted"
   | "bad_amount" | "over_limit" | "bad_count" | "no_open_split" | "wrong_group" | "unknown_item" | "item_not_named"
-  | "ambiguous_item" | "receipt_total" | "nothing_to_do" | "stale_split";
+  | "ambiguous_item" | "receipt_total" | "nothing_to_do" | "stale_split" | "ambiguous_member";
 
 // A refused read. other_payer carries who the message says paid, when that is exactly one member (else null), so
-// Bluff can ask them to say the amount themselves.
+// Bluff can ask them to say the amount themselves. ambiguous_member carries the members a name could be (two mayas),
+// so Bluff can ask which.
 export type IntentRefusal =
-  | { rejection: Exclude<IntentRejection, "other_payer"> }
-  | { rejection: "other_payer"; paidBy: string | null };
+  | { rejection: Exclude<IntentRejection, "other_payer" | "ambiguous_member"> }
+  | { rejection: "other_payer"; paidBy: string | null }
+  | { rejection: "ambiguous_member"; memberIds: string[] };
 
 // draft: Bluff has posted its readback of this revision. confirmed: the payer confirmed that readback. settling: the
 // shares are open. settled: every share is paid. Any change to the split returns it to draft.

@@ -86,7 +86,8 @@ function decidePrice(
   const budget = budgetOf(belief, member);
   const perpMarket = catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
   // A market the member was already offered, by either kind of basket, gets no second leg.
-  const matched = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now);
+  const mark = catalog.perps.find((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n)?.mark;
+  const matched = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now, { mark, quote: belief.quote });
   const event = matched && !isEventRepeat(matched, history, now) ? matched : null;
   const legs: Leg[] = [];
   if (perpMarket && isEligiblePerp(perpMarket)) {

@@ -38,3 +38,85 @@ export function parseCallMe(text: string): string | undefined {
 export function isThumbsUp(emoji: string): boolean {
   return /^👍[\u{1F3FB}-\u{1F3FF}]?$/u.test(emoji);
 }
+
+/** "20", "$20" or "7.50" as a Call, the same typo guard as parseCall. */
+function amountCall(whole: string | undefined, cents = ""): Call | undefined {
+  if (whole === undefined) return { kind: "card" };
+  const amountMicros = BigInt(whole) * 1_000_000n + BigInt(cents.padEnd(2, "0")) * 10_000n;
+  if (amountMicros <= 0n) return;
+  return amountMicros > botConfig.call.typoGuardMicros ? { kind: "too_big" } : { kind: "amount", amountMicros };
+}
+
+const space = "[\\p{Zs}\\t]+";
+const amount = `\\$?(\\d{1,12})(?:\\.(\\d{1,2}))?`;
+
+/**
+ * A call on one leg of a two-leg card: "call perp", "call 20 event", "call without event" (keeps the
+ * perp). Plain "call" and "call 20" are parseCall's.
+ */
+export function parseCallOption(text: string): { call: Call; keep: "perp" | "event" } | undefined {
+  if (lineBreak.test(text)) return;
+  const match = new RegExp(`^call(?:${space}${amount})?${space}(?:(perp|event)|without${space}(perp|event))$`, "iu").exec(text.trim());
+  if (!match) return;
+  const [, whole, cents, kept, without] = match;
+  const call = amountCall(whole, cents);
+  if (!call) return;
+  const keep = (kept ?? (without!.toLowerCase() === "perp" ? "event" : "perp")).toLowerCase() as "perp" | "event";
+  return { call, keep };
+}
+
+/** "fade", "fade 20", "fade $20" or "fade 7.50": the other side of a card, by parseCall's rules. */
+export function parseFade(text: string): Call | undefined {
+  if (lineBreak.test(text)) return;
+  const match = new RegExp(`^fade(?:${space}${amount})?$`, "iu").exec(text.trim());
+  if (!match) return;
+  return amountCall(match[1], match[2]);
+}
+
+/** "fold", "close", "cash out", or one of the first two with a ticker: "fold nvda", "close $nvda". */
+export function parseFold(text: string): { kind: "fold"; symbol?: string } | undefined {
+  if (lineBreak.test(text)) return;
+  const said = text.trim();
+  if (new RegExp(`^cash${space}out$`, "iu").test(said)) return { kind: "fold" };
+  const match = new RegExp(`^(?:fold|close)(?:${space}\\$?([a-z][a-z0-9]{0,9}))?$`, "iu").exec(said);
+  if (!match) return;
+  return match[1] === undefined ? { kind: "fold" } : { kind: "fold", symbol: match[1].toUpperCase() };
+}
+
+export type SocialCommand = "bags" | "board" | "all_talk" | "rivalries" | "recap" | "wagers" | "receipts";
+
+const socialWords: Record<string, SocialCommand> = {
+  bags: "bags", positions: "bags", "my bets": "bags",
+  board: "board", leaderboard: "board", score: "board", scores: "board",
+  "all talk": "all_talk", alltalk: "all_talk",
+  rivalries: "rivalries", rivalry: "rivalries", fades: "rivalries",
+  recap: "recap", digest: "recap",
+  wagers: "wagers", bets: "wagers",
+  receipts: "receipts",
+};
+
+/** One of the board commands, said alone on one line. */
+export function parseSocialCommand(text: string): SocialCommand | undefined {
+  if (lineBreak.test(text)) return;
+  const said = text.trim().toLowerCase().replace(/[\p{Zs}\t]+/gu, " ");
+  return Object.hasOwn(socialWords, said) ? socialWords[said] : undefined;
+}
+
+/** A leading "bluff", "@bluff" (or Telegram's "@BluffBot"), "bluff," or "bluff:" addressing Bluff; the rest is what was said. */
+const address = /^[\p{Zs}\t]*(?:@bluff\w*|bluff)(?:[\p{Zs}\t]*[,:])?[\p{Zs}\t]+/iu;
+
+/** The words a command is read from: "bluff board" and "@bluff bags" are "board" and "bags". */
+export function commandText(text: string): string {
+  if (lineBreak.test(text)) return text;
+  const rest = text.replace(address, "");
+  return rest.trim() === "" ? text : rest;
+}
+
+/**
+ * Whether a message is a command on a card or a board ("call 20", "fade", "fold", "board"), so it's
+ * never read as a take. "call me sam" stays in the reader's window: it tells the reader who's who.
+ */
+export function isCommand(text: string): boolean {
+  const words = commandText(text);
+  return Boolean(parseCall(words) ?? parseCallOption(words) ?? parseFade(words) ?? parseFold(words) ?? parseSocialCommand(words));
+}

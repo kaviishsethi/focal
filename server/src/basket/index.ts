@@ -1,4 +1,5 @@
 export { decideOffer, dropLeg, eventBlock, offerKeys, requote } from "./basket.ts";
+export { fadeBasket } from "./fade.ts";
 export { parseJupiterAsks, parseJupiterMarkets, parsePhoenixMarkets } from "./catalog.ts";
 export { retrieveMarkets } from "./claims.ts";
 export { config } from "./config.ts";

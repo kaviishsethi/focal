@@ -45,7 +45,7 @@
         { "from": "dev", "text": "that uber was wild" },
         { "from": "maya", "text": "i got it. 38.60, split with dev and priya", "replyTo": 1 }
       ],
-      "expect": { "kind": "start", "total": "38.60", "payer": "maya", "members": ["dev"], "names": ["priya"] }
+      "expect": { "kind": "start", "total": "38.60", "payer": "maya", "members": ["dev", "priya"] }
     },
     {
       "id": "claim-shared", "split": "train", "covers": "shared item; earlier claim already read",

@@ -34,7 +34,8 @@ export function normalizeText(text: string): string {
   return text.normalize("NFKC").replace(/[−‒]/g, "-").replace(/[’‘]/g, "'");
 }
 
-// One word of a message, lowercase, with leading and trailing punctuation removed ("$184," is "$184"). `sentence` and
+// One word of a message, lowercase, with leading and trailing punctuation removed ("$184," is "$184", "…1111" is
+// "1111"). `sentence` and
 // `clause` number the sentence (ended by . ! ? ; or a line break) and the clause (also ended by , or :) it is in. A ",",
 // ";" or ":" ends its word even with no space after it ("parking,dinner"), unless it sits between two digits, inside a
 // number ("$1,184.50", "12:30").
@@ -54,7 +55,7 @@ export function wordsOf(text: string): Word[] {
     const line = written.replace(/[,;:](?=\S)/g, (mark, at: number) =>
       (/\d/.test(written[at - 1] ?? "") && /\d/.test(written[at + 1] ?? "") ? mark : `${mark} `));
     for (const raw of line.split(/\s+/).filter(Boolean)) {
-      const stripped = raw.replace(/^[("'“[]+/, "").replace(/[.,!?;:)\]}"'”…]+$/, "");
+      const stripped = raw.replace(/^(?:[("'“[]|\.{2,})+/, "").replace(/[.,!?;:)\]}"'”…]+$/, "");
       if (stripped) words.push({ text: stripped.toLowerCase(), sentence, clause, bracketed: /^\(/.test(raw) && /\)[.,!?;:]*$/.test(raw) });
       if (/[.!?;…]["'”)\]]*$/.test(raw)) {
         sentence += 1;
@@ -97,6 +98,14 @@ const otherUnits = new Set([
 ]);
 const tipWords = new Set(["tip", "tips", "tipped", "gratuity"]);
 const billWords = /\b(?:split|splitting|owe|owes|owed|total|bill)\b/;
+// Words a bare amount can follow ("it was 24", "split 24 with maya"); any other word before four bare digits is a name
+// they end, as Bluff says a member's handle: "jordan 3333".
+const amountLeads = new Set([
+  "was", "is", "were", "be", "been", "came", "come", "comes", "to", "total", "totals", "totaled", "totalled", "bill",
+  "billed", "cost", "costs", "paid", "pay", "owe", "owes", "owed", "for", "of", "at", "about", "around", "only", "just",
+  "and", "or", "plus", "not", "but", "it's", "its", "split", "splitting", "spent", "charged", "made", "me", "us", "you",
+  "them", "him", "her", "another", "extra", "add", "added", "maybe", "like", "nearly", "almost", "over", "under", "than",
+]);
 
 // Reads every number in a message. Only these forms are tokens:
 // - money: "$184", "$184.00", "184 dollars", "184 bucks", "184 usd", or a bare "184" when the message says split, owe,
@@ -112,6 +121,8 @@ function scan(text: string): { tokens: NumberToken[]; unsafe: boolean } {
   const saysBill = billWords.test(all.map((word) => word.text).join(" "));
   const tokens: NumberToken[] = [];
   let unsafe = false;
+  // A "$" amount in the message: with one, four bare digits after a name end that member's handle.
+  const dollarSign = all.some((word) => /^\$\d/.test(word.text));
   const roleOf = (kind: NumberKind, start: number, end: number): NumberRole => {
     if (kind === "count") return "other";
     const clause = all[start]?.clause;
@@ -178,6 +189,9 @@ function scan(text: string): { tokens: NumberToken[]; unsafe: boolean } {
       if (value !== undefined) push("count", word, BigInt(value), index);
       return;
     }
+    const handleTail = dollarSign && !moneyWords.has(after) && /^\d{4}$/.test(word)
+      && /^\p{L}[\p{L}'-]*$/u.test(before) && !amountLeads.has(before) && all[index - 1]?.clause === all[index]?.clause;
+    if (handleTail) return;
     if (moneyWords.has(after) || saysBill) {
       const value = parseAmount(word);
       if (value !== undefined) push("money", word, value, index, moneyWords.has(after) ? index + 1 : index);

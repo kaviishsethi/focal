@@ -378,7 +378,7 @@ describe("messages", () => {
   it("cuts a bet's name at 40 characters on a word, and keeps the ticker for a basket with a perp", () => {
     const event = (leg: Partial<EventLeg>): Basket => ({ ...basket("event", noon), legs: [{ ...eventLeg, ...leg }] });
     const question = "Will Predict.fun launch a token by November 30, 2026?";
-    expect(basketSubject(event({ title: question, eventTitle: question }))).toEqual({ bet: "will predict.fun launch a token by" });
+    expect(basketSubject(event({ title: question, eventTitle: question }))).toEqual({ bet: "will predict.fun launch a token" });
     expect(basketSubject(event({ title: "x".repeat(45) }))).toEqual({ bet: "x".repeat(40) });
     // A price market's title is its strike: the card's condition names the bet.
     expect(basketSubject(event({ condition: "above", title: "$200", description: "NVDA above $200 on Dec 20" })))
@@ -408,6 +408,17 @@ describe("messages", () => {
     expect(resolutionPhrase({ ...eventLeg, title: eventLeg.eventTitle }, "yes")).toBe("it resolved yes");
     // A price template's title is its strike, not an outcome.
     expect(resolutionPhrase({ ...eventLeg, condition: "above", title: "$200" }, "yes")).toBe("it resolved yes");
+  });
+
+  it("carries the event's subject when the market title is only a threshold", () => {
+    const anthropic = { ...eventLeg, eventTitle: "Will Anthropic's valuation hit __ by December 31?", title: "↑$1.75T" };
+    expect(resolutionPhrase(anthropic, "yes")).toBe("anthropic's valuation hit $1.75t by december 31");
+    expect(resolutionPhrase(anthropic, "no")).toBe("it resolved no");
+    const subject = basketSubject({ ...basket("event", noon), legs: [anthropic] });
+    expect(subject).toEqual({ bet: "anthropic's valuation hit $1.75t" });
+    expect("bet" in subject && subject.bet.endsWith(" by")).toBe(false);
+    const rate = { ...eventLeg, eventTitle: "November Unemployment Rate", title: "4.2%" };
+    expect(resolutionPhrase(rate, "yes")).toBe("november unemployment rate 4.2%");
   });
 
   it("uses Bluff's member record for names, and a live basket has no paper label", async () => {

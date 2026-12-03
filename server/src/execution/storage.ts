@@ -1,7 +1,10 @@
 // What execution did, next to the guard's reservations: one run per confirmation (who's running it,
 // its plan, and how it ended), one step per reservation (its kind, the signature, whether it landed,
 // and the non-secret IDs reconciling needs), and what each basket holds. Each basket keeps its own
-// size and collateral, so closing one later reduces only its own.
+// size and collateral, so closing one later reduces only its own. A closed position keeps its row,
+// and execution_closes says when it closed and what came back. Each close signature has its attempt
+// (execution_close_attempts), written with its reservation before signing and carrying the close it
+// records once it lands, so reconciling after a stop can record it without signing again.
 // No transaction body, key or secret is ever stored.
 import type { DatabaseSync } from "node:sqlite";
 
@@ -72,6 +75,64 @@ export interface BasketPosition {
   openedAt: number;
 }
 
+/** A position a close confirmation took off, with what it came to. */
+export interface ClosedPosition {
+  /** The execution_positions row it closed. */
+  positionId: number;
+  /** The member's close confirmation (not the one that opened it). */
+  confirmationId: number;
+  handle: string;
+  venue: BasketPosition["venue"];
+  market: string;
+  side: BasketPosition["side"];
+  spentMicros: bigint;
+  /** What came back: the collateral at the exit, the sale, the claim, or 0 for a losing side. */
+  proceedsMicros: bigint;
+  /** proceedsMicros - spentMicros. */
+  realizedPnlMicros: bigint;
+  /** The mark (perp) or price per contract (event) it closed at. */
+  exitPriceMicros: bigint;
+  /** The close's signature, or "" when nothing needed signing (a losing side). */
+  signature: string;
+  closedAt: number;
+}
+
+/** The step a close attempt signs. */
+export type CloseStep = "phoenix_close" | "jupiter_sell" | "jupiter_claim";
+
+/** Non-secret IDs a close attempt needs for reconciling. */
+export interface CloseAttemptDetail {
+  step: CloseStep;
+  /** The signed message's blockhash and its last valid height, set before signing. */
+  blockhash?: string;
+  lastValidBlockHeight?: string;
+  /** A sale's order account, whose fill Jupiter reports. */
+  orderPubkey?: string;
+  /** A landed sale's fill. */
+  fill?: "filled" | "failed" | "pending";
+}
+
+/** One close signature for one position: the close it records once proven landed (and, for a sale, filled). */
+export interface CloseAttempt {
+  reservationId: number;
+  openConfirmationId: number;
+  closeConfirmationId: number;
+  positionId: number;
+  handle: string;
+  venue: BasketPosition["venue"];
+  market: string;
+  side: BasketPosition["side"];
+  spentMicros: bigint;
+  proceedsMicros: bigint;
+  realizedPnlMicros: bigint;
+  exitPriceMicros: bigint;
+  signature: string | null;
+  landing: Landing;
+  detail: CloseAttemptDetail;
+  createdAt: number;
+  updatedAt: number;
+}
+
 /** One confirmation's run: claimed by one process at a time, with its plan and, once over, its outcome. */
 export interface Run {
   confirmationId: number;
@@ -99,6 +160,41 @@ const step = (row: Row): ExecutionStep => ({
   signature: row.signature === null ? null : String(row.signature),
   landing: row.landing as Landing,
   detail: JSON.parse(String(row.detail)) as StepDetail,
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
+const closed = (row: Row): ClosedPosition => ({
+  positionId: Number(row.position_id),
+  confirmationId: Number(row.confirmation_id),
+  handle: String(row.handle),
+  venue: row.venue as ClosedPosition["venue"],
+  market: String(row.market),
+  side: row.side as ClosedPosition["side"],
+  spentMicros: BigInt(row.spent_micros as bigint),
+  proceedsMicros: BigInt(row.proceeds_micros as bigint),
+  realizedPnlMicros: BigInt(row.realized_pnl_micros as bigint),
+  exitPriceMicros: BigInt(row.exit_price_micros as bigint),
+  signature: String(row.signature),
+  closedAt: Number(row.closed_at),
+});
+
+const attempt = (row: Row): CloseAttempt => ({
+  reservationId: Number(row.reservation_id),
+  openConfirmationId: Number(row.open_confirmation_id),
+  closeConfirmationId: Number(row.close_confirmation_id),
+  positionId: Number(row.position_id),
+  handle: String(row.handle),
+  venue: row.venue as CloseAttempt["venue"],
+  market: String(row.market),
+  side: row.side as CloseAttempt["side"],
+  spentMicros: BigInt(row.spent_micros as bigint),
+  proceedsMicros: BigInt(row.proceeds_micros as bigint),
+  realizedPnlMicros: BigInt(row.realized_pnl_micros as bigint),
+  exitPriceMicros: BigInt(row.exit_price_micros as bigint),
+  signature: row.signature === null ? null : String(row.signature),
+  landing: row.landing as Landing,
+  detail: JSON.parse(String(row.detail)) as CloseAttemptDetail,
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -161,6 +257,42 @@ export class ExecutionStorage {
         started_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS execution_closes (
+        position_id INTEGER PRIMARY KEY,
+        confirmation_id INTEGER NOT NULL,
+        handle TEXT NOT NULL,
+        venue TEXT NOT NULL,
+        market TEXT NOT NULL,
+        side TEXT NOT NULL,
+        spent_micros INTEGER NOT NULL,
+        proceeds_micros INTEGER NOT NULL,
+        realized_pnl_micros INTEGER NOT NULL,
+        exit_price_micros INTEGER NOT NULL,
+        signature TEXT NOT NULL,
+        closed_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS execution_closes_handle ON execution_closes (handle);
+      CREATE TABLE IF NOT EXISTS execution_close_attempts (
+        reservation_id INTEGER PRIMARY KEY,
+        open_confirmation_id INTEGER NOT NULL,
+        close_confirmation_id INTEGER NOT NULL,
+        position_id INTEGER NOT NULL,
+        handle TEXT NOT NULL,
+        venue TEXT NOT NULL CHECK (venue IN ('phoenix', 'jupiter')),
+        market TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('long', 'short', 'yes', 'no')),
+        spent_micros INTEGER NOT NULL,
+        proceeds_micros INTEGER NOT NULL,
+        realized_pnl_micros INTEGER NOT NULL,
+        exit_price_micros INTEGER NOT NULL,
+        signature TEXT,
+        landing TEXT NOT NULL CHECK (landing IN ('pending', 'landed', 'not_landed', 'unknown')),
+        detail TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS execution_close_attempts_confirmation ON execution_close_attempts (close_confirmation_id);
+      CREATE INDEX IF NOT EXISTS execution_close_attempts_landing ON execution_close_attempts (landing);
     `);
   }
 
@@ -265,11 +397,104 @@ export class ExecutionStorage {
     return select.all(handle).map(position);
   }
 
-  /** Every member's filled positions, for tracking. */
+  /** Every member's filled positions that no close has taken off, for tracking. */
   openPositions(): BasketPosition[] {
-    const select = this.db.prepare("SELECT * FROM execution_positions WHERE state = 'open' ORDER BY id");
+    const select = this.db.prepare(`
+      SELECT * FROM execution_positions WHERE state = 'open' AND id NOT IN (SELECT position_id FROM execution_closes) ORDER BY id
+    `);
     select.setReadBigInts(true);
     return select.all().map(position);
+  }
+
+  /** One member's filled positions that are still open. */
+  openPositionsFor(handle: string): BasketPosition[] {
+    const select = this.db.prepare(`
+      SELECT * FROM execution_positions WHERE handle = ? AND state = 'open' AND id NOT IN (SELECT position_id FROM execution_closes) ORDER BY id
+    `);
+    select.setReadBigInts(true);
+    return select.all(handle).map(position);
+  }
+
+  /** Records a position's close, once: a second close of the same position is ignored. */
+  recordClose(input: ClosedPosition): void {
+    this.db.prepare(`
+      INSERT INTO execution_closes (position_id, confirmation_id, handle, venue, market, side, spent_micros, proceeds_micros,
+        realized_pnl_micros, exit_price_micros, signature, closed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (position_id) DO NOTHING
+    `).run(input.positionId, input.confirmationId, input.handle, input.venue, input.market, input.side, input.spentMicros,
+      input.proceedsMicros, input.realizedPnlMicros, input.exitPriceMicros, input.signature, input.closedAt);
+  }
+
+  /** Records a close attempt for a reservation just made; run inside the reserve's transaction. */
+  addCloseAttempt(input: {
+    reservationId: number; openConfirmationId: number; closeConfirmationId: number; position: BasketPosition;
+    proceedsMicros: bigint; exitPriceMicros: bigint; detail: CloseAttemptDetail; at: number;
+  }): void {
+    const { position: held } = input;
+    this.db.prepare(`
+      INSERT INTO execution_close_attempts (reservation_id, open_confirmation_id, close_confirmation_id, position_id, handle, venue, market,
+        side, spent_micros, proceeds_micros, realized_pnl_micros, exit_price_micros, landing, detail, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+    `).run(input.reservationId, input.openConfirmationId, input.closeConfirmationId, held.id, held.handle, held.venue, held.market,
+      held.side, held.spentMicros, input.proceedsMicros, input.proceedsMicros - held.spentMicros, input.exitPriceMicros,
+      JSON.stringify(input.detail), input.at, input.at);
+  }
+
+  updateCloseAttempt(reservationId: number, change: { signature?: string; landing?: Landing; detail?: Partial<CloseAttemptDetail> }, at: number): void {
+    const current = this.closeAttempt(reservationId);
+    if (!current) throw new Error(`No close attempt for reservation ${reservationId}`);
+    this.db.prepare("UPDATE execution_close_attempts SET signature = ?, landing = ?, detail = ?, updated_at = ? WHERE reservation_id = ?").run(
+      change.signature ?? current.signature, change.landing ?? current.landing, JSON.stringify({ ...current.detail, ...change.detail }), at, reservationId,
+    );
+  }
+
+  /** Records the close an attempt carries, under its signature; run inside the caller's transaction. */
+  closeFromAttempt(reservationId: number, at: number): void {
+    const found = this.closeAttempt(reservationId);
+    if (!found?.signature) throw new Error(`No signed close attempt for reservation ${reservationId}`);
+    this.recordClose({
+      positionId: found.positionId, confirmationId: found.closeConfirmationId, handle: found.handle, venue: found.venue, market: found.market,
+      side: found.side, spentMicros: found.spentMicros, proceedsMicros: found.proceedsMicros, realizedPnlMicros: found.realizedPnlMicros,
+      exitPriceMicros: found.exitPriceMicros, signature: found.signature, closedAt: at,
+    });
+  }
+
+  closeAttempt(reservationId: number): CloseAttempt | undefined {
+    const select = this.db.prepare("SELECT * FROM execution_close_attempts WHERE reservation_id = ?");
+    select.setReadBigInts(true);
+    const row = select.get(reservationId);
+    return row ? attempt(row) : undefined;
+  }
+
+  closeAttempts(closeConfirmationId: number): CloseAttempt[] {
+    const select = this.db.prepare("SELECT * FROM execution_close_attempts WHERE close_confirmation_id = ? ORDER BY reservation_id");
+    select.setReadBigInts(true);
+    return select.all(closeConfirmationId).map(attempt);
+  }
+
+  /** Attempts nobody has proven yet, and landed sales whose fill isn't known and whose close isn't recorded. */
+  unprovenCloseAttempts(): CloseAttempt[] {
+    const select = this.db.prepare(`
+      SELECT * FROM execution_close_attempts WHERE landing IN ('pending', 'unknown')
+        OR (landing = 'landed' AND position_id NOT IN (SELECT position_id FROM execution_closes)
+          AND json_extract(detail, '$.step') = 'jupiter_sell' AND json_extract(detail, '$.fill') IS NOT 'failed')
+      ORDER BY reservation_id
+    `);
+    select.setReadBigInts(true);
+    return select.all().map(attempt);
+  }
+
+  isClosed(positionId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM execution_closes WHERE position_id = ?").get(positionId) !== undefined;
+  }
+
+  /** Closes in the order they happened, every member's or one member's. */
+  closedPositions(handle?: string): ClosedPosition[] {
+    const select = handle === undefined
+      ? this.db.prepare("SELECT * FROM execution_closes ORDER BY closed_at, position_id")
+      : this.db.prepare("SELECT * FROM execution_closes WHERE handle = ? ORDER BY closed_at, position_id");
+    select.setReadBigInts(true);
+    return (handle === undefined ? select.all() : select.all(handle)).map(closed);
   }
 }
 

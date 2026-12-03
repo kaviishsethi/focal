@@ -33,7 +33,7 @@ describe("imessage:replay", () => {
     expect(printed).toEqual([
       "+0:00  sam: lol jensen's cooking again, i'm not selling",
       "+0:20  …0102: he says that every quarter",
-      "+1:30  bluff: you keep saying that",
+      "+1:30  bluff: back it then",
       "+1:31  bluff: $4.92 long nvda. card's below. call?",
       "+1:32  bluff ↳ \"lol jensen's cooking aga…\": lol jensen's cooking again, i'm not selling",
       "             bullish NVDA · a few weeks · medium",

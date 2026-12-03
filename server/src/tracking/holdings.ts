@@ -3,6 +3,7 @@
 // card's prices; live ones are execution's open positions, with each perp's entry from the run's plan.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket, Leg } from "../basket/index.ts";
+import { paperClosedIds } from "../bot/executor.ts";
 import { readBasket } from "../bot/storage.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -81,13 +82,16 @@ export function openHoldings(db: DatabaseSync, execution: Pick<ExecutionStorage,
     holdings.push({ ...holding, basket, amountMicros: holding.legs.reduce((sum, leg) => sum + spendOf(leg), 0n) });
   };
 
-  // Only a posted card in a group Bluff has read has somewhere to reply.
+  // Only a posted card in a group Bluff has read has somewhere to reply. A variant offer (a fade, one
+  // leg of a card) carries its card's message, so it replies there too. A folded paper call holds nothing.
+  const folded = paperClosedIds(db);
   const paper = db.prepare(`
     SELECT p.confirmation_id, p.handle, p.legs, o.id AS offer_id, o.groupId AS group_id, o.messageId AS card_id, r.app
     FROM paper_executions p JOIN offers o ON o.id = p.ref JOIN reads r ON r.groupId = o.groupId
     WHERE p.kind = 'basket' AND p.legs IS NOT NULL AND o.messageId IS NOT NULL
   `);
   for (const row of paper.all()) {
+    if (folded.has(Number(row.confirmation_id))) continue;
     add({ confirmationId: Number(row.confirmation_id), mode: "paper", handle: String(row.handle), ...card(row), legs: decodeLegs(String(row.legs)) });
   }
 

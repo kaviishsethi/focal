@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { MICRO_PER_CENT } from "../../src/basket/config.ts";
+import { numberTokens } from "../../src/split/amount.ts";
 import { splitConfig } from "../../src/split/config.ts";
 import { examples, readSplitIntent, renderInput, toIntent } from "../../src/split/intent.ts";
 import type { SplitClient } from "../../src/split/model.ts";
@@ -476,7 +477,7 @@ describe("intent validation", () => {
     expect(create).not.toHaveBeenCalled();
     const reading = await readSplitIntent(countNotTip.window, undefined, countNotTip.names, { client });
     expect(reading).toHaveProperty("intent.payerId", "1007");
-    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({ input: renderInput(countNotTip.window, undefined), store: false });
+    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({ input: renderInput(countNotTip.window, undefined, countNotTip.names), store: false });
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
   });
@@ -501,4 +502,149 @@ describe("intent prompt examples", () => {
       expect(intentFields(result.intent)).toEqual(intentFields(entry.outcome.intent));
     },
   );
+});
+
+describe("per-person shares and members who share a name", () => {
+  const sam = "1001";
+  const noah = "1004";
+  const maya1 = "+14155551111";
+  const maya2 = "+14155552222";
+  const maya3 = "+14155553333";
+  const roster = new Map([[sam, "sam"], [maya1, "maya"], [maya2, "maya"], [noah, "noah"]]);
+  const blank: Omit<ModelIntent, "kind"> = {
+    messageIds: ["1"], total: null, count: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
+    tipPercent: null, tipAmount: null, closeSeats: false,
+  };
+  const say = (text: string, from: string, intent: Partial<ModelIntent>, names: ReadonlyMap<string, string> = roster) =>
+    toIntent({ intent: { ...blank, kind: "start", ...intent } },
+      { groupId: "g", messages: [{ messageId: "1", memberId: from, memberName: names.get(from) ?? "", text, at: 0 }] }, undefined, names);
+
+  it("reads the bill, not a per-person share, and takes the share's ways as the count", () => {
+    for (const text of ["sushi was $120, split it, $40 each", "sushi was $120 total, split it, $40 per person",
+      "split the $120 sushi, $40 apiece", "split $120 for sushi, $40 a head", "sushi was $120, split it, we each owe $40",
+      "sushi was $120, split it, 40 dollars each"]) {
+      expect(say(text, sam, { total: "$120" }), text).toMatchObject({ intent: { total: usd(120), count: 3 } });
+    }
+    // Each share within a cent of the bill's three ways.
+    expect(say("dinner was $100, split it, $33.33 each", sam, { total: "$100" })).toMatchObject({ intent: { total: usd(100), count: 3 } });
+  });
+
+  it("never reads the share as the bill, and asks when the share doesn't fit the bill, the count or who's named", () => {
+    expect(say("sushi was $120, split it, $40 each", sam, { total: "$40" })).toEqual({ rejection: "amount_not_in_message" });
+    expect(say("sushi was $120, split it, $35 each", sam, { total: "$120" })).toEqual({ rejection: "ambiguous_amount" });
+    expect(say("sushi was $120, split 4, $40 each", sam, { total: "$120", count: "4" })).toEqual({ rejection: "ambiguous_amount" });
+    expect(say("sushi was $120, split with noah, kai and dev, $40 each", sam, { total: "$120", memberIds: [noah], names: ["kai", "dev"] }))
+      .toEqual({ rejection: "ambiguous_amount" });
+    expect(say("sushi was $120 plus $20 tip, split it, $40 each", sam, { total: "$120", tipAmount: "$20" })).toEqual({ rejection: "ambiguous_amount" });
+    expect(say("sushi was $120, split it, $40 each, $30 each", sam, { total: "$120" })).toEqual({ rejection: "ambiguous_amount" });
+    // A share and no bill: the share is never a total, and the number isn't dropped either.
+    expect(say("split it, $40 each", sam, {})).toEqual({ rejection: "number_omitted" });
+  });
+
+  it("seats the other maya when one of two mayas names her, by id or as a name", () => {
+    const text = "sushi was $120, split with me, the other maya, and noah";
+    expect(say(text, maya1, { total: "$120", memberIds: [maya2, noah] }))
+      .toMatchObject({ intent: { payerId: maya1, memberIds: [maya2, noah], names: [] } });
+    expect(say(text, maya1, { total: "$120", memberIds: [noah], names: ["the other maya"] }))
+      .toMatchObject({ intent: { payerId: maya1, memberIds: [noah, maya2], names: [] } });
+    // "maya" beside the speaker's own "me" is the other one too.
+    expect(say("sushi was $120, split with me, maya and noah", maya1, { total: "$120", memberIds: [maya2, noah] }))
+      .toMatchObject({ intent: { memberIds: [maya2, noah] } });
+  });
+
+  it("asks which maya when the words can't tell them apart", () => {
+    const which = { rejection: "ambiguous_member", memberIds: [maya1, maya2] };
+    expect(say("sushi was $120, split with maya and noah", sam, { total: "$120", memberIds: [maya1, noah] })).toEqual(which);
+    expect(say("sushi was $120, split with maya and noah", sam, { total: "$120", memberIds: [noah], names: ["maya"] })).toEqual(which);
+    expect(say("sushi was $120, split with the other maya", sam, { total: "$120", names: ["the other maya"] })).toEqual(which);
+    // A maya who doesn't put herself in: "maya" could be either.
+    expect(say("sushi was $120, split with maya and noah", maya1, { total: "$120", memberIds: [maya2, noah] })).toEqual(which);
+    // Three mayas: "the other maya" is one of two.
+    const three = new Map([...roster, [maya3, "maya"]]);
+    expect(say("sushi was $120, split with me and the other maya", maya1, { total: "$120", names: ["the other maya"] }, three))
+      .toEqual({ rejection: "ambiguous_member", memberIds: [maya2, maya3] });
+    // Left out stays left out.
+    expect(say("sushi was $120, split with me and noah, not the other maya", maya1, { total: "$120", memberIds: [maya2, noah] }))
+      .toEqual({ rejection: "member_not_named" });
+  });
+
+  it("asks which maya when the read drops a maya the message names", () => {
+    const which = { rejection: "ambiguous_member", memberIds: [maya1, maya2] };
+    expect(say("sushi was $120, split with noah and maya", sam, { total: "$120", memberIds: [noah] })).toEqual(which);
+    // A maya left out is no ask, and nor is one the words already told apart.
+    for (const text of ["sushi was $120, split with noah, not maya", "sushi was $120, split with noah without maya"]) {
+      expect(say(text, sam, { total: "$120", memberIds: [noah] }), text).toMatchObject({ intent: { memberIds: [noah] } });
+    }
+    expect(say("sushi was $120, split with me, the other maya, and noah", maya1, { total: "$120", memberIds: [maya2, noah] }))
+      .toMatchObject({ intent: { memberIds: [maya2, noah] } });
+  });
+});
+
+describe("the group's members, spoken or not", () => {
+  const farah = "+14155554001";
+  const simone = "+14155554002";
+  const caleb = "+14155554003";
+  const jordan1 = "+14155553333";
+  const jordan2 = "+14155554444";
+  const roster = new Map([[farah, "farah"], [simone, "simone"], [caleb, "caleb"], [jordan1, "jordan"], [jordan2, "jordan"]]);
+  const blank: Omit<ModelIntent, "kind"> = {
+    messageIds: ["1"], total: null, count: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
+    tipPercent: null, tipAmount: null, closeSeats: false,
+  };
+  const windowOf = (text: string, from: string, names: ReadonlyMap<string, string>) =>
+    ({ groupId: "g", messages: [{ messageId: "1", memberId: from, memberName: names.get(from) ?? "", text, at: 0 }] });
+  const say = (text: string, from: string, intent: Partial<ModelIntent>, names: ReadonlyMap<string, string> = roster) =>
+    toIntent({ intent: { ...blank, kind: "start", ...intent } }, windowOf(text, from, names), undefined, names);
+
+  it("shows the model every member, with the names Bluff says them by", () => {
+    const lines = renderInput(windowOf("uber was $60, split between simone, farah, and caleb", simone, roster), undefined, roster).split("\n");
+    expect(JSON.parse(lines[1] ?? "")).toEqual({ members: [...roster].map(([memberId, name]) => ({ memberId, name })) });
+  });
+
+  it("seats a member who hasn't spoken when the read gives them as a name", () => {
+    const text = "uber was $60, split between simone, farah, and caleb";
+    for (const names of [["caleb"], ["farah", "caleb"], ["simone", "farah", "caleb"]]) {
+      expect(say(text, simone, { total: "$60", memberIds: names.includes("farah") ? [] : [farah], names }), names.join())
+        .toMatchObject({ intent: { payerId: simone, memberIds: expect.arrayContaining([farah, caleb]), names: [] } });
+    }
+    expect(say(text, simone, { total: "$60", names: ["farah", "caleb"] })).toMatchObject({ intent: { memberIds: [farah, caleb] } });
+  });
+
+  it("keeps guests as guests, a left-out member out, and asks which of two who share a name", () => {
+    expect(say("dinner was $90, split with caleb and sam's friend", farah, { total: "$90", names: ["caleb", "sam's friend"] }))
+      .toMatchObject({ intent: { memberIds: [caleb], names: ["sam's friend"] } });
+    expect(say("dinner was $90, split with simone, not caleb", farah, { total: "$90", memberIds: [simone], names: ["caleb"] }))
+      .toEqual({ rejection: "member_not_named" });
+    expect(say("ramen was $24, split with me and jordan", farah, { total: "$24", memberIds: [farah], names: ["jordan"] }))
+      .toEqual({ rejection: "ambiguous_member", memberIds: [jordan1, jordan2] });
+  });
+
+  it("seats the jordan picked by the end of a handle, as Bluff says them", () => {
+    for (const text of ["ramen was $24, split with me and jordan 3333", "ramen was $24, split with me and jordan …3333"]) {
+      expect(say(text, farah, { total: "$24", names: ["jordan 3333"] }), text)
+        .toMatchObject({ intent: { payerId: farah, total: usd(24), memberIds: [jordan1], names: [] } });
+      expect(say(text, farah, { total: "$24", memberIds: [jordan1] }), text)
+        .toMatchObject({ intent: { payerId: farah, total: usd(24), memberIds: [jordan1], names: [] } });
+    }
+    // An end that fits neither jordan asks which.
+    expect(say("ramen was $24, split with me and jordan 5555", farah, { total: "$24", names: ["jordan 5555"] }))
+      .toEqual({ rejection: "ambiguous_member", memberIds: [jordan1, jordan2] });
+  });
+
+  it("reads four digits after a name as the end of a handle, not a second amount, beside a \"$\" bill", () => {
+    const kinds = (text: string) => numberTokens(text).map((token) => `${token.kind}:${token.text}`);
+    expect(kinds("ramen was $24, split with me and jordan 3333")).toEqual(["money:24"]);
+    expect(kinds("ramen was $24, split with chris …1111 and jordan")).toEqual(["money:24"]);
+    // Still an amount: after a word an amount follows, without a "$" bill, or not four digits.
+    expect(kinds("ramen was $24, no it was 2400 split")).toEqual(["money:24", "money:2400"]);
+    expect(kinds("ramen and 2400 split")).toEqual(["money:2400"]);
+    expect(kinds("ramen was 24, split with jordan 3333")).toEqual(["money:24", "money:3333"]);
+    expect(kinds("ramen was $24, split with jordan 33")).toEqual(["money:24", "money:33"]);
+  });
+
+  it("seats the jordan picked by an answer, once the other is named apart", () => {
+    const named = new Map([...roster, [jordan2, "jordan 4444"]]);
+    expect(say("ramen was $24, split with me and jordan", farah, { total: "$24", memberIds: [farah], names: ["jordan"] }, named))
+      .toMatchObject({ intent: { payerId: farah, memberIds: [jordan1], names: [] } });
+  });
 });

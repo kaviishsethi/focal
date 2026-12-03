@@ -15,7 +15,33 @@ export interface Card {
   offerId: string;
   offeredAt: number;
   messageId: string;
+  /** When it was posted; set by newestCard, which an unthreaded call goes through. */
+  postedAt?: number;
 }
+
+/** A card's offer as the group's history reads it. */
+export interface GroupOffer {
+  id: string;
+  beliefId: string;
+  memberId: string;
+  offeredAt: number;
+  messageId: string | null;
+  basket: Basket;
+}
+
+/**
+ * A variant offer: a card's basket changed for one member's call, kept as its own offer so execution
+ * and tracking read it like any other. "fade:" is the card's other side, "leg:" one leg of a two-leg
+ * card. It carries its card's message (updates reply there), never a postedAt, and no offer keys, so
+ * it is never a card itself, never found as the newest card, and never counts in offer history.
+ */
+export type VariantKind = "fade" | "leg";
+export const variantId = (kind: VariantKind, id: string) => `${kind}:${id}`;
+export const isVariant = (offerId: string) => offerId.includes(":");
+export const isFadeOffer = (offerId: string) => offerId.startsWith("fade:");
+
+/** Only a card's own offer (a UUID) is a card; a variant's ID has a colon. */
+const cardOnly = "instr(id, ':') = 0";
 
 const basketBigints = new Set([
   "budget", "maxLoss", "numBaseLots", "priceLimit", "mark", "notional", "feeReserve", "collateral",
@@ -33,6 +59,7 @@ const sharedTables = new Set([
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
   "splits", "payment_requests", "posted_messages", "share_events",
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
+  "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts", "loser_pays_wagers",
 ]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId original",
@@ -48,7 +75,20 @@ const v4MessageColumns = "groupId messageId memberId memberName text at replyTo 
 export function readBasket(db: DatabaseSync, id: string): Basket | undefined {
   const row = db.prepare("SELECT basket FROM offers WHERE id = ?").get(id);
   if (!row) return undefined;
-  return JSON.parse(String(row.basket), (key, value) => basketBigints.has(key) ? BigInt(value) : value);
+  return decodeBasket(String(row.basket));
+}
+
+const decodeBasket = (text: string): Basket => JSON.parse(text, (key, value) => basketBigints.has(key) ? BigInt(value) : value);
+const encodeBasket = (basket: Basket) => JSON.stringify(basket, (_key, value) => typeof value === "bigint" ? value.toString() : value);
+
+/** The card a variant was made from (the offer itself for a card), or undefined for no such offer. */
+export function parentOffer(db: DatabaseSync, offerId: string): string | undefined {
+  if (!isVariant(offerId)) return db.prepare("SELECT 1 FROM offers WHERE id = ?").get(offerId) ? offerId : undefined;
+  const row = db.prepare(`
+    SELECT p.id FROM offers v JOIN offers p ON p.groupId = v.groupId AND p.messageId = v.messageId AND instr(p.id, ':') = 0
+    WHERE v.id = ? LIMIT 1
+  `).get(offerId);
+  return row ? String(row.id) : undefined;
 }
 
 export class UnknownBotSchemaError extends Error {
@@ -235,18 +275,22 @@ export class BotStorage {
     `).all(app, now - botConfig.read.windowMs, now).map(({ groupId }) => String(groupId));
   }
 
-  /** The read window ending at `now`, and `through`: the last stored message it includes (0 for none). */
-  window(groupId: string, now: number): ChatWindow & { messages: readonly GroupMessage[]; through: number } {
+  /**
+   * The read window ending at `now`, `through`: the last stored message it includes (0 for none), and
+   * `typed`: the IDs of its messages that are the member's own typed words (not a forward or a caption).
+   */
+  window(groupId: string, now: number): ChatWindow & { messages: readonly GroupMessage[]; through: number; typed: ReadonlySet<string> } {
     const rows = this.db.prepare(`
-      SELECT rowid, messageId, memberId, memberName, text, at, replyTo, topicId
+      SELECT rowid, messageId, memberId, memberName, text, at, replyTo, topicId, original
       FROM messages WHERE groupId = ? AND at BETWEEN ? AND ?
       ORDER BY at DESC, CAST(messageId AS INTEGER) DESC LIMIT ?
     `).all(groupId, now - botConfig.read.windowMs, now, botConfig.read.windowSize) as unknown as
-      (Omit<GroupMessage, "replyTo" | "topicId"> & { rowid: number; replyTo: string | null; topicId: number | null })[];
+      (Omit<GroupMessage, "replyTo" | "topicId"> & { rowid: number; replyTo: string | null; topicId: number | null; original: number })[];
     return {
       groupId,
       through: rows.reduce((last, row) => Math.max(last, Number(row.rowid)), 0),
-      messages: rows.reverse().map(({ rowid: _rowid, replyTo, topicId, ...message }) => ({
+      typed: new Set(rows.filter((row) => row.original === 1).map((row) => row.messageId)),
+      messages: rows.reverse().map(({ rowid: _rowid, replyTo, topicId, original: _original, ...message }) => ({
         ...message,
         replyTo: replyTo ?? undefined,
         topicId: topicId ?? undefined,
@@ -308,8 +352,7 @@ export class BotStorage {
     try {
       this.db.prepare(`
         INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket) VALUES (?, ?, ?, ?, ?, 'open', ?)
-      `).run(id, belief.id, belief.groupId, belief.memberId, offeredAt,
-        JSON.stringify(basket, (_key, value) => typeof value === "bigint" ? value.toString() : value));
+      `).run(id, belief.id, belief.groupId, belief.memberId, offeredAt, encodeBasket(basket));
       const insertKey = this.db.prepare("INSERT INTO offer_keys (offerId, kind, key, side) VALUES (?, ?, ?, ?)");
       // An event key's side is its leg's outcome, so repeats follow the position rather than the stance.
       for (const key of keys) {
@@ -332,10 +375,53 @@ export class BotStorage {
     this.db.prepare("UPDATE offers SET messageId = ?, postedAt = ? WHERE id = ?").run(messageId, postedAt, id);
   }
 
+  /**
+   * Keeps `basket` (a card's basket changed for one member: faded, or down to one leg) as variant
+   * offer `id` of the posted card `card`, under the member who called it. Its offeredAt is the
+   * card's, so it lives exactly as long. A redelivered call with the same ID keeps the first.
+   */
+  reserveVariant(id: string, card: Card, memberId: string, basket: Basket): void {
+    if (!isVariant(id)) throw new RangeError("A variant offer's ID names its kind");
+    this.db.prepare(`
+      INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId)
+        SELECT ?, beliefId, groupId, ?, offeredAt, 'open', ?, messageId FROM offers WHERE id = ? AND messageId = ?
+      ON CONFLICT (id) DO NOTHING
+    `).run(id, memberId, encodeBasket(basket), card.offerId, card.messageId);
+  }
+
+  /** The card and every variant made from it: one member holds at most one of them. */
+  relatedOffers(offerId: string): string[] {
+    const parent = parentOffer(this.db, offerId) ?? offerId;
+    return this.db.prepare(`
+      SELECT v.id FROM offers p JOIN offers v ON v.id = p.id OR (v.groupId = p.groupId AND v.messageId = p.messageId)
+      WHERE p.id = ? ORDER BY v.rowid
+    `).all(parent).map((row) => String(row.id));
+  }
+
+  /** Every card the group was offered (variants left out), oldest first. */
+  offersForGroup(groupId: string): GroupOffer[] {
+    return this.db.prepare(`
+      SELECT id, beliefId, memberId, offeredAt, messageId, basket FROM offers WHERE groupId = ? AND ${cardOnly}
+      ORDER BY offeredAt, rowid
+    `).all(groupId).map((row) => ({
+      id: String(row.id), beliefId: String(row.beliefId), memberId: String(row.memberId), offeredAt: Number(row.offeredAt),
+      messageId: row.messageId === null ? null : String(row.messageId), basket: decodeBasket(String(row.basket)),
+    }));
+  }
+
+  /** A stored belief's quote, author and first message. */
+  beliefById(id: string): { id: string; groupId: string; memberId: string; quote: string; messageId: string | null; at: number } | undefined {
+    const row = this.db.prepare("SELECT id, groupId, memberId, quote, json_extract(messageIds, '$[0]') AS messageId, at FROM beliefs WHERE id = ?").get(id);
+    return row && {
+      id: String(row.id), groupId: String(row.groupId), memberId: String(row.memberId), quote: String(row.quote),
+      messageId: row.messageId === null ? null : String(row.messageId), at: Number(row.at),
+    };
+  }
+
   /** The posted card with this message ID in the group. */
   card(groupId: string, messageId: string): Card | undefined {
     return this.cardRow(`
-      SELECT id, offeredAt, messageId FROM offers WHERE groupId = ? AND messageId = ? LIMIT 1
+      SELECT id, offeredAt, messageId FROM offers WHERE groupId = ? AND messageId = ? AND ${cardOnly} LIMIT 1
     `, groupId, messageId);
   }
 
@@ -349,7 +435,7 @@ export class BotStorage {
     if (card) return card;
     const rows = this.db.prepare(`
       SELECT offers.id, offeredAt, offers.messageId, postedAt FROM offers JOIN beliefs ON beliefs.id = offers.beliefId
-      WHERE offers.groupId = ? AND json_extract(beliefs.messageIds, '$[0]') = ? LIMIT 2
+      WHERE offers.groupId = ? AND json_extract(beliefs.messageIds, '$[0]') = ? AND instr(offers.id, ':') = 0 LIMIT 2
     `).all(groupId, replyTo);
     const [only] = rows;
     if (rows.length !== 1 || !only || only.messageId === null || only.postedAt === null) return;
@@ -376,16 +462,98 @@ export class BotStorage {
       if (rows.some((row) => !/^[1-9]\d{0,17}$/.test(row.messageId))) return undefined;
       rows.sort((a, b) => (BigInt(a.messageId) < BigInt(b.messageId) ? 1 : -1));
     }
-    for (const { postedAt, ...card } of rows) {
-      const after = sentAfter(app, { messageId: card.messageId, postedAt }, call);
+    for (const card of rows) {
+      const after = sentAfter(app, { messageId: card.messageId, postedAt: card.postedAt }, call);
       if (after === undefined) return undefined;
       if (after) return card;
     }
     return undefined;
   }
 
+  /**
+   * Whether the group logged a take after `postedAt` (the card an unthreaded call resolved to) that the
+   * call can't be told to have come after the card of: the group moved on from the card posted then,
+   * so the call or fade can't be taken as meant for it. A take counts unless the chat's order puts it
+   * after the call (sentAfter); it then moved the group on when it has no card, or none that the call
+   * was sent after: a card still queued, or one posted only once the call was already sent.
+   */
+  hasBeliefAfter(app: ChatApp, groupId: string, postedAt: number, call: { messageId: string; at: number }): boolean {
+    const rows = this.db.prepare(`
+      SELECT beliefs.id, json_extract(beliefs.messageIds, '$[0]') AS takeId, beliefs.at, offers.messageId, offers.postedAt
+      FROM beliefs LEFT JOIN offers ON offers.beliefId = beliefs.id AND instr(offers.id, ':') = 0
+      WHERE beliefs.groupId = ? AND beliefs.createdAt > ?
+    `).all(groupId, postedAt);
+    const takes = new Map<string, boolean>();
+    for (const row of rows) {
+      const id = String(row.id);
+      const take = { messageId: row.takeId === null ? "" : String(row.takeId), postedAt: Number(row.at) };
+      // Said after the call by the chat's order: not what the call was answering.
+      if (sentAfter(app, take, call) === false) continue;
+      const followed = row.messageId !== null && row.postedAt !== null
+        && sentAfter(app, { messageId: String(row.messageId), postedAt: Number(row.postedAt) }, call) === true;
+      takes.set(id, (takes.get(id) ?? false) || followed);
+    }
+    return [...takes.values()].some((followed) => !followed);
+  }
+
+  /**
+   * Whether the member has another stored take on the same thing: a price take naming the same ticker
+   * or subject, or an event take sharing a topic. Only then is "you keep saying that" true.
+   */
+  hasPriorTake(belief: Belief): boolean {
+    const rows = this.db.prepare(`
+      SELECT subject, ticker, topics FROM beliefs WHERE memberId = ? AND kind = ? AND id != ?
+    `).all(belief.memberId, belief.kind, belief.id);
+    if (belief.kind === "event") {
+      const topics = new Set(topicKeys(belief.topics));
+      return rows.some((row) => row.topics !== null
+        && topicKeys(JSON.parse(String(row.topics)) as string[]).some((topic) => topics.has(topic)));
+    }
+    const names = (...values: unknown[]) => values.flatMap((value) =>
+      typeof value === "string" && value.trim() !== "" ? [value.trim().toLowerCase()] : []);
+    const mine = new Set(names(belief.subject, belief.ticker));
+    return rows.some((row) => names(row.subject, row.ticker).some((name) => mine.has(name)));
+  }
+
   markCalled(id: string): void {
     this.db.prepare("UPDATE offers SET status = 'called' WHERE id = ?").run(id);
+  }
+
+  /** An offer's status ('open', 'called' or 'ignored'), or undefined for no such offer. */
+  offerStatus(id: string): "open" | "called" | "ignored" | undefined {
+    const row = this.db.prepare("SELECT status FROM offers WHERE id = ?").get(id);
+    return row ? String(row.status) as "open" | "called" | "ignored" : undefined;
+  }
+
+  /**
+   * The group's uncalled cards whose take is one of these messages: each card's offer, its belief, the
+   * take's author and the take's message.
+   */
+  openCardsForTakes(groupId: string, messageIds: readonly string[]): { offerId: string; beliefId: string; memberId: string; messageId: string }[] {
+    if (!messageIds.length) return [];
+    const wanted = new Set(messageIds);
+    return this.db.prepare(`
+      SELECT offers.id, offers.beliefId, beliefs.memberId, json_extract(beliefs.messageIds, '$[0]') AS messageId
+      FROM offers JOIN beliefs ON beliefs.id = offers.beliefId
+      WHERE offers.groupId = ? AND offers.status = 'open' AND instr(offers.id, ':') = 0
+      ORDER BY offers.rowid
+    `).all(groupId).flatMap((row) => row.messageId !== null && wanted.has(String(row.messageId))
+      ? [{ offerId: String(row.id), beliefId: String(row.beliefId), memberId: String(row.memberId), messageId: String(row.messageId) }]
+      : []);
+  }
+
+  /** Takes an uncalled offer back: it's ignored, so no call can land on it. False when it wasn't open. */
+  withdrawOffer(id: string): boolean {
+    return this.db.prepare("UPDATE offers SET status = 'ignored' WHERE id = ? AND status = 'open'").run(id).changes === 1;
+  }
+
+  /** The group's posted cards, not ignored, posted at or after `since`, newest first. */
+  cardsPostedSince(groupId: string, since: number): Card[] {
+    return this.db.prepare(`
+      SELECT id, offeredAt, messageId FROM offers
+      WHERE groupId = ? AND ${cardOnly} AND messageId IS NOT NULL AND postedAt >= ? AND status != 'ignored'
+      ORDER BY postedAt DESC, rowid DESC
+    `).all(groupId, since).map((row) => ({ offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) }));
   }
 
   private cardRow(sql: string, ...params: (string | number)[]): Card | undefined {

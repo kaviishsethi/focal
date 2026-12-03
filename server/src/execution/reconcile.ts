@@ -12,6 +12,12 @@
 // nothing. Only "can't land" gives a reservation's amount back. Anything else stays as it is.
 //
 // A step's landing and what it means (the position, the share paid) are written together.
+//
+// Close attempts (close.ts) settle the same way and are never signed again: a Phoenix close from
+// Privy's record of its send or its signature's status (Privy broadcast it, so only a finalized
+// failure proves it can't land); a Jupiter sale or claim from its signature, with its own
+// blockhash's expiry as proof against. A landed close records its execution_closes row in the same
+// transaction, a sale only once Jupiter reports its order filled.
 import type { Reservation, WalletStorage } from "../wallets/storage.ts";
 import type { SentRecord } from "../wallets/privy.ts";
 import { TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
@@ -22,7 +28,7 @@ import { executionConfig } from "./config.ts";
 import { orderStatus } from "./jupiter.ts";
 import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { atomically } from "./storage.ts";
-import type { ExecutionStep, ExecutionStorage } from "./storage.ts";
+import type { CloseAttempt, ExecutionStep, ExecutionStorage } from "./storage.ts";
 
 /** The split engine as execution uses it, behind one interface (live.ts splitShares). */
 export interface Shares {
@@ -76,8 +82,104 @@ export async function reconcile(deps: ReconcileDeps): Promise<Totals> {
   for (const step of execution.unproven()) steps.set(step.reservationId, step);
   const totals = await settleSteps(deps, [...steps.values()].sort((a, b) => a.reservationId - b.reservationId));
   for (const step of execution.landedWithoutPosition()) await effects(deps, step, step.signature!);
-  logger.info("reconciled live steps", totals);
+  const attempts = new Map<number, CloseAttempt>();
+  for (const reservation of wallets.unresolved()) {
+    const found = execution.closeAttempt(reservation.id);
+    if (found) attempts.set(found.reservationId, found);
+  }
+  for (const found of execution.unprovenCloseAttempts()) attempts.set(found.reservationId, found);
+  const closes = await settleCloseAttempts(deps, [...attempts.values()].sort((a, b) => a.reservationId - b.reservationId));
+  const all = { settled: totals.settled + closes.settled, proven: totals.proven + closes.proven, left: totals.left + closes.left };
+  logger.info("reconciled live steps", all);
+  return all;
+}
+
+/**
+ * Settles these close attempts once each, never signing; with `watchMs`, a sent one still unproven
+ * is watched that long. A reservation still pending (reserved, never claimed) is left to the run
+ * that holds it; one the guard refused moved nothing.
+ */
+export async function settleCloseAttempts(deps: ReconcileDeps, attempts: readonly CloseAttempt[], watchMs = 0): Promise<Totals> {
+  const { wallets, execution, now = Date.now } = deps;
+  const totals: Totals = { settled: 0, proven: 0, left: 0 };
+  for (const found of attempts) {
+    const reservation = wallets.reservation(found.reservationId);
+    if (!reservation || reservation.state === "pending") continue;
+    if (reservation.state === "rejected") {
+      if (found.landing === "pending" || found.landing === "unknown") execution.updateCloseAttempt(found.reservationId, { landing: "not_landed" }, now());
+      continue;
+    }
+    const open = reservation.state === "signing" || reservation.state === "ambiguous";
+    let proof: Proof = null;
+    if (found.landing === "landed") {
+      proof = found.signature ? { landed: true, signature: found.signature } : null;
+    } else {
+      try {
+        proof = open ? await proveCloseReservation(deps, reservation, found) : await proveCloseLanding(deps, reservation, found, watchMs);
+      } catch {
+        proof = null;
+      }
+    }
+    if (!proof) {
+      totals.left++;
+      continue;
+    }
+    const landed = proof.landed;
+    const signature = proof.landed ? proof.signature : undefined;
+    // A sale lands before a keeper fills it: only a fill is a close.
+    const fill: FillStatus | undefined = landed && found.detail.step === "jupiter_sell"
+      ? found.detail.orderPubkey ? await orderStatus(deps.jupiter, found.detail.orderPubkey).catch(() => "unknown" as const) : "unknown"
+      : undefined;
+    const closed = landed && (fill === undefined || fill === "filled");
+    atomically(execution.db, () => {
+      if (open) wallets.resolve(reservation.id, landed ? "sent" : "rejected", now(), signature);
+      execution.updateCloseAttempt(found.reservationId, {
+        signature, landing: landed ? "landed" : "not_landed", ...fill === "filled" || fill === "failed" ? { detail: { fill } } : {},
+      }, now());
+      if (closed) execution.closeFromAttempt(found.reservationId, now());
+    });
+    if (landed && !closed && fill !== "failed") totals.left++;
+    else if (open) totals.settled++;
+    else totals.proven++;
+  }
   return totals;
+}
+
+/** A close's own blockhash expiry: a Jupiter sale's or claim's, which nobody else could have replaced. */
+function closeExpiry(found: CloseAttempt): bigint | undefined {
+  const { step, blockhash, lastValidBlockHeight } = found.detail;
+  return step !== "phoenix_close" && blockhash && lastValidBlockHeight !== undefined ? BigInt(lastValidBlockHeight) : undefined;
+}
+
+/** A close reservation left signing or ambiguous. */
+async function proveCloseReservation(deps: ReconcileDeps, reservation: Reservation, found: CloseAttempt): Promise<Proof> {
+  const { chain } = deps;
+  if (found.detail.step !== "phoenix_close") {
+    // signTransaction broadcasts nothing, and Bluff submits it itself; a copy signed while this
+    // process stopped reached no one, and can never land once its blockhash is past its height.
+    const expiry = closeExpiry(found);
+    if (reservation.state !== "signing" || expiry === undefined) return null;
+    return (await chain.blockHeight("finalized")) > expiry ? { landed: false } : null;
+  }
+  const record = await deps.findSent(reservation.idempotencyKey);
+  if (!record?.hash) return null;
+  if (isLanded(await chain.signatureStatus(record.hash))) return { landed: true, signature: record.hash };
+  return (await provenNotLanded(chain, record.hash, undefined)) ? { landed: false } : null;
+}
+
+/** A sent close nobody proved yet: its own signature, or its reservation's when the attempt never got one. */
+async function proveCloseLanding(deps: ReconcileDeps, reservation: Reservation, found: CloseAttempt, watchMs: number): Promise<Proof> {
+  const { chain, now = Date.now } = deps;
+  const signature = found.signature ?? reservation.signature;
+  if (!signature) return null;
+  const expiry = closeExpiry(found);
+  if (isLanded(await chain.signatureStatus(signature))) return { landed: true, signature };
+  if (watchMs > 0) {
+    const watched = await awaitLanding(chain, signature, { lastValidBlockHeight: expiry, timeoutMs: watchMs, pollMs: executionConfig.pollMs, now });
+    if (watched === "landed") return { landed: true, signature };
+    if (watched === "failed" || watched === "expired") return { landed: false };
+  }
+  return (await provenNotLanded(chain, signature, expiry)) ? { landed: false } : null;
 }
 
 /**

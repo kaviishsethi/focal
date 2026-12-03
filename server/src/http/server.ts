@@ -5,6 +5,8 @@ import { verifySignature } from "../imessage/signature.ts";
 import type { IMessageStorage } from "../imessage/storage.ts";
 import type { SetupApi } from "../wallets/api.ts";
 import { httpConfig } from "./config.ts";
+import { publicApiPrefixes } from "./public-api.ts";
+import type { PublicApi } from "./public-api.ts";
 import { serveStatic } from "./static.ts";
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
@@ -27,12 +29,16 @@ interface HttpOptions {
   onAccepted?: () => void;
   /** The /api/setup/ routes behind the setup and access pages. */
   setupApi?: SetupApi;
+  /** The public pages' routes: /api/receipts/, /api/groups/, /api/rivalries/ and /api/demo/. */
+  publicApi?: PublicApi;
   /** The built web app to serve at /. */
   webRoot?: string;
   logger?: Pick<Console, "warn">;
 }
 
-export function createHttpServer({ storage, webhookSecret: secret, onAccepted, setupApi, webRoot, logger = console }: HttpOptions) {
+export function createHttpServer({
+  storage, webhookSecret: secret, onAccepted, setupApi, publicApi, webRoot, logger = console,
+}: HttpOptions) {
   const server = createServer({
     requestTimeout: httpConfig.requestTimeoutMs,
     connectionsCheckingInterval: 1_000,
@@ -53,6 +59,10 @@ export function createHttpServer({ storage, webhookSecret: secret, onAccepted, s
     }
     if (path?.startsWith("/api/setup/") && setupApi) {
       await setupApi(request, response, path);
+      return;
+    }
+    if (publicApi && path && publicApiPrefixes.some((prefix) => path.startsWith(prefix))) {
+      await publicApi(request, response, path);
       return;
     }
     if (request.method === "POST" && path === "/messages-dev/webhook" && secret) {

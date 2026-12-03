@@ -3,7 +3,7 @@
 // Names come from Bluff's member record and the basket's name from the card, never the model.
 import { MICRO_PER_CENT } from "../basket/config.ts";
 import { abs, divideUp, formatMoney } from "../basket/money.ts";
-import { cleanChatText } from "../basket/render.ts";
+import { claimStatement, cleanChatText } from "../basket/render.ts";
 import type { Basket, EventLeg } from "../basket/index.ts";
 
 export interface Result {
@@ -42,15 +42,39 @@ export type Subject = { ticker: string } | { bet: string };
 
 const labelLength = 40;
 
-/** Cut to 40 characters at the last word boundary, or at 40 when one word runs past it. */
+/** Words that read as dangling at the end of a cut label ("... hit $1.75t by"). */
+const danglingTail = /\s+(?:by|on|at|in|of|to|for|the|a|an|or|and|before|after|than|as|with|from|is|will)$/i;
+
+/**
+ * Cut to 40 characters at the last word boundary, or at 40 when one word runs past it. A cut on a word
+ * boundary then drops any dangling words it leaves at the end ("by", "the"), never the label's first word.
+ */
 function cut(text: string): string {
   if (text.length <= labelLength) return text;
   const head = text.slice(0, labelLength + 1);
   const space = head.lastIndexOf(" ");
-  return (space > 0 ? head.slice(0, space) : head.slice(0, labelLength)).trim();
+  if (space <= 0) return head.slice(0, labelLength).trim();
+  let label = head.slice(0, space).trim();
+  while (danglingTail.test(label)) label = label.replace(danglingTail, "");
+  return label;
 }
 
 const tidy = (text: string) => cleanChatText(text).replace(/["?]/g, "").replace(/\s+/g, " ").trim();
+
+/** A market title that is only a number or threshold ("↑$1.75T", "4.2%", "≥ $1T"), so it needs its event to read. */
+const bareThreshold = (title: string) => /\d/.test(title) && !/\p{L}{2,}/u.test(title);
+
+/**
+ * A claim market's bet in words. A blank in the event title is filled ("anthropic's valuation hit $1.75t by
+ * december 31"); a bare threshold under a named event takes the name ("november unemployment rate 4.2%").
+ * Otherwise the market's own title ("25 bps decrease").
+ */
+function claimBet(leg: Pick<EventLeg, "eventTitle" | "title">): string {
+  const statement = claimStatement(leg.eventTitle, leg.title);
+  if (statement !== null) return statement;
+  const event = leg.eventTitle.trim();
+  return bareThreshold(leg.title) && event !== "" && !event.endsWith("?") ? `${event} ${leg.title.trim()}` : leg.title;
+}
 
 /**
  * The card's name for its basket. All events: the outcome the market names ("25 bps decrease"), or a
@@ -59,7 +83,7 @@ const tidy = (text: string) => cleanChatText(text).replace(/["?]/g, "").replace(
 export function basketSubject(basket: Basket): Subject {
   const [event] = basket.legs;
   if (event?.kind === "event" && basket.legs.every((leg) => leg.kind === "event")) {
-    return { bet: cut(tidy(event.condition === null ? event.title : event.description)) };
+    return { bet: cut(tidy(event.condition === null ? claimBet(event) : event.description)) };
   }
   const perp = basket.legs.find((leg) => leg.kind === "perp");
   return { ticker: tidy(basket.instrument?.symbol ?? perp?.symbol ?? "") };
@@ -70,28 +94,40 @@ function subjectWords(subject: Subject, several: boolean): string {
   return "ticker" in subject ? `${subject.ticker}'s` : `your "${subject.bet}" ${several ? "bets are" : "bet is"}`;
 }
 
+/** What the percent measures when it isn't the baskets' value: the ticker's mark, from entry to now. */
+export interface Move {
+  entry: bigint;
+  current: bigint;
+}
+
 /**
  * A move, since the call. One member: "sam. nvda's up 12% since you called it. you're up $0.60", or
  * "sam. your "25 bps decrease" bet is down 10% since you called it. you're down $0.50". Several on one
  * card: "nvda's up 12% since the call. sam +$0.60, maya +$1.20", the percent on their baskets together.
+ *
+ * With `tickerMove`, the percent is the ticker's own move (entry mark to the mark now), so a short that
+ * gained when nvda fell says "nvda's down 12%. you're up $0.60", never the gain as the ticker's move.
  */
-export function moveLine(subject: Subject, results: readonly Result[]): string {
+export function moveLine(subject: Subject, results: readonly Result[], tickerMove?: Move): string {
   const [only] = results;
+  const percent = (inMicros: bigint, valueMicros: bigint) =>
+    tickerMove && tickerMove.entry > 0n ? moveWords(tickerMove.entry, tickerMove.current) : moveWords(inMicros, valueMicros);
   if (only && results.length === 1) {
-    return `${cleanChatText(only.name)}. ${subjectWords(subject, false)} ${moveWords(only.inMicros, only.valueMicros)} since you called it. `
+    return `${cleanChatText(only.name)}. ${subjectWords(subject, false)} ${percent(only.inMicros, only.valueMicros)} since you called it. `
       + `you're ${resultWords(only.valueMicros - only.inMicros)}`;
   }
   const total = (key: "inMicros" | "valueMicros") => results.reduce((sum, result) => sum + result[key], 0n);
-  return `${subjectWords(subject, true)} ${moveWords(total("inMicros"), total("valueMicros"))} since the call. `
+  return `${subjectWords(subject, true)} ${percent(total("inMicros"), total("valueMicros"))} since the call. `
     + results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ");
 }
 
 /**
  * The outcome as the market names it: a claim market whose title names one outcome of its event says
- * it when it resolves yes ("25 bps decrease"). Otherwise "it resolved yes" or "it resolved no".
+ * it when it resolves yes ("25 bps decrease", "anthropic's valuation hit $1.75t by december 31").
+ * Otherwise "it resolved yes" or "it resolved no".
  */
 export function resolutionPhrase(leg: Pick<EventLeg, "condition" | "eventTitle" | "title">, result: "yes" | "no"): string {
-  const title = cleanChatText(leg.title).replace(/[?.]+$/, "");
+  const title = cleanChatText(claimBet(leg)).replace(/[?.]+$/, "");
   const named = leg.condition === null && leg.title.trim() !== leg.eventTitle.trim() && title !== "" && title !== "yes" && title !== "no";
   return result === "yes" && named ? title : `it resolved ${result}`;
 }

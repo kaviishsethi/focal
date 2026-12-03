@@ -16,12 +16,16 @@
 //
 // Phoenix: one plan per wallet at a time, from reading the children through the open's landing, and
 // a child whose open is unresolved, or which this member holds anything else in, is never chosen.
+//
+// A close (close.ts) is a run of its own close confirmation, claimed the same way, and holds the
+// member's wallet through its Phoenix closes; one a stop interrupted settles its close attempts from
+// Privy and the chain, never signing again, and reports what they recorded.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { requote, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg } from "../basket/index.ts";
-import type { BasketCall, Executor, ExecutorOutcome, SharePayment } from "../bot/executor.ts";
+import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome, SharePayment } from "../bot/executor.ts";
 import { basketLines, legName } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
 import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
@@ -31,6 +35,7 @@ import type { MemberWallet, ReserveResult, WalletStorage } from "../wallets/stor
 import { awaitLanding, compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
+import { closeLiveBasket, closeReport, resumeClose } from "./close.ts";
 import { buildGasSwap, solQuote, unitsFor } from "./gas.ts";
 import type { SwapApi } from "./gas.ts";
 import { checkOrder, createOrder, execute, heldPositions, memberSignature, orderStatus, withMemberSignature } from "./jupiter.ts";
@@ -92,7 +97,7 @@ export class LiveExecutor implements Executor {
   private readonly logger: Pick<Console, "info" | "warn">;
   private readonly owner: string;
   /** Runs in flight in this process, by confirmation: a second caller shares the first's outcome. */
-  private readonly running = new Map<number, Promise<ExecutorOutcome>>();
+  private readonly running = new Map<number, Promise<unknown>>();
   /** The tail of each wallet's queue of Phoenix plans. */
   private readonly wallets = new Map<string, Promise<void>>();
 
@@ -116,17 +121,31 @@ export class LiveExecutor implements Executor {
     return this.once(payment.confirmationId, () => this.shareRun(payment), () => this.resumeShare(payment.confirmationId));
   }
 
+  closeBasket(close: BasketClose): Promise<CloseOutcome> {
+    const { db, wallets, execution, signer, chain, phoenix, jupiter, quotes } = this.deps;
+    const deps = {
+      db, wallets, execution, signer, chain, phoenix, jupiter, perps: (now: number) => quotes.forTime(now).perps,
+      lockWallet: (wallet: string) => this.lockWallet(wallet), now: this.now, sleep: this.sleep, logger: this.logger,
+    };
+    return this.once<CloseOutcome>(close.confirmationId, () => closeLiveBasket(deps, close).catch((): CloseOutcome => {
+      // Each leg settles its own errors, so anything thrown here came before any signing.
+      this.logger.warn("live close could not run", { confirmationId: close.confirmationId });
+      const report = closeReport(execution, close);
+      return report.kind === "done" ? report : { kind: "failed" };
+    }), () => resumeClose(this.reconcileDeps(), close, executionConfig.landingTimeoutMs));
+  }
+
   // ---------------------------------------------------------------------------------------------
 
   /** Runs a confirmation once: claimed in the database, shared in this process, resumed after a stop. */
-  private once(confirmationId: number, fresh: () => Promise<ExecutorOutcome>, resume: () => Promise<ExecutorOutcome>): Promise<ExecutorOutcome> {
+  private once<T extends { kind: string } = ExecutorOutcome>(confirmationId: number, fresh: () => Promise<T>, resume: () => Promise<T>): Promise<T> {
     const inFlight = this.running.get(confirmationId);
-    if (inFlight) return inFlight;
-    const run = (async (): Promise<ExecutorOutcome> => {
+    if (inFlight) return inFlight as Promise<T>;
+    const run = (async (): Promise<T> => {
       const claim = this.deps.execution.claimRun(confirmationId, this.owner, this.now());
-      if (typeof claim === "object") return (claim.finished as ExecutorOutcome | null) ?? { kind: "ambiguous" };
+      if (typeof claim === "object") return (claim.finished as T | null) ?? ({ kind: "ambiguous" } as T);
       // Another runner object in this process holds it; it reports, so this one never runs it.
-      if (claim === "running_here") return { kind: "ambiguous" };
+      if (claim === "running_here") return { kind: "ambiguous" } as T;
       const outcome = claim === "resume" ? await resume() : await fresh();
       this.deps.execution.finishRun(confirmationId, outcome, this.now());
       return outcome;

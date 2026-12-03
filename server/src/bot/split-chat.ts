@@ -25,7 +25,7 @@ import type {
   ReceiptReading, ReceiptRejection, ShareClaim, Split, SplitIntent, SplitStorage, StoredRequest, StoredSplit,
 } from "../split/index.ts";
 import type { SplitClient } from "../split/model.ts";
-import { nameKey } from "../split/text.ts";
+import { nameKey, whichMemberText } from "../split/text.ts";
 import { isThumbsUp, parseCall, parseCallMe } from "./commands.ts";
 import { botConfig } from "./config.ts";
 import { heicToJpeg, heicTypes } from "./heic.ts";
@@ -95,10 +95,47 @@ export function mightBeSplit(text: string, open: Split | undefined, members: rea
   return memberWords.test(said) && members.some(({ name }) => nameKey(name) !== "" && padded.includes(` ${nameKey(name)} `));
 }
 
+// A "which chris?" waits this long for its answer: "1111", "chris …2222", "the first one", from the bill's author or as
+// a reply to the question. The answer resumes the bill; anything else is read as it would be.
+const clarifyMs = 10 * 60_000;
+const ordinals: readonly (readonly string[])[] = [["first", "1st"], ["second", "2nd"], ["third", "3rd"], ["fourth", "4th"]];
+const answerFiller = new Set(["the", "one", "it's", "its", "it", "is", "i", "mean"]);
+
+/** A "which <name>?" Bluff asked: the bill it's about and the members it named, in the order it said them. */
+interface Clarifying {
+  questionId: string;
+  original: InboundMessage;
+  candidates: readonly string[];
+  at: number;
+}
+
+/**
+ * The one candidate an answer to "which <name>?" picks: an ordinal ("first", "the second one"), or the end of a handle
+ * ("1111", "…1111", "chris 1111"), with the shared name and filler aside. Undefined unless that's all it says.
+ */
+export function chosenMember(text: string, candidates: readonly string[], names: ReadonlyMap<string, string>): string | undefined {
+  const nameWords = new Set(candidates.flatMap((handle) => nameKey(names.get(handle) ?? "").split(" ")));
+  const rest = plain(text).split(/[^\p{L}\p{N}']+/u).filter((word) => word && !nameWords.has(word) && !answerFiller.has(word));
+  if (rest.length !== 1) return undefined;
+  const [said] = rest as [string];
+  const place = said === "last" ? candidates.length - 1 : ordinals.findIndex((words) => words.includes(said));
+  if (place >= 0) return candidates[place];
+  if (!/^[\p{L}\p{N}]{3,}$/u.test(said)) return undefined;
+  const matches = candidates.filter((handle) => {
+    const digits = handle.replace(/\D/g, "");
+    const local = handle.toLowerCase().split("@")[0]?.replace(/[^a-z0-9]/g, "") ?? "";
+    return (/^\d+$/.test(said) && digits.endsWith(said)) || local.endsWith(said);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** "pay", case, surrounding space and a trailing "." or "!" aside: what confirms a member's own line. */
 function isPay(text: string): boolean {
   return text.normalize("NFKC").trim().toLowerCase().replace(/[.!]+$/, "") === "pay";
 }
+
+// A "pay" threaded to a split's readback or bill instead of the member's own line.
+const payOnLineText = "reply pay or 👍 on your share line above.";
 
 /** Only an executor that proved nothing moved frees the share to be confirmed again. */
 function paymentOutcome(outcome: ExecutorOutcome): PaymentOutcome {
@@ -121,6 +158,7 @@ function refusalLine(refusal: IntentRefusal, records: ReadonlyMap<string, Member
     case "ambiguous_amount": return whichAmountText();
     case "ambiguous_item": return whichItemText();
     case "receipt_total": return receiptTotalText();
+    case "ambiguous_member": return whichMemberText(refusal.memberIds, records);
     default: return undefined;
   }
 }
@@ -128,6 +166,9 @@ function refusalLine(refusal: IntentRefusal, records: ReadonlyMap<string, Member
 export function createSplitHandler({ splits, messages, reads, convert = sipsConvert, logger }: SplitChatDeps): SplitHandler {
   // The newest readable receipt per group, waiting for the message that asks to split it.
   const receipts = new Map<string, { posted: PostedReceipt; at: number }>();
+  // The open "which <name>?" per chat app and group, waiting for its answer.
+  const clarifying = new Map<string, Clarifying>();
+  const clarifyKey = (context: SplitContext) => `${context.app}\u0000${context.event.groupId}`;
 
   const scopeOf = (context: SplitContext): ChatScope => ({ app: context.app, groupId: context.event.groupId });
 
@@ -144,6 +185,17 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
       if (after) before.push(line);
     }
     return before.length === 1 ? before[0] : undefined;
+  }
+
+  /**
+   * True when `replyTo` is a split's readback or bill and the member has an open line on that split: a "pay" there
+   * moves nothing, but is told where it goes.
+   */
+  function misplacedPay(context: SplitContext, memberId: string, replyTo: string): boolean {
+    const scope = scopeOf(context);
+    const readback = splits.readbackSplit(scope, replyTo)?.split.id;
+    return splits.openLines(scope, memberId).some((line) =>
+      line.splitId === readback || splits.get(line.splitId)?.split.sourceMessageId === replyTo);
   }
 
   const recordsOf = (context: SplitContext) =>
@@ -167,8 +219,9 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
 
   /** The payer confirmed: open the shares and post each member's line. */
   async function openShares(context: SplitContext, { split }: { split: Split }): Promise<void> {
+    // The payer is looked up too, as the one paid, even when not a member of the split (a lost wager's 1-to-1 bill).
     const wallets = new Map<string, string | null>();
-    for (const memberId of split.memberIds) {
+    for (const memberId of new Set([split.payerId, ...split.memberIds])) {
       const wallet = context.wallets.get(memberId);
       // The payer is paid at their address. Bluff moves a member's share only with its signer on and not paused.
       const usable = memberId === split.payerId || (wallet?.signer === "active" && !wallet.paused);
@@ -220,6 +273,14 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
         await openShares(context, readback);
         return true;
       }
+      // Confirmed, but its shares never opened (a step failed in between): the payer's 👍 again opens them.
+      // openShares is compare-and-set on confirmed, so they open once.
+      const stranded = splits.readbackSplit(scope, on);
+      if (stranded?.status === "confirmed"
+        && confirms(said, { messageId: on, memberId: stranded.split.payerId }, readbackWords)) {
+        await openShares(context, stranded);
+        return true;
+      }
     }
     const claim = splits.confirmShare(scope, context.event.eventId, said, now, (request) =>
       context.recordShare({ reference: request.reference, revision: request.revision, amountMicros: request.amount }));
@@ -237,9 +298,10 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     return confirmation(context, said, event.messageId);
   }
 
-  /** The window the model reads: stored messages up to this one, named from Bluff's member record. */
-  function windowFor(context: SplitContext, event: InboundMessage): ChatWindow {
-    const names = new Map(context.members.map(({ handle, name }) => [handle, name]));
+  const namesOf = (context: SplitContext) => new Map(context.members.map(({ handle, name }) => [handle, name]));
+
+  /** The window the model reads: stored messages up to this one, named from `names` (Bluff's member record). */
+  function windowFor(names: ReadonlyMap<string, string>, event: InboundMessage): ChatWindow {
     const stored = messages.window(event.groupId, event.at).messages;
     const newest = stored.find((message) => message.messageId === event.messageId);
     const ordered = newest ? [...stored.filter((message) => message !== newest), newest] : stored;
@@ -299,6 +361,7 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     }
     if (!split) return false;
     if (posted) receipts.delete(event.groupId);
+    if (clarifying.get(clarifyKey(context))?.original.handle === event.handle) clarifying.delete(clarifyKey(context));
     splits.create(split, context.app, Date.now());
     await draft(context, split);
     return true;
@@ -327,6 +390,10 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     if (event.original && event.replyTo !== undefined) {
       const said: ChatReaction = { kind: "reply", memberId: event.handle, replyTo: event.replyTo, text: event.text };
       if (await confirmation(context, said, event.messageId)) return true;
+      if (isPay(event.text) && misplacedPay(context, event.handle, event.replyTo)) {
+        await context.reply(event.messageId, payOnLineText);
+        return true;
+      }
     } else if (event.original && isPay(event.text)) {
       const line = bareTarget(context, event);
       const said: ChatReaction | null = line?.messageId
@@ -338,20 +405,63 @@ export function createSplitHandler({ splits, messages, reads, convert = sipsConv
     if (!context.fresh || !reads) return false;
     const asks = startWords.test(plain(event.text));
     if (event.media.length && await receipt(context, event, reads, asks)) return true;
+    if (await answered(context, event, reads)) return true;
     const open = splits.openSplit(scopeOf(context), Date.now() - botConfig.retentionMs);
     if (!mightBeSplit(event.text, open?.split, context.members)) return false;
+    return act(context, event, reads, open, namesOf(context));
+  }
 
-    const names = new Map(context.members.map(({ handle, name }) => [handle, name]));
-    const reading = await reads.intent(windowFor(context, event), open?.split, names);
+  /** Reads `event` as the newest message of `window`, its members named from `names`, and starts, changes or asks. */
+  async function act(
+    context: SplitContext, event: InboundMessage, read: SplitReads, open: StoredSplit | undefined, names: ReadonlyMap<string, string>,
+    window = windowFor(names, event),
+  ): Promise<boolean> {
+    const reading = await read.intent(window, open?.split, names);
     if ("rejection" in reading) {
-      const line = refusalLine(reading, recordsOf(context));
-      if (line) await context.reply(event.messageId, line);
-      return line !== undefined;
+      const records = recordsOf(context);
+      const line = refusalLine(reading, records);
+      if (!line) return false;
+      const questionId = await context.reply(event.messageId, line);
+      if (reading.rejection === "ambiguous_member") {
+        const candidates = reading.memberIds.filter((memberId) => records.has(memberId));
+        if (candidates.length >= 2) clarifying.set(clarifyKey(context), { questionId, original: event, candidates, at: Date.now() });
+      }
+      return true;
     }
     const { intent } = reading;
     if (intent.kind === "none") return false;
     if (intent.kind === "start") return start(context, event, intent);
     return change(context, event, open, intent);
+  }
+
+  /**
+   * An answer to the group's open "which <name>?", from the bill's author or as a reply to the question: the bill is
+   * read again with the members it didn't pick named as Bluff says them ("chris 2222"), so its name means the one picked.
+   */
+  async function answered(context: SplitContext, event: InboundMessage, read: SplitReads): Promise<boolean> {
+    const key = clarifyKey(context);
+    const asked = clarifying.get(key);
+    if (!asked) return false;
+    if (Date.now() - asked.at > clarifyMs) {
+      clarifying.delete(key);
+      return false;
+    }
+    if (event.handle !== asked.original.handle && event.replyTo !== asked.questionId) return false;
+    const names = namesOf(context);
+    const picked = chosenMember(event.text, asked.candidates, names);
+    if (picked === undefined) return false;
+    clarifying.delete(key);
+    for (const other of asked.candidates) {
+      if (other === picked) continue;
+      const digits = other.replace(/\D/g, "");
+      const tail = (digits.length >= 4 ? digits : other.split("@")[0]?.replace(/[^a-z0-9]/gi, "") ?? "").slice(-4);
+      names.set(other, `${names.get(other) ?? ""} ${tail}`.trim());
+    }
+    // The bill has to be the newest message of its window, or another one would be read in its place.
+    const window = windowFor(names, asked.original);
+    if (window.messages.at(-1)?.messageId !== asked.original.messageId) return false;
+    const open = splits.openSplit(scopeOf(context), Date.now() - botConfig.retentionMs);
+    return act(context, asked.original, read, open, names, window);
   }
 
   return {

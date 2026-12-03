@@ -16,7 +16,8 @@ export function renderOffer(basket: Basket): OfferText {
   let view: string;
   if (belief.kind === "event") {
     if (!event || perp) throw new RangeError("An event belief's offer has one event leg");
-    line = `${formatMoney(event.deposit)} on ${event.outcome}`;
+    const claim = event.condition === null ? claimStatement(event.eventTitle, event.title) : null;
+    line = `${formatMoney(event.deposit)} on ${event.outcome}${claim ? `: ${claim}` : ""}`;
     view = belief.stance === "yes" ? "says it happens" : "says it won't";
   } else {
     if (!instrument) throw new RangeError("A price belief's offer needs its instrument");
@@ -25,7 +26,10 @@ export function renderOffer(basket: Basket): OfferText {
       line = `${formatMoney(perp.collateral)} ${perp.side} ${ticker}`;
       if (event) line += ` and ${formatMoney(event.deposit)} on yes`;
     } else if (event) {
-      line = `${formatMoney(event.deposit)} yes on ${ticker}`;
+      // "yes on btc" reads bullish, so a downside bet says what it pays on.
+      line = belief.direction === "down"
+        ? `${formatMoney(event.deposit)} on ${event.description.toLowerCase()}`
+        : `${formatMoney(event.deposit)} yes on ${ticker}`;
     } else {
       throw new RangeError("An offer needs a leg");
     }
@@ -33,7 +37,9 @@ export function renderOffer(basket: Basket): OfferText {
   }
   chatLines.push(`${line}. card's below. call?`);
 
-  const horizon = config.horizons[belief.horizon].label;
+  const horizon = event && belief.kind === "event" && event.closesAt - basket.offeredAt > longDatedMs
+    ? `by ${renderMonthYear(event.closesAt)}`
+    : config.horizons[belief.horizon].label;
   const summary = [view, horizon, belief.confidence].filter(Boolean).join(" · ");
   const legLines = legs.map((leg) => leg.kind === "perp"
     ? `${leg.side} ${leg.symbol} perp · ${formatMoney(leg.collateral)}`
@@ -42,6 +48,17 @@ export function renderOffer(basket: Basket): OfferText {
     chatLines,
     card: { lines: [belief.quote, summary, ...legLines, `max loss ${formatMoney(maxLoss)}`], buttonLabel: "Call" },
   };
+}
+
+const longDatedMs = 365 * 24 * 3_600_000;
+
+// "nov 2028", on the same New York day as renderDate.
+function renderMonthYear(closesAt: number): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: config.event.dateTimeZone,
+  }).format(closesAt - 1).toLowerCase();
 }
 
 // Midnight closes end the window on the previous New York day.
@@ -65,8 +82,30 @@ export function renderEventDescription(symbol: string, kind: EventKind, strike: 
   return `${symbol} ${phrases[kind]} ${renderDate(closesAt)}`;
 }
 
-// The venue's own words. The market title is left out only when it is exactly the event title, so no condition hides.
+const blank = /_{2,}/;
+
+/**
+ * A venue event title with a blank ("Will Anthropic's valuation hit __ by December 31?") and its market's
+ * title ("↑$1.75T"): the title written into the blank, its direction arrow dropped since the verb says it.
+ * Null when the event title has no blank.
+ */
+export function fillBlank(eventTitle: string, marketTitle: string): string | null {
+  if (!blank.test(eventTitle)) return null;
+  const filled = marketTitle.trim().replace(/^[↑↓]\s*/, "");
+  return eventTitle.replace(blank, () => filled).replace(/\s+/g, " ").trim();
+}
+
+/** A filled-in question as a lowercase claim: "anthropic's valuation hit $1.75t by december 31". Null with no blank. */
+export function claimStatement(eventTitle: string, marketTitle: string): string | null {
+  const filled = fillBlank(eventTitle, marketTitle);
+  return filled === null ? null : cleanChatText(filled).replace(/^will\s+/, "").replace(/[?.]+$/, "").trim();
+}
+
+// The venue's own words. The market title is left out only when it is exactly the event title, or written
+// into the event title's blank, so no condition hides.
 export function renderClaimDescription(eventTitle: string, marketTitle: string): string {
+  const filled = fillBlank(eventTitle, marketTitle);
+  if (filled !== null) return filled;
   return eventTitle.trim() === marketTitle.trim() ? eventTitle : `${eventTitle} — ${marketTitle}`;
 }
 

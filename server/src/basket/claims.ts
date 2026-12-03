@@ -43,8 +43,16 @@ export function isCompleteReading(candidates: readonly EventMarket[], relations:
     && [...read].every((marketId) => ids.has(marketId));
 }
 
+// A year after the one the belief was said in, named in its claim or quote.
+function namesLaterYear({ claim, quote, at }: EventBelief): boolean {
+  const said = new Date(at).getUTCFullYear();
+  return [...`${claim} ${quote}`.matchAll(/(?<!\d)20\d\d(?!\d)/g)].some(([year]) => Number(year) > said);
+}
+
 export function claimWindow(belief: EventBelief): { min: number; max: number } {
-  return belief.horizon === "unspecified" ? config.claimUnspecified : config.horizons[belief.horizon];
+  const { min, max } = belief.horizon === "unspecified" ? config.claimUnspecified : config.horizons[belief.horizon];
+  const longDated = belief.horizon === "months" || namesLaterYear(belief);
+  return { min, max: longDated ? Math.max(max, config.claimLongDatedMax) : max };
 }
 
 export function rankClaimMarkets(

@@ -4,10 +4,12 @@ import {
   renderOffer, renderUpdate, requote,
 } from "../src/basket/index.ts";
 import type {
-  AssetClass, Catalog, EventMarket, Instrument, Member, OfferDecision, PastOffer, PriceBelief,
+  AssetClass, Basket, Catalog, EventBelief, EventMarket, Instrument, Member, OfferDecision, PastOffer, PriceBelief,
 } from "../src/basket/index.ts";
 import { BPS, MICRO_PER_USD } from "../src/basket/config.ts";
-import { parseEvent, quoteEvent } from "../src/basket/event.ts";
+import {
+  extractQuoteTargets, hasTruncatedTarget, parseEvent, quoteClaim, quoteEvent, rankPriceMarkets,
+} from "../src/basket/event.ts";
 import { findAsset } from "../src/basket/instruments.ts";
 import { divideUp } from "../src/basket/money.ts";
 import { loadCatalog, now, readFixture } from "./fixtures/load.ts";
@@ -150,6 +152,9 @@ describe("offer", () => {
       { kind: "event", condition: "above", marketId: "POLY-7425153", deposit: 5_000_000n },
     ]);
     expect(eventOnly.text.chatLines).toEqual(["$5 yes on btc. card's below. call?"]);
+    const bearish = offered(decide({ subject: "Bitcoin", horizon: "weeks", direction: "down", quote: "btc dumping" }));
+    expect(bearish.basket.legs).toMatchObject([{ kind: "event", condition: "hit_down", marketId: "POLY-7494887" }]);
+    expect(bearish.text.chatLines).toEqual(["$5 on btc dips to $55,000 by dec 31. card's below. call?"]);
     expect(decide(btc, { ...catalog, events: [] })).toEqual({ kind: "none", reason: "too_small" });
     expect(decide({ ...btc, confidence: "low" })).toEqual({ kind: "none", reason: "too_small" });
   });
@@ -411,6 +416,78 @@ describe("event matching", () => {
   );
 });
 
+describe("strike agreement", () => {
+  const solMark = 140_000_000n;
+  // Each strike sits nearer 0.50 than the one the filters should pick, so ranking alone would pick wrong.
+  const solHit = (title: string, marketId: string, price = 400_000n) => ({
+    ...recordedEvent("POLY-7494923"), title, marketId, eventId: marketId,
+    buyYesPriceUsd: price, sellYesPriceUsd: price - 20_000n, yesAsks: [{ price, contractsMicro: 100_000_000n }],
+  });
+  const sol = { subject: "SOL", ticker: "SOL", assetClass: "crypto", horizon: "weeks", confidence: "high" } as const;
+  const withSol = (events: EventMarket[]) => ({
+    ...catalog, events, perps: catalog.perps.map((perp) => perp.symbol === "SOL" ? { ...perp, mark: solMark } : perp),
+  });
+
+  it("reads explicit levels from the quote and skips years, percentages, multiples and stray digits", () => {
+    expect(extractQuoteTargets("sol to 200")).toEqual([200_000_000n]);
+    expect(extractQuoteTargets("btc to 100k by 2027, $150k in 2028")).toEqual([100_000_000_000n, 150_000_000_000n]);
+    expect(extractQuoteTargets("nvda above 150, up 20% and 2x my bag")).toEqual([150_000_000n]);
+    expect(extractQuoteTargets("btc 65,000 or $0.25")).toEqual([65_000_000_000n, 250_000n]);
+    expect(extractQuoteTargets("eth to 2000 and doge to 1, 3 friends agree")).toEqual([2_000_000_000n, 1_000_000n]);
+    expect(extractQuoteTargets("lol jensen's cooking again, gpt5 4pm")).toEqual([]);
+  });
+
+  it("never pairs a bullish level with a strike already under the mark or away from the quoted level", () => {
+    const below = solHit("↑ 80", "sol-80", 500_000n);
+    for (const quote of ["sol to 200", "sol is going up"]) {
+      expect(offered(decide({ ...sol, quote }, withSol([below]))).basket.legs).toMatchObject([{ kind: "perp", symbol: "SOL" }]);
+    }
+    const legs = offered(decide({ ...sol, quote: "sol $200 easy" }, withSol([below, solHit("↑ 150", "sol-150", 490_000n), solHit("↑ 200", "sol-200")])))
+      .basket.legs;
+    expect(legs).toMatchObject([{ kind: "perp", symbol: "SOL" }, { kind: "event", marketId: "sol-200", strike: "$200" }]);
+    expect(offered(decide({ ...sol, quote: "sol going up" }, withSol([below, solHit("↑ 150", "sol-150")]))).basket.legs)
+      .toMatchObject([{ kind: "perp" }, { kind: "event", marketId: "sol-150" }]);
+  });
+
+  it("pairs no event leg when a quoted level lost its leading digits", () => {
+    expect(hasTruncatedTarget("dip to ,500")).toBe(true);
+    expect(hasTruncatedTarget("eth to $,500,000")).toBe(true);
+    expect(hasTruncatedTarget("btc 65,000 or $1,500")).toBe(false);
+    expect(hasTruncatedTarget("sol, 200 easy")).toBe(false);
+    const dips = [solHit("↓ 120", "sol-120"), solHit("↓ 130", "sol-130")];
+    const quote = "sol gonna dip to ,500";
+    expect(offered(decide({ ...sol, direction: "down", quote }, withSol(dips))).basket.legs)
+      .toMatchObject([{ kind: "perp", side: "short" }]);
+    expect(rankPriceMarkets(dips, instrument("SOL"), "down", "weeks", now, { mark: solMark, quote })).toEqual([]);
+    expect(rankPriceMarkets(dips, instrument("SOL"), "down", "weeks", now, { mark: solMark, quote: "sol dips" }))
+      .not.toEqual([]);
+  });
+
+  it("never pairs a take with a strike already in the money, even one just past spot", () => {
+    const spot = 100_000_000n;
+    const ids = (direction: "up" | "down", quote: string, events: EventMarket[]) =>
+      rankPriceMarkets(events, instrument("SOL"), direction, "weeks", now, { mark: spot, quote }).map((m) => m.marketId).sort();
+    expect(ids("up", "sol pumps hard", [solHit("↑ 98", "sol-98", 500_000n), solHit("↑ 100", "sol-100"), solHit("↑ 102", "sol-102")]))
+      .toEqual(["sol-100", "sol-102"]);
+    expect(ids("down", "sol dumps", [solHit("↓ 102", "sol-102", 500_000n), solHit("↓ 100", "sol-100"), solHit("↓ 98", "sol-98")]))
+      .toEqual(["sol-100", "sol-98"]);
+    // BTC "above $60,000" with spot 2% over it already pays; at spot $59,859 it is still a bet.
+    const above = (mark: bigint) => rankPriceMarkets(catalog.events, instrument("BTC"), "up", "week", now, { mark, quote: "btc rips" })
+      .map((m) => m.marketId);
+    expect(above(61_200_000_000n)).not.toContain("POLY-7425153");
+    expect(above(61_200_000_000n)).toContain("POLY-7425155");
+    expect(above(59_859_000_000n)).toContain("POLY-7425153");
+  });
+
+  it("keeps a bearish strike at or under the mark", () => {
+    const legs = (events: EventMarket[]) =>
+      offered(decide({ ...sol, direction: "down", quote: "sol is cooked" }, withSol(events))).basket.legs;
+    expect(legs([solHit("↓ 160", "sol-160", 500_000n)])).toMatchObject([{ kind: "perp", side: "short" }]);
+    expect(legs([solHit("↓ 160", "sol-160", 500_000n), solHit("↓ 120", "sol-120")]))
+      .toMatchObject([{ kind: "perp" }, { kind: "event", marketId: "sol-120", condition: "hit_down" }]);
+  });
+});
+
 describe("Call", () => {
   const paired = offered(decide({ confidence: "high" })).basket;
 
@@ -477,6 +554,43 @@ describe("Call", () => {
     expect(renderOffer(event).chatLines).toEqual(["$5 yes on nvda. card's below. call?"]);
     expect(() => dropLeg(event, 0)).toThrow("Cannot drop the last leg");
     expect(() => dropLeg(paired, 2)).toThrow("Invalid leg index");
+  });
+});
+
+describe("event offer horizon", () => {
+  const market = (closesAt: number): EventMarket => ({
+    ...recordedEvent("POLY-7335898"), closesAt, buyYesPriceUsd: 470_000n, sellYesPriceUsd: 400_000n,
+    yesAsks: [{ price: 470_000n, contractsMicro: 100_000_000n }],
+  });
+  const belief: EventBelief = {
+    kind: "event", id: "claim", groupId: "g", memberId: member.id, messageIds: ["1"],
+    quote: "anthropic hits a $1.75T valuation", claim: "Anthropic is valued at $1.75T or more", stance: "yes",
+    topics: ["Anthropic", "valuation"], horizon: "months", confidence: "medium", tell: null, at: now,
+  };
+  const summary = (closesAt: number) => {
+    const leg = quoteClaim(market(closesAt), "yes");
+    if (!leg) throw new Error("Expected a leg");
+    const basket: Basket = { belief, instrument: null, offeredAt: now, legs: [leg], budget: 5_000_000n, maxLoss: leg.deposit };
+    return renderOffer(basket).card.lines[1];
+  };
+
+  it("names the month and year of an event leg closing more than a year out", () => {
+    expect(summary(Date.parse("2028-11-08T05:00:00Z"))).toBe("says it happens · by nov 2028 · medium");
+    expect(summary(now + 365 * day + 1)).toMatch(/^says it happens · by [a-z]{3} \d{4} · medium$/);
+    expect(summary(now + 365 * day)).toBe("says it happens · a few months · medium");
+  });
+
+  it("writes a threshold market into its event's blank, on the card and in the lead-in", () => {
+    const blanked = { ...market(now + 30 * day), eventTitle: "Will Anthropic's valuation hit __ by December 31?", title: "↑$1.75T" };
+    const leg = quoteClaim(blanked, "yes");
+    if (!leg) throw new Error("Expected a leg");
+    expect(leg.description).toBe("Will Anthropic's valuation hit $1.75T by December 31?");
+    const text = renderOffer({ belief, instrument: null, offeredAt: now, legs: [leg], budget: 5_000_000n, maxLoss: leg.deposit });
+    expect(text.chatLines).toEqual(["$5 on yes: anthropic's valuation hit $1.75t by december 31. card's below. call?"]);
+    expect(text.card.lines[2]).toBe("yes · Will Anthropic's valuation hit $1.75T by December 31? · $5");
+    expect(text.card.lines.join("\n")).not.toContain("__");
+    const three = quoteClaim({ ...blanked, eventTitle: "Will BTC dip to ___ in December?", title: "↓ $80K" }, "yes");
+    expect(three?.description).toBe("Will BTC dip to $80K in December?");
   });
 });
 

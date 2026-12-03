@@ -104,6 +104,8 @@ export interface Catalog {
   instruments: readonly Instrument[];
   perps: readonly PerpMarket[];
   events: readonly EventMarket[];
+  // Each priced perp symbol's own mark observation time, from Phoenix.
+  readonly markTimes?: ReadonlyMap<string, number>;
 }
 
 export interface PerpLeg {

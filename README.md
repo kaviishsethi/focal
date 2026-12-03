@@ -30,11 +30,24 @@ Planning lives in Notion under **Bluff HQ**.
 | **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
 | **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
 | **Execution** | Real Phoenix 1x perps, Jupiter YES or NO orders, the first-trade USDC→SOL swap and USDC share payments, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
+| **Exit and claim** | "fold" or "close" (optionally with a ticker) closes a basket: Phoenix closes the perp and sweeps the margin, Jupiter sells or claims the event leg, and the chat gets the realized P&L | `server/src/execution/close.ts`, `server/src/bot/` |
+| **Fade and rivalries** | "fade" or "fade 20" takes the other side of a card as its own basket, and every card becomes a call vs. fade matchup | `server/src/basket/fade.ts`, `server/src/social/` |
+| **Social game** | "bags", "board", "all talk", "rivalries" and "recap", and a blunt roast for every take once the market answers it, money down or not | `server/src/social/` |
+| **Belief receipts** | Each belief is hashed (SHA-256) and stamped on Solana with SPL Memo v2 by Bluff's own receipt key, which never touches funds; `/r/:id` checks the hash and the transaction | `server/src/receipts/` |
+| **Loser pays** | "if btc is above 100k friday, maya buys dinner $120", or "loser pays dinner $80" on a card: both sides 👍, Bluff decides it from the marks and bills the loser as a USDC split | `server/src/loser-pays/` |
+| **Cards and demo** | 1200×630 PNG receipt, rivalry and board cards (`@resvg/resvg-js`), a group's board at `/g/:groupId`, and `/demo`, a playground group chat that needs no keys | `server/src/cards/`, `server/src/http/`, `web/src/screens/` |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders and splits come from deterministic code.
 - **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only for the
   amount they confirmed.
+
+Try it locally, no keys needed:
+
+```sh
+npm ci && npm run build -w web && npm run start -w server
+open http://127.0.0.1:3000/demo
+```
 
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 

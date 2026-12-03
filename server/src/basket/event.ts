@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { BPS, config, MICRO_PER_USD } from "./config.ts";
-import { abs, divideUp, formatMoney } from "./money.ts";
+import { abs, decimalToMicro, divideUp, formatMoney } from "./money.ts";
 import { renderClaimDescription, renderDate, renderEventDescription } from "./render.ts";
 import type {
   Direction, EventKind, EventLeg, EventMarket, Horizon, Instrument, Outcome,
@@ -214,20 +214,80 @@ export function bySidePrice(
   return a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0;
 }
 
+// Words that make the number after them a price level: "to 200", "above 150", "hits 100k".
+const targetCue = /\b(?:to|above|below|over|under|past|hit|hits|hitting|reach|reaches|reaching|clear|clears|clearing|break|breaks|breaking|tops?)\s*\$?$/i;
+const quoteNumber = /(?<![\p{L}\p{N}.,])(\$)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?([km%x])?(?![\p{L}\p{N}])/giu;
+
+/**
+ * Explicit price levels named in a chat quote, in micro-USD: "$200", "sol 200", "100k", "$150k", "65,000".
+ * Percentages and multiples ("20%", "2x") are never levels. A year-like number ("2027") or a single digit counts only
+ * after "$" or a cue word such as "to" or "above".
+ */
+export function extractQuoteTargets(quote: string): bigint[] {
+  const targets: bigint[] = [];
+  for (const match of quote.matchAll(quoteNumber)) {
+    const [, dollar, whole = "", fraction = "", suffix = ""] = match;
+    const unit = suffix.toLowerCase();
+    if (unit === "%" || unit === "x") continue;
+    const digits = whole.replaceAll(",", "");
+    const cued = dollar !== undefined || targetCue.test(quote.slice(0, match.index));
+    const bare = !fraction && !unit && digits === whole;
+    if (!cued && bare && (/^(?:19|20)\d\d$/.test(digits) || digits.length === 1)) continue;
+    const micro = decimalToMicro(`${digits}${fraction}`) * (unit === "k" ? 1_000n : unit === "m" ? 1_000_000n : 1n);
+    if (micro > 0n) targets.push(micro);
+  }
+  return targets;
+}
+
+// A comma directly before digits, with no digit ahead of it ("dip to ,500"), is a level whose leading digits were lost.
+const truncatedNumber = /(?<![\p{L}\p{N}]),\d/u;
+
+/** True when the quote names a price level that lost its leading digits, so no strike can be checked against it. */
+export function hasTruncatedTarget(quote: string): boolean {
+  return truncatedNumber.test(quote);
+}
+
+const strikeMicro = (strike: string) => decimalToMicro(strike.replace(/[$,]/g, ""));
+
+// Within ±10% of the level.
+const nearTarget = (strike: bigint, target: bigint) => abs(strike - target) * 10n <= target;
+
+/** What the chat and the perp say about where a price template's strike may sit. */
+export interface PriceContext {
+  /** The perp's current mark in micro-USD. */
+  mark?: bigint | null;
+  /** The belief's quote, read for an explicit price level. */
+  quote?: string;
+}
+
+// A bullish strike under the mark, or a bearish one over it, is already in the money and says nothing about the take.
+// A level named in the quote must be the strike, within 10%; a level nowhere near the mark is not a price level.
+function strikeFits(strike: bigint, direction: Direction, { mark, quote }: PriceContext): boolean {
+  const spot = mark && mark > 0n ? mark : null;
+  if (spot && (direction === "up" ? strike < spot : strike > spot)) return false;
+  const targets = extractQuoteTargets(quote ?? "")
+    .filter((target) => !spot || (target * 10n >= spot && target <= spot * 10n));
+  return targets.length === 0 || targets.some((target) => nearTarget(strike, target));
+}
+
 export function rankPriceMarkets(
   events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
+  context: PriceContext = {},
 ): EventMarket[] {
+  if (hasTruncatedTarget(context.quote ?? "")) return [];
   return events.flatMap((market) => {
     const price = market.buyYesPriceUsd;
-    return inWindow(market, config.horizons[horizon], now) && price !== null
-      && parseEvent(market, instrument)?.direction === direction ? [{ market, price }] : [];
+    const parsed = parseEvent(market, instrument);
+    return inWindow(market, config.horizons[horizon], now) && price !== null && parsed?.direction === direction
+      && strikeFits(strikeMicro(parsed.strike), direction, context) ? [{ market, price }] : [];
   }).sort(bySidePrice).map(({ market }) => market);
 }
 
 export function matchEvent(
   events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
+  context: PriceContext = {},
 ): EventLeg | null {
-  for (const market of rankPriceMarkets(events, instrument, direction, horizon, now)) {
+  for (const market of rankPriceMarkets(events, instrument, direction, horizon, now, context)) {
     const leg = quoteEvent(market, instrument);
     if (leg) return leg;
   }

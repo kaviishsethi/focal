@@ -1,8 +1,11 @@
 // Where a confirmed call or share payment is carried out. The execution package replaces the paper
 // executor with real orders and transfers behind this interface.
 import type { DatabaseSync } from "node:sqlite";
-import { sizeBasket } from "../basket/index.ts";
-import { encodeLegs, paperLegs } from "../tracking/holdings.ts";
+import { config as basketConfig, sizeBasket } from "../basket/index.ts";
+import type { PerpMarket } from "../basket/index.ts";
+import { encodeLegs, paperLegs, spendOf } from "../tracking/holdings.ts";
+import type { HeldLeg } from "../tracking/holdings.ts";
+import { eventValue, perpValue } from "../tracking/value.ts";
 import { readBasket } from "./storage.ts";
 
 export type ExecutorOutcome = (
@@ -47,11 +50,40 @@ export interface SharePayment {
   resumed: boolean;
 }
 
+/** A member's confirmed fold: everything one of their calls on a card still holds comes off. */
+export interface BasketClose {
+  groupId: string;
+  offerId: string;
+  /** The member's recorded close confirmation (live: kind "basket", ref closeRef(openConfirmationId)). */
+  confirmationId: number;
+  /** The confirmation that opened what's being closed. */
+  openConfirmationId: number;
+  handle: string;
+  /** Marks by Phoenix symbol, micro-USD per base unit; a perp without one is priced from the catalog. */
+  markPrices?: ReadonlyMap<string, bigint>;
+  /** By Jupiter market ID: the held side's best bid, or the side the market resolved to. */
+  eventPrices?: ReadonlyMap<string, { bidMicros: bigint; resolved?: "yes" | "no" }>;
+}
+
+/**
+ * done: at least one leg came off (lines say which didn't). nothing_open: the call holds nothing
+ * now. failed: nothing came off and nothing moved. ambiguous: nothing recorded, but something may
+ * have moved; never retried. The amounts cover only what this close took off.
+ */
+export interface CloseOutcome {
+  kind: "done" | "nothing_open" | "failed" | "ambiguous";
+  spentMicros?: bigint;
+  proceedsMicros?: bigint;
+  realizedPnlMicros?: bigint;
+  lines?: readonly string[];
+}
+
 export interface Executor {
   /** Shown on every card and every reply about an executed call, the way recorded prices are labelled. */
   readonly label?: string;
   callBasket(call: BasketCall): Promise<ExecutorOutcome>;
   payShare(payment: SharePayment): Promise<ExecutorOutcome>;
+  closeBasket?(close: BasketClose): Promise<CloseOutcome>;
 }
 
 export const paperLabel = "paper mode. no real money moves.";
@@ -71,15 +103,67 @@ export function paperTable(db: DatabaseSync): void {
   `);
   const columns = db.prepare("SELECT name FROM pragma_table_info('paper_executions')").all().map((c) => c.name);
   if (!columns.includes("legs")) db.exec("ALTER TABLE paper_executions ADD COLUMN legs TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS paper_closes (
+      open_confirmation_id INTEGER PRIMARY KEY, close_confirmation_id INTEGER NOT NULL, group_id TEXT NOT NULL,
+      offer_id TEXT NOT NULL, handle TEXT NOT NULL, spent_micros INTEGER NOT NULL, proceeds_micros INTEGER NOT NULL,
+      realized_pnl_micros INTEGER NOT NULL, closed_at INTEGER NOT NULL
+    ) STRICT;
+  `);
 }
+
+/** A paper basket folded: what went in, what its legs came to at the close's prices, and the difference. */
+export interface PaperClose {
+  openConfirmationId: number;
+  closeConfirmationId: number;
+  groupId: string;
+  offerId: string;
+  handle: string;
+  spentMicros: bigint;
+  proceedsMicros: bigint;
+  realizedPnlMicros: bigint;
+  closedAt: number;
+}
+
+const paperClose = (row: Record<string, unknown>): PaperClose => ({
+  openConfirmationId: Number(row.open_confirmation_id),
+  closeConfirmationId: Number(row.close_confirmation_id),
+  groupId: String(row.group_id),
+  offerId: String(row.offer_id),
+  handle: String(row.handle),
+  spentMicros: BigInt(row.spent_micros as bigint),
+  proceedsMicros: BigInt(row.proceeds_micros as bigint),
+  realizedPnlMicros: BigInt(row.realized_pnl_micros as bigint),
+  closedAt: Number(row.closed_at),
+});
+
+/** The paper calls that have been folded, by the confirmation that opened them. */
+export function paperClosedIds(db: DatabaseSync): Set<number> {
+  return new Set(db.prepare("SELECT open_confirmation_id FROM paper_closes").all().map((row) => Number(row.open_confirmation_id)));
+}
+
+/** Paper folds in the order they happened, every member's or one member's. */
+export function paperCloses(db: DatabaseSync, handle?: string): PaperClose[] {
+  const select = handle === undefined
+    ? db.prepare("SELECT * FROM paper_closes ORDER BY closed_at, open_confirmation_id")
+    : db.prepare("SELECT * FROM paper_closes WHERE handle = ? ORDER BY closed_at, open_confirmation_id");
+  select.setReadBigInts(true);
+  return (handle === undefined ? select.all() : select.all(handle)).map(paperClose);
+}
+
+const legBigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit"]);
+const decodePaperLegs = (text: string): HeldLeg[] => JSON.parse(text, (key, value) => (legBigints.has(key) ? BigInt(value) : value));
 
 /** Records each confirmed call or payment and says it went through. No money moves. */
 export class PaperExecutor implements Executor {
   readonly label = paperLabel;
   private readonly db: DatabaseSync;
+  private readonly perps: (now: number) => readonly PerpMarket[];
 
-  constructor(db: DatabaseSync) {
+  /** `perps`: the catalog's Phoenix markets, for a perp's lot size (and its mark, when a close names none). */
+  constructor(db: DatabaseSync, options: { perps?: (now: number) => readonly PerpMarket[] } = {}) {
     this.db = db;
+    this.perps = options.perps ?? (() => []);
     paperTable(db);
   }
 
@@ -95,6 +179,52 @@ export class PaperExecutor implements Executor {
   async payShare({ groupId, reference, revision, handle, amountMicros, confirmationId }: SharePayment): Promise<ExecutorOutcome> {
     this.record(confirmationId, "share", groupId, `${reference}#${revision}`, handle, amountMicros, null);
     return { kind: "done" };
+  }
+
+  /**
+   * Folds a paper call at the close's prices, valued the way tracking values a held leg but with an
+   * open event leg sold at its bid. All legs or none: a leg with no price closes nothing. Keyed by the
+   * opening confirmation, so a repeated close reports the first one.
+   */
+  async closeBasket(close: BasketClose): Promise<CloseOutcome> {
+    const { db } = this;
+    const done = (row: PaperClose): CloseOutcome => ({
+      kind: "done", spentMicros: row.spentMicros, proceedsMicros: row.proceedsMicros, realizedPnlMicros: row.realizedPnlMicros,
+    });
+    const earlier = () => paperCloses(db, close.handle).find((row) => row.openConfirmationId === close.openConfirmationId);
+    const opened = db.prepare("SELECT handle, ref, legs FROM paper_executions WHERE confirmation_id = ? AND kind = 'basket'").get(close.openConfirmationId);
+    if (!opened || opened.handle !== close.handle || opened.ref !== close.offerId || opened.legs === null) return { kind: "nothing_open" };
+    const before = earlier();
+    if (before) return before.closeConfirmationId === close.confirmationId ? done(before) : { kind: "nothing_open" };
+
+    const now = Date.now();
+    const perps = new Map(this.perps(now).map((market) => [market.symbol, market]));
+    const { contractScale } = basketConfig.event;
+    let spentMicros = 0n;
+    let proceedsMicros = 0n;
+    for (const leg of decodePaperLegs(String(opened.legs))) {
+      let worth: bigint | undefined;
+      if (leg.kind === "perp") {
+        const market = perps.get(leg.symbol);
+        const mark = close.markPrices?.get(leg.symbol) ?? market?.mark ?? null;
+        worth = market && mark !== null ? perpValue(leg, { mark, baseLotsDecimals: market.baseLotsDecimals }) : undefined;
+      } else {
+        const price = close.eventPrices?.get(leg.marketId);
+        worth = price?.resolved ? eventValue(leg, { kind: "resolved", result: price.resolved })
+          : price && price.bidMicros > 0n ? leg.contractsMicro * price.bidMicros / contractScale : undefined;
+      }
+      if (worth === undefined) return { kind: "failed" };
+      spentMicros += spendOf(leg);
+      proceedsMicros += worth;
+    }
+    db.prepare(`
+      INSERT INTO paper_closes (open_confirmation_id, close_confirmation_id, group_id, offer_id, handle, spent_micros, proceeds_micros,
+        realized_pnl_micros, closed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+    `).run(close.openConfirmationId, close.confirmationId, close.groupId, close.offerId, close.handle, spentMicros, proceedsMicros,
+      proceedsMicros - spentMicros, now);
+    const recorded = earlier();
+    return recorded && recorded.closeConfirmationId === close.confirmationId ? done(recorded) : { kind: "nothing_open" };
   }
 
   private record(

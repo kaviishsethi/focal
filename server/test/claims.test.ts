@@ -184,6 +184,22 @@ describe("deciding an event leg", () => {
     expect(decide({ horizon: "unspecified" }, undefined, closesIn(max + 1))).toEqual({ kind: "none", reason: "no_market" });
   });
 
+  it("reaches multi-year markets for a months claim or one naming a later year, and keeps 190 days otherwise", () => {
+    const closesIn = (ms: number) => ({ ...catalog, events: [{ ...unemployment[1]!, closesAt: now + ms }] });
+    const later = closesIn(394 * day);
+    const dated = { horizon: "unspecified", claim: "Anthropic announces bankruptcy by end of 2027" } as const;
+    expect(decide(dated, undefined, later).kind).toBe("offer");
+    expect(decide({ horizon: "unspecified" }, undefined, later)).toEqual({ kind: "none", reason: "no_market" });
+    expect(decide({ horizon: "months" }, undefined, later).kind).toBe("offer");
+    expect(decide({ horizon: "months" }, undefined, closesIn(config.claimLongDatedMax)).kind).toBe("offer");
+    expect(decide({ horizon: "months" }, undefined, closesIn(config.claimLongDatedMax + 1)))
+      .toEqual({ kind: "none", reason: "no_market" });
+    // The year the belief was said in is not a later year.
+    const thisYear = new Date(now).getUTCFullYear();
+    expect(decide({ horizon: "unspecified", quote: `by end of ${thisYear}` }, undefined, later))
+      .toEqual({ kind: "none", reason: "no_market" });
+  });
+
   it("applies the band, spread and fill checks to the NO side", () => {
     const base = unemployment[1]!;
     const withMarket = (changes: Partial<EventMarket>) => decide({}, undefined, { ...catalog, events: [{ ...base, ...changes }] });

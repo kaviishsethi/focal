@@ -7,8 +7,9 @@
 //   P1 open, one sponsored transaction per leg: register the isolated child when the slot is new,
 //      sync it from the cross account, create the PhUsd account, Ember-deposit exactly the leg's
 //      collateral straight into the child, then a fill-or-kill market order at the leg's limit.
-//   P2 close (live test T7 only, for now): a reduce-only fill-or-kill order for the whole position,
-//      then sweep the child's collateral back to the cross account. Withdrawing to USDC is left out.
+//   P2 close: a reduce-only fill-or-kill order for one basket's lots, then, when nothing else is
+//      left in the child, the sweep of its collateral back to the cross account. A child two
+//      baskets share keeps the other's lots and collateral. Withdrawing to USDC is left out.
 import {
   baseLots,
   buildDepositIxsResolved,
@@ -223,17 +224,22 @@ export async function openInstructions(options: {
   return instructions;
 }
 
-/** P2: close a child's whole position at `priceLimit` or better, then sweep its collateral to cross. */
+/**
+ * P2: close `positionLots` of a child's position at `priceLimit` or better, then (unless `sweep` is
+ * false, for a child another basket still holds lots in) sweep its collateral to cross.
+ */
 export async function closeInstructions(options: {
   member: string;
   keys: PhoenixKeys;
   market: PhoenixMarket;
   childIndex: number;
-  /** The child's signed position: positive long, negative short. */
+  /** The signed lots to close: positive long, negative short. */
   positionLots: bigint;
   priceLimit: bigint;
+  /** Sweep the child's collateral back to cross; only when these are the child's last lots. Default true. */
+  sweep?: boolean;
 }): Promise<Instruction[]> {
-  const { member, keys, market, childIndex, positionLots, priceLimit } = options;
+  const { member, keys, market, childIndex, positionLots, priceLimit, sweep = true } = options;
   if (positionLots === 0n) throw new Error("Nothing to close");
   const authority = address(member) as never;
   const as = <T>(value: unknown) => value as T;
@@ -243,28 +249,27 @@ export async function closeInstructions(options: {
     activeTraderBuffer: as<never>(keys.activeTraderBuffer.map((a) => address(a))),
     globalTraderIndex: as<never>(keys.globalTraderIndex.map((a) => address(a))),
   };
-  return [
-    buildPlaceMarketOrderIx({
-      trader: authority, traderAccount: as(childAccount), perpAssetMap: as(address(keys.perpAssetMap)),
-      orderbook: as(address(market.marketPubkey)), splineCollection: as(address(market.splinePubkey)), ...arrays,
-      orderPacket: {
-        side: positionLots > 0n ? Side.Ask : Side.Bid,
-        priceInTicks: ticks(priceInTicks({ priceLimit }, market)),
-        numBaseLots: lots,
-        numQuoteLots: null,
-        minBaseLotsToFill: lots,
-        minQuoteLotsToFill: quoteLots(1),
-        selfTradeBehavior: SelfTradeBehavior.Abort,
-        matchLimit: null,
-        clientOrderId: 0n,
-        lastValidSlot: null,
-        orderFlags: OrderFlags.ReduceOnly,
-        cancelExisting: false,
-      },
-    }) as Instruction,
-    buildTransferCollateralChildToParentIx({
-      trader: authority, childTraderAccount: as(childAccount), parentTraderAccount: as(cross), perpAssetMap: as(address(keys.perpAssetMap)), ...arrays,
-    }) as Instruction,
-  ];
+  const order = buildPlaceMarketOrderIx({
+    trader: authority, traderAccount: as(childAccount), perpAssetMap: as(address(keys.perpAssetMap)),
+    orderbook: as(address(market.marketPubkey)), splineCollection: as(address(market.splinePubkey)), ...arrays,
+    orderPacket: {
+      side: positionLots > 0n ? Side.Ask : Side.Bid,
+      priceInTicks: ticks(priceInTicks({ priceLimit }, market)),
+      numBaseLots: lots,
+      numQuoteLots: null,
+      minBaseLotsToFill: lots,
+      minQuoteLotsToFill: quoteLots(1),
+      selfTradeBehavior: SelfTradeBehavior.Abort,
+      matchLimit: null,
+      clientOrderId: 0n,
+      lastValidSlot: null,
+      orderFlags: OrderFlags.ReduceOnly,
+      cancelExisting: false,
+    },
+  }) as Instruction;
+  if (!sweep) return [order];
+  return [order, buildTransferCollateralChildToParentIx({
+    trader: authority, childTraderAccount: as(childAccount), parentTraderAccount: as(cross), perpAssetMap: as(address(keys.perpAssetMap)), ...arrays,
+  }) as Instruction];
 }
 

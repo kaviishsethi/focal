@@ -8,7 +8,7 @@ import type { Executor, ExecutorOutcome } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { fetchCapped, MediaFetchError } from "../../src/bot/media.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
-import { createSplitHandler, mightBeSplit } from "../../src/bot/split-chat.ts";
+import { createSplitHandler, mightBeSplit, splitReads } from "../../src/bot/split-chat.ts";
 import type { SplitReads } from "../../src/bot/split-chat.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import { handleFallback } from "../../src/bot/transport.ts";
@@ -16,11 +16,14 @@ import type { ChatTransport, InboundMessage, InboundReaction } from "../../src/b
 import type { ChatWindow } from "../../src/reader/types.ts";
 import { SplitStorage, startSplit, toIntent, toReceipt } from "../../src/split/index.ts";
 import type { ModelIntent, ModelReceipt, Split } from "../../src/split/index.ts";
+import type { SplitClient } from "../../src/split/model.ts";
 import { base58 } from "../../src/split/pay.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import type { SentRecord } from "../../src/wallets/privy.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import type { EventLeg } from "../../src/basket/index.ts";
+import { settlementSplit } from "../../src/loser-pays/index.ts";
+import type { WagerSettlement } from "../../src/loser-pays/index.ts";
 import { splitShares } from "../../src/execution/live.ts";
 import { reconcile } from "../../src/execution/reconcile.ts";
 import { LiveExecutor } from "../../src/execution/run.ts";
@@ -37,6 +40,14 @@ const maya = "+14155550002";
 const dev = "+14155550003";
 const jo = "+14155550004";
 const kai = "+14155550005";
+const noah = "+14155550006";
+// Two members both called maya: Bluff says them as "maya …1111" and "maya …2222".
+const maya1 = "+14155551111";
+const maya2 = "+14155552222";
+// Two members both called alex, and diego.
+const alex1 = "+14155553111";
+const alex2 = "+14155553222";
+const diego = "+14155550007";
 // The line Bluff chats from; it is never a member of the group.
 const bluffLine = "+14155550000";
 const address = (handle: string) => base58(createHash("sha256").update(handle).digest());
@@ -58,6 +69,12 @@ const recorded: Record<string, Partial<ModelIntent>> = {
   "maya paid, split it 4 ways": { kind: "start", count: "4" },
   "dinner was $184, split 4": { kind: "start", total: "$184", count: "4" },
   "dinner was $184, split 4 without kai": { kind: "start", total: "$184", count: "4" },
+  "sushi was $120, split it, $40 each": { kind: "start", total: "$120" },
+  // noah has spoken, so the model has his id; the other maya may not have, so she comes back as a name.
+  "sushi was $120, split with me, the other maya, and noah": { kind: "start", total: "$120", memberIds: [noah], names: ["the other maya"] },
+  "sushi was $120, split with maya and noah": { kind: "start", total: "$120", memberIds: [maya1, noah] },
+  // The model leaves out the alex it can't tell apart.
+  "coffee was $30, split with diego and alex": { kind: "start", total: "$30", memberIds: [diego] },
 };
 
 const harborGrill: ModelReceipt = {
@@ -314,6 +331,22 @@ describe("a split in the chat", () => {
     ]);
   });
 
+  it("points a \"pay\" on the readback or the bill to the member's own line, and moves nothing", async () => {
+    const { h, source, readback } = await confirmed();
+    await h.react(sam, readback.id);
+    const before = h.sends().length;
+    const onReadback = await h.message(maya, "pay", { replyTo: readback.id });
+    const onBill = await h.message(maya, "pay", { replyTo: source.messageId });
+    expect(h.paid()).toEqual([]);
+    expect(h.since(before).map(({ text, replyTo }) => [text, replyTo])).toEqual([
+      ["reply pay or 👍 on your share line above.", onReadback.messageId],
+      ["reply pay or 👍 on your share line above.", onBill.messageId],
+    ]);
+    // The payer has no line of their own, so their "pay" on the readback gets nothing.
+    await h.message(sam, "pay", { replyTo: readback.id });
+    expect(h.since(before)).toHaveLength(2);
+  });
+
   it("voids the old lines on the payer's correction and posts a new readback to it", async () => {
     const { h, readback } = await confirmed({}, [sam, maya, dev, jo]);
     await h.react(sam, readback.id);
@@ -423,6 +456,229 @@ describe("a bare \"split 4\" and who has spoken", () => {
     await h.message(dev, "look at this", { original: false });
     await h.message(sam, "dinner was $184, split 4");
     expect(h.sends().at(-1)?.text).toBe("who else was in");
+  });
+});
+
+describe("round 1 fix wave 1B: settlement bills, per-person shares, two mayas", () => {
+  /** A lost wager's bill as tracking stores it: sam won, maya lost $25, and sam's 👍 on its readback opens her line. */
+  function settlement(h: ReturnType<typeof harness>) {
+    const split = settlementSplit({
+      splitId: "wager-w1", wager: { groupId, sourceMessageId: "msg-bet" }, conditionTrue: true, winnerHandle: sam,
+      loserHandle: maya, amount: 25_000_000n, description: "btc above 100k",
+    } as unknown as WagerSettlement);
+    expect(split.memberIds).not.toContain(split.payerId);
+    h.splitStorage.create(split, "imessage", Date.now());
+    h.splitStorage.postReadback(split.id, split.revision, "readback-w1", Date.now());
+    return split;
+  }
+
+  it("opens the loser's line when the winner 👍s a 1-to-1 bill the winner isn't a member of", async () => {
+    h = harness();
+    h.fund(sam);
+    h.fund(maya);
+    await h.join([sam, "sam"], [maya, "maya"]);
+    const split = settlement(h);
+    const before = h.sends().length;
+    await h.react(sam, "readback-w1");
+    expect(h.logger.warn).not.toHaveBeenCalledWith("split step failed", expect.anything());
+    expect(h.since(before).map(({ text, replyTo }) => [text, replyTo])).toEqual([["maya, you're $25 to sam. 👍 to pay.", "msg-bet"]]);
+    expect(h.splitStorage.get(split.id)?.status).toBe("settling");
+
+    await h.react(maya, h.sends().at(-1)!.id);
+    expect(h.paid()).toEqual([{ handle: maya, ref: expect.any(String), amount_micros: 25_000_000 }]);
+  });
+
+  it("opens the shares of a readback left confirmed with none open on the payer's 👍 again, once", async () => {
+    h = harness();
+    h.fund(sam);
+    h.fund(maya);
+    await h.join([sam, "sam"], [maya, "maya"]);
+    const split = settlement(h);
+    // A step failed between confirming and opening: the split is confirmed and nothing is open.
+    h.db.prepare("UPDATE splits SET status = 'confirmed' WHERE id = ?").run(split.id);
+    const before = h.sends().length;
+    await h.react(maya, "readback-w1");
+    expect(h.since(before)).toEqual([]);
+    await h.react(sam, "readback-w1");
+    expect(h.since(before).map(({ text }) => text)).toEqual(["maya, you're $25 to sam. 👍 to pay."]);
+    await h.react(sam, "readback-w1");
+    expect(h.since(before)).toHaveLength(1);
+  });
+
+  it("reads \"sushi was $120, split it, $40 each\" as a $120 bill three ways", async () => {
+    h = harness();
+    await h.join([sam, "sam"], [maya, "maya"], [dev, "dev"]);
+    const source = await h.message(sam, "sushi was $120, split it, $40 each");
+    expect(h.sends().at(-1)).toMatchObject({
+      text: "$120. sam paid. sam, maya, dev. $40 each. sam, 👍 if that's right.", replyTo: source.messageId,
+    });
+  });
+
+  it("seats the other maya when one of two mayas says \"me, the other maya, and noah\"", async () => {
+    h = harness();
+    await h.join([maya1, "maya"], [maya2, "maya"], [noah, "noah"]);
+    const source = await h.message(maya1, "sushi was $120, split with me, the other maya, and noah");
+    expect(h.sends().at(-1)).toMatchObject({
+      text: "$120. maya …1111 paid. maya …1111, noah, maya …2222. $40 each. maya …1111, 👍 if that's right.", replyTo: source.messageId,
+    });
+  });
+
+  it("asks which maya when the words can't tell two apart", async () => {
+    h = harness();
+    await h.join([sam, "sam"], [maya1, "maya"], [maya2, "maya"], [noah, "noah"]);
+    const source = await h.message(sam, "sushi was $120, split with maya and noah");
+    expect(h.sends().at(-1)).toMatchObject({ text: "which maya? maya …1111 or maya …2222.", replyTo: source.messageId });
+    expect(h.db.prepare("SELECT COUNT(*) AS count FROM splits").get()).toEqual({ count: 0 });
+  });
+
+  it("asks which alex when the model drops an alex the bill names", async () => {
+    h = harness();
+    await h.join([sam, "sam"], [diego, "diego"], [alex1, "alex"], [alex2, "alex"]);
+    const source = await h.message(sam, "coffee was $30, split with diego and alex");
+    expect(h.sends().at(-1)).toMatchObject({ text: "which alex? alex …3111 or alex …3222.", replyTo: source.messageId });
+    expect(h.db.prepare("SELECT COUNT(*) AS count FROM splits").get()).toEqual({ count: 0 });
+  });
+});
+
+describe("chat round 4: which chris", () => {
+  const tariq = "+14155550008";
+  const chris1 = "+14155571111";
+  const chris2 = "+14155572222";
+  const boba = "boba was $20, split with me and chris";
+  const tea = "tea was $12, split with sam";
+  // The model seats the chris the names make unique, or one of two when they can't (the engine then asks which).
+  const reads: Partial<SplitReads> = {
+    intent: async (window, split, names) => {
+      const newest = window.messages.at(-1)!;
+      const chris = [...names].filter(([, name]) => name === "chris").map(([handle]) => handle);
+      const read = newest.text === boba ? { kind: "start" as const, total: "$20", memberIds: chris.slice(0, 1) }
+        : newest.text === tea ? { kind: "start" as const, total: "$12", memberIds: [sam] } : recorded[newest.text];
+      const output = { intent: { ...none, kind: "none" as const, messageIds: [newest.messageId], ...read } };
+      return { ...toIntent(output, window, split, names), usage: null };
+    },
+  };
+  /** tariq's $20 boba with "chris", and Bluff's question. */
+  async function asked() {
+    h = harness({ reads });
+    await h.join([tariq, "tariq"], [chris1, "chris"], [chris2, "chris"], [sam, "sam"]);
+    const source = await h.message(tariq, boba);
+    const question = h.sends().at(-1)!;
+    expect(question).toMatchObject({ text: "which chris? chris …1111 or chris …2222.", replyTo: source.messageId });
+    return { h, source, question };
+  }
+  const readback = (chris: string) => `$20. tariq paid. tariq, ${chris}. $10 each. tariq, 👍 if that's right.`;
+
+  it("resumes the bill when tariq answers \"1111\"", async () => {
+    const { h, source } = await asked();
+    await h.message(tariq, "1111");
+    expect(h.sends().at(-1)).toMatchObject({ text: readback("chris …1111"), replyTo: source.messageId });
+    expect(h.splitStorage.openSplit({ app: "imessage", groupId }, 0)?.split).toMatchObject({
+      payerId: tariq, memberIds: [tariq, chris1], total: 20_000_000n,
+    });
+  });
+
+  it.each([["chris 2222"], ["chris …2222"], ["…2222"], ["the second one"], ["second"]])(
+    "resumes the bill with chris …2222 on %j",
+    async (answer) => {
+      const { h, source } = await asked();
+      await h.message(tariq, answer);
+      expect(h.sends().at(-1)).toMatchObject({ text: readback("chris …2222"), replyTo: source.messageId });
+    },
+  );
+
+  it("takes a reply to the question from anyone, but not another member's loose \"2222\"", async () => {
+    const { h, source, question } = await asked();
+    const before = h.sends().length;
+    await h.message(sam, "2222");
+    await h.message(sam, "first");
+    expect(h.since(before)).toEqual([]);
+    await h.message(chris2, "2222", { replyTo: question.id });
+    expect(h.since(before)).toEqual([{ kind: "send", text: readback("chris …2222"), replyTo: source.messageId, id: expect.any(String) }]);
+    // Answered once: a second answer is chatter.
+    await h.message(tariq, "1111");
+    expect(h.since(before)).toHaveLength(1);
+  });
+
+  it("drops the question after 10 minutes", async () => {
+    const { h } = await asked();
+    vi.advanceTimersByTime(11 * 60_000);
+    const before = h.sends().length;
+    await h.message(tariq, "1111");
+    expect(h.since(before)).toEqual([]);
+  });
+
+  it("drops the question when tariq starts another bill", async () => {
+    const { h } = await asked();
+    await h.message(tariq, tea);
+    expect(h.sends().at(-1)!.text).toBe("$12. tariq paid. tariq, sam. $6 each. tariq, 👍 if that's right.");
+    const before = h.sends().length;
+    await h.message(tariq, "1111");
+    expect(h.since(before)).toEqual([]);
+  });
+});
+
+describe("chat round 5: members who haven't spoken, and two jordans", () => {
+  const farah = "+14155554001";
+  const simone = "+14155554002";
+  const caleb = "+14155554003";
+  const jordan1 = "+14155553333";
+  const jordan2 = "+14155554444";
+  const ramen = "ramen was $24, split with me and jordan";
+  const uber = "uber was $60, split between simone, farah, and caleb";
+  // The model as round 5 saw it: the members it was never shown in a message come back as names.
+  const said: Record<string, Partial<ModelIntent>> = {
+    [ramen]: { kind: "start", total: "$24", memberIds: [farah], names: ["jordan"] },
+    [uber]: { kind: "start", total: "$60", memberIds: [farah], names: ["caleb"] },
+    "ramen was $24, split with me and jordan 3333": { kind: "start", total: "$24", memberIds: [farah], names: ["jordan 3333"] },
+  };
+  // Through the real reader, so the input the model gets is the one Bluff renders.
+  const inputs: string[] = [];
+  const create = vi.fn(async ({ input }: { input: string }) => {
+    inputs.push(input);
+    const lines = input.split("\n").map((line) => JSON.parse(line) as { id?: string; text?: string });
+    const newest = lines.at(-1)!;
+    const intent = { ...none, kind: "none" as const, messageIds: [newest.id], ...said[newest.text ?? ""] };
+    return { status: "completed", output: [], output_text: JSON.stringify({ intent }), usage: null, incomplete_details: null };
+  });
+  const reads = splitReads({ responses: { create } } as unknown as SplitClient);
+  async function group() {
+    inputs.length = 0;
+    h = harness({ reads });
+    await h.join([farah, "farah"], [simone, "simone"], [caleb, "caleb"], [jordan1, "jordan"], [jordan2, "jordan"]);
+    return h;
+  }
+  const membersLine = (input: string | undefined) => JSON.parse(input?.split("\n")[1] ?? "null") as { members: { memberId: string; name: string }[] };
+
+  it("resumes farah's ramen with jordan …3333 when she answers \"3333\", though neither jordan has spoken", async () => {
+    const h = await group();
+    const source = await h.message(farah, ramen);
+    expect(h.sends().at(-1)).toMatchObject({ text: "which jordan? jordan …3333 or jordan …4444.", replyTo: source.messageId });
+    await h.message(farah, "3333");
+    expect(h.sends().at(-1)).toMatchObject({
+      text: "$24. farah paid. farah, jordan …3333. $12 each. farah, 👍 if that's right.", replyTo: source.messageId,
+    });
+    expect(h.splitStorage.openSplit({ app: "imessage", groupId }, 0)?.split).toMatchObject({
+      payerId: farah, memberIds: [farah, jordan1], total: 24_000_000n,
+    });
+    // The resumed read named the other jordan apart for the model.
+    expect(membersLine(inputs.at(-1)).members).toContainEqual({ memberId: jordan2, name: "jordan 4444" });
+  });
+
+  it("seats caleb on simone's uber, though he has never spoken", async () => {
+    const h = await group();
+    const source = await h.message(simone, uber);
+    expect(membersLine(inputs.at(-1)).members).toContainEqual({ memberId: caleb, name: "caleb" });
+    expect(h.sends().at(-1)).toMatchObject({
+      text: "$60. simone paid. simone, farah, caleb. $20 each. simone, 👍 if that's right.", replyTo: source.messageId,
+    });
+  });
+
+  it("reads \"jordan 3333\" as the jordan, not a second amount", async () => {
+    const h = await group();
+    const source = await h.message(farah, "ramen was $24, split with me and jordan 3333");
+    expect(h.sends().at(-1)).toMatchObject({
+      text: "$24. farah paid. farah, jordan …3333. $12 each. farah, 👍 if that's right.", replyTo: source.messageId,
+    });
   });
 });
 

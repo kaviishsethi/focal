@@ -1,0 +1,90 @@
+// A belief's receipt commitment: a canonical payload and its SHA-256. Only the commitment goes
+// on-chain, so the chain never sees a phone number, handle or the quote itself. Anyone holding the
+// payload can recompute the hash.
+//
+// Version 2 (every new receipt) names the group and member by hashes salted with 16 random bytes per
+// receipt. The salt stays with Bluff, never in the payload: a published salt would let anyone try
+// every phone number against memberHash in seconds. So a v2 payload can be shown on /r/:id and
+// hashed in the viewer's browser. Version 1 (older receipts) hashed with a fixed prefix only, which a
+// phone-number sweep reverses, so a v1 payload is never shown.
+import { createHash, randomBytes } from "node:crypto";
+import type { Belief } from "../basket/types.ts";
+
+export interface BeliefReceiptPayload {
+  version: 1 | 2;
+  beliefId: string;
+  groupHash: string;
+  memberHash: string;
+  kind: "price" | "event";
+  quote: string;
+  subject: string | null;
+  direction: string | null;
+  claim: string | null;
+  stance: string | null;
+  horizon: string;
+  confidence: string;
+  at: number;
+}
+
+export const MEMO_PREFIX = "bluff:v1:";
+
+const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+
+/** A new receipt's salt: 16 random bytes, as 32 lowercase hex characters. */
+export const receiptSalt = () => randomBytes(16).toString("hex");
+
+const saltPattern = /^[0-9a-f]{32}$/;
+
+/** A v2 payload with the receipt's salt; a v1 payload (older receipts) when the salt is null. */
+export function canonicalPayload(belief: Belief, salt: string | null): BeliefReceiptPayload {
+  if (salt !== null && !saltPattern.test(salt)) throw new Error("A receipt salt is 32 lowercase hex characters");
+  const salted = (kind: "group" | "member", id: string) =>
+    sha256(salt === null ? `bluff:${kind}:${id}` : `bluff:${kind}:${salt}:${id}`).slice(0, 16);
+  return {
+    version: salt === null ? 1 : 2,
+    beliefId: belief.id,
+    groupHash: salted("group", belief.groupId),
+    memberHash: salted("member", belief.memberId),
+    kind: belief.kind,
+    quote: belief.quote,
+    subject: belief.kind === "price" ? belief.subject : null,
+    direction: belief.kind === "price" ? belief.direction : null,
+    claim: belief.kind === "event" ? belief.claim : null,
+    stance: belief.kind === "event" ? belief.stance : null,
+    horizon: belief.horizon,
+    confidence: belief.confidence,
+    at: belief.at,
+  };
+}
+
+/** JSON with keys sorted at every level, so the same payload always gives the same bytes. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** 64 lowercase hex characters. */
+export function commitmentHash(payload: BeliefReceiptPayload): string {
+  return sha256(canonicalJson(payload));
+}
+
+/**
+ * The memo stamped on-chain: `bluff:v1:<hash>`, 73 bytes, for either payload version: the memo's
+ * format is v1, whatever the payload's. Nothing from the payload but the hash goes on-chain, since a
+ * belief's subject is free text from chat.
+ */
+export function formatMemo(payload: BeliefReceiptPayload, hash: string): string {
+  if ((payload.version !== 1 && payload.version !== 2) || !/^[0-9a-f]{64}$/.test(hash)) throw new Error("Not a belief commitment");
+  return `${MEMO_PREFIX}${hash}`;
+}
+
+/** Whether the belief, with its receipt's salt (null for a v1 receipt), gives the expected commitment. */
+export function verifyCommitment(belief: Belief, expectedHash: string, salt: string | null = null): boolean {
+  return commitmentHash(canonicalPayload(belief, salt)) === expectedHash.toLowerCase();
+}

@@ -1,18 +1,24 @@
 import { assets, MICRO_PER_USD } from "../basket/config.ts";
 import { formatMoney } from "../basket/index.ts";
+import { cleanChatText } from "../basket/render.ts";
+import { clip, resultWords } from "../social/voice.ts";
 import type { Leg, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
 import type { ExecutorOutcome } from "./executor.ts";
 
 const dares = ["you keep saying that", "never put a dollar on it"] as const;
+/** A member's first take on this subject: nothing to keep saying yet. */
+const firstDares = ["back it then", "never put a dollar on it"] as const;
 const assetNames = Object.values(assets).flatMap(({ aliases }) => [...aliases]);
 
-export function dareLine(messageId: string): string {
+/** The line before a card. `saidBefore`: the member has taken this same subject before, so "you keep saying that" is true. */
+export function dareLine(messageId: string, saidBefore = true): string {
   // Telegram IDs are numbers; iMessage's are msg_ IDs, so those pick by their characters.
   const seed = /^\d+$/.test(messageId)
     ? Number(messageId)
     : [...messageId].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-  return seed % dares.length === 0 ? dares[0] : dares[1];
+  const pool = saidBefore ? dares : firstDares;
+  return seed % pool.length === 0 ? pool[0] : pool[1];
 }
 
 export function stockLine(text: string): string | undefined {
@@ -61,8 +67,40 @@ export const lines = {
   textFirst: "text me first. then call again.",
   paused: "you paused me. /access to turn me back on.",
   gone: "that one's gone.",
+  /** An unthreaded call or fade after a take that got no card: the newest card isn't what they meant. */
+  noCard: "no card for that one. reply to a card to call or fade it.",
   tooBig: "say it again with the amount.",
+  /** A fade with no card to land on: unlike a bare "call", "fade" alone is never chat. */
+  noCardToFade: "no card to fade.",
+  cantFade: "can't fade that one right now.",
+  nothingToFold: "nothing open to fold.",
+  foldFailed: "didn't close. still yours.",
+  foldUnsure: "not sure that closed. checking.",
+  noReceipts: "no receipts yet.",
 } as const;
+
+/** "call perp" on a card without one: "no perp on that one." */
+export function noLegLine(keep: "perp" | "event"): string {
+  return `no ${keep} on that one.`;
+}
+
+/** A fold that came off: "folded nvda. you're up $1.40." A bet has no ticker: "folded. you're down $0.80." */
+export function foldLine(ticker: string | undefined, pnlMicros: bigint): string {
+  return `folded${ticker ? ` ${ticker}` : ""}. you're ${resultWords(pnlMicros)}.`;
+}
+
+/** The group's newest receipts, one a line, each with its link when there's a public URL. */
+export function receiptsLine(
+  receipts: readonly { memberId: string; quote: string; commitmentHash: string; status: string }[],
+  nameOf: (handle: string) => string, publicUrl?: string, rows = 5,
+): string {
+  if (!receipts.length) return lines.noReceipts;
+  return ["receipts", ...receipts.slice(0, rows).map((receipt) => {
+    const where = receipt.status === "stamped" ? "on chain" : "kept here";
+    const link = publicUrl ? ` ${publicUrl}/r/${receipt.commitmentHash.slice(0, 12)}` : "";
+    return `${cleanChatText(nameOf(receipt.memberId))}: "${clip(cleanChatText(receipt.quote))}" ${where}.${link}`;
+  })].join("\n");
+}
 
 /** "$3 is under the minimum for this one. call 5 or more." The minimum is rounded up to whole dollars. */
 export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint): string {

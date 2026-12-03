@@ -294,8 +294,9 @@ describe("offers", () => {
     await vi.advanceTimersByTimeAsync(58_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
     expect(testBot.db.prepare("SELECT kind, key, side FROM offer_keys WHERE kind = 'price'").all()).toEqual([{ kind: "price", key: "NVDA", side: "up" }]);
+    // Their first nvda take: a sol take before it is a different subject, so nothing to keep saying.
     expect(testBot.sends().slice(0, 3)).toEqual([
-      expect.objectContaining({ text: "you keep saying that" }),
+      expect.objectContaining({ text: "back it then" }),
       expect.objectContaining({ text: "'lowkey' is a tell. half size." }),
       expect.objectContaining({ text: expect.stringContaining("call?") }),
     ]);

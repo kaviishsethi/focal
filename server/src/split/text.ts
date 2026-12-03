@@ -150,6 +150,16 @@ export function whichAmountText(): string {
   return "which one's the bill";
 }
 
+// When a name in a split is more than one member's and the words can't tell which: "which maya? maya …1111 or maya
+// …2222." Each is said as in the readback, the end of a handle included.
+export function whichMemberText(memberIds: readonly string[], members: ReadonlyMap<string, MemberRecord>): string {
+  const nameOf = namesOf(members);
+  const said = memberIds.filter((memberId) => members.has(memberId)).map(nameOf);
+  const name = cleanName(members.get(memberIds[0] ?? "")?.name ?? "") || "one";
+  const last = said.at(-1);
+  return said.length < 2 || last === undefined ? `which ${name}?` : `which ${name}? ${said.slice(0, -1).join(", ")} or ${last}.`;
+}
+
 // When a change comes after money is out: a share is paid, or a Solana Pay link was sent.
 export function splitClosedText(): string {
   return "that one's out already. start a new split.";

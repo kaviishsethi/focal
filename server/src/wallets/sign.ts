@@ -13,12 +13,17 @@
 //   - phoenix_open: register the isolated child (optional), sync, CreateIdempotent of the member's
 //     PhUsd account, Ember deposit from the member's USDC account into it, deposit_funds of that same
 //     amount, and a market order that isn't reduce-only, all on one of the member's own children
-//   - phoenix_close: a reduce-only market order and the sweep of that child back to cross
+//   - phoenix_close: a reduce-only market order and the sweep of that child back to cross, or the
+//     order alone when another basket still holds lots in that child
+//   - jupiter_sell: one CreateOrder2 owned by the member that sells (isBuy false) and deposits nothing
+//   - jupiter_claim: one Jupiter prediction instruction, not CreateOrder2, that names the member
+//   (both may create the member's own USDC account, idempotently, to be paid into)
 // Plus, everywhere: ComputeBudget's unit price at most walletConfig.maxComputeUnitPriceMicroLamports;
 // never Token-2022 or the System program; every account a check reads comes from the message
 // itself, not a lookup table; USDC moved (counting Ember deposits, CreateOrder2 deposits and route_v2
 // inputs, decode.ts) totals exactly a share, or at most a basket step's reservation. A zero
-// reservation is only ever onboarding or a close, and those only ever a zero reservation.
+// reservation is only ever onboarding or a close (Phoenix, a Jupiter sale or claim), and those only
+// ever a zero reservation, so a close moves no USDC out at all.
 // Privy's idempotency key and reference ID are the reservation's stored UUID. Nothing is retried.
 // Every failure settles the reservation: refused or rejected gives the amount back, ambiguous keeps
 // it. No transaction body or key is ever logged.
@@ -79,7 +84,7 @@ export async function associatedTokenAccount(owner: string, mint: string): Promi
 /** The step one signature is for. A share names where it must pay and the reference it carries. */
 export type SignStep =
   | { kind: "share"; destination: string; reference: string }
-  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" };
+  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim" };
 
 /** The member's own accounts the checks compare against. */
 export interface MemberAccounts {
@@ -125,7 +130,9 @@ const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
   jupiter_order: [["order"]],
   phoenix_onboard: [["onboard"], ["register_trader", "onboard"]],
   phoenix_open: [["sync", "ember", "deposit_funds", "place_market_order"], ["register_trader", "sync", "ember", "deposit_funds", "place_market_order"]],
-  phoenix_close: [["place_market_order", "sweep"]],
+  phoenix_close: [["place_market_order", "sweep"], ["place_market_order"]],
+  jupiter_sell: [["sell"]],
+  jupiter_claim: [["claim"]],
 };
 
 /** Why a transaction can't be signed for this step, or null when it can. */
@@ -139,7 +146,8 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
     return "undecodable";
   }
   if (message.version !== "legacy" && message.version !== 0) return "unsupported_version";
-  const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close";
+  const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close" || step.kind === "jupiter_sell"
+    || step.kind === "jupiter_claim";
   if ((amountMicros === 0n) !== zeroStep) return "zero_reservation_step";
   const keys = message.staticAccounts;
   const cross = own.traders[0];
@@ -174,7 +182,9 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
       if (mint === undefined) return "lookup_table_mint";
       const expected = step.kind === "share" ? { mint: USDC_MINT, account: step.destination, owner: undefined }
         : step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
-          : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member } : undefined;
+          : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member }
+            : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" ? { mint: USDC_MINT, account: own.usdc, owner: member }
+              : undefined;
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
       if (at(1) !== expected.account || (expected.owner !== undefined && at(2) !== expected.owner)) return "token_account";
       continue;
@@ -211,6 +221,21 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
       if (at(2) !== own.wsol) return "swap_destination";
       usdcMicros += amount;
       seen.push("swap");
+      continue;
+    }
+    if (program === JUPITER_PREDICTION_PROGRAM && step.kind === "jupiter_sell") {
+      // A sale: the member's own contracts out, nothing deposited.
+      const order = createOrder2(data);
+      if (order === null || order.isBuy || order.depositMicros !== 0n || indices.length < 9) return "jupiter_instruction";
+      if (at(0) !== member || at(1) !== member) return "jupiter_owner";
+      seen.push("sell");
+      continue;
+    }
+    if (program === JUPITER_PREDICTION_PROGRAM && step.kind === "jupiter_claim") {
+      // A claim pays the member's winning position out; it's never an order.
+      if (createOrder2(data) !== null) return "jupiter_instruction";
+      if (!indices.some((index) => keys[index] === member)) return "jupiter_owner";
+      seen.push("claim");
       continue;
     }
     if (program === JUPITER_PREDICTION_PROGRAM) {

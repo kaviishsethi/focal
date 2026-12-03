@@ -452,3 +452,43 @@ describe("swapToSol", () => {
     expect(storage.reservation(id)?.state).toBe("ambiguous");
   });
 });
+
+describe("close steps", () => {
+  /** A close confirmation (ref close:…) and one zero reservation on it. */
+  const closeReservation = () => reserve("basket", 1n, 0n, `close:${Math.random()}`);
+
+  it("signs a Jupiter sale and a claim on a close's zero reservations, one per leg", async () => {
+    const { id } = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "close:7", amountMicros: 1n, eventId: "e-close", at });
+    const sale = storage.reserve(id, 0n, at);
+    const claim = storage.reserve(id, 0n, at);
+    if (!sale.ok || !claim.ok) throw new Error("A close takes one zero reservation per leg");
+    await signer().signOnly(sale.reservation.id, tx([ix.computeBudget(), ix.createOrder2(0n, { isBuy: false })]), { kind: "jupiter_sell" });
+    await signer().signOnly(claim.reservation.id, tx([ix.computeBudget(), ix.jupiter()]), { kind: "jupiter_claim" });
+    expect(storage.reservation(sale.reservation.id)?.state).toBe("sent");
+    expect(storage.reservation(claim.reservation.id)?.state).toBe("sent");
+  });
+
+  it("still takes one zero reservation on anything that isn't a close", () => {
+    const { id } = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "offer-1", amountMicros: 5_000_000n, eventId: "e-open", at });
+    expect(storage.reserve(id, 0n, at).ok).toBe(true);
+    expect(storage.reserve(id, 0n, at)).toEqual({ ok: false, reason: "zero_taken" });
+  });
+
+  it.each([
+    ["a buy", "jupiter_sell", () => [ix.createOrder2(0n)], "jupiter_instruction"],
+    ["a sale that deposits", "jupiter_sell", () => [ix.createOrder2(1n, { isBuy: false })], "jupiter_instruction"],
+    ["someone else's sale", "jupiter_sell", () => [ix.createOrder2(0n, { isBuy: false, owner: STRANGER })], "jupiter_owner"],
+    ["an order as a claim", "jupiter_claim", () => [ix.createOrder2(0n, { isBuy: false })], "jupiter_instruction"],
+    ["a swap in a sale", "jupiter_sell", () => [ix.createOrder2(0n, { isBuy: false }), ix.routeV2(1n, OWN.wsol)], "instruction_for_step"],
+    ["two claims", "jupiter_claim", () => [ix.jupiter(), ix.jupiter()], "step_instructions"],
+  ] as const)("refuses %s", async (_name, kind, build, reason) => {
+    expect(await code(signer().signOnly(closeReservation(), tx([...build()]), { kind }))).toBe("policy_denied");
+    expect(lastReason()).toBe(reason);
+  });
+
+  it("never signs a sale or claim against money", async () => {
+    expect(await code(signer().signOnly(reserve("basket", 5_000_000n), tx([ix.createOrder2(0n, { isBuy: false })]), { kind: "jupiter_sell" })))
+      .toBe("policy_denied");
+    expect(lastReason()).toBe("zero_reservation_step");
+  });
+});

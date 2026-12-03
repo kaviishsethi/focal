@@ -9,6 +9,11 @@
 // CreateOrder2 inside is decoded and held to the same: the leg's market (by its hash, which also
 // seeds the position account), side, price bound and deposit, the order account its own order ID
 // derives, and the blockhash Jupiter's txMeta names, so that height is this transaction's.
+//
+// Closing an event leg (close.ts): an open market is sold back with POST /orders (isBuy false) for
+// exactly the contracts held, checked the same way, at no less than the bid floor close.ts sets; a
+// resolved market's winning side is claimed with POST /positions/{position}/claim. Neither sale nor
+// claim responses have been recorded yet, so both checks fail closed on anything they don't expect.
 import {
   address,
   getAddressEncoder,
@@ -29,7 +34,7 @@ import { BPS } from "../basket/config.ts";
 import { pathSegment } from "../venues/http.ts";
 import type { SendResult } from "../venues/http.ts";
 import { createOrder2 } from "../wallets/decode.ts";
-import { JUPITER_PREDICTION_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, JUPITER_PREDICTION_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
 import { executionConfig } from "./config.ts";
 
 /** Jupiter's co-signer on every recorded CreateOrder2. */
@@ -237,4 +242,172 @@ export async function heldPositions(jupiter: JupiterTrading, member: string): Pr
     if (typeof marketId === "string" && typeof isYes === "boolean") held.add(`${marketId}:${isYes ? "yes" : "no"}`);
   }
   return held;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Closing an event leg.
+
+/** The contracts a member holds on one side of one market, to sell at no less than `minSellPriceUsd` a contract. */
+export interface SellLeg {
+  marketId: string;
+  outcome: "yes" | "no";
+  contractsMicro: bigint;
+  minSellPriceUsd: bigint;
+}
+
+const sellSchema = orderSchema.extend({
+  order: orderSchema.shape.order.extend({ maxBuyPriceUsd: micro.nullable().optional(), payoutUsd: micro.nullable().optional() }),
+});
+
+export type SellBuild = Omit<OrderBuild, "maxBuyPriceUsd" | "payoutUsd"> & {
+  /** What Jupiter quotes the sale pays, when it says. */
+  payoutUsd: bigint | null;
+};
+
+/** POST /orders selling the leg's contracts. Nothing is signed; a failure here moves nothing. */
+export async function createSellOrder(jupiter: JupiterTrading, member: string, leg: SellLeg): Promise<SellBuild | { refused: string }> {
+  if (leg.contractsMicro <= 0n) return { refused: "no_contracts" };
+  const sent = await jupiter.trade("POST", "/orders", {
+    ownerPubkey: member,
+    marketId: leg.marketId,
+    isYes: leg.outcome === "yes",
+    isBuy: false,
+    contracts: String(leg.contractsMicro),
+    depositMint: USDC_MINT,
+  });
+  if (sent.kind !== "response") return { refused: sent.kind };
+  if (sent.status !== 200) return { refused: `status_${sent.status}` };
+  const parsed = sellSchema.safeParse(sent.body);
+  if (!parsed.success) return { refused: "malformed" };
+  const { transaction, txMeta, requiredSigners, executionModel, execution, order } = parsed.data;
+  return {
+    transaction,
+    blockhash: txMeta.blockhash,
+    lastValidBlockHeight: BigInt(txMeta.lastValidBlockHeight),
+    marketId: order.marketId,
+    marketIdHash: order.marketIdHash,
+    context: execution.context,
+    orderPubkey: order.orderPubkey,
+    positionPubkey: order.positionPubkey,
+    contractsMicro: order.contractsMicro ?? null,
+    payoutUsd: order.payoutUsd ?? null,
+    requiredSigners: [...new Set([...requiredSigners ?? [], ...order.requiredSigners ?? []])],
+    executionModel: executionModel ?? null,
+    isYes: order.isYes,
+    isBuy: order.isBuy,
+  };
+}
+
+/**
+ * Whether the build sells exactly the leg's contracts and nothing else: keeper-filled, signed by the
+ * member and Jupiter's co-signer only, its blockhash Jupiter's own, one CreateOrder2 owned by the
+ * member that deposits nothing, and a price bound and quoted payout no worse than the floor.
+ */
+export async function checkSellOrder(build: SellBuild, leg: SellLeg, member: string): Promise<CheckedOrder> {
+  const refuse = (reason: string): CheckedOrder => ({ ok: false, reason });
+  const isYes = leg.outcome === "yes";
+  const { contractScale } = basketConfig.event;
+  if (build.executionModel !== null) return refuse("not_keeper_filled");
+  const signers = new Set(build.requiredSigners);
+  if (signers.size !== 2 || !signers.has(member) || !signers.has(JUPITER_COSIGNER)) return refuse("signers");
+  if (build.isBuy || build.isYes !== isYes) return refuse("side");
+  if (build.marketId !== leg.marketId) return refuse("market");
+  if (build.contractsMicro !== null && build.contractsMicro !== leg.contractsMicro) return refuse("contracts");
+  if (build.payoutUsd !== null && build.payoutUsd * contractScale < leg.contractsMicro * leg.minSellPriceUsd) return refuse("price_worse");
+  let decoded;
+  let message;
+  try {
+    decoded = decodeTransaction(build.transaction);
+    message = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
+  } catch {
+    return refuse("undecodable");
+  }
+  if (message.version !== "legacy" && message.version !== 0) return refuse("undecodable");
+  if (message.header.numSignerAccounts !== 2 || message.staticAccounts[0] !== member || message.staticAccounts[1] !== JUPITER_COSIGNER) {
+    return refuse("signers");
+  }
+  if (!decoded.signatures[JUPITER_COSIGNER as Address]) return refuse("not_cosigned");
+  if (message.lifetimeToken !== build.blockhash) return refuse("blockhash");
+  const orders = message.instructions.filter((ix) => message.staticAccounts[ix.programAddressIndex] === JUPITER_PREDICTION_PROGRAM);
+  const instruction = orders.length === 1 ? orders[0]! : undefined;
+  const order = instruction?.data ? createOrder2(instruction.data) : null;
+  if (!instruction || !order) return refuse("order_mismatch");
+  if (order.marketIdHash !== build.marketIdHash) return refuse("market");
+  if (order.isBuy || order.isYes !== isYes) return refuse("side");
+  if (order.contractsMicro !== leg.contractsMicro) return refuse("contracts");
+  if (order.depositMicros !== 0n) return refuse("deposit");
+  // On a sale the price field bounds what each contract sells for; below the floor, it stops.
+  if (order.maxPriceMicro < leg.minSellPriceUsd) return refuse("price_worse");
+  const at = (n: number) => {
+    const index = instruction.accountIndices?.[n];
+    return index === undefined ? undefined : message.staticAccounts[index];
+  };
+  if (at(0) !== member || at(1) !== member) return refuse("owner");
+  const owner = getAddressEncoder().encode(address(member)) as Uint8Array;
+  const [orderPubkey, positionPubkey] = await Promise.all([
+    pda(["order", owner, order.orderId]),
+    pda(["position", order.marketIdHash, owner, Uint8Array.of(isYes ? 1 : 0)]),
+  ]);
+  if (at(5) !== orderPubkey || build.orderPubkey !== orderPubkey) return refuse("order_account");
+  if (at(4) !== positionPubkey || build.positionPubkey !== positionPubkey) return refuse("position_account");
+  return { ok: true, orderPubkey, positionPubkey };
+}
+
+const claimSchema = z.object({
+  transaction: z.string(),
+  txMeta: z.object({ blockhash: z.string(), lastValidBlockHeight: z.number().int().nonnegative() }),
+  execution: z.object({ context: z.record(z.string(), z.unknown()) }).optional(),
+});
+
+export interface ClaimBuild {
+  transaction: string;
+  blockhash: string;
+  lastValidBlockHeight: bigint;
+  context: Record<string, unknown>;
+}
+
+/** POST /positions/{position}/claim for a resolved market's winning side. Nothing is signed here. */
+export async function createClaimOrder(jupiter: JupiterTrading, member: string, positionPubkey: string): Promise<ClaimBuild | { refused: string }> {
+  const path = pathSegment(positionPubkey);
+  if (!path) return { refused: "position" };
+  const sent = await jupiter.trade("POST", `/positions/${path}/claim`, { ownerPubkey: member });
+  if (sent.kind !== "response") return { refused: sent.kind };
+  if (sent.status !== 200) return { refused: `status_${sent.status}` };
+  const parsed = claimSchema.safeParse(sent.body);
+  if (!parsed.success) return { refused: "malformed" };
+  const { transaction, txMeta, execution } = parsed.data;
+  return {
+    transaction, blockhash: txMeta.blockhash, lastValidBlockHeight: BigInt(txMeta.lastValidBlockHeight), context: execution?.context ?? {},
+  };
+}
+
+/**
+ * Whether the claim only pays out this position to the member: the member pays its fee, signs it
+ * (Jupiter's co-signer may too), its blockhash is Jupiter's own, it calls only Jupiter prediction
+ * (never CreateOrder2), the compute budget and the token-account program, and Jupiter's instruction
+ * names the position.
+ */
+export function checkClaimOrder(build: ClaimBuild, member: string, positionPubkey: string): { ok: true } | { ok: false; reason: string } {
+  const refuse = (reason: string) => ({ ok: false as const, reason });
+  let message;
+  try {
+    message = getCompiledTransactionMessageDecoder().decode(decodeTransaction(build.transaction).messageBytes);
+  } catch {
+    return refuse("undecodable");
+  }
+  if (message.version !== "legacy" && message.version !== 0) return refuse("undecodable");
+  const keys = message.staticAccounts;
+  const signers = keys.slice(0, message.header.numSignerAccounts);
+  if (keys[0] !== member || !signers.every((signer) => signer === member || signer === JUPITER_COSIGNER)) return refuse("signers");
+  if (message.lifetimeToken !== build.blockhash) return refuse("blockhash");
+  let claims = 0;
+  for (const instruction of message.instructions) {
+    const program = keys[instruction.programAddressIndex];
+    if (program === COMPUTE_BUDGET_PROGRAM || program === ASSOCIATED_TOKEN_PROGRAM) continue;
+    if (program !== JUPITER_PREDICTION_PROGRAM) return refuse("program_not_allowed");
+    if (instruction.data && createOrder2(instruction.data)) return refuse("order_in_claim");
+    if (!(instruction.accountIndices ?? []).some((index) => keys[index] === positionPubkey)) return refuse("position_account");
+    claims += 1;
+  }
+  return claims === 1 ? { ok: true } : refuse("claim_mismatch");
 }

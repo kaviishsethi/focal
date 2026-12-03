@@ -11,24 +11,45 @@
 // Each minute it values every held basket from the cached Phoenix marks and one Jupiter read per
 // event market still unresolved in a held basket, an open event leg at its side's mid. A basket it
 // can't value (a stale mark, a closed but unresolved market, a side without both a bid and an ask) is
-// skipped that tick. Each card gets one message a tick, its tailers together, as a reply to the card
-// through the chat loop's pacing.
+// skipped that tick. Each card gets one message a tick, its tailers and its faders together (a fade or
+// one leg of a card is a variant of it), as a reply to the card through the chat loop's pacing. A
+// move's percent is the ticker's own (its entry mark to the mark now), so a short's gain is never
+// said as the ticker rising; a bet's is its card side's value.
 //
 // Never twice: an update is recorded (new reference, when, the resolution said) before it's sent, so
 // a restart can't send it again, and a failed or ambiguous send is logged and never retried.
+//
+// With the social game on, each tick also judges logged beliefs (social/accountability.ts): a roast
+// that's due is recorded, then posted as a reply to the take, at most one a group a tick. A traded
+// belief whose basket just got its move or resolution said this tick is recorded but not posted: the
+// update already said it, and posting it later would say it twice. A price take whose basket still
+// holds an open event leg beside its perp gets the move and the basket so far, never a verdict. With loser
+// pays on, it decides locked wagers (loser-pays/engine.ts, which records each outcome before anything
+// is said) and posts the outcome; a settled wager's bill is stored as a split whose readback is that
+// line, so the winner's 👍 opens the loser's share through the split flow, and nothing moves until
+// the loser confirms it. Both wait out quiet hours like everything else.
 import type { DatabaseSync } from "node:sqlite";
-import type { EventLeg, PerpMarket } from "../basket/index.ts";
+import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
+import { cleanChatText } from "../basket/render.ts";
+import { groupApp, knownResolutions, readTrades } from "../bot/group-state.ts";
+import { settlementSplit, settleWagers, wagerSettledLine, wagerVoidLine } from "../loser-pays/index.ts";
+import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
+import { findDueRoasts } from "../social/index.ts";
+import type { SocialStorage } from "../social/index.ts";
+import type { SplitStorage } from "../split/index.ts";
+import type { MemberRecord } from "../split/types.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
+import { isFadeOffer, parentOffer } from "../bot/storage.ts";
 import { handleFallback } from "../bot/transport.ts";
 import { atomically, ExecutionStorage } from "../execution/storage.ts";
-import type { CatalogProvider } from "../bot/catalog.ts";
 import type { JupiterClient } from "../venues/jupiter.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { groupBy, openHoldings, spendOf } from "./holdings.ts";
-import type { HeldEvent, Holding } from "./holdings.ts";
+import type { HeldEvent, HeldPerp, Holding } from "./holdings.ts";
 import { eventValue, parseMarketState, perpValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
 import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
+import type { Move, Subject } from "./voice.ts";
 
 const day = 24 * 60 * 60_000;
 /** A seeded basket's `updated_at`: no update has been said. */
@@ -45,18 +66,29 @@ export const trackingConfig = {
 export interface Poster {
   readonly stopped: boolean;
   update(groupId: string, replyTo: string, text: string): Promise<boolean>;
+  /** A line Bluff starts in the group, a reply when `replyTo` is given; resolves to its message ID once posted. */
+  announce?(groupId: string, text: string, replyTo?: string): Promise<string | undefined>;
 }
 
 export interface TrackerQuotes {
   /** Phoenix perps with a fresh mark. */
   perps(now: number): readonly PerpMarket[];
+  /** When the oldest of those marks was observed, by Phoenix's own timestamp; a wager waits for one at its deadline. */
+  marksAsOf?(now: number): number;
+  /** When each of those marks was observed, by symbol; a symbol left out falls back to `marksAsOf`. */
+  markTimes?(now: number): ReadonlyMap<string, number>;
   market(marketId: string): Promise<MarketState>;
 }
 
 /** The live catalog's Phoenix marks (refreshed every 15 s) and Jupiter's market reads, through its rate limit. */
-export function liveQuotes(catalog: Pick<CatalogProvider, "forTime">, jupiter: Pick<JupiterClient, "market">): TrackerQuotes {
+export function liveQuotes(
+  catalog: { forTime(now: number): Pick<Catalog, "perps" | "asOf"> & { markTimes?: ReadonlyMap<string, number> } },
+  jupiter: Pick<JupiterClient, "market">,
+): TrackerQuotes {
   return {
     perps: (now) => catalog.forTime(now).perps,
+    marksAsOf: (now) => catalog.forTime(now).asOf,
+    markTimes: (now) => catalog.forTime(now).markTimes ?? new Map(),
     market: async (marketId) => parseMarketState(await jupiter.market(marketId), marketId, Date.now()),
   };
 }
@@ -68,6 +100,16 @@ export interface TrackerDeps {
   /** The loop posting in this app's groups, if it's on. */
   posters(app: ChatApp): Poster | undefined;
   logger: Pick<Console, "warn">;
+  /** The social game's tables: with them, due roasts are posted. */
+  social?: SocialStorage;
+  /** Loser-pays wagers: with them, locked wagers are decided and said. */
+  loserPays?: LoserPaysStorage;
+  /** Where a settled wager's bill goes, as a 1-to-1 split the loser confirms. */
+  splits?: Pick<SplitStorage, "create" | "postReadback">;
+  /** The demo sandbox runs at any hour: no quiet hours. Off in production. */
+  ignoreQuietHours?: boolean;
+  /** The clock a check reads; the demo sandbox moves its own forward. Defaults to Date.now. */
+  now?: () => number;
 }
 
 /** 11pm to 9am on this Mac's clock. */
@@ -75,6 +117,14 @@ export function isQuiet(at: number): boolean {
   const hour = new Date(at).getHours();
   return hour >= trackingConfig.quiet.fromHour || hour < trackingConfig.quiet.untilHour;
 }
+
+/** What got a move or resolution update this tick: belief IDs, and (group, member, ticker) keys. */
+interface Updated {
+  beliefs: Set<string>;
+  subjects: Set<string>;
+}
+
+const subjectKey = (groupId: string, handle: string, symbol: string) => `${groupId}\u0000${handle}\u0000${cleanChatText(symbol)}`;
 
 interface Valued {
   holding: Holding;
@@ -85,7 +135,10 @@ interface Valued {
   resolved?: { leg: HeldEvent; won: boolean; value: bigint };
 }
 
-export function createTracker({ db, members, quotes, posters, logger }: TrackerDeps) {
+export function createTracker({
+  db, members, quotes, posters, logger, social, loserPays, splits, ignoreQuietHours = false, now = Date.now,
+}: TrackerDeps) {
+  const quiet = (at: number) => !ignoreQuietHours && isQuiet(at);
   const execution = new ExecutionStorage(db);
   paperTable(db);
   db.exec(`
@@ -179,10 +232,33 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
     return change * 10_000n >= holding.amountMicros * trackingConfig.moveBps;
   }
 
+  /**
+   * What a move's percent measures. A ticker: its mark from the entry of the card side's perp (the
+   * member's own for one member) to now. A bet held on both sides: the card side's value, since
+   * callers and faders together would cancel. Undefined: the baskets' value together.
+   */
+  function moveOf(subject: Subject, valued: readonly Valued[], perps: ReadonlyMap<string, PerpMarket>): Move | undefined {
+    const side = valued.filter(({ holding }) => !isFadeOffer(holding.offerId));
+    if ("ticker" in subject) {
+      for (const { holding } of [...side, ...valued]) {
+        const leg = holding.legs.find((held): held is HeldPerp => held.kind === "perp");
+        const mark = leg && perps.get(leg.symbol)?.mark;
+        if (leg && leg.entry > 0n && mark !== undefined && mark !== null && mark > 0n) return { entry: leg.entry, current: mark };
+      }
+      return undefined;
+    }
+    if (!side.length || side.length === valued.length) return undefined;
+    return {
+      entry: side.reduce((sum, { holding }) => sum + holding.amountMicros, 0n),
+      current: side.reduce((sum, { value }) => sum + value, 0n),
+    };
+  }
+
   /** The card's message: its resolution if one is due, else its moves. Undefined when nothing is due. */
-  function message(card: readonly Valued[], at: number): { text: string; valued: Valued[] } | undefined {
+  function message(card: readonly Valued[], at: number, perps: ReadonlyMap<string, PerpMarket>): { text: string; valued: Valued[] } | undefined {
     const name = (holding: Holding) => members.name(holding.handle, handleFallback(holding.handle));
-    const first = card[0]!.holding;
+    // The card's own side names it: a fade's basket is the card's other side.
+    const first = (card.find(({ holding }) => !isFadeOffer(holding.offerId)) ?? card[0]!).holding;
     const resolving = card.find((valued) => valued.resolved)?.resolved;
     let text: string;
     let valued: Valued[];
@@ -197,42 +273,169 @@ export function createTracker({ db, members, quotes, posters, logger }: TrackerD
     } else {
       valued = card.filter((v) => moveDue(v, at));
       if (!valued.length) return undefined;
-      text = moveLine(basketSubject(first.basket), valued.map(({ holding, value }) => ({
+      const subject = basketSubject(first.basket);
+      text = moveLine(subject, valued.map(({ holding, value }) => ({
         name: name(holding), inMicros: holding.amountMicros, valueMicros: value,
-      })));
+      })), moveOf(subject, valued, perps));
     }
     return { text: first.mode === "paper" ? `${text}\n${paperLabel}` : text, valued };
   }
 
+  /** A running chat loop for the group, or undefined. */
+  function posterFor(app: string | undefined): Poster | undefined {
+    const poster = app === undefined ? undefined : posters(app as ChatApp);
+    return poster && !poster.stopped && !stopped ? poster : undefined;
+  }
+
+  /** Posts a line Bluff starts; resolves to its message ID when the poster can say it. */
+  async function announce(poster: Poster, groupId: string, text: string, replyTo: string | undefined): Promise<string | undefined> {
+    if (poster.announce) return poster.announce(groupId, text, replyTo);
+    if (replyTo !== undefined) await poster.update(groupId, replyTo, text);
+    return undefined;
+  }
+
+  const nameOf = (handle: string) => members.name(handle, handleFallback(handle));
+
+  /**
+   * Due roasts, recorded before they're posted, one a group a tick, each a reply to the take. A traded
+   * one whose basket's update went out this tick (`updated`) is recorded and not posted.
+   */
+  function roast(at: number, perps: readonly PerpMarket[], markets: ReadonlyMap<string, MarketState>,
+    resolved: ReadonlyMap<string, "yes" | "no">, updated: Updated, holdings: readonly Holding[]): void {
+    if (!social) return;
+    const due = social.unroastedDueSnapshots(at);
+    if (!due.length) return;
+    const marks = new Map(perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
+    const catalog = { asOf: at, instruments: [], perps, events: [] };
+    const trades = readTrades({ db, members, catalog, now: at, execution, markets });
+    const identities = [...new Set(due.map((snap) => snap.memberId))].map((handle) => ({ handle, name: nameOf(handle) }));
+    // A perp beside an event leg still open: the basket's money isn't a result yet, whatever the ticker did.
+    const openEventLegs = new Set(holdings.flatMap((holding) => holding.legs.some((leg) => leg.kind === "perp")
+      && holding.legs.some((leg) => leg.kind === "event" && !resolved.has(leg.marketId)) ? [holding.offerId] : []));
+    const said = new Set<string>();
+    for (const event of findDueRoasts({
+      storage: social, members: identities, trades, marks, resolvedMarkets: resolved, now: at, openEventLegs,
+    })) {
+      if (event.traded && (updated.beliefs.has(event.beliefId)
+        || updated.subjects.has(subjectKey(event.groupId, event.memberId, event.symbolOrClaim)))) {
+        social.recordRoast({
+          beliefId: event.beliefId, groupId: event.groupId, right: event.right, movePct: event.movePct, text: event.text, postedAt: at,
+        });
+        continue;
+      }
+      if (said.has(event.groupId)) continue;
+      const poster = posterFor(groupApp(db, event.groupId));
+      if (!poster) continue;
+      said.add(event.groupId);
+      // Money said on paper says so, like the move and resolution lines.
+      const text = event.traded && event.pnlMicros !== null && event.paper ? `${event.text}\n${paperLabel}` : event.text;
+      if (!social.recordRoast({
+        beliefId: event.beliefId, groupId: event.groupId, right: event.right, movePct: event.movePct, text, postedAt: at,
+      })) continue;
+      const take = db.prepare("SELECT json_extract(messageIds, '$[0]') AS messageId FROM beliefs WHERE id = ?").get(event.beliefId);
+      const replyTo = take?.messageId === null || take?.messageId === undefined ? undefined : String(take.messageId);
+      void announce(poster, event.groupId, text, replyTo).catch(() => logger.warn("roast not sent", { groupId: event.groupId }));
+    }
+  }
+
+  /** The wager's two parties as Bluff names them. */
+  function parties(wager: LoserPaysWager): Map<string, MemberRecord> {
+    return new Map([wager.proposerHandle, wager.opponentHandle].map((handle) => [handle, { handle, name: nameOf(handle) }]));
+  }
+
+  /** Decides locked wagers (recorded before anything is said), then says each and stores a settled one's bill. */
+  async function decideWagers(
+    at: number, perps: readonly PerpMarket[], marksAsOf: number | undefined, markTimes: ReadonlyMap<string, number> | undefined,
+    resolved: ReadonlyMap<string, "yes" | "no">,
+  ): Promise<void> {
+    if (!loserPays || !loserPays.activeWagers().length) return;
+    const marks = new Map(perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
+    const { settled, voided } = settleWagers({ storage: loserPays, marks, marksAsOf, markTimes, resolvedMarkets: resolved, now: at });
+    for (const wager of voided) {
+      const poster = posterFor(wager.app);
+      if (poster) void announce(poster, wager.groupId, wagerVoidLine(wager), wager.sourceMessageId).catch(() => {});
+    }
+    for (const settlement of settled) {
+      const { wager } = settlement;
+      let billed = false;
+      if (splits) {
+        try {
+          splits.create(settlementSplit(settlement), wager.app, at);
+          billed = true;
+        } catch {
+          logger.warn("wager bill not stored", { wagerId: wager.id });
+        }
+      }
+      const poster = posterFor(wager.app);
+      if (!poster) {
+        logger.warn("wager outcome not said", { wagerId: wager.id });
+        continue;
+      }
+      const ask = billed ? ` ${cleanChatText(nameOf(settlement.winnerHandle))}, 👍 to send the bill.` : "";
+      const posted = await announce(poster, wager.groupId, `${wagerSettledLine(settlement, parties(wager))}${ask}`, wager.sourceMessageId)
+        .catch(() => undefined);
+      if (!posted || !billed || !splits) continue;
+      try {
+        splits.postReadback(settlement.splitId, 1, posted, Date.now());
+      } catch {
+        logger.warn("wager bill readback not bound", { wagerId: wager.id });
+      }
+    }
+  }
+
   async function tick(): Promise<void> {
-    if (stopped || isQuiet(Date.now())) return;
+    if (stopped || quiet(now())) return;
     const holdings = openHoldings(db, execution).filter((holding) => posters(holding.app) && !posters(holding.app)!.stopped);
-    if (!holdings.length) return;
+    const game = Boolean(social || loserPays);
+    if (!holdings.length && !game) return;
     const resolutions = said();
-    // Only markets still unresolved in a held basket are read.
+    // Only markets still unresolved in a held basket are read, and the markets logged beliefs and
+    // locked wagers wait on.
     const marketIds = new Set(holdings.flatMap((holding) => holding.legs.flatMap((leg) =>
       leg.kind === "event" && !resolutions.get(holding.confirmationId)?.has(leg.marketId) ? [leg.marketId] : [])));
+    const known = game ? knownResolutions(db) : new Map<string, "yes" | "no">();
+    for (const snap of social?.unroastedDueSnapshots(now()) ?? []) {
+      if (snap.kind === "event" && snap.marketId !== null && !known.has(snap.marketId)) marketIds.add(snap.marketId);
+    }
+    for (const wager of loserPays?.activeWagers() ?? []) {
+      if (wager.condition.kind === "event_market" && !known.has(wager.condition.marketId)) marketIds.add(wager.condition.marketId);
+    }
     const markets = new Map<string, MarketState>();
     for (const marketId of marketIds) {
       markets.set(marketId, await quotes.market(marketId));
       if (stopped) return;
     }
-    const at = Date.now();
-    if (isQuiet(at)) return;
-    const perps = new Map(quotes.perps(at).map((market) => [market.symbol, market]));
+    const at = now();
+    if (quiet(at)) return;
+    const perpList = quotes.perps(at);
+    const marksAsOf = quotes.marksAsOf?.(at);
+    const markTimes = quotes.markTimes?.(at);
+    const perps = new Map(perpList.map((market) => [market.symbol, market]));
     const valued = holdings.flatMap((holding) => value(holding, perps, markets, resolutions.get(holding.confirmationId)) ?? []);
     for (const basket of valued) seed(basket);
-    const cards = groupBy(valued, ({ holding }) => `${holding.mode}:${holding.offerId}`);
+    // A fade and a one-leg call are variants of their card: one message for the whole card.
+    const cards = groupBy(valued, ({ holding }) => `${holding.mode}:${parentOffer(db, holding.offerId) ?? holding.offerId}`);
+    const updated: Updated = { beliefs: new Set(), subjects: new Set() };
     for (const card of cards.values()) {
       const { groupId, cardId, offerId, app } = card[0]!.holding;
       const poster = posters(app);
-      const due = message(card, at);
+      const due = message(card, at, perps);
       if (!due || !poster || poster.stopped || stopped) continue;
       record(due.valued, at);
+      for (const { holding } of due.valued) {
+        updated.beliefs.add(holding.basket.belief.id);
+        for (const leg of holding.legs) {
+          if (leg.kind === "perp") updated.subjects.add(subjectKey(groupId, holding.handle, leg.symbol));
+        }
+      }
       void poster.update(groupId, cardId, due.text).then((sent) => {
         if (!sent) logger.warn("tracking update not sent", { groupId, offerId });
       });
     }
+    if (!game || stopped) return;
+    const resolved = knownResolutions(db, markets);
+    roast(at, perpList, markets, resolved, updated, holdings);
+    await decideWagers(at, perpList, marksAsOf, markTimes, resolved);
   }
 
   /** One check at a time: a minute whose check is still reading prices is skipped. */

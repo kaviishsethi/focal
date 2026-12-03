@@ -20,10 +20,13 @@ export class Pacing {
   readonly random: () => number;
   readonly groups = new Map<string, GroupSends>();
   readonly shutdown = new AbortController();
+  /** The demo sandbox posts at once: no opening delay, no typing, no pauses. */
+  readonly instant: boolean;
 
-  constructor(transport: Pick<ChatTransport, "typing" | "limits">, random: () => number) {
+  constructor(transport: Pick<ChatTransport, "typing" | "limits">, random: () => number, { instant = false }: { instant?: boolean } = {}) {
     this.transport = transport;
     this.random = random;
+    this.instant = instant;
     setMaxListeners(0, this.shutdown.signal);
   }
 
@@ -80,6 +83,7 @@ export class Pacing {
   }
 
   private async typeFor(groupId: string, topicId: number | undefined, duration: number): Promise<void> {
+    if (this.instant) return;
     const deadline = Date.now() + duration;
     const signal = this.shutdown.signal;
     while (Date.now() < deadline) {
@@ -96,6 +100,7 @@ export class Pacing {
   private wait(ms: number): Promise<void> {
     const signal = this.shutdown.signal;
     signal.throwIfAborted();
+    if (this.instant) ms = 0;
     return new Promise((resolve, reject) => {
       const abort = () => {
         clearTimeout(timer);
@@ -107,6 +112,20 @@ export class Pacing {
       }, ms);
       signal.addEventListener("abort", abort, { once: true });
     });
+  }
+
+  /** True while any group has lines queued or posting. */
+  get busy(): boolean {
+    return [...this.groups.values()].some((group) => group.tail !== undefined);
+  }
+
+  /** Resolves once every group's queued lines are posted (or failed), including lines queued meanwhile. */
+  async flush(): Promise<void> {
+    for (;;) {
+      const tails = [...this.groups.values()].flatMap((group) => (group.tail ? [group.tail] : []));
+      if (!tails.length) return;
+      await Promise.all(tails);
+    }
   }
 
   async stop(): Promise<void> {

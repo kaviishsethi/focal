@@ -1,6 +1,7 @@
 // `npm run start -w server`: one process for the HTTP server (messages.dev's iMessage webhooks, the setup
 // API and the web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
 // A missing setting turns its part off with a note naming the setting. Values are never logged.
+import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +18,8 @@ import type { SplitReads } from "./bot/split-chat.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
+import { createDemoSessionPool } from "./http/demo-sandbox.ts";
+import { createPublicApi, groupShareToken } from "./http/public-api.ts";
 import { createHttpServer } from "./http/server.ts";
 import { MessagesDevClient } from "./imessage/client.ts";
 import { handle } from "./imessage/handle.ts";
@@ -25,6 +28,10 @@ import { webhookSecret } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
 import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
+import { ExecutionStorage } from "./execution/storage.ts";
+import { LoserPaysStorage } from "./loser-pays/index.ts";
+import { createReceiptService } from "./receipts/index.ts";
+import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
@@ -67,6 +74,11 @@ async function run(): Promise<void> {
     const jupiter = new JupiterClient(db);
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
     const splitStorage = new SplitStorage(db);
+    const execution = new ExecutionStorage(db);
+    const social = new SocialStorage(db);
+    const loserPays = new LoserPaysStorage(db);
+    // Receipts commit locally at once and stamp on Solana when BLUFF_LIVE or BLUFF_RECEIPTS_LIVE is 1.
+    const receipts = createReceiptService({ db, env, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
     const privy = createPrivy();
     const ids = signerIdsAtStartup();
@@ -89,10 +101,14 @@ async function run(): Promise<void> {
       console.info("Live execution is on");
     } else {
       if (choice.missing) off("Live execution", choice.missing);
-      executor = new PaperExecutor(db);
+      executor = new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps });
     }
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
+    // Board links carry a key under this secret; without a set one, links last until the next restart.
+    if (!env.BLUFF_SHARE_SECRET?.trim()) console.warn("Board links last only until a restart: set BLUFF_SHARE_SECRET");
+    const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
+    const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
     let reads: SplitReads | undefined;
     if (env.OPENAI_API_KEY) {
@@ -109,7 +125,8 @@ async function run(): Promise<void> {
     const splits = createSplitHandler({ splits: splitStorage, messages: storage, reads, logger: console });
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
       transport, storage, members, identities, wallets, executor, splits, catalog, ...reader,
-      setupUrl: publicUrl && `${publicUrl}/setup`, logger: console,
+      setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, loserPays, execution, publicUrl,
+      shareToken,
     });
 
     // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
@@ -134,6 +151,11 @@ async function run(): Promise<void> {
       stops.push(() => inbox!.stop(), () => loop.stop());
     }
 
+    // /demo: each viewer gets their own sandbox on its own in-memory database, made on their first visit.
+    const demo = createDemoSessionPool();
+    stops.push(() => demo.stop());
+    const publicApi = createPublicApi({ db, members, catalog, execution, social, receipts, loserPays, identities, demo, shareSecret });
+
     const service = createHttpServer({
       storage: imessage,
       webhookSecret: secret,
@@ -142,6 +164,7 @@ async function run(): Promise<void> {
         inbox?.kick();
       },
       setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
+      publicApi,
       webRoot: httpConfig.webRoot,
     });
 
@@ -164,7 +187,10 @@ async function run(): Promise<void> {
       });
     }
 
-    const tracker = createTracker({ db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console });
+    const tracker = createTracker({
+      db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console,
+      social, loserPays, splits: splitStorage,
+    });
     catalog.start();
     inbox?.start();
     tracker.start();

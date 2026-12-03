@@ -281,8 +281,12 @@ describe("calls", () => {
     h.fund(dev);
     h.fund(sam);
     h.fund(maya, "maya");
+    const secondTake = Number(h.db.prepare("SELECT at FROM beliefs WHERE memberId = ?").get(maya)!.at);
+    expect(secondTake).toBeGreaterThan(first.postedAt + 1);
     const early = await h.message(dev, "call", { at: first.postedAt });
-    const between = await h.message(sam, "call 5", { at: second.postedAt - 1 });
+    const between = await h.message(sam, "call 5", { at: first.postedAt + 1 });
+    // Sent after maya's take but before its card, delivered after it: the group had moved on.
+    const raced = await h.message(dev, "call 5", { at: second.postedAt - 1 });
     const late = await h.message(maya, "call 6");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.confirmations()).toEqual([
@@ -290,6 +294,8 @@ describe("calls", () => {
       expect.objectContaining({ handle: maya, ref: second.offerId, event_id: late.eventId }),
     ]);
     expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls WHERE event_id = ?").get(early.eventId)).toEqual({ count: 0 });
+    expect(h.db.prepare("SELECT offer_id, outcome FROM chat_calls WHERE event_id = ?").get(raced.eventId))
+      .toEqual({ offer_id: first.offerId, outcome: "expired" });
 
     // Posted at the same moment, the one stored last wins.
     h.db.prepare("UPDATE offers SET postedAt = ?").run(first.postedAt);
