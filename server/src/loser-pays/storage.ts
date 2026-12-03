@@ -1,14 +1,14 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { confirms, reactedTo } from "../split/confirm.ts";
-import type { ChatReaction, ChatScope } from "../split/types.ts";
+import { confirms, reactedTo } from "../bills/confirm.ts";
+import type { ChatReaction, ChatScope } from "../bills/types.ts";
 import { wagerConfirmWords } from "./parse.ts";
 import type { CancelReason, LoserPaysWager, WagerCondition, WagerProposal, WagerStatus } from "./types.ts";
 
-// Loser-pays wagers, in their own table. The split tables are never touched: a settled wager hands the caller a
-// settlement, and the bill goes out through SplitStorage like any other.
+// Loser-pays wagers, in their own table. The bill tables are never touched: a settled wager hands the caller a
+// settlement, and the bill goes out through BillStorage.
 // proposed   stored; Bluff posts its readback (setReadback); each party confirms it with a 👍 or a confirm word (confirm)
 // active     both confirmed before the deadline, so it's locked
-// settled    the market decided it (markSettled), winner, loser and the bill's split id recorded
+// settled    the market decided it (markSettled), winner, loser and the bill's id recorded
 // cancelled  withdrawn by a party before it locked, or void because Bluff couldn't read the market (cancel)
 // A wager's terms never change once stored; a different bet is a new wager with a new readback. Every status change is
 // a compare-and-set on the status it moves from, inside one transaction.
@@ -69,7 +69,8 @@ function toWager(row: Record<string, SQLOutputValue>): LoserPaysWager {
     readbackMessageId: optionalText(row.readbackMessageId), proposerConfirmedAt: optionalNumber(row.proposerConfirmedAt),
     opponentConfirmedAt: optionalNumber(row.opponentConfirmedAt), lockedAt: optionalNumber(row.lockedAt),
     winnerHandle: optionalText(row.winnerHandle), loserHandle: optionalText(row.loserHandle),
-    settledSplitId: optionalText(row.settledSplitId), settledAt: optionalNumber(row.settledAt),
+    // The column keeps its name from when a bill was a bill split.
+    settledBillId: optionalText(row.settledSplitId), settledAt: optionalNumber(row.settledAt),
     cancelledAt: optionalNumber(row.cancelledAt), cancelReason: optionalText(row.cancelReason) as CancelReason | null,
     createdAt: Number(row.createdAt),
   };
@@ -212,9 +213,9 @@ export class LoserPaysStorage {
     `).all(where.app, where.groupId).map(toWager);
   }
 
-  // Records the market's decision on an active wager: who lost, who won, and the split the bill goes out as. Only once:
+  // Records the market's decision on an active wager: who lost, who won, and the bill it goes out as. Only once:
   // a wager no longer active is left as it is (undefined).
-  markSettled(id: string, outcome: { winnerHandle: string; loserHandle: string }, settledSplitId: string, now: number):
+  markSettled(id: string, outcome: { winnerHandle: string; loserHandle: string }, settledBillId: string, now: number):
     LoserPaysWager | undefined {
     const winner = String(outcome.winnerHandle);
     const loser = String(outcome.loserHandle);
@@ -227,7 +228,7 @@ export class LoserPaysStorage {
         UPDATE loser_pays_wagers SET status = 'settled', winnerHandle = ?, loserHandle = ?, settledSplitId = ?, settledAt = ?,
           updatedAt = ?
         WHERE id = ? AND status = 'active'
-      `).run(winner, loser, String(settledSplitId), now, now, wager.id);
+      `).run(winner, loser, String(settledBillId), now, now, wager.id);
       return changes === 1 ? this.require(wager.id) : undefined;
     });
   }

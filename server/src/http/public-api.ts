@@ -29,7 +29,7 @@ import { canonicalJson, commitmentHash, formatMemo } from "../receipts/index.ts"
 import type { BeliefReceipt, ReceiptService } from "../receipts/index.ts";
 import { centsRounded, clip, signedMoney } from "../social/voice.ts";
 import type { SocialStorage } from "../social/index.ts";
-import type { MemberRecord } from "../split/types.ts";
+import type { MemberRecord } from "../bills/types.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { formatMoney } from "../basket/money.ts";
 import type { ChatApp } from "../wallets/identities.ts";

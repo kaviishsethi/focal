@@ -8,8 +8,7 @@ import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
-import { MediaFetchError } from "../../src/bot/media.ts";
-import type { SplitContext, SplitHandler } from "../../src/bot/splits.ts";
+import type { BillContext, BillHandler } from "../../src/bot/bills.ts";
 import { createTelegram } from "../../src/bot/telegram.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
@@ -46,7 +45,7 @@ function belief(window: ChatWindow, subject = "NVIDIA", position = 0): Belief {
   };
 }
 
-async function harness(splits?: SplitHandler) {
+async function harness(bills?: BillHandler) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
@@ -61,7 +60,7 @@ async function harness(splits?: SplitHandler) {
     transport: telegram.transport, storage, members: new ChatMembers(db, wallets), identities, wallets,
     executor: new PaperExecutor(db),
     catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
-    setupUrl: "https://bluff.example/setup", splits,
+    setupUrl: "https://bluff.example/setup", bills,
   });
   listen((event) => loop.receive(event));
   const service = { bot, stop: () => loop.stop() };
@@ -150,26 +149,17 @@ afterEach(async () => {
 });
 
 describe("photos", () => {
-  it("hands a photo to the split flow as its largest size within the cap, fetched through getFile", async () => {
+  it("drops a photo with no caption, and hands a captioned one on as chatter with its largest size", async () => {
     await testBot.close();
-    const seen: SplitContext[] = [];
+    const seen: BillContext[] = [];
     testBot = await harness({ handle: async (context) => { seen.push(context); return false; } });
     const size = (file_id: string, file_size: number) => ({ file_id, file_unique_id: file_id, width: 90, height: 90, file_size });
-    await testBot.message("", { text: undefined, photo: [size("small", 1_000), size("mid", 2_000), size("huge", 20 * 1024 * 1024)] });
-    const [context] = seen;
-    expect(context?.event).toMatchObject({ kind: "message", text: "", media: [{ url: "mid", mimeType: "image/jpeg" }] });
-    expect(context?.fresh).toBe(true);
-
-    const fetched = vi.fn(async () => new Response(new Uint8Array([1, 2])));
-    vi.stubGlobal("fetch", fetched);
-    try {
-      expect(await context!.download({ url: "mid", mimeType: "image/jpeg" })).toEqual(Buffer.from([1, 2]));
-      expect(fetched).toHaveBeenCalledExactlyOnceWith("https://api.telegram.org/file/bot99:offline-test-token/photos/mid.jpg", expect.anything());
-      await expect(context!.download({ url: "grown", mimeType: "image/jpeg" })).rejects.toThrow(MediaFetchError);
-      expect(fetched).toHaveBeenCalledOnce();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    await testBot.message("", { text: undefined, photo: [size("small", 1_000), size("mid", 2_000)] });
+    expect(seen).toEqual([]);
+    await testBot.message("", { text: undefined, caption: "look", photo: [size("small", 1_000), size("mid", 2_000)] });
+    expect(seen.map(({ event }) => event)).toEqual([
+      expect.objectContaining({ kind: "message", text: "look", original: false, media: [{ url: "mid", mimeType: "image/jpeg" }] }),
+    ]);
   });
 });
 

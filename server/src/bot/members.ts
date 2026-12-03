@@ -5,7 +5,7 @@
 // ("…1234" on iMessage).
 import type { DatabaseSync } from "node:sqlite";
 import type { WalletStorage } from "../wallets/storage.ts";
-import type { GroupMember } from "./splits.ts";
+import type { GroupMember } from "./bills.ts";
 
 /**
  * What became of a call. Only "done", "ambiguous" and a claimed call still in flight (no outcome yet)

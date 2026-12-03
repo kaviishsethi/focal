@@ -30,10 +30,10 @@ import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { atomically } from "./storage.ts";
 import type { CloseAttempt, ExecutionStep, ExecutionStorage } from "./storage.ts";
 
-/** The split engine as execution uses it, behind one interface (live.ts splitShares). */
+/** The bill storage as execution uses it, behind one interface (live.ts billShares). */
 export interface Shares {
   /**
-   * The share as the split engine holds it, or undefined. `member`: the member who owes it (their
+   * The share as the bill storage holds it, or undefined. `member`: the member who owes it (their
    * phone handle, which keys their wallet), resolved from the chat identity the share is for, or
    * undefined while that identity isn't bound. `ambiguous`: the chat recorded its payment as unknown.
    */
@@ -44,7 +44,7 @@ export interface Shares {
   isCurrentShare(reference: string, revision: number): boolean;
   /** Records the share paid. Runs inside the caller's transaction when there is one. */
   markPaid(reference: string, at: number): void;
-  /** Records a claimed payment proven not to have moved anything (SplitStorage.settlePayment "failed"). */
+  /** Records a claimed payment proven not to have moved anything (BillStorage.settlePayment "failed"). */
   settlePayment(reference: string, confirmationId: number, outcome: "failed", at: number): void;
 }
 
@@ -233,7 +233,7 @@ export function landedEffects(deps: Pick<ReconcileDeps, "execution" | "shares" |
     try {
       deps.shares.markPaid(step.detail.reference, now());
     } catch {
-      // The money moved; a correction since then makes the split say so itself.
+      // The money moved, but the share is no longer current; logged for a person to look at.
       (deps.logger ?? console).warn("a paid share could not be marked paid", { reference: step.detail.reference });
     }
   }

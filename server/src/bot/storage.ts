@@ -57,6 +57,7 @@ const sharedTables = new Set([
   "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_chats", "imessage_requests",
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
+  // Bills (bills/storage.ts), under the table names they had as bill splits.
   "splits", "payment_requests", "posted_messages", "share_events",
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
   "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts", "loser_pays_wagers",
@@ -204,7 +205,7 @@ function initializeSchema(db: DatabaseSync): void {
         UPDATE reads SET readThrough = NULL;
       `);
       // v5: whether each message is the member's own typed words (InboundMessage.original). Messages stored before v5
-      // are taken as not, so they never seat anyone in a bare "split 4".
+      // are taken as not.
       if (schema < 5) db.exec(`
         ALTER TABLE messages ADD COLUMN original INTEGER NOT NULL DEFAULT 0;
         PRAGMA user_version = 5;
@@ -296,13 +297,6 @@ export class BotStorage {
         topicId: topicId ?? undefined,
       })),
     };
-  }
-
-  /** Who sent their own typed words (original messages) in the group from `since` through `now`: each handle once. */
-  speakers(groupId: string, since: number, now: number): string[] {
-    return this.db.prepare(`
-      SELECT DISTINCT memberId FROM messages WHERE groupId = ? AND original = 1 AND at BETWEEN ? AND ? ORDER BY memberId
-    `).all(groupId, since, now).map(({ memberId }) => String(memberId));
   }
 
   addBelief(belief: Belief, now: number): boolean {

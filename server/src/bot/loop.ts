@@ -1,5 +1,5 @@
 // Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls, and hand
-// split events to the split flow. The transport (Telegram or iMessage through messages.dev) only moves messages.
+// bill events to the bill flow. The transport (Telegram or iMessage through messages.dev) only moves messages.
 //
 // What survives a restart: stored messages (a group with any newer than its last read is read again
 // on start), each card and when it was posted, and each call. A call's claim and its confirmation are
@@ -30,7 +30,7 @@ import {
   formatAllTalk, formatLeaderboard, formatPortfolio, formatRivalries, formatRivalryAnnouncement, horizonDeadline,
 } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
-import type { MemberRecord } from "../split/types.ts";
+import type { MemberRecord } from "../bills/types.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
@@ -46,8 +46,8 @@ import { knownResolutions, readGroupState, readOpenPositions } from "./group-sta
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
-import { noSplits } from "./splits.ts";
-import type { SplitContext, SplitHandler } from "./splits.ts";
+import { noBills } from "./bills.ts";
+import type { BillContext, BillHandler } from "./bills.ts";
 import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
 import type { BotStorage, Card } from "./storage.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
@@ -63,7 +63,7 @@ export interface LoopDeps {
   identities: ChatIdentities;
   wallets: Pick<WalletStorage, "member" | "recordConfirmation">;
   executor: Executor;
-  splits?: SplitHandler;
+  bills?: BillHandler;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: ReadMarkets;
@@ -90,7 +90,7 @@ export interface LoopDeps {
 }
 
 export function createChatLoop({
-  transport, storage, members, identities, wallets, executor, splits = noSplits, catalog, readBeliefs, readMarkets,
+  transport, storage, members, identities, wallets, executor, bills = noBills, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, loserPays, execution, publicUrl, shareToken, instant = false,
 }: LoopDeps) {
   const { app } = transport;
@@ -396,7 +396,7 @@ export function createChatLoop({
     });
   }
 
-  function splitContext(event: InboundMessage | InboundReaction, fresh: boolean): SplitContext {
+  function billContext(event: InboundMessage | InboundReaction): BillContext {
     const group = members.list(event.groupId);
     const found = new Map<string, MemberWallet>();
     for (const { handle } of group) {
@@ -408,7 +408,6 @@ export function createChatLoop({
     return {
       app,
       event,
-      fresh,
       members: group,
       wallets: found,
       label: executor.label,
@@ -416,7 +415,6 @@ export function createChatLoop({
       post: (text) => answer(event.groupId, topicId, [[text, { topicId }]]),
       react: (messageId, emoji) => transport.react(event.groupId, messageId, emoji).catch(() => {}),
       setup: (messageId) => sendSetup(event.groupId, topicId, messageId, event.handle),
-      download: (media) => transport.download(media, botConfig.receipt),
       // Confirmations are under the member's phone handle; an identity with no member has no wallet.
       recordShare: ({ reference, revision, amountMicros }) => {
         const handle = identities.member(app, event.handle);
@@ -885,8 +883,7 @@ export function createChatLoop({
     if (fresh && forReader) cadence.message(groupId);
 
     if (await wagerMessage(event, fresh)) return;
-    // A photo with no text isn't stored, so it can't be told from a redelivery.
-    if (await splits.handle(splitContext(event, recent && (event.text === "" || fresh)))) return;
+    if (await bills.handle(billContext(event))) return;
 
     if (callMe) {
       members.setName(handle, callMe, now);
@@ -916,7 +913,7 @@ export function createChatLoop({
 
   async function reaction(event: InboundReaction): Promise<void> {
     if (wagerReaction(event)) return;
-    if (await splits.handle(splitContext(event, false))) return;
+    if (await bills.handle(billContext(event))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
     await takeCall(event, { kind: "card" }, () => storage.card(event.groupId, event.messageId), true);
   }

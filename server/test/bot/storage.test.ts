@@ -239,34 +239,14 @@ it("migrates v4 to v5, taking a message stored before as not the member's own wo
       .run(now);
     const storage = new BotStorage(db);
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
-    expect(storage.speakers("-1", now - 1, now)).toEqual([]);
-    expect(storage.window("-1", now).messages.map(({ text }) => text)).toEqual(["hi"]);
+    const window = storage.window("-1", now);
+    expect(window.messages.map(({ text }) => text)).toEqual(["hi"]);
+    expect([...window.typed]).toEqual([]);
   } finally {
     db.close();
   }
 });
 
-describe("speakers", () => {
-  it("lists who sent their own words in the group from `since` through `now`, each once", () => {
-    const db = new DatabaseSync(":memory:");
-    try {
-      const storage = new BotStorage(db);
-      const said = (groupId: string, messageId: string, memberId: string, at: number, original = true) =>
-        storage.addMessage(groupId, { messageId, memberId, memberName: memberId, text: "hi", at, original });
-      const since = now - 1_000;
-      said("-1", "1", "sam", since);
-      said("-1", "2", "sam", now);
-      said("-1", "3", "maya", now - 500);
-      said("-1", "4", "dev", since - 1);
-      said("-1", "5", "jo", now + 1);
-      said("-1", "6", "kai", now, false);
-      said("-2", "7", "lee", now);
-      expect(storage.speakers("-1", since, now)).toEqual(["maya", "sam"]);
-    } finally {
-      db.close();
-    }
-  });
-});
 
 it("migrates v2 to v5 with no posted time for earlier cards, which only a direct reply reaches", () => {
   const db = new DatabaseSync(":memory:");

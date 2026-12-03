@@ -2,7 +2,6 @@
 // events to the loop's inbound events. A message's canonical ID is its msg_ ID; a reply names its
 // parent by GUID, which storage maps back. messages.dev gives no display names, so the fallback
 // name is "…1234".
-import { fetchCapped } from "../bot/media.ts";
 import { ChatSendError, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
 import { MessagesDevError, tapbackTypes } from "./client.ts";
@@ -32,8 +31,6 @@ export function tapbackFor(emoji: string): Tapback {
 export function createIMessageTransport(
   client: Pick<MessagesDevClient, "sendMessage" | "sendReaction" | "typing" | "outboxStatus" | "isGroup">,
   storage: Pick<IMessageStorage, "sentMessage" | "lineMessage" | "isGroup" | "setGroup">,
-  /** Fetches media from messages.dev's attachment URLs. */
-  request: typeof fetch = fetch,
 ) {
   /** Sends waiting for their message.sent, by outbox item. */
   const waiting = new Map<string, () => void>();
@@ -98,7 +95,6 @@ export function createIMessageTransport(
     async typing(groupId) {
       await client.typing(groupId);
     },
-    download: (media, limits) => fetchCapped(media.url, limits, request),
     // A 1:1 message from Bluff's line to this handle: what reaches an Apple ID privately. It must have
     // messaged the line first (contactFirst otherwise).
     async direct(handle, text) {

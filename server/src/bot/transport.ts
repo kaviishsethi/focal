@@ -2,7 +2,7 @@
 // (imessage/transport.ts) each provide one.
 import type { ChatApp } from "../wallets/identities.ts";
 
-/** A photo or file on a message. `url` is where the transport fetches it: a URL on iMessage, a file ID on Telegram. */
+/** A photo or file on a message: a URL on iMessage, a file ID on Telegram. Its presence makes a message not original. */
 export interface InboundMedia {
   url: string;
   mimeType: string;
@@ -97,8 +97,6 @@ export interface ChatTransport {
   react(groupId: string, messageId: string, emoji: string): Promise<void>;
   /** Best effort. */
   typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
-  /** Fetches a message's media within the cap and timeout. Throws an error that carries no URL. */
-  download(media: InboundMedia, limits: MediaLimits): Promise<Uint8Array>;
   /**
    * One private message to a chat identity, never in a group: a 1:1 iMessage from Bluff's line, or
    * the private chat a Telegram user opened with the bot. Throws ChatSendError: `contactFirst` when
@@ -126,11 +124,6 @@ export function sentAfter(
   }
   if (!Number.isFinite(posted.postedAt) || !Number.isFinite(event.at)) return undefined;
   return event.at === posted.postedAt ? undefined : event.at > posted.postedAt;
-}
-
-export interface MediaLimits {
-  maxBytes: number;
-  timeoutMs: number;
 }
 
 /**

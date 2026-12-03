@@ -1,14 +1,14 @@
 // The tracker's social game: due roasts, said once as replies to the take, and locked wagers decided
-// from the marks, said, and billed as a split whose readback is the outcome line.
+// from the marks, said, and billed with the outcome line as the bill's readback.
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basket, Belief, EventLeg, PerpLeg, PerpMarket } from "../../src/basket/index.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage, variantId } from "../../src/bot/storage.ts";
+import { BillStorage } from "../../src/bills/index.ts";
 import { LoserPaysStorage } from "../../src/loser-pays/index.ts";
 import { horizonDeadline, SocialStorage } from "../../src/social/index.ts";
-import { SplitStorage } from "../../src/split/index.ts";
 import { createTracker } from "../../src/tracking/tracker.ts";
 import type { Poster } from "../../src/tracking/tracker.ts";
 import type { MarketState } from "../../src/tracking/value.ts";
@@ -30,7 +30,7 @@ function harness() {
   const members = new ChatMembers(db, wallets);
   const social = new SocialStorage(db);
   const loserPays = new LoserPaysStorage(db);
-  const splits = new SplitStorage(db);
+  const bills = new BillStorage(db);
   storage.recordRead(groupId, "imessage", 0);
   members.setName(sam, "Sam", noon);
   members.setName(maya, "maya", noon);
@@ -55,7 +55,7 @@ function harness() {
   const tracker = createTracker({
     db, members, quotes: { perps: () => [nvda(mark)], marksAsOf: (now) => markAsOf ?? now, market: async () => market },
     posters: () => poster,
-    logger: { warn: vi.fn() }, social, loserPays, splits,
+    logger: { warn: vi.fn() }, social, loserPays, bills,
   });
   const executor = new PaperExecutor(db);
   let cards = 0;
@@ -80,7 +80,7 @@ function harness() {
     return { offerId, cardId };
   };
   return {
-    db, storage, social, loserPays, splits, said, updates, tracker, card, setMark: (dollars: number, asOf?: number) => {
+    db, storage, social, loserPays, bills, said, updates, tracker, card, setMark: (dollars: number, asOf?: number) => {
       mark = usd(dollars);
       markAsOf = asOf;
     },
@@ -207,7 +207,7 @@ describe("wagers", () => {
     expect(h.said[0]).toMatchObject({ replyTo: "m-1" });
     expect(h.said[0]!.text).toMatch(/^nvda's at \$110(\.00)?\. maya, you're buying dinner\. \$40 to sam\. sam, 👍 to send the bill\.$/);
     expect(h.loserPays.get(wager.id)).toMatchObject({ status: "settled", winnerHandle: sam, loserHandle: maya });
-    expect(h.splits.readbackSplit(scope, "bluff-1")?.split).toMatchObject({ payerId: sam, memberIds: [maya], total: usd(40) });
+    expect(h.bills.readbackBill(scope, "bluff-1")?.bill).toMatchObject({ payerId: sam, debtorId: maya, amount: usd(40) });
     await h.tracker.tick();
     expect(h.said).toHaveLength(1);
   });

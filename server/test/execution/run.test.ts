@@ -238,7 +238,7 @@ describe("payShare", () => {
     return { shares, payment: { groupId: "g", reference, revision: 2, handle: HANDLE, amountMicros: 46_000_000n, confirmationId: id, resumed: false } };
   }
 
-  it("pays exactly the share to the split payer's USDC account and marks it paid", async () => {
+  it("pays exactly the share to the bill payer's USDC account and marks it paid", async () => {
     const { shares, payment } = await share();
     expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "done" });
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);

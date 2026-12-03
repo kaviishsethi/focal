@@ -138,7 +138,6 @@ function harness(catalog: CatalogProvider = recordedCatalog()) {
     }),
     react: async (_group, messageId, emoji) => { reactions.push({ messageId, emoji }); },
     typing: async () => {},
-    download: async () => new Uint8Array(),
   };
   const beliefs = (window: ChatWindow): Belief[] => window.messages.filter((m) => m.text === quote).map((source) => ({
     kind: "price", id: `belief-${source.messageId}`, groupId: window.groupId, memberId: source.memberId,

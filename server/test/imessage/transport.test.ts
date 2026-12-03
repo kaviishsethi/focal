@@ -76,7 +76,7 @@ function harness({ setupUrl }: { setupUrl?: string } = {}) {
     else sent();
     return Response.json({ id: outboxId, status: "pending" }, { status: 201 });
   });
-  const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, line, fetchMock), imessage, fetchMock);
+  const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, line, fetchMock), imessage);
   const readBeliefs = vi.fn(async (window: ChatWindow): Promise<Belief[]> => {
     const source = window.messages.find((message) => message.text === quote);
     return source ? [{
@@ -266,7 +266,7 @@ describe("iMessage through messages.dev", () => {
 
   it("maps 👀 to a 👍 tapback and fails loudly for an emoji with no tapback", async () => {
     const h = harness();
-    // Every emoji the loop and the split flow react with.
+    // Every emoji the loop and the bill flow react with.
     expect(["👀", "👍"].map(tapbackFor)).toEqual(["like", "like"]);
     expect(() => tapbackFor("🔥")).toThrow("No iMessage tapback for 🔥");
     await expect(h.messagesDev.transport.react(chatId, "msg_x", "🔥")).rejects.toThrow();
@@ -304,20 +304,6 @@ describe("iMessage through messages.dev", () => {
     expect(await message("msg_4", { text: null, is_audio_message: true, attachments: [{ filename: "a.caf", mime_type: "audio/x-caf", size: 1, url: null }] }))
       .toMatchObject({ text: "", original: false, media: [] });
     expect(await message("msg_5", { text: "bluff what do you think" })).toMatchObject({ directed: true });
-  });
-
-  it("fetches an attachment from its URL without the API key, within the cap", async () => {
-    const h = harness();
-    h.fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3])));
-    await expect(h.messagesDev.transport.download({ url: "https://storage.example/r.jpg", mimeType: "image/jpeg" }, { maxBytes: 10, timeoutMs: 1_000 }))
-      .resolves.toEqual(Buffer.from([1, 2, 3]));
-    const [address, options] = h.fetchMock.mock.calls[0]!;
-    expect(address).toBe("https://storage.example/r.jpg");
-    expect(options).not.toHaveProperty("headers");
-    expect(options?.redirect).toBe("error");
-    h.fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(11)));
-    await expect(h.messagesDev.transport.download({ url: "https://storage.example/big.jpg", mimeType: "image/jpeg" }, { maxBytes: 10, timeoutMs: 1_000 }))
-      .rejects.toThrow("Media fetch failed");
   });
 
   it("throws ChatSendError for a refused group send, and the loop gets no message ID", async () => {

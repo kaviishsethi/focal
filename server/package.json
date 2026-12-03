@@ -7,7 +7,6 @@
     "test": "vitest run",
     "demo": "node demo.ts",
     "eval:reader": "node --env-file-if-exists=../.env test/reader/eval.ts",
-    "eval:split": "node --env-file-if-exists=../.env test/split/eval.ts",
     "eval:markets": "node --env-file-if-exists=../.env test/markets/eval.ts",
     "convert": "node --env-file-if-exists=../.env src/convert.ts",
     "privy:init": "node --env-file-if-exists=../.env src/wallets/init.ts",

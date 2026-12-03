@@ -1,5 +1,5 @@
 // The /demo sandbox: a four-friend group chat ("harbor crew") wired to Bluff's real chat loop,
-// executor, tracker, social game, receipts, loser pays and split flow, on its own in-memory SQLite
+// executor, tracker, social game, receipts and loser pays with its bills, on its own in-memory SQLite
 // database, so a click on the demo page never touches data/bluff.sqlite. Nothing here decides a price,
 // a size, a card or a settlement: the sandbox only stands in for the chat app (DemoTransport), the
 // venues (DemoCatalog: marks and books a viewer can move) and the model (a deterministic reader for
@@ -27,10 +27,10 @@ import { readOpenPositions } from "../bot/group-state.ts";
 import { createChatLoop } from "../bot/loop.ts";
 import type { ChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
-import { createSplitHandler } from "../bot/split-chat.ts";
-import type { SplitReads } from "../bot/split-chat.ts";
+import { createBillHandler } from "../bot/bill-chat.ts";
 import { BotStorage } from "../bot/storage.ts";
 import type { ChatTransport, InboundMessage, InboundReaction, SendOptions } from "../bot/transport.ts";
+import { BillStorage } from "../bills/index.ts";
 import { ExecutionStorage } from "../execution/storage.ts";
 import { LoserPaysStorage, loserPaysConfig } from "../loser-pays/index.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
@@ -39,8 +39,6 @@ import { readMarkets as modelReadMarkets } from "../reader/markets.ts";
 import { readBeliefs as modelReadBeliefs, toBeliefs } from "../reader/reader.ts";
 import type { ChatWindow, ModelBelief } from "../reader/types.ts";
 import { SocialStorage } from "../social/index.ts";
-import { readSplitIntent, SplitStorage, toIntent } from "../split/index.ts";
-import type { IntentReading, ModelIntent } from "../split/index.ts";
 import { createTracker } from "../tracking/tracker.ts";
 import type { Tracker, TrackerQuotes } from "../tracking/tracker.ts";
 import { eventValue } from "../tracking/value.ts";
@@ -288,32 +286,6 @@ function readMessage(message: ChatWindow["messages"][number]): ModelBelief | und
   };
 }
 
-const noIntent: ModelIntent = {
-  kind: "none", messageIds: [], total: null, count: null, memberIds: [], names: [], removeMemberIds: [], claims: [],
-  tipPercent: null, tipAmount: null, closeSeats: false,
-};
-
-/** The demo's reading of a split: a start ("dinner was $184, split 4"), a tip ("add 20%") or "it was just us". */
-function readIntent(window: ChatWindow, open: boolean): ModelIntent {
-  const newest = window.messages.at(-1);
-  if (!newest) return noIntent;
-  const text = plain(newest.text);
-  const messageIds = [newest.messageId];
-  if (open) {
-    const tip = /\b(?:add|tip)\s+(\d{1,2})\s*(?:%|percent)/.exec(text);
-    if (tip) return { ...noIntent, kind: "tip", messageIds, tipPercent: tip[1]! };
-    if (/\b(?:just us|only us|that's everyone|thats everyone|nobody else|no one else)\b/.test(text)) {
-      return { ...noIntent, kind: "correction", messageIds, closeSeats: true };
-    }
-  }
-  if (!/\b(?:split|splitting|owe|venmo me|pay me)\b/.test(text)) return noIntent;
-  const total = /\$\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?/.exec(newest.text)?.[0] ?? null;
-  const count = /\bsplit\s+(?:it\s+)?(\d{1,2}|two|three|four|five|six)\b|\b(\d{1,2}|two|three|four|five|six)\s+ways\b/.exec(text);
-  const said = count?.[1] ?? count?.[2] ?? null;
-  if (total === null && said === null) return noIntent;
-  return { ...noIntent, kind: "start", messageIds, total, count: said };
-}
-
 // --- The chat app ----------------------------------------------------------------------------------
 
 interface LoggedMessage {
@@ -357,10 +329,6 @@ class DemoTransport implements ChatTransport {
   }
 
   async typing(): Promise<void> {}
-
-  async download(): Promise<Uint8Array> {
-    throw new Error("The demo has no media");
-  }
 }
 
 // --- The sandbox -----------------------------------------------------------------------------------
@@ -416,7 +384,7 @@ function createWorld(generation: number) {
   const storage = new BotStorage(db);
   const members = new ChatMembers(db, wallets);
   const identities = new ChatIdentities(db);
-  const splitStorage = new SplitStorage(db);
+  const billStorage = new BillStorage(db);
   const social = new SocialStorage(db);
   const loserPays = new LoserPaysStorage(db);
   const execution = new ExecutionStorage(db);
@@ -445,28 +413,15 @@ function createWorld(generation: number) {
     return (await modelReadMarkets(belief, candidates, now, { client }).catch(() => undefined))?.relations ?? [];
   }
 
-  const reads: SplitReads = {
-    async intent(window, split, names): Promise<IntentReading> {
-      const read = readIntent(window, split !== undefined);
-      if (read.kind === "none" && client) {
-        return readSplitIntent(window, split, names, { client }).catch(() => ({ intent: { kind: "none" as const }, usage: null }));
-      }
-      return { ...toIntent({ intent: read }, window, split, names), usage: null };
-    },
-    async receipt() {
-      throw new Error("The demo reads no receipt photos");
-    },
-  };
-
   const transport = new DemoTransport(log, () => nextId("b"));
-  const splits = createSplitHandler({ splits: splitStorage, messages: storage, reads, logger: quiet });
+  const bills = createBillHandler({ bills: billStorage, logger: quiet });
   const loop: ChatLoop = createChatLoop({
-    transport, storage, members, identities, wallets, executor, splits, catalog, readBeliefs, readMarkets, logger: quiet,
+    transport, storage, members, identities, wallets, executor, bills, catalog, readBeliefs, readMarkets, logger: quiet,
     random: () => 0, receipts, social, loserPays, execution, publicUrl: "", instant: true,
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, loserPays, splits: splitStorage, ignoreQuietHours: true, now: demoNow,
+    social, loserPays, bills: billStorage, ignoreQuietHours: true, now: demoNow,
   });
 
   for (const member of demoMembers) {
@@ -495,8 +450,8 @@ function createWorld(generation: number) {
       add(String(row.handle), -amount);
       if (row.kind !== "share") continue;
       const request = payer.get(String(row.ref).split("#", 1)[0]!);
-      const split = request ? splitStorage.get(String(request.splitId)) : undefined;
-      if (split) add(split.split.payerId, amount);
+      const bill = request ? billStorage.get(String(request.splitId)) : undefined;
+      if (bill) add(bill.bill.payerId, amount);
     }
     for (const row of db.prepare("SELECT handle, proceeds_micros FROM paper_closes").all()) add(String(row.handle), BigInt(row.proceeds_micros as number | bigint));
     // A resolved market pays out (or doesn't) whether or not the basket was folded.

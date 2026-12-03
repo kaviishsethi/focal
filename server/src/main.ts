@@ -13,8 +13,8 @@ import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
 import { ChatMembers } from "./bot/members.ts";
-import { createSplitHandler, splitReads } from "./bot/split-chat.ts";
-import type { SplitReads } from "./bot/split-chat.ts";
+import { BillStorage } from "./bills/index.ts";
+import { createBillHandler } from "./bot/bill-chat.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
@@ -35,7 +35,6 @@ import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
-import { SplitStorage } from "./split/index.ts";
 import { createTracker, liveQuotes } from "./tracking/tracker.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
@@ -73,7 +72,7 @@ async function run(): Promise<void> {
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
-    const splitStorage = new SplitStorage(db);
+    const billStorage = new BillStorage(db);
     const execution = new ExecutionStorage(db);
     const social = new SocialStorage(db);
     const loserPays = new LoserPaysStorage(db);
@@ -93,7 +92,7 @@ async function run(): Promise<void> {
     let executor: Executor;
     if (choice.live) {
       const live = createLiveExecution({
-        db, wallets, splits: splitStorage, identities, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
+        db, wallets, bills: billStorage, identities, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
       });
       executor = live.executor;
       // Settle whatever a stop left open; nothing new waits on it.
@@ -110,10 +109,8 @@ async function run(): Promise<void> {
     const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
-    let reads: SplitReads | undefined;
     if (env.OPENAI_API_KEY) {
       const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
-      reads = splitReads(client);
       reader = {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
@@ -122,9 +119,9 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
-    const splits = createSplitHandler({ splits: splitStorage, messages: storage, reads, logger: console });
+    const bills = createBillHandler({ bills: billStorage, logger: console });
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
-      transport, storage, members, identities, wallets, executor, splits, catalog, ...reader,
+      transport, storage, members, identities, wallets, executor, bills, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, loserPays, execution, publicUrl,
       shareToken,
     });
@@ -189,7 +186,7 @@ async function run(): Promise<void> {
 
     const tracker = createTracker({
       db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console,
-      social, loserPays, splits: splitStorage,
+      social, loserPays, bills: billStorage,
     });
     catalog.start();
     inbox?.start();

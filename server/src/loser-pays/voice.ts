@@ -1,12 +1,12 @@
 import { formatMoney } from "../basket/money.ts";
 import { cleanChatText } from "../basket/render.ts";
-import { clean } from "../split/text.ts";
-import type { MemberRecord } from "../split/types.ts";
+import { clean } from "../bills/text.ts";
+import type { MemberRecord } from "../bills/types.ts";
 import { civilDay } from "./parse.ts";
 import type { LoserPaysWager, WagerSettlement } from "./types.ts";
 
 // Bluff's lines for loser pays: lowercase, deadpan, no exclamation marks, every number, date and name from code. Names
-// come from Bluff's record of the group only, said as in a split's lines: two members whose names read the same are
+// come from Bluff's record of the group only, said as in a bill's lines: two members whose names read the same are
 // each told apart by the end of their handle, "maya …5678".
 
 type Members = ReadonlyMap<string, MemberRecord>;
@@ -131,7 +131,7 @@ function observedText(settlement: WagerSettlement): string {
 }
 
 // The market decided it: "btc's at $101,250.40. maya, you're buying dinner. $120 to sam." The bill's own line, which
-// the loser confirms before anything moves, follows from the split.
+// the loser confirms before anything moves, follows once the winner sends the bill.
 export function wagerSettledLine(settlement: WagerSettlement, members: Members): string {
   const nameOf = namer(members);
   const what = settlement.description ? clean(settlement.description) : "";

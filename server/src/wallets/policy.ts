@@ -34,7 +34,7 @@ export const PROGRAMS = [
   JUPITER_PREDICTION_PROGRAM,
   PHOENIX_PROGRAM,
   EMBER_PROGRAM,
-  // Associated Token: creates a token account (USDC for a split recipient; PhUsd and wSOL for a basket).
+  // Associated Token: creates a token account (USDC for a bill recipient; PhUsd and wSOL for a basket).
   ASSOCIATED_TOKEN_PROGRAM,
   COMPUTE_BUDGET_PROGRAM,
 ] as const;

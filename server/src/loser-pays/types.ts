@@ -18,8 +18,8 @@ export type WagerCondition =
       startMark: bigint };
 
 // proposed: Bluff posted (or is about to post) its readback; both parties still to confirm it. active: both confirmed,
-// so it's locked and waits on the market. settled: the market decided it; the loser's bill goes out as a 1-to-1 split,
-// which the loser still confirms before any USDC moves. cancelled: withdrawn before it locked, or void because the
+// so it's locked and waits on the market. settled: the market decided it; the loser's bill goes out (bills/), and the loser
+// still confirms it before any USDC moves. cancelled: withdrawn before it locked, or void because the
 // market couldn't be read when it mattered. Nobody owes anything on a cancelled wager.
 export type WagerStatus = "proposed" | "active" | "settled" | "cancelled";
 
@@ -55,8 +55,8 @@ export interface LoserPaysWager extends WagerProposal {
   lockedAt: number | null;
   winnerHandle: string | null;
   loserHandle: string | null;
-  // The 1-to-1 split the loser's bill goes out as; set when the wager settles.
-  settledSplitId: string | null;
+  // The bill the loser's debt goes out as; set when the wager settles.
+  settledBillId: string | null;
   settledAt: number | null;
   cancelledAt: number | null;
   cancelReason: CancelReason | null;
@@ -68,11 +68,11 @@ export type WagerObservation =
   | { kind: "price"; symbol: string; mark: bigint }
   | { kind: "event"; result: Outcome };
 
-// A settled wager as a bill: the loser owes the winner `amount`. Phase 2 opens it as a split with id `splitId`, the
-// winner as payer and the loser as the only member who owes, and the loser confirms their line before USDC moves.
+// A settled wager as a bill: the loser owes the winner `amount`. It goes out as the bill `billId`, the winner as payer
+// and the loser as debtor, and the loser confirms their line before USDC moves.
 export interface WagerSettlement {
   wager: LoserPaysWager;
-  splitId: string;
+  billId: string;
   conditionTrue: boolean;
   winnerHandle: string;
   loserHandle: string;
