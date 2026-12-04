@@ -65,6 +65,17 @@ export function parseCallOption(text: string): { call: Call; keep: "perp" | "eve
   return { call, keep };
 }
 
+/**
+ * A bare amount alone on one line: "200", "$200", "200$", "7.50", "$7.50" or "7.50$", by parseCall's rules. Only the
+ * loop knows whether it's a call (a reply to a card or to a how-much line), a hint or chat.
+ */
+export function parseAmount(text: string): Call | undefined {
+  if (lineBreak.test(text)) return;
+  const match = /^(\$?)(\d{1,12})(?:\.(\d{1,2}))?(\$?)$/u.exec(text.trim());
+  if (!match || (match[1] && match[4])) return;
+  return amountCall(match[2], match[3]);
+}
+
 /** "fade", "fade 20", "fade $20" or "fade 7.50": the other side of a card, by parseCall's rules. */
 export function parseFade(text: string): Call | undefined {
   if (lineBreak.test(text)) return;
@@ -115,6 +126,7 @@ export function commandText(text: string): string {
 /**
  * Whether a message is a command on a card or a board ("call 20", "fade", "fold", "board"), so it's
  * never read as a take. "call me sam" stays in the reader's window: it tells the reader who's who.
+ * A bare amount is a command only by where it lands, which the loop decides.
  */
 export function isCommand(text: string): boolean {
   const words = commandText(text);

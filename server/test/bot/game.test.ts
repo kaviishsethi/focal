@@ -237,7 +237,7 @@ describe("the game in chat", () => {
       .toEqual([[sam, cardId, "long"], [maya, cardId, "short"]]);
   });
 
-  it("asks how much on a plain fade, and fades nothing until an amount comes", async () => {
+  it("asks how much on a plain fade, and fades nothing until an amount comes in reply", async () => {
     h = harness();
     const { cardId } = await card(h);
     await h.message(sam, "call 10", { replyTo: cardId });
@@ -247,8 +247,12 @@ describe("the game in chat", () => {
     expect(h.reactions).not.toContainEqual({ messageId: plain, emoji: "👀" });
     expect(h.social.fadesForGroup(groupId)).toEqual([]);
     expect(openHoldings(h.db, h.execution).map((holding) => holding.handle)).toEqual([sam]);
-    await h.message(maya, "fade 10", { replyTo: cardId });
+    // A bare amount in reply to that line is the fade it asked about.
+    const asked = h.posted.at(-1)!.id;
+    await h.message(maya, "10", { replyTo: asked, directed: true });
     expect(h.social.fadesForGroup(groupId)).toMatchObject([{ handle: maya, amountMicros: 10_000_000n }]);
+    expect(openHoldings(h.db, h.execution).map((holding) => [holding.handle, holding.legs[0]!.kind === "perp" && holding.legs[0]!.side]))
+      .toEqual([[sam, "long"], [maya, "short"]]);
   });
 
   it("answers the boards from one group state", async () => {

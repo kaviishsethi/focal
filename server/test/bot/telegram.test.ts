@@ -67,6 +67,7 @@ async function harness(bills?: BillHandler) {
   const calls: { method: string; payload: unknown; at: number }[] = [];
   let reactionAllowed = true;
   let sendFailure: string | undefined;
+  let quoteFailure: { error_code: number; description: string } | undefined;
   let nextCardId = 200;
   const files: Record<string, { file_unique_id: string; file_size: number; file_path: string }> = {
     mid: { file_unique_id: "m", file_size: 2_000, file_path: "photos/mid.jpg" },
@@ -81,6 +82,9 @@ async function harness(bills?: BillHandler) {
         break;
       case "sendMessage":
         if (sendFailure) return { ok: false, error_code: 400, description: sendFailure };
+        if (quoteFailure && (payload as { reply_parameters?: { quote?: string } }).reply_parameters?.quote !== undefined) {
+          return { ok: false, ...quoteFailure };
+        }
         result = { message_id: nextCardId++ };
         break;
       case "setMessageReaction":
@@ -127,6 +131,7 @@ async function harness(bills?: BillHandler) {
     ...service, db, wallets, identities, logger, readBeliefs, readMarkets, message, react, calls,
     rejectReactions: () => { reactionAllowed = false; },
     rejectSends: (description: string) => { sendFailure = description; },
+    rejectQuotes: (error_code: number, description: string) => { quoteFailure = { error_code, description }; },
     sends: () => calls.filter(({ method }) => method === "sendMessage").map(({ payload }) => payload),
     async close() {
       await service.stop();
@@ -248,7 +253,7 @@ describe("group reading", () => {
 });
 
 describe("offers", () => {
-  it("types, sends the demo dare and offer, then posts a labeled HTML card as a reply", async () => {
+  it("types, sends the demo dare and offer, then posts a labeled HTML card as a plain reply to a whole-message take", async () => {
     testBot.readBeliefs.mockImplementation(async (window) => [belief(window)]);
     await testBot.message(demoQuote);
     await testBot.message("he says that every quarter", { from: maya });
@@ -267,7 +272,9 @@ describe("offers", () => {
       expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
       {
         chat_id: String(group.id),
-        text: expect.stringMatching(/^<blockquote>lol jensen's cooking again, i'm not selling<\/blockquote>\n[\s\S]+\n\n<b>test prices from dec 2<\/b>\n<b>paper mode\. no real money moves\.<\/b>$/),
+        // The reply shows the take, so the card opens on its summary.
+        text: "bullish NVDA · a few weeks · medium\nlong NVDA perp\nyes · NVDA hits $176 by dec 31\nmin $10\n\n"
+          + "<b>test prices from dec 2</b>\n<b>paper mode. no real money moves.</b>",
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
         reply_parameters: { message_id: 1, allow_sending_without_reply: true },
@@ -275,9 +282,9 @@ describe("offers", () => {
     ]);
   });
 
-  it("keeps every receipt, chooses the latest eligible belief, and escapes its exact quote", async () => {
+  it("keeps every receipt, chooses the latest eligible belief, and quotes its exact words when they're part of the message", async () => {
     testBot.readBeliefs.mockImplementation(async (window) => [
-      belief(window, "Solana"), { ...belief(window, "NVIDIA", 1), tell: "lowkey" },
+      belief(window, "Solana"), { ...belief(window, "NVIDIA", 1), quote: "lowkey nvda > 160 & < 200", tell: "lowkey" },
     ]);
     await testBot.message("sol is going higher");
     await testBot.message('lowkey nvda > 160 & < 200 "easy"');
@@ -291,9 +298,36 @@ describe("offers", () => {
       expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
     ]);
     expect(testBot.sends()[2]).toMatchObject({
-      text: expect.stringContaining("<blockquote>lowkey nvda &gt; 160 &amp; &lt; 200 &quot;easy&quot;</blockquote>"),
-      reply_parameters: { message_id: 2, allow_sending_without_reply: true },
+      text: expect.stringMatching(/^bullish NVDA · /),
+      reply_parameters: { message_id: 2, allow_sending_without_reply: true, quote: "lowkey nvda > 160 & < 200" },
     });
+    expect((testBot.sends()[2] as { text: string }).text).not.toContain("blockquote");
+  });
+
+  it("resends a card once without its quote when Telegram can't find the quote, and never after an ambiguous failure", async () => {
+    const take = 'lowkey nvda > 160 & < 200 "easy"';
+    testBot.readBeliefs.mockImplementation(async (window) => [{ ...belief(window), quote: "nvda > 160" }]);
+    testBot.rejectQuotes(400, "Bad Request: QUOTE_TEXT_INVALID");
+    await testBot.message(take);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const cards = () => (testBot.sends() as { text: string; reply_parameters?: object }[]).filter(({ text }) => text.startsWith("bullish"));
+    expect(cards().map(({ reply_parameters }) => reply_parameters)).toEqual([
+      { message_id: 1, allow_sending_without_reply: true, quote: "nvda > 160" },
+      { message_id: 1, allow_sending_without_reply: true },
+    ]);
+    expect(testBot.db.prepare("SELECT messageId FROM offers").get()).toEqual({ messageId: "202" });
+
+    // A refusal about anything else, or a failure that may have posted, is never sent again.
+    for (const [code, description, kept] of [[400, "Bad Request: chat not found", 0], [500, "Internal Server Error: quote", 1]] as const) {
+      await testBot.close();
+      testBot = await harness();
+      testBot.readBeliefs.mockImplementation(async (window) => [{ ...belief(window), quote: "nvda > 160" }]);
+      testBot.rejectQuotes(code, description);
+      await testBot.message(take);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(cards()).toHaveLength(1);
+      expect(testBot.db.prepare("SELECT count(*) AS count FROM offers").get()).toEqual({ count: kept });
+    }
   });
 
   it("releases an offer that fails before delivery and logs only IDs", async () => {
@@ -380,7 +414,7 @@ describe("event offers", () => {
       expect.objectContaining({ text: "never put a dollar on it" }),
       expect.objectContaining({ text: "no on this one. card's below. call?" }),
       expect.objectContaining({
-        text: `<blockquote>${quote}</blockquote>\nsays it won't · this week · high\n`
+        text: "says it won't · this week · high\n"
           + "no · November Unemployment Rate — 4.2%\nmin $5\n\n<b>test prices from dec 2</b>\n"
           + "<b>paper mode. no real money moves.</b>",
       }),
@@ -533,6 +567,27 @@ describe("calls in the chat", () => {
     expect(lastStart()).not.toBe(samStart);
     expect(confirmations()).toHaveLength(1);
     expect(testBot.identities.member("telegram", String(maya.id))).toBeUndefined();
+  });
+
+  it("hints at a loose amount after a card, and takes one in reply to the card as a call", async () => {
+    const card = await offer();
+    expect(testBot.identities.link(testBot.identities.issue("telegram", String(sam.id), Date.now(), "web"), phone, Date.now())).toBe(true);
+    fund();
+    // The founder's test, 3 Dec: an affirmative, then the amount on its own, both after the card.
+    await testBot.message("fuck it sure", { message_id: 300 });
+    await testBot.message("200$", { message_id: 301 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(testBot.sends().at(-1)).toMatchObject({
+      text: "say call 200 to back it.\npaper mode. no real money moves.",
+      reply_parameters: { message_id: 301, allow_sending_without_reply: true },
+    });
+    expect(confirmations()).toEqual([]);
+
+    await testBot.message("200", { message_id: 303, reply_to_message: {
+      message_id: Number(card.messageId), date: Math.floor(start / 1_000), chat: group, from: me, text: "card", reply_to_message: undefined,
+    } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(confirmations()).toEqual([{ handle: phone, ref: card.id, kind: "basket", event_id: "telegram:-123:303" }]);
   });
 
   it("treats a forwarded call or a photo captioned call as chatter for the reader", async () => {

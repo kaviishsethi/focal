@@ -61,8 +61,8 @@ a 👍 gets "how much?". Bluff never spends more than that on the basket. There 
 _Avoid_: limit, allowance, budget
 
 **Confirm**:
-A member's "call", "pay" or 👍 in the chat. It's the only thing that lets Bluff move that member's money, and only
-for the amount it covers.
+A member's "call", "pay" or 👍 in the chat, or an amount on its own ("20") in reply to a card or to its "how much?". It's
+the only thing that lets Bluff move that member's money, and only for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group

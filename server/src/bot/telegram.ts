@@ -11,6 +11,8 @@ import type { ChatTransport, InboundEvent } from "./transport.ts";
 type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
 // grammY's Node types use a polyfill, but its HTTP client also accepts Node's native signal.
 export const telegramSignal = (signal: AbortSignal) => signal as AbortSignal & TelegramSignal;
+/** A definite 4xx: Telegram refused the request, so nothing was posted. Anything else may have been. */
+const refused = (error: unknown): error is GrammyError => error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500;
 
 export function createTelegram(token: string, logger: Pick<Console, "warn">) {
   const bot = new Bot(token);
@@ -26,17 +28,25 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     app: "telegram",
     cardFormat: "html",
     limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
-    async send(groupId, text, { replyTo, topicId, html }, signal) {
+    async send(groupId, text, { replyTo, topicId, html, quote }, signal) {
+      const post = async (quoted: string | undefined) => (await bot.api.sendMessage(groupId, text, {
+        message_thread_id: topicId,
+        // A card shows no preview; a bare link shows its own.
+        ...html && { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+        ...replyTo !== undefined && { reply_parameters: {
+          message_id: Number(replyTo), allow_sending_without_reply: true, ...quoted !== undefined && { quote: quoted },
+        } },
+      }, telegramSignal(signal))).message_id;
       try {
-        const sent = await bot.api.sendMessage(groupId, text, {
-          message_thread_id: topicId,
-          // A card shows no preview; a bare link shows its own.
-          ...html && { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
-          ...replyTo !== undefined && { reply_parameters: { message_id: Number(replyTo), allow_sending_without_reply: true } },
-        }, telegramSignal(signal));
-        return String(sent.message_id);
+        return String(await post(quote));
       } catch (error) {
-        throw new ChatSendError(!(error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500));
+        // Telegram refuses a quote it can't find in the message with a 4xx, which posted nothing: one plain reply instead.
+        if (quote === undefined || !refused(error) || !/quote/i.test(error.description)) throw new ChatSendError(!refused(error));
+      }
+      try {
+        return String(await post(undefined));
+      } catch (error) {
+        throw new ChatSendError(!refused(error));
       }
     },
     async react(groupId, messageId, emoji) {
@@ -54,7 +64,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       try {
         await bot.api.sendMessage(handle, text, {}, telegramSignal(AbortSignal.timeout(botConfig.telegramFallbackTimeoutMs)));
       } catch (error) {
-        throw new ChatSendError(!(error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500));
+        throw new ChatSendError(!refused(error));
       }
     },
     startLink: (start) => `https://t.me/${bot.botInfo.username}?start=${start}`,

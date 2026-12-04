@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sizeBasket } from "../../src/basket/index.ts";
 import type { Belief, EventBelief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
-import { isThumbsUp, parseCall, parseCallMe } from "../../src/bot/commands.ts";
+import { isThumbsUp, parseAmount, parseCall, parseCallMe } from "../../src/bot/commands.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import type { Executor, ExecutorOutcome } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
@@ -176,6 +176,187 @@ describe("what counts as a call", () => {
   it("takes 👍 in any skin tone and nothing else", () => {
     expect(["👍", "👍🏽"].every(isThumbsUp)).toBe(true);
     expect(["👎", "❤️", "👍👍", "+1"].some(isThumbsUp)).toBe(false);
+  });
+});
+
+describe("bare amounts", () => {
+  it.each([
+    ["200", { kind: "amount", amountMicros: 200_000_000n }],
+    ["$200", { kind: "amount", amountMicros: 200_000_000n }],
+    ["200$", { kind: "amount", amountMicros: 200_000_000n }],
+    ["7.50", { kind: "amount", amountMicros: 7_500_000n }],
+    ["$7.50", { kind: "amount", amountMicros: 7_500_000n }],
+    ["7.50$", { kind: "amount", amountMicros: 7_500_000n }],
+    ["7.5", { kind: "amount", amountMicros: 7_500_000n }],
+    [" 20 ", { kind: "amount", amountMicros: 20_000_000n }],
+    ["10000.01", { kind: "too_big" }],
+  ])("%j is an amount", (text, call) => {
+    expect(parseAmount(text)).toEqual(call);
+  });
+
+  it.each(["200 dollars", "20%", "-5", "1e3", "200\n", "\n200", "$200$", "$ 200", "200 $", "0", "0.00", "7.505", "1,000",
+    "call", "call 20", "200 now", "$", "1234567890123"])("%j isn't", (text) => {
+    expect(parseAmount(text)).toBeUndefined();
+  });
+
+  /** Bluff's last line, and its ID. */
+  const last = (posted: Posted[]) => {
+    const line = posted.filter((item) => item.kind === "send").at(-1);
+    if (line?.kind !== "send") throw new Error("Bluff said nothing");
+    return line;
+  };
+
+  it("takes an amount in reply to a card as a call on it, from whoever sent it", async () => {
+    h = harness();
+    const { offerId, cardId } = await h.offer();
+    h.fund(maya);
+    const tail = await h.message(maya, "20$", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toEqual([
+      { handle: maya, kind: "basket", ref: offerId, amount_micros: 20_000_000, event_id: tail.eventId },
+    ]);
+    expect(h.posted).toContainEqual({ kind: "react", messageId: tail.messageId, emoji: "👀" });
+    // Every check a call has still holds: the same member's second amount is refused.
+    await h.message(maya, "$30", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(last(h.posted).text).toBe(labelled("you're already in."));
+    expect(h.confirmations()).toHaveLength(1);
+  });
+
+  it("takes an amount in reply to a how-much line as the call it asked about, for the card or one leg", async () => {
+    h = harness();
+    const { offerId, cardId } = await h.offer();
+    h.fund(sam);
+    h.fund(dev);
+    await h.message(sam, "call");
+    await vi.advanceTimersByTimeAsync(5_000);
+    const askSam = last(h.posted);
+    expect(askSam.text).toBe(labelled(`how much? say call 20. ${minimum}.`));
+    await h.message(dev, "call perp", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const askDev = last(h.posted);
+    expect(askDev.text).toBe(labelled("how much? say call 20 perp. min $0.16."));
+    expect(h.db.prepare("SELECT messageId, offerId, verb, keep FROM asks ORDER BY rowid").all()).toEqual([
+      { messageId: askSam.id, offerId, verb: "call", keep: null }, { messageId: askDev.id, offerId, verb: "call", keep: "perp" },
+    ]);
+
+    const samAmount = await h.message(sam, "20", { replyTo: askSam.id, directed: true });
+    const devAmount = await h.message(dev, "$5", { replyTo: askDev.id, directed: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const [samCall, devCall] = h.confirmations() as { ref: string }[];
+    expect(h.confirmations()).toEqual([
+      { handle: sam, kind: "basket", ref: offerId, amount_micros: 20_000_000, event_id: samAmount.eventId },
+      { handle: dev, kind: "basket", ref: expect.stringMatching(/^leg:/), amount_micros: 5_000_000, event_id: devAmount.eventId },
+    ]);
+    expect(samCall!.ref).toBe(offerId);
+    expect(h.storage.basket(devCall!.ref)!.legs.map(({ kind }) => kind)).toEqual(["perp"]);
+  });
+
+  it("takes \"call 20\" in reply to a how-much line on its card too", async () => {
+    h = harness();
+    const { offerId } = await h.offer();
+    h.fund(maya);
+    await h.message(maya, "call");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await h.message(maya, "call 20", { replyTo: last(h.posted).id, directed: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId, amount_micros: 20_000_000 })]);
+  });
+
+  it("hints at a loose amount right after a card, and buys, reserves and confirms nothing", async () => {
+    h = harness();
+    const { postedAt } = await h.offer();
+    h.fund(maya);
+    const offers = () => h!.db.prepare("SELECT count(*) AS count FROM offers").get();
+    const before = offers();
+    await h.message(maya, "fuck it sure");
+    const loose = await h.message(maya, "200$");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(last(h.posted)).toMatchObject({ text: labelled("say call 200 to back it."), replyTo: loose.messageId });
+    // A reply to one of Bluff's other lines ("card's below. call?") is loose too.
+    const chatLine = h.posted.find((item) => item.kind === "send" && item.text.endsWith("card's below. call?"));
+    const threaded = await h.message(maya, "7.50", { replyTo: chatLine?.kind === "send" ? chatLine.id : "", directed: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(last(h.posted)).toMatchObject({ text: labelled("say call 7.50 to back it."), replyTo: threaded.messageId });
+    expect(h.confirmations()).toEqual([]);
+    expect(offers()).toEqual(before);
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
+    expect(h.posted.some((item) => item.kind === "react")).toBe(false);
+
+    // Exactly fifteen minutes after the card still gets it; a moment later doesn't.
+    vi.setSystemTime(postedAt + 15 * 60_000);
+    await h.message(maya, "50");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(last(h.posted).text).toBe(labelled("say call 50 to back it."));
+    const said = h.posted.length;
+    vi.setSystemTime(postedAt + 15 * 60_000 + 1);
+    await h.message(maya, "50");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted.length).toBe(said);
+  });
+
+  it("says nothing to an amount with no card, too big, after the member's in, or in reply to a member", async () => {
+    h = harness();
+    await h.message(maya, "200");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted).toEqual([]);
+
+    const { takeId, cardId } = await h.offer();
+    const said = h.posted.length;
+    h.fund(maya);
+    await h.message(maya, "20000");
+    await h.message(dev, "200", { replyTo: takeId });
+    await h.message(maya, "10", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted.slice(said).flatMap((item) => (item.kind === "send" ? [item.text] : []))).toEqual([paper]);
+    await h.message(maya, "50");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted.slice(said).filter((item) => item.kind === "send")).toHaveLength(1);
+    expect(h.confirmations()).toHaveLength(1);
+
+    // The group moved on to a take that got no card (sam again, a repeat): an unthreaded call wouldn't land, so no hint.
+    await h.message(sam, quote);
+    const before = h.posted.length;
+    await h.message(dev, "50");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted.length).toBe(before);
+    expect(h.db.prepare("SELECT count(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
+  });
+
+  it("falls back to the loose rule for a how-much line whose send was ambiguous", async () => {
+    h = harness();
+    await h.offer();
+    h.fund(maya);
+    h.failSends(new ChatSendError(true), (text) => text.startsWith("how much"));
+    await h.message(maya, "call");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.db.prepare("SELECT count(*) AS count FROM asks").get()).toEqual({ count: 0 });
+    // It may have posted, under an ID Bluff never learned.
+    const reply = await h.message(maya, "20", { replyTo: "unknown", directed: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(last(h.posted)).toMatchObject({ text: labelled("say call 20 to back it."), replyTo: reply.messageId });
+    expect(h.confirmations()).toEqual([]);
+  });
+
+  it("keeps an amount on a card or near one out of the reader, and reads one that's chat", async () => {
+    h = harness();
+    await h.message(sam, "nvda to");
+    await h.message(sam, "200");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs.mock.calls.at(-1)![0].messages.map(({ text }) => text)).toEqual(["nvda to", "200"]);
+
+    vi.setSystemTime(Date.now() + 3 * 3_600_000);
+    const { cardId } = await h.offer();
+    // Alone, it sets off no read.
+    const reads = h.readBeliefs.mock.calls.length;
+    await h.message(maya, "$7.50");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs.mock.calls.length).toBe(reads);
+    await h.message(maya, "20", { replyTo: cardId });
+    await h.message(maya, "$7.50");
+    await h.message(maya, "ok");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.readBeliefs.mock.calls.at(-1)![0].messages.map(({ text }) => text)).toEqual([quote, "ok"]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { assets, MICRO_PER_USD } from "../basket/config.ts";
+import { assets, MICRO_PER_CENT, MICRO_PER_USD } from "../basket/config.ts";
 import { formatMoney } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { clip, resultWords } from "../social/voice.ts";
@@ -39,17 +39,15 @@ function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-/** Telegram's card: the quote, the basket builder's lines, then any labels in bold. */
+/**
+ * Telegram's card: the basket builder's lines after the quote, then any labels in bold. It goes as a reply to the take,
+ * which shows the quote, so the card doesn't repeat it.
+ */
 export function offerCard(text: OfferText, labels: readonly string[]): string | undefined {
-  const [quote = "", ...lines] = text.card.lines;
+  const [, ...lines] = text.card.lines;
   const blank = labels.length ? [""] : [];
-  if ([quote, ...lines, ...blank, ...labels].join("\n").length > botConfig.send.maxTextLength) return undefined;
-  return [
-    `<blockquote>${escapeHtml(quote)}</blockquote>`,
-    ...lines.map(escapeHtml),
-    ...blank,
-    ...labels.map((label) => `<b>${escapeHtml(label)}</b>`),
-  ].join("\n");
+  if ([...lines, ...blank, ...labels].join("\n").length > botConfig.send.maxTextLength) return undefined;
+  return [...lines.map(escapeHtml), ...blank, ...labels.map((label) => `<b>${escapeHtml(label)}</b>`)].join("\n");
 }
 
 /** iMessage's card: plain text, the basket builder's lines, any labels, and "call?". */
@@ -110,6 +108,16 @@ export function howMuchLine(verb: "call" | "fade", minimumMicros: bigint, keep?:
   const dollars = (minimumMicros + MICRO_PER_USD - 1n) / MICRO_PER_USD;
   const example = dollars > 20n ? dollars : 20n;
   return `how much? say ${verb} ${example}${keep ? ` ${keep}` : ""}. min ${formatMoney(minimumMicros)}.`;
+}
+
+/**
+ * A loose amount right after a card ("200$"): "say call 200 to back it." The amount reads as the how-much line's
+ * example does, with no "$", and keeps its cents ("say call 7.50 to back it.").
+ */
+export function hintLine(amountMicros: bigint): string {
+  const cents = (amountMicros % MICRO_PER_USD) / MICRO_PER_CENT;
+  const amount = `${amountMicros / MICRO_PER_USD}${cents ? `.${String(cents).padStart(2, "0")}` : ""}`;
+  return `say call ${amount} to back it.`;
 }
 
 /** "$3 is under the minimum for this one. call 5 or more." The minimum is rounded up to whole dollars. */

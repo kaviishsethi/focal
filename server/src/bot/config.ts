@@ -26,6 +26,8 @@ export const botConfig = {
   call: {
     /** Calls above $10,000 are taken as typos and asked again. Not a spending limit. */
     typoGuardMicros: 10_000_000_000n,
+    /** A loose bare amount ("200$") gets "say call 200 to back it." only this soon after the card it would be on. */
+    hintWindowMs: 15 * minute,
   },
   recordedPricesLabel: "test prices from dec 2",
   recordedPricesLog: "using recorded test prices from 2026-12-02",

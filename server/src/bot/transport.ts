@@ -72,6 +72,8 @@ export type InboundEvent = InboundMessage | InboundReaction | InboundMembership 
 export interface SendOptions {
   /** Posts as a reply to (a thread reply on iMessage) this message. */
   replyTo?: string;
+  /** Telegram only: the reply quotes these exact words of `replyTo`, a strict part of it. iMessage ignores it. */
+  quote?: string;
   topicId?: number;
   /** An HTML card (Telegram only). */
   html?: boolean;

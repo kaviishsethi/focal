@@ -19,6 +19,14 @@ export interface Card {
   postedAt?: number;
 }
 
+/** What one of Bluff's "how much?" lines asked about: a bare amount in reply to it is that call. */
+export interface Ask {
+  card: Card;
+  verb: "call" | "fade";
+  /** The one leg asked about ("how much? say call 20 perp."). */
+  keep?: "perp" | "event";
+}
+
 /** A card's offer as the group's history reads it. */
 export interface GroupOffer {
   id: string;
@@ -68,6 +76,7 @@ const botColumns = {
   offers: offerColumns,
   offer_keys: "offerId kind key side",
   reads: "groupId app readThrough",
+  asks: "groupId messageId offerId verb keep postedAt",
 };
 const v3ReadColumns = "groupId app readAt";
 const v4MessageColumns = "groupId messageId memberId memberName text at replyTo topicId";
@@ -98,7 +107,7 @@ export class UnknownBotSchemaError extends Error {
   }
 }
 
-function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
   const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
@@ -113,13 +122,14 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 
   if (version === 0 && tables.size === 0) return 0;
   const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
     columnNames(table) === expected;
-  if (matches("messages", version === 5 || version === 6 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
+  if (matches("messages", version === 5 || version === 6 || version === 7 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers", v2OfferColumns) && matches("offer_keys")) return 2;
     if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads", v3ReadColumns)) return 3;
     if (version === 4 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 4;
     if (version === 5 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 5;
     if (version === 6 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 6;
+    if (version === 7 && tables.size === 6 && matches("offers") && matches("offer_keys") && matches("reads") && matches("asks")) return 7;
   }
   throw new UnknownBotSchemaError();
 }
@@ -217,6 +227,16 @@ function initializeSchema(db: DatabaseSync): void {
         UPDATE offers SET status = 'ignored' WHERE status = 'open'
           AND CASE WHEN json_valid(basket) THEN json_type(basket, '$.budget') IS NOT NULL ELSE 1 END;
         PRAGMA user_version = 6;
+      `);
+      // v7: Bluff's "how much?" lines, each under its posted message, so a bare amount in reply to one is its call.
+      if (schema < 7) db.exec(`
+        CREATE TABLE asks (
+          groupId TEXT NOT NULL, messageId TEXT NOT NULL, offerId TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
+          verb TEXT NOT NULL CHECK (verb IN ('call', 'fade')), keep TEXT CHECK (keep IN ('perp', 'event')),
+          postedAt INTEGER NOT NULL, PRIMARY KEY (groupId, messageId)
+        ) STRICT;
+        CREATE INDEX asks_retention ON asks (postedAt);
+        PRAGMA user_version = 7;
       `);
       if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
         || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {
@@ -549,6 +569,24 @@ export class BotStorage {
     return this.db.prepare("UPDATE offers SET status = 'ignored' WHERE id = ? AND status = 'open'").run(id).changes === 1;
   }
 
+  /** Records a "how much?" line once it's posted, under its message, against the card it asked about. */
+  recordAsk(groupId: string, messageId: string, { card, verb, keep }: Ask, postedAt: number): void {
+    this.db.prepare(`
+      INSERT INTO asks (groupId, messageId, offerId, verb, keep, postedAt) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+    `).run(groupId, messageId, card.offerId, verb, keep ?? null, postedAt);
+  }
+
+  /** The "how much?" line with this message ID in the group, and the posted card it asked about. */
+  ask(groupId: string, messageId: string): Ask | undefined {
+    const row = this.db.prepare(`
+      SELECT offers.id, offers.offeredAt, offers.messageId, asks.verb, asks.keep FROM asks JOIN offers ON offers.id = asks.offerId
+      WHERE asks.groupId = ? AND asks.messageId = ? AND offers.messageId IS NOT NULL
+    `).get(groupId, messageId);
+    if (!row) return undefined;
+    const card = { offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) };
+    return { card, verb: row.verb === "fade" ? "fade" : "call", ...row.keep !== null && { keep: row.keep === "event" ? "event" : "perp" } };
+  }
+
   /** The group's posted cards, not ignored, posted at or after `since`, newest first. */
   cardsPostedSince(groupId: string, since: number): Card[] {
     return this.db.prepare(`
@@ -569,6 +607,7 @@ export class BotStorage {
 
   sweep(now: number): void {
     this.db.prepare("DELETE FROM messages WHERE at < ?").run(now - botConfig.retentionMs);
+    this.db.prepare("DELETE FROM asks WHERE postedAt < ?").run(now - botConfig.retentionMs);
     // The same boundary as offerExpired: expired once now - offeredAt reaches the lifetime.
     this.db.prepare("UPDATE offers SET status = 'ignored' WHERE status = 'open' AND ? - offeredAt >= ?")
       .run(now, config.offerLifetimeMs);

@@ -14,6 +14,8 @@
 // "bluff board" or "@bluff bags" is the command itself. A take its author walks back in the same
 // window ("lmao jk") that the reader then drops has its uncalled card withdrawn: no call lands on it.
 // An unthreaded call or fade after a take that got no card is answered, never put on an older card.
+// A bare amount ("200", "$7.50") is a call only in reply to a card or to Bluff's "how much?" line on
+// it; loose right after a card it gets a hint, and it never buys.
 import { randomUUID } from "node:crypto";
 import {
   config, decideOffer, dropLeg, eventBlock, fadeBasket, minimumOf, resolveInstrument, retrieveMarkets, sizeBasket,
@@ -37,7 +39,8 @@ import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { Cadence } from "./cadence.ts";
 import type { CatalogProvider, PreparedOffer, ReadMarkets } from "./catalog.ts";
 import {
-  commandText, isCommand, isThumbsUp, parseCall, parseCallMe, parseCallOption, parseFade, parseFold, parseSocialCommand,
+  commandText, isCommand, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption, parseFade, parseFold,
+  parseSocialCommand,
 } from "./commands.ts";
 import type { Call, SocialCommand } from "./commands.ts";
 import { botConfig } from "./config.ts";
@@ -49,12 +52,12 @@ import type { Line } from "./pacing.ts";
 import { noBills } from "./bills.ts";
 import type { BillContext, BillHandler } from "./bills.ts";
 import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
-import type { BotStorage, Card } from "./storage.ts";
+import type { Ask, BotStorage, Card } from "./storage.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
-  belowMinimumLine, dareLine, foldLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine, stockLine,
-  textCard,
+  belowMinimumLine, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine,
+  stockLine, textCard,
 } from "./voice.ts";
 
 export interface LoopDeps {
@@ -139,7 +142,7 @@ export function createChatLoop({
     // never sees it; a forwarded one is chatter like any forward.
     const { through: _through, typed, ...read } = stored;
     const window: ChatWindow & { messages: typeof stored.messages } = { ...read, messages: stored.messages.flatMap((message) =>
-      typed.has(message.messageId) && isCommand(message.text) ? []
+      typed.has(message.messageId) && isTypedCommand(groupId, message) ? []
         : [{ ...message, memberName: members.name(message.memberId, message.memberName) }]) };
     if (window.messages.length === 0) {
       storage.recordRead(groupId, app, stored.through);
@@ -215,6 +218,9 @@ export function createChatLoop({
     const chosen = candidates[0];
     if (!chosen) return;
     const { source, decision, card, saidBefore } = chosen;
+    // The reply quotes the take's words when they're only part of its message; a plain reply already shows a whole one.
+    const { quote } = decision.basket.belief;
+    const quoted = quote !== source.text && source.text.includes(quote) ? { quote } : {};
     const offerId = randomUUID();
     // Reserve synchronously so other groups see this offer while its messages are queued.
     storage.reserveOffer(offerId, decision.basket);
@@ -227,7 +233,7 @@ export function createChatLoop({
         cardAttempted = true;
         try {
           const posted = await transport.send(groupId, card, {
-            topicId, replyTo: source.messageId, html: transport.cardFormat === "html",
+            topicId, replyTo: source.messageId, html: transport.cardFormat === "html", ...quoted,
           }, signal);
           storage.recordCard(offerId, posted, Date.now());
         } catch (error) {
@@ -467,19 +473,23 @@ export function createChatLoop({
   function refuseStale(
     event: InboundMessage | InboundReaction, card: Card, named: boolean, now: number, say: ReturnType<typeof sayer>,
   ): boolean {
-    if (now - card.offeredAt >= config.offerLifetimeMs || storage.offerStatus(card.offerId) === "ignored") {
-      if (!named) return true;
-      members.refuseCall(event.eventId, card.offerId, event.handle, "expired", now);
-      say(lines.gone);
-      return true;
-    }
-    if (named || card.postedAt === undefined) return false;
+    const stale = staleness(event, card, named, now);
+    if (!stale) return false;
+    if (stale === "gone" && !named) return true;
+    members.refuseCall(event.eventId, card.offerId, event.handle, "expired", now);
+    say(stale === "gone" ? lines.gone : lines.noCard);
+    return true;
+  }
+
+  /** Why a call can't land on a card (refuseStale): it's gone, or the group moved on from it. */
+  function staleness(
+    event: InboundMessage | InboundReaction, card: Card, named: boolean, now: number,
+  ): "gone" | "moved" | undefined {
+    if (now - card.offeredAt >= config.offerLifetimeMs || storage.offerStatus(card.offerId) === "ignored") return "gone";
+    if (named || card.postedAt === undefined) return undefined;
     const moved = cadence.hasPendingSince(event.groupId, card.postedAt) || [...queuedCards.values()].includes(event.groupId)
       || storage.hasBeliefAfter(app, event.groupId, card.postedAt, event);
-    if (!moved) return false;
-    members.refuseCall(event.eventId, card.offerId, event.handle, "expired", now);
-    say(lines.noCard);
-    return true;
+    return moved ? "moved" : undefined;
   }
 
   /**
@@ -538,7 +548,7 @@ export function createChatLoop({
       return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }
     if (wallet.paused) return refuse("paused", lines.paused);
-    if (call.kind === "plain") return refuse("no_amount", howMuchLine("call", minimumOf(basket), keep));
+    if (call.kind === "plain") return askHowMuch(event, { card, verb: "call", keep }, caller, now, minimumOf(basket));
     const { amountMicros } = call;
     const sized = sizeBasket(basket, amountMicros);
     if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
@@ -591,7 +601,7 @@ export function createChatLoop({
     if (wallet.paused) return refuse("paused", lines.paused);
     const faded = fadeBasket(offered, catalog.forTime(now), now);
     if (faded.kind !== "basket") return refuse("failed", lines.cantFade);
-    if (call.kind === "plain") return refuse("no_amount", howMuchLine("fade", minimumOf(faded.basket)));
+    if (call.kind === "plain") return askHowMuch(event, { card, verb: "fade" }, caller, now, minimumOf(faded.basket));
     const { amountMicros } = call;
     const sized = sizeBasket(faded.basket, amountMicros);
     if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
@@ -625,6 +635,68 @@ export function createChatLoop({
         if (!pacing.stopped) logger.warn("reply failed", { groupId });
       });
     });
+  }
+
+  /**
+   * "how much? say call 20. min $10.": a call or fade with no amount buys nothing. The line is kept under its posted
+   * message, so a bare amount in reply to it is the call it asked about. A line whose message isn't known (its send
+   * was ambiguous) is never kept: a reply to it is a loose amount.
+   */
+  function askHowMuch(event: InboundMessage | InboundReaction, ask: Ask, caller: string, now: number, minimumMicros: bigint): void {
+    const { groupId, eventId, messageId } = event;
+    const topicId = event.kind === "message" ? event.topicId : undefined;
+    members.refuseCall(eventId, ask.card.offerId, caller, "no_amount", now);
+    const line = callText(howMuchLine(ask.verb, minimumMicros, ask.keep));
+    void answer(groupId, topicId, [[line, { replyTo: messageId, topicId }]])
+      .then((posted) => storage.recordAsk(groupId, posted, ask, Date.now()))
+      .catch(() => {
+        if (!pacing.stopped) logger.warn("reply failed", { groupId });
+      });
+  }
+
+  /** The card a loose amount may be about: the one an unthreaded call would be on, posted at most hintWindowMs before it. */
+  function hintCard(groupId: string, message: { messageId: string; at: number }): Card | undefined {
+    const card = storage.newestCard(app, groupId, message);
+    return card?.postedAt !== undefined && message.at - card.postedAt <= botConfig.call.hintWindowMs ? card : undefined;
+  }
+
+  /**
+   * Whether a member's typed message stays out of the reader: a command, or a bare amount that may be about a card (a
+   * reply to the card or to its how-much line, or one hintCard finds). Read from what's stored, so a restart agrees.
+   */
+  function isTypedCommand(groupId: string, message: { messageId: string; text: string; at: number; replyTo?: string }): boolean {
+    if (isCommand(message.text)) return true;
+    if (!parseAmount(commandText(message.text))) return false;
+    const { replyTo } = message;
+    return (replyTo !== undefined && Boolean(storage.card(groupId, replyTo) ?? storage.ask(groupId, replyTo)))
+      || hintCard(groupId, message) !== undefined;
+  }
+
+  /**
+   * A bare amount ("200", "$7.50", "200$"). In reply to a card it's "call 200" on that card, by whoever sent it; in reply
+   * to Bluff's "how much?" line it's the call that line asked about. Loose (or in reply to another of Bluff's lines)
+   * within hintWindowMs of the card an unthreaded call would be on, it gets "say call 200 to back it." and buys nothing.
+   * In reply to anyone else's message it's chat.
+   */
+  async function bareAmount(event: InboundMessage, amount: Call, fresh: boolean): Promise<void> {
+    const { groupId, replyTo } = event;
+    if (replyTo !== undefined) {
+      const card = storage.card(groupId, replyTo);
+      if (card) return takeCall(event, amount, () => card, true);
+      const asked = storage.ask(groupId, replyTo);
+      if (asked?.verb === "fade") return takeFade(event, amount, () => asked.card, true, fresh);
+      if (asked) return takeCall(event, amount, () => asked.card, true, asked.keep);
+      if (!event.directed) return;
+    }
+    // Over the typo guard there's nothing to suggest.
+    if (!fresh || amount.kind !== "amount") return;
+    const card = hintCard(groupId, event);
+    if (!card) return;
+    await settleFirst(event, card, false);
+    if (staleness(event, card, false, Date.now())) return;
+    // Already in: the amount is about something else.
+    if (members.holdsAny(storage.relatedOffers(card.offerId), identities.member(app, event.handle) ?? event.handle)) return;
+    sayer(event, event.messageId)(hintLine(amount.amountMicros));
   }
 
   /** Carries out a confirmed call and answers it. `resumed` when finishing one a crash interrupted. */
@@ -874,9 +946,11 @@ export function createChatLoop({
     const folding = executor.closeBasket ? parseFold(words) : undefined;
     const command = parseSocialCommand(words);
     const callMe = parseCallMe(words);
+    const amount = parseAmount(words);
     const recent = event.at >= now - botConfig.read.windowMs;
-    // A command is never a belief: "board" and "fade 20" stay out of the reader.
-    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe;
+    // A command is never a belief: "board" and "fade 20" stay out of the reader, and so does an amount on a card.
+    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe
+      && !(amount && isTypedCommand(groupId, { ...event, text: words }));
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
       replyTo: event.replyTo, topicId: event.topicId, original: event.original,
@@ -891,9 +965,10 @@ export function createChatLoop({
       if (fresh) await transport.react(groupId, event.messageId, "👍").catch(() => {});
       return;
     }
+    // A reply to Bluff's "how much?" line is on the card it asked about.
     const findCard = () => replyTo === undefined
       ? storage.newestCard(app, groupId, event)
-      : storage.cardForReply(app, groupId, replyTo, event);
+      : storage.cardForReply(app, groupId, replyTo, event) ?? storage.ask(groupId, replyTo)?.card;
     if (call) return takeCall(event, call, findCard, replyTo !== undefined);
     if (callOption) return takeCall(event, callOption.call, findCard, replyTo !== undefined, callOption.keep);
     if (fade) return takeFade(event, fade, findCard, replyTo !== undefined, fresh && recent);
@@ -902,6 +977,7 @@ export function createChatLoop({
       if (fresh && recent) answerCommand(event, command);
       return;
     }
+    if (amount) return bareAmount(event, amount, fresh && recent);
 
     if (!fresh || !recent || !event.directed || pendingStock.has(groupId)) return;
     const line = stockLine(event.directedText);
@@ -926,7 +1002,7 @@ export function createChatLoop({
   for (const groupId of storage.unreadGroups(app, Date.now())) {
     // An unthreaded call waits on this read only for a message it could find a take in, never a command.
     const { messages, typed } = storage.window(groupId, Date.now());
-    const takes = messages.filter((stored) => !(typed.has(stored.messageId) && isCommand(stored.text)));
+    const takes = messages.filter((stored) => !(typed.has(stored.messageId) && isTypedCommand(groupId, stored)));
     cadence.message(groupId, Math.max(-Infinity, ...takes.map((stored) => stored.at)));
   }
   const sweepTimer = setInterval(() => {

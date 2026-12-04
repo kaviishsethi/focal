@@ -85,6 +85,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | Call on an expired card | "that one's gone." |
 | Call under the basket's minimum | "$3 is under the minimum for this one. call 5 or more." |
 | An amount that looks like a typo | "say it again with the amount." |
+| An amount on its own right after a card, not a reply to it ("200$") | "say call 200 to back it." (nothing is bought) |
 | Call while paused | "you paused me. /access to turn me back on." |
 | A trade or payment failed | "didn't go through. nothing moved." |
 | Unsure whether it went through | "not sure that went through. checking." |
