@@ -364,7 +364,8 @@ describe("offers", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM offers").get()).toEqual({ count: 1 });
-    expect(testBot.sends()).toHaveLength(3);
+    // The card's three lines, then sam's setup nudge and deep link.
+    expect(testBot.sends()).toHaveLength(5);
   });
 
   it("reserves at most three offers for one member across concurrently read groups", async () => {
@@ -380,7 +381,8 @@ describe("offers", () => {
     ).all()).toEqual([
       { key: "NVDA", status: "open" }, { key: "BTC", status: "open" }, { key: "SOL", status: "open" },
     ]);
-    expect(testBot.sends()).toHaveLength(9);
+    // Each group: the card's three lines, then sam's setup nudge and deep link.
+    expect(testBot.sends()).toHaveLength(15);
   });
 });
 
@@ -410,7 +412,7 @@ describe("event offers", () => {
     });
     const row = testBot.db.prepare("SELECT offerId AS id, kind, key, side FROM offer_keys").get()!;
     expect(row).toMatchObject({ kind: "event", key: "POLY-1357780", side: "no" });
-    expect(testBot.sends()).toEqual([
+    expect(testBot.sends().slice(0, 3)).toEqual([
       expect.objectContaining({ text: "never put a dollar on it" }),
       expect.objectContaining({ text: "no on this one. card's below. call?" }),
       expect.objectContaining({
@@ -609,7 +611,7 @@ describe("calls in the chat", () => {
     await offer();
     await testBot.message("call", { from: maya, message_id: 1_000 });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(testBot.sends().slice(3)).toEqual([
+    expect(testBot.sends().slice(-2)).toEqual([
       expect.objectContaining({
         text: "one link, once. then it's all in here.\npaper mode. no real money moves.",
         reply_parameters: { message_id: 1_000, allow_sending_without_reply: true },

@@ -77,6 +77,30 @@ export const lines = {
   noReceipts: "no receipts yet.",
 } as const;
 
+/** What the group hears when Bluff sends a member to setup (the loop's setupTexts). */
+export interface SetupLines {
+  /** Before the link: an iMessage phone's plain link, or a Telegram deep link. */
+  setup: string;
+  /** An iMessage email's link went to them privately. */
+  sentLink: string;
+  /** An iMessage email Bluff can't text until they text it. */
+  textFirst: string;
+}
+
+/**
+ * Right after a card, to the take's author when they aren't set up, by name so the group knows who it's for: "sam,
+ * one link first. then call it in here." Nobody has called yet, so nothing says "again".
+ */
+export function nudgeLines(name: string): SetupLines {
+  const who = cleanChatText(name);
+  const named = (line: string) => (who ? `${who}, ${line}` : line);
+  return {
+    setup: named("one link first. then call it in here."),
+    sentLink: named(lines.sentLink),
+    textFirst: named("text me first. then call it in here."),
+  };
+}
+
 /** "call perp" on a card without one: "no perp on that one." */
 export function noLegLine(keep: "perp" | "event"): string {
   return `no ${keep} on that one.`;

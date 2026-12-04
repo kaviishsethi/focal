@@ -29,6 +29,8 @@ export const botConfig = {
     /** A loose bare amount ("200$") gets "say call 200 to back it." only this soon after the card it would be on. */
     hintWindowMs: 15 * minute,
   },
+  /** A take's author who isn't set up is sent to setup after their card at most once per group in this long. */
+  nudgeGapMs: 24 * hour,
   recordedPricesLabel: "test prices from dec 2",
   recordedPricesLog: "using recorded test prices from 2026-12-02",
 } as const;

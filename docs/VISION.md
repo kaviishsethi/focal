@@ -74,9 +74,10 @@ tracks it in the chat.
    - For a 1x perp or an event deposit, it's also the most the member can lose.
    - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
      is copy trading inside the chat.
-5. **One-time setup.** The first time, Bluff sends a setup link. The member signs in with their phone number (Privy),
-   which creates their non-custodial Solana wallet, and lets Bluff act for them on their calls. They add money with
-   Apple Pay or a USDC transfer. After that, everything happens in the chat.
+5. **One-time setup.** A member without a wallet gets a setup link right after the card for their own take, or when
+   they first call a card. The member signs in with their phone number (Privy), which creates their non-custodial
+   Solana wallet, and lets Bluff act for them on their calls. They add money with Apple Pay or a USDC transfer. After
+   that, everything happens in the chat.
    - A member whose chat account isn't their phone number (Telegram, or iMessage by email) gets the link privately,
      and the setup page asks them to confirm which chat account it links before anything is linked.
 6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and

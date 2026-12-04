@@ -41,7 +41,9 @@ function beliefs(window: ChatWindow): Belief[] {
 type Posted = { kind: "send"; text: string; replyTo?: string; link?: boolean; id: string }
   | { kind: "react"; messageId: string; emoji: string };
 
-function harness(options: { executor?: (db: DatabaseSync) => Executor; bills?: BillHandler; app?: "imessage" | "telegram" } = {}) {
+function harness(options: {
+  executor?: (db: DatabaseSync) => Executor; bills?: BillHandler; app?: "imessage" | "telegram"; setupUrl?: string;
+} = {}) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
@@ -75,7 +77,8 @@ function harness(options: { executor?: (db: DatabaseSync) => Executor; bills?: B
   };
   const boot = (executor: Executor) => createChatLoop({
     transport, storage, members, identities, wallets, executor, bills: options.bills, catalog: recordedCatalog(),
-    readBeliefs, readMarkets, setupUrl: "https://bluff.example/setup", logger, random: () => 0,
+    readBeliefs, readMarkets, setupUrl: "setupUrl" in options ? options.setupUrl : "https://bluff.example/setup", logger,
+    random: () => 0,
   });
   let loop = boot(options.executor?.(db) ?? new PaperExecutor(db));
   let event = 0;
@@ -363,6 +366,8 @@ describe("bare amounts", () => {
 describe("offers", () => {
   it("posts the dare, the chat line, then a plain-text card threaded on the take, ending call?", async () => {
     h = harness();
+    // Set up, so no setup nudge follows the card.
+    h.fund(sam);
     await h.offer();
     const take = "msg-1";
     const card = h.posted.at(-1)!;
@@ -562,6 +567,8 @@ describe("calls", () => {
 
   it("sends an iMessage email its tokened link only in a 1:1 message, then confirms under the member's phone", async () => {
     h = harness();
+    // The take's author is set up, so no setup link of theirs follows the card.
+    h.fund(sam);
     const { offerId } = await h.offer();
     const email = "maya.lee@example.com";
     const first = await h.message(email, "call 10");
@@ -620,6 +627,8 @@ describe("calls", () => {
 
   it("treats a call with media, or forwarded, as chatter for the reader", async () => {
     h = harness();
+    // Set up, so no setup nudge follows the card.
+    h.fund(sam);
     await h.offer();
     h.fund(maya);
     await h.message(maya, "call", { original: false, media: [{ url: "https://cdn.example/p.jpg", mimeType: "image/jpeg" }] });
@@ -886,9 +895,123 @@ describe("calls", () => {
   });
 });
 
+describe("setup nudge after a card", () => {
+  /** Bluff's lines after the card, in order. */
+  const afterCard = (posted: Posted[], cardId: string) =>
+    posted.slice(posted.findIndex((item) => item.kind === "send" && item.id === cardId) + 1);
+  const nudges = (target: ReturnType<typeof harness>) =>
+    vi.mocked(target.transport.send).mock.calls.filter(([, text]) => text.includes("one link first"));
+
+  it("follows a card for an author who isn't set up with their setup link, threaded to the card, with no paper label", async () => {
+    h = harness();
+    await h.message(sam, "call me sam");
+    const { cardId } = await h.offer();
+    expect(afterCard(h.posted, cardId)).toEqual([
+      { kind: "send", text: "sam, one link first. then call it in here.", replyTo: cardId, link: undefined, id: expect.any(String) },
+      // An iMessage phone is its own member: the plain link.
+      { kind: "send", text: "https://bluff.example/setup", replyTo: undefined, link: true, id: expect.any(String) },
+    ]);
+    expect(h.confirmations()).toEqual([]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
+    // A wallet without Bluff's signer isn't set up either.
+    h.wallets.saveMember({ handle: maya, privyUserId: "p", walletId: "w", address: "a" }, start);
+    const { cardId: mayaCard } = await h.offer(maya);
+    expect(afterCard(h.posted, mayaCard)).toEqual([
+      expect.objectContaining({ text: "…0002, one link first. then call it in here.", replyTo: mayaCard }),
+      expect.objectContaining({ text: "https://bluff.example/setup", link: true }),
+    ]);
+  });
+
+  it("gives a Telegram author their own deep link, which nobody else can redeem", async () => {
+    h = harness({ app: "telegram" });
+    await h.message("7", "call me kav");
+    const { cardId } = await h.offer("7");
+    const [line, link] = afterCard(h.posted, cardId);
+    expect(line).toMatchObject({ kind: "send", text: "kav, one link first. then call it in here.", replyTo: cardId });
+    expect(link).toMatchObject({ kind: "send", link: true, text: expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/) });
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    const startToken = new URL(link?.kind === "send" ? link.text : "").searchParams.get("start")!;
+    await h.loop.receive({ kind: "start", eventId: "start-1", handle: "8", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([]);
+    await h.loop.receive({ kind: "start", eventId: "start-2", handle: "7", token: startToken, at: Date.now() });
+    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+  });
+
+  it("sends an iMessage email author the link privately, or asks them to text first", async () => {
+    h = harness();
+    const email = "maya.lee@example.com";
+    await h.message(email, "call me maya");
+    const { cardId } = await h.offer(email);
+    expect(afterCard(h.posted, cardId)).toEqual([expect.objectContaining({ text: "maya, sent you the link.", replyTo: cardId })]);
+    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+
+    h.transport.direct = async () => { throw new ChatSendError(false, { contactFirst: true }); };
+    const other = "dev@example.com";
+    await h.message(other, "call me dev");
+    const { cardId: devCard } = await h.offer(other);
+    expect(afterCard(h.posted, devCard)).toEqual([
+      expect.objectContaining({ text: "dev, text me first. then call it in here.", replyTo: devCard }),
+    ]);
+  });
+
+  it("gives no nudge to an author with Bluff's signer, paused or not", async () => {
+    h = harness();
+    h.fund(sam);
+    h.fund(maya);
+    h.wallets.setPaused(maya, true, start);
+    await h.offer(sam);
+    await h.offer(maya);
+    expect(h.db.prepare("SELECT count(*) AS count FROM offers WHERE messageId IS NOT NULL").get()).toEqual({ count: 2 });
+    expect(h.sends().some((text) => text.includes("one link") || text.includes("bluff.example"))).toBe(false);
+    expect(h.db.prepare("SELECT count(*) AS count FROM nudges").get()).toEqual({ count: 0 });
+  });
+
+  it("nudges an author once a day in a group, and again in another group", async () => {
+    h = harness();
+    h.readBeliefs.mockImplementation(async (window) => window.messages.filter((m) => m.text.startsWith("long ")).map((source) => ({
+      kind: "price", id: `belief-${source.messageId}`, groupId: window.groupId, memberId: source.memberId,
+      messageIds: [source.messageId], quote: source.text, subject: source.text.slice("long ".length), ticker: null,
+      assetClass: "crypto", direction: "up", horizon: "weeks", confidence: "medium", tell: null, at: source.at,
+    }) satisfies Belief));
+    for (const [group, take] of [[groupId, "long BTC"], [groupId, "long SOL"], ["group-2", "long ETH"]] as const) {
+      await h.message(sam, take, { groupId: group });
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+    }
+    const cards = h.db.prepare("SELECT groupId, messageId FROM offers ORDER BY rowid").all();
+    expect(cards).toHaveLength(3);
+    expect(nudges(h).map(([group, , options]) => [group, options.replyTo])).toEqual([
+      [groupId, cards[0]!.messageId], ["group-2", cards[2]!.messageId],
+    ]);
+  });
+
+  it("gives no nudge after a refused or ambiguous card", async () => {
+    h = harness();
+    const isCard = (text: string) => text.endsWith("\ncall?");
+    h.failSends(new ChatSendError(false), isCard);
+    await h.message(sam, quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    h.failSends(new ChatSendError(true), isCard);
+    await h.message(maya, quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(vi.mocked(h.transport.send).mock.calls.filter(([, text]) => isCard(text))).toHaveLength(2);
+    expect(nudges(h)).toEqual([]);
+    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(h.db.prepare("SELECT count(*) AS count FROM nudges").get()).toEqual({ count: 0 });
+  });
+
+  it("gives no nudge without a setup URL", async () => {
+    h = harness({ setupUrl: undefined });
+    await h.offer();
+    expect(h.sends().at(-1)).toMatch(/call\?$/);
+    expect(h.db.prepare("SELECT count(*) AS count FROM nudges").get()).toEqual({ count: 0 });
+  });
+});
+
 describe("reads after a restart", () => {
   it("reads a group whose take came in before the read was due, and only that app's groups", async () => {
     h = harness();
+    // Set up, so no setup nudge follows the card.
+    h.fund(sam);
     await h.message(sam, quote);
     h.storage.addMessage("-100", { messageId: "1", memberId: "7", memberName: "…7", text: quote, at: Date.now() }, "telegram");
     await vi.advanceTimersByTimeAsync(10_000);

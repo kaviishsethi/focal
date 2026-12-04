@@ -77,6 +77,7 @@ const botColumns = {
   offer_keys: "offerId kind key side",
   reads: "groupId app readThrough",
   asks: "groupId messageId offerId verb keep postedAt",
+  nudges: "groupId memberId at",
 };
 const v3ReadColumns = "groupId app readAt";
 const v4MessageColumns = "groupId messageId memberId memberName text at replyTo topicId";
@@ -107,7 +108,7 @@ export class UnknownBotSchemaError extends Error {
   }
 }
 
-function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 {
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
   const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
@@ -122,7 +123,7 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 
   if (version === 0 && tables.size === 0) return 0;
   const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
     columnNames(table) === expected;
-  if (matches("messages", version === 5 || version === 6 || version === 7 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
+  if (matches("messages", version === 5 || version === 6 || version === 7 || version === 8 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers", v2OfferColumns) && matches("offer_keys")) return 2;
     if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads", v3ReadColumns)) return 3;
@@ -130,6 +131,8 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 
     if (version === 5 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 5;
     if (version === 6 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 6;
     if (version === 7 && tables.size === 6 && matches("offers") && matches("offer_keys") && matches("reads") && matches("asks")) return 7;
+    if (version === 8 && tables.size === 7 && matches("offers") && matches("offer_keys") && matches("reads") && matches("asks")
+      && matches("nudges")) return 8;
   }
   throw new UnknownBotSchemaError();
 }
@@ -237,6 +240,13 @@ function initializeSchema(db: DatabaseSync): void {
         ) STRICT;
         CREATE INDEX asks_retention ON asks (postedAt);
         PRAGMA user_version = 7;
+      `);
+      // v8: when Bluff last sent each take's author to setup right after their card, per group, so it's once a day.
+      if (schema < 8) db.exec(`
+        CREATE TABLE nudges (
+          groupId TEXT NOT NULL, memberId TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (groupId, memberId)
+        ) STRICT;
+        PRAGMA user_version = 8;
       `);
       if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
         || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {
@@ -601,6 +611,17 @@ export class BotStorage {
     return row ? { offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) } : undefined;
   }
 
+  /**
+   * Claims a member's setup nudge in a group: true, and recorded at `now`, unless they got one there less than
+   * nudgeGapMs ago.
+   */
+  claimNudge(groupId: string, memberId: string, now: number): boolean {
+    return this.db.prepare(`
+      INSERT INTO nudges (groupId, memberId, at) VALUES (?, ?, ?)
+      ON CONFLICT (groupId, memberId) DO UPDATE SET at = excluded.at WHERE nudges.at <= excluded.at - ?
+    `).run(groupId, memberId, now, botConfig.nudgeGapMs).changes === 1;
+  }
+
   releaseOffer(id: string): void {
     this.db.prepare("DELETE FROM offers WHERE id = ? AND messageId IS NULL").run(id);
   }
@@ -608,6 +629,7 @@ export class BotStorage {
   sweep(now: number): void {
     this.db.prepare("DELETE FROM messages WHERE at < ?").run(now - botConfig.retentionMs);
     this.db.prepare("DELETE FROM asks WHERE postedAt < ?").run(now - botConfig.retentionMs);
+    this.db.prepare("DELETE FROM nudges WHERE at <= ?").run(now - botConfig.nudgeGapMs);
     // The same boundary as offerExpired: expired once now - offeredAt reaches the lifetime.
     this.db.prepare("UPDATE offers SET status = 'ignored' WHERE status = 'open' AND ? - offeredAt >= ?")
       .run(now, config.offerLifetimeMs);

@@ -15,7 +15,8 @@
 // window ("lmao jk") that the reader then drops has its uncalled card withdrawn: no call lands on it.
 // An unthreaded call or fade after a take that got no card is answered, never put on an older card.
 // A bare amount ("200", "$7.50") is a call only in reply to a card or to Bluff's "how much?" line on
-// it; loose right after a card it gets a hint, and it never buys.
+// it; loose right after a card it gets a hint, and it never buys. A take's author who isn't set up is sent to setup
+// right after their card, once a day per group, so their first call goes through.
 import { randomUUID } from "node:crypto";
 import {
   config, decideOffer, dropLeg, eventBlock, fadeBasket, minimumOf, resolveInstrument, retrieveMarkets, sizeBasket,
@@ -56,9 +57,10 @@ import type { Ask, BotStorage, Card } from "./storage.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
-  belowMinimumLine, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine,
-  stockLine, textCard,
+  belowMinimumLine, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, nudgeLines, offerCard, outcomeLine,
+  receiptsLine, stockLine, textCard,
 } from "./voice.ts";
+import type { SetupLines } from "./voice.ts";
 
 export interface LoopDeps {
   transport: ChatTransport;
@@ -231,8 +233,9 @@ export function createChatLoop({
       ...[dareLine(source.messageId, saidBefore), ...decision.text.chatLines].map((line) => send(groupId, line, { topicId })),
       async (signal) => {
         cardAttempted = true;
+        let posted: string;
         try {
-          const posted = await transport.send(groupId, card, {
+          posted = await transport.send(groupId, card, {
             topicId, replyTo: source.messageId, html: transport.cardFormat === "html", ...quoted,
           }, signal);
           storage.recordCard(offerId, posted, Date.now());
@@ -243,6 +246,8 @@ export function createChatLoop({
         } finally {
           queuedCards.delete(offerId);
         }
+        // Inside the card's turn in the queue, so the nudge's lines are queued after the card and a flush waits for them.
+        await nudge(groupId, topicId, posted, source);
       },
     ], () => {
       queuedCards.delete(offerId);
@@ -351,39 +356,82 @@ export function createChatLoop({
   }
 
   /**
-   * Sends a member who needs a wallet to setup. Binding a chat identity to a member's wallet takes
-   * proof that the member controls it, so a one-time token is only ever delivered privately:
+   * What sends a member who needs a wallet to setup: the group's lines, the first in reply to `replyTo`, with any
+   * private send already made. Binding a chat identity to a member's wallet takes proof that the member controls it,
+   * so a one-time token is only ever delivered privately:
    *   - an iMessage phone is its own member (Privy's SMS sign-in proves it): the setup line, then the
    *     plain link on its own so the app shows its preview
    *   - a Telegram user: the setup line, then a deep link that opens a private chat with the bot, where
    *     only that user's /start gets the tokened web link (start)
    *   - an iMessage email: the tokened link in a 1:1 iMessage to that handle; the group hears "sent you
    *     the link." One that has never texted Bluff's line can't be sent to: the group hears "text me
-   *     first. then call again." instead, and the private send is never retried.
-   * `labelled` puts the executor's label on the group line, for a reply about a call.
+   *     first." instead, and the private send is never retried.
+   * `say` is what the group hears: a call's lines (sendSetup), or the nudge's after a card (nudge).
+   */
+  async function setupTexts(
+    groupId: string, topicId: number | undefined, replyTo: string, handle: string, say: SetupLines,
+  ): Promise<(readonly [string, SendOptions])[]> {
+    const line = [say.setup, { replyTo, topicId }] as const;
+    if (!setupUrl) return [line];
+    if (ChatIdentities.isMember(app, handle)) return [line, [setupUrl, { link: true, topicId }]];
+    if (transport.startLink) {
+      return [line, [transport.startLink(identities.issue(app, handle, Date.now(), "start")), { link: true, topicId }]];
+    }
+    if (!transport.direct) return [line];
+    try {
+      await transport.direct(handle, `${setupUrl}?t=${identities.issue(app, handle, Date.now(), "web")}`);
+    } catch (error) {
+      if (error instanceof ChatSendError && error.contactFirst) return [[say.textFirst, { replyTo, topicId }]];
+      if (!pacing.stopped) logger.warn("private setup link failed", { groupId });
+      return [];
+    }
+    return [[say.sentLink, { replyTo, topicId }]];
+  }
+
+  /**
+   * Sends a member who needs a wallet to setup (setupTexts), in reply to `replyTo`. `labelled` puts the executor's
+   * label on the group line, for a reply about a call.
    */
   async function sendSetup(
     groupId: string, topicId: number | undefined, replyTo: string, handle: string, labelled = false,
   ): Promise<void> {
     const label = (text: string) => (labelled ? callText(text) : text);
-    const say = (texts: readonly (readonly [string, SendOptions])[]) => answer(groupId, topicId, texts).then(() => {}, () => {
+    const texts = await setupTexts(groupId, topicId, replyTo, handle,
+      { setup: label(lines.setup), sentLink: label(lines.sentLink), textFirst: label(lines.textFirst) });
+    if (!texts.length) return;
+    await answer(groupId, topicId, texts).catch(() => {
       if (!pacing.stopped) logger.warn("reply failed", { groupId });
     });
-    const line = [label(lines.setup), { replyTo, topicId }] as const;
-    if (!setupUrl) return say([line]);
-    if (ChatIdentities.isMember(app, handle)) return say([line, [setupUrl, { link: true, topicId }]]);
-    if (transport.startLink) {
-      return say([line, [transport.startLink(identities.issue(app, handle, Date.now(), "start")), { link: true, topicId }]]);
-    }
-    if (!transport.direct) return say([line]);
+  }
+
+  /**
+   * Right after a card posts: its take's author, when they aren't set up (activeWallet), is sent to setup by name, in
+   * reply to the card, so their call goes through. Only with a setup link to give, and at most once per member per
+   * group in nudgeGapMs (claimNudge). Its lines are queued, never awaited, and it never throws.
+   */
+  async function nudge(
+    groupId: string, topicId: number | undefined, cardId: string, author: { memberId: string; memberName: string },
+  ): Promise<void> {
     try {
-      await transport.direct(handle, `${setupUrl}?t=${identities.issue(app, handle, Date.now(), "web")}`);
-    } catch (error) {
-      if (error instanceof ChatSendError && error.contactFirst) return say([[label(lines.textFirst), { replyTo, topicId }]]);
-      if (!pacing.stopped) logger.warn("private setup link failed", { groupId });
-      return;
+      if (!setupUrl || activeWallet(author.memberId) || !storage.claimNudge(groupId, author.memberId, Date.now())) return;
+      // The read already resolved the name (members.name).
+      const texts = await setupTexts(groupId, topicId, cardId, author.memberId, nudgeLines(author.memberName));
+      if (texts.length) void answer(groupId, topicId, texts).catch(() => {
+        if (!pacing.stopped) logger.warn("setup nudge failed", { groupId });
+      });
+    } catch {
+      if (!pacing.stopped) logger.warn("setup nudge failed", { groupId });
     }
-    return say([[label(lines.sentLink), { replyTo, topicId }]]);
+  }
+
+  /**
+   * The wallet Bluff calls from for a chat identity: its bound member's, with Bluff's signer active. Undefined means
+   * they set up first. A paused wallet is set up.
+   */
+  function activeWallet(handle: string): MemberWallet | undefined {
+    const member = identities.member(app, handle);
+    const wallet = member === undefined ? undefined : wallets.member(member);
+    return wallet?.signer === "active" ? wallet : undefined;
   }
 
   /**
@@ -542,8 +590,8 @@ export function createChatLoop({
     // A card has at most a perp and an event: keeping one drops the other.
     const dropped = keep && offered.legs.length > 1 ? offered.legs.findIndex((leg) => leg.kind !== keep) : -1;
     const basket: Basket = dropped >= 0 ? dropLeg(offered, dropped) : offered;
-    const wallet = member === undefined ? undefined : wallets.member(member);
-    if (member === undefined || !wallet || wallet.signer !== "active") {
+    const wallet = activeWallet(event.handle);
+    if (member === undefined || !wallet) {
       members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
       return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }
@@ -593,8 +641,8 @@ export function createChatLoop({
     if (call.kind === "too_big") return refuse("too_big", lines.tooBig);
     const offered = storage.basket(card.offerId);
     if (!offered) throw new Error("A posted card has no basket");
-    const wallet = member === undefined ? undefined : wallets.member(member);
-    if (member === undefined || !wallet || wallet.signer !== "active") {
+    const wallet = activeWallet(event.handle);
+    if (member === undefined || !wallet) {
       members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
       return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }

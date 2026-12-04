@@ -72,6 +72,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | "are you a bot?" | "yeah. still better at this than you." |
 | "what should i buy?" | "i don't do picks. say what you think and i'll back it." |
 | "what do you think of tsla?" | "i don't have takes. you do." |
+| A card for a take whose author has no wallet yet, right after it (once a day per group) | "sam, one link first. then call it in here." then the link; by iMessage email "sam, sent you the link.", or "sam, text me first. then call it in here." |
 | First call, no wallet yet | "one link, once. then it's all in here." |
 | First call from an iMessage email account | "sent you the link." (the link goes in a private message) |
 | That private link can't go, because they've never texted Bluff | "text me first. then call again." |
