@@ -179,6 +179,7 @@ Not beliefs:
 If a member changes their mind within the window, keep only their latest view.
 
 Slang: "cooking", "rips", "send it", "mooning", "pumps" mean up. "cooked", "dumping", "tanking", "ngmi" (said of holders) mean down. Being long, buying or holding is up; being short or selling because it will fall is down.
+Valuation: calling something a member would buy to hold or trade (a coin, stock, commodity or index) "cheap", "undervalued", "a steal", "on sale", "at a discount" or "bottomed" means up; "expensive", "overvalued", "overpriced", "frothy" or "topped" means down. A shopping or everyday price ("flights to miami are cheap rn", "eggs are cheap at costco") is an observation, not a belief.
 
 Fields for every belief:
 - kind: "price" or "event".

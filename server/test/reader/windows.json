@@ -896,6 +896,43 @@
       "beliefs": [
         { "from": "kai", "message": 2, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "up", "horizon": "week", "confidence": "medium", "tell": null }
       ]
+    },
+    {
+      "id": "valuation-btc-cheap", "split": "heldout", "covers": "valuation: cheap means up; the founder's Telegram thread, where a follow-up question adds nothing",
+      "messages": [
+        { "from": "jo", "text": "yo yo whats up" },
+        { "from": "jo", "text": "btc looking hella cheap rn" },
+        { "from": "jo", "text": "looks like bid no?" }
+      ],
+      "beliefs": [
+        { "from": "jo", "message": 2, "subject": "Bitcoin", "ticker": "BTC", "assetClass": "crypto", "direction": "up", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "valuation-eth-overpriced", "split": "heldout", "covers": "valuation: overpriced means down",
+      "messages": [
+        { "from": "kai", "text": "eth is so overpriced here" },
+        { "from": "priya", "text": "lol why", "replyTo": 1 }
+      ],
+      "beliefs": [
+        { "from": "kai", "message": 1, "subject": "Ethereum", "ticker": "ETH", "assetClass": "crypto", "direction": "down", "horizon": "unspecified", "confidence": "medium", "tell": null }
+      ]
+    },
+    {
+      "id": "valuation-hotels-steal", "split": "heldout", "covers": "valuation trap: a shopping price called a steal is an observation",
+      "messages": [
+        { "from": "leo", "text": "hotels in lisbon are a steal rn" },
+        { "from": "rin", "text": "book it", "replyTo": 1 }
+      ],
+      "beliefs": []
+    },
+    {
+      "id": "valuation-question-sol", "split": "heldout", "covers": "valuation question",
+      "messages": [
+        { "from": "sam", "text": "is sol cheap here?" },
+        { "from": "maya", "text": "depends who you ask", "replyTo": 1 }
+      ],
+      "beliefs": []
     }
   ]
 }
