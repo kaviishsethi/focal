@@ -1,5 +1,6 @@
-// Where a confirmed call or share payment is carried out. The execution package replaces the paper
-// executor with real orders and transfers behind this interface.
+// Where a confirmed call or fold is carried out. The execution package replaces the paper executor
+// with real orders behind this interface. There is no transfer here: an executor only ever opens and
+// closes the member's own positions, in their own wallet.
 import type { DatabaseSync } from "node:sqlite";
 import { config as basketConfig, sizeBasket } from "../basket/index.ts";
 import type { Basket, PerpMarket } from "../basket/index.ts";
@@ -50,17 +51,6 @@ export interface BasketCall {
   resumed: boolean;
 }
 
-export interface SharePayment {
-  groupId: string;
-  reference: string;
-  revision: number;
-  handle: string;
-  amountMicros: bigint;
-  confirmationId: number;
-  /** As BasketCall's: a payment a stop interrupted, to be reconciled under `confirmationId` before acting. */
-  resumed: boolean;
-}
-
 /** A member's confirmed fold: everything one of their calls on a card still holds comes off. */
 export interface BasketClose {
   groupId: string;
@@ -93,21 +83,20 @@ export interface Executor {
   /** Shown on every card and every reply about an executed call, the way recorded prices are labelled. */
   readonly label?: string;
   callBasket(call: BasketCall): Promise<ExecutorOutcome>;
-  payShare(payment: SharePayment): Promise<ExecutorOutcome>;
   closeBasket?(close: BasketClose): Promise<CloseOutcome>;
 }
 
 export const paperLabel = "paper mode. no real money moves.";
 
 /**
- * The paper record of each confirmed call or payment. A basket's row keeps what it would have bought,
+ * The paper record of each confirmed call. A basket's row keeps what it would have bought,
  * for tracking: the card's legs sized for the called amount, perps at the card's mark and events at
  * its quoted ask.
  */
 export function paperTable(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS paper_executions (
-      confirmation_id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('basket', 'share')),
+      confirmation_id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind = 'basket'),
       group_id TEXT NOT NULL, ref TEXT NOT NULL, handle TEXT NOT NULL, amount_micros INTEGER NOT NULL,
       at INTEGER NOT NULL, legs TEXT
     ) STRICT;
@@ -165,7 +154,7 @@ export function paperCloses(db: DatabaseSync, handle?: string): PaperClose[] {
 const legBigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit"]);
 const decodePaperLegs = (text: string): HeldLeg[] => JSON.parse(text, (key, value) => (legBigints.has(key) ? BigInt(value) : value));
 
-/** Records each confirmed call or payment and says it went through. No money moves. */
+/** Records each confirmed call and says it went through. No money moves. */
 export class PaperExecutor implements Executor {
   readonly label = paperLabel;
   private readonly db: DatabaseSync;
@@ -183,7 +172,7 @@ export class PaperExecutor implements Executor {
     const basket = readBasket(this.db, offerId);
     const sized = basket && sizeBasket(basket, amountMicros);
     const legs = sized?.kind === "sized" ? encodeLegs(paperLegs(sized.basket.legs)) : null;
-    this.record(confirmationId, "basket", groupId, offerId, handle, amountMicros, legs);
+    this.record(confirmationId, groupId, offerId, handle, amountMicros, legs);
     const bought = basket && this.bought(confirmationId, offerId, basket);
     return bought ? { kind: "done", bought } : { kind: "done" };
   }
@@ -201,11 +190,6 @@ export class PaperExecutor implements Executor {
       return offered && same ? [{ name: legWhat(offered), spentMicros: spendOf(leg) }] : [];
     });
     return legs.length && legs.length === held.length ? { legs, gasMicros: 0n } : undefined;
-  }
-
-  async payShare({ groupId, reference, revision, handle, amountMicros, confirmationId }: SharePayment): Promise<ExecutorOutcome> {
-    this.record(confirmationId, "share", groupId, `${reference}#${revision}`, handle, amountMicros, null);
-    return { kind: "done" };
   }
 
   /**
@@ -254,12 +238,10 @@ export class PaperExecutor implements Executor {
     return recorded && recorded.closeConfirmationId === close.confirmationId ? done(recorded) : { kind: "nothing_open" };
   }
 
-  private record(
-    confirmationId: number, kind: string, groupId: string, ref: string, handle: string, amount: bigint, legs: string | null,
-  ): void {
+  private record(confirmationId: number, groupId: string, ref: string, handle: string, amount: bigint, legs: string | null): void {
     this.db.prepare(`
       INSERT INTO paper_executions (confirmation_id, kind, group_id, ref, handle, amount_micros, at, legs)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
-    `).run(confirmationId, kind, groupId, ref, handle, amount, Date.now(), legs);
+      VALUES (?, 'basket', ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+    `).run(confirmationId, groupId, ref, handle, amount, Date.now(), legs);
   }
 }

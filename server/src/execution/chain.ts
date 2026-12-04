@@ -15,8 +15,7 @@ import {
   createSolanaRpc,
   createTransactionMessage,
   getBase58Decoder,
-  getBase58Encoder,
-  getBase64Decoder,
+    getBase64Decoder,
   getTransactionEncoder,
   isSignerRole,
   pipe,
@@ -38,12 +37,6 @@ export type SignatureStatus =
   | { kind: "none" }
   | { kind: "seen"; commitment: "processed" | "confirmed" | "finalized"; failed: boolean };
 
-/** A transaction as it landed: its top-level instructions with every account resolved. */
-export interface LandedTransaction {
-  failed: boolean;
-  instructions: { program: string; accounts: string[]; data: Uint8Array }[];
-}
-
 export interface Chain {
   lamports(owner: string): Promise<bigint>;
   /** A token account's balance in base units, or null when the account doesn't exist. */
@@ -55,10 +48,6 @@ export interface Chain {
   blockHeight(commitment: "confirmed" | "finalized"): Promise<bigint>;
   /** Searches the transaction history too. Throws when the RPC can't answer. */
   signatureStatus(signature: string): Promise<SignatureStatus>;
-  /** Signatures of transactions that mention `account`, newest first. */
-  signaturesFor(account: string): Promise<string[]>;
-  /** The landed transaction at `commitment`, or null when the RPC has none. Throws when it can't answer. */
-  transaction(signature: string, commitment: "confirmed" | "finalized"): Promise<LandedTransaction | null>;
   /** Compute units a simulation used, or null when it couldn't run (a wallet with no SOL, say). */
   simulateUnits(transactionBase64: string): Promise<number | null>;
   /** The addresses in an address lookup table. */
@@ -197,7 +186,6 @@ const LOOKUP_TABLE_HEADER = 56;
 export function createChain(rpcUrl: string): Chain {
   const rpc = createSolanaRpc(rpcUrl);
   const base58 = getBase58Decoder();
-  const fromBase58 = getBase58Encoder();
   const commitment = "confirmed" as const;
   return {
     async lamports(owner) {
@@ -231,25 +219,6 @@ export function createChain(rpcUrl: string): Chain {
       // A status read from the ledger's history has no confirmation level: it's rooted.
       const level = status.confirmationStatus ?? (status.confirmations === null ? "finalized" : "processed");
       return { kind: "seen", commitment: level, failed: status.err !== null };
-    },
-    async signaturesFor(account) {
-      const rows = await rpc.getSignaturesForAddress(address(account), { commitment, limit: 20 }).send();
-      return rows.map((row) => row.signature);
-    },
-    async transaction(signature, at) {
-      const found = await rpc.getTransaction(toSignature(signature), { commitment: at, encoding: "json", maxSupportedTransactionVersion: 0 }).send();
-      if (!found) return null;
-      const { message } = found.transaction;
-      const loaded = (found.meta as { loadedAddresses?: { writable: readonly string[]; readonly: readonly string[] } } | null)?.loadedAddresses;
-      const keys: string[] = [...message.accountKeys, ...loaded?.writable ?? [], ...loaded?.readonly ?? []];
-      return {
-        failed: found.meta?.err != null,
-        instructions: message.instructions.map((ix) => ({
-          program: keys[ix.programIdIndex]!,
-          accounts: ix.accounts.map((i) => keys[i]!),
-          data: Uint8Array.from(fromBase58.encode(ix.data)),
-        })),
-      };
     },
     async simulateUnits(transactionBase64) {
       try {

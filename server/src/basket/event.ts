@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { BPS, config, MICRO_PER_USD } from "./config.ts";
 import { abs, decimalToMicro, divideUp, formatMoney } from "./money.ts";
-import { renderClaimDescription, renderDate, renderEventDescription } from "./render.ts";
+import { renderClaimDescription, renderDate, renderEventCondition, renderEventDescription } from "./render.ts";
 import type {
   Direction, EventKind, EventLeg, EventMarket, Horizon, Instrument, Outcome,
 } from "./types.ts";
@@ -146,16 +146,18 @@ function fill(market: EventMarket, outcome: Outcome) {
   return null;
 }
 
-export function quoteEvent(market: EventMarket, instrument: Instrument): EventLeg | null {
+/**
+ * A price template's leg on one side: YES on a market that moves the belief's way, or NO on one that moves the other
+ * way (the NO mirror, matchEvent).
+ */
+export function quoteEvent(market: EventMarket, instrument: Instrument, outcome: Outcome = "yes"): EventLeg | null {
   const parsed = parseEvent(market, instrument);
-  const filled = parsed && fill(market, "yes");
+  const filled = parsed && fill(market, outcome);
   if (!parsed || !filled) return null;
   const { symbol } = instrument;
   const { kind: condition, strike } = parsed;
   const description = renderEventDescription(symbol, condition, strike, market.closesAt);
-  const reasonClause = condition === "above" || condition === "below"
-    ? description.replace(`${symbol} `, `${symbol} is `)
-    : description;
+  const clause = renderEventCondition(symbol, condition, strike, market.closesAt, outcome);
   return {
     kind: "event",
     condition,
@@ -165,11 +167,11 @@ export function quoteEvent(market: EventMarket, instrument: Instrument): EventLe
     title: market.title,
     strike,
     description,
-    outcome: "yes",
+    outcome,
     rulesHash: rulesHash(market),
     ...filled,
     closesAt: market.closesAt,
-    reason: `pays about ${formatMoney(filled.estimatedPayout)} if ${reasonClause.toLowerCase()}`,
+    reason: `pays about ${formatMoney(filled.estimatedPayout)} if ${clause.toLowerCase()}`,
   };
 }
 
@@ -261,34 +263,79 @@ export interface PriceContext {
 }
 
 // A bullish strike under the mark, or a bearish one over it, is already in the money and says nothing about the take.
-// A level named in the quote must be the strike, within 10%; a level nowhere near the mark is not a price level.
-function strikeFits(strike: bigint, direction: Direction, { mark, quote }: PriceContext): boolean {
-  const spot = mark && mark > 0n ? mark : null;
+function strikeFits(strike: bigint, direction: Direction, context: PriceContext): boolean {
+  const spot = context.mark && context.mark > 0n ? context.mark : null;
   if (spot && (direction === "up" ? strike < spot : strike > spot)) return false;
+  return namedLevelFits(strike, context);
+}
+
+// A level named in the quote must be the strike, within 10%; a level nowhere near the mark is not a price level.
+function namedLevelFits(strike: bigint, { mark, quote }: PriceContext): boolean {
+  const spot = mark && mark > 0n ? mark : null;
   const targets = extractQuoteTargets(quote ?? "")
     .filter((target) => !spot || (target * 10n >= spot && target <= spot * 10n));
   return targets.length === 0 || targets.some((target) => nearTarget(strike, target));
 }
 
+/** A price template market and the side of it that backs the belief. */
+export interface PriceCandidate {
+  market: EventMarket;
+  outcome: Outcome;
+}
+
+/**
+ * The template markets that can back a price belief, best first, by code alone:
+ *   1. YES on a market that moves the belief's way ("btc dips to $47,500"), its strike out of the money (strikeFits)
+ *   2. then, for a bearish belief only, the NO mirror: NO on a market that moves up. A threshold ("btc above
+ *      $100,000 on dec 31", or closes above) only with a mark and its strike at or under it, so NO pays only on a
+ *      move down; a level the price must reach ("btc hits $150,000") pays NO exactly when that rally never comes.
+ * Each group is ranked by its side's price nearest 50¢, then the later close, the volume and the ID. A named price
+ * level must be the strike, within 10%, either way. Band, spread and depth are checked when the leg is quoted.
+ */
+export function priceCandidates(
+  events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
+  context: PriceContext = {},
+): PriceCandidate[] {
+  if (hasTruncatedTarget(context.quote ?? "")) return [];
+  const window = config.horizons[horizon];
+  const native: { market: EventMarket; price: bigint | null }[] = [];
+  const mirrored: { market: EventMarket; price: bigint | null }[] = [];
+  for (const market of events) {
+    const parsed = inWindow(market, window, now) ? parseEvent(market, instrument) : undefined;
+    if (!parsed) continue;
+    const strike = strikeMicro(parsed.strike);
+    if (parsed.direction === direction) {
+      if (market.buyYesPriceUsd !== null && strikeFits(strike, direction, context)) native.push({ market, price: market.buyYesPriceUsd });
+      continue;
+    }
+    if (direction !== "down" || market.buyNoPriceUsd === null) continue;
+    // A threshold's NO backs the take only with its strike placed against a mark; without one, it isn't offered.
+    const reach = parsed.kind === "hit_up";
+    const marked = (context.mark ?? 0n) > 0n;
+    if (reach ? namedLevelFits(strike, context) : marked && strikeFits(strike, direction, context)) {
+      mirrored.push({ market, price: market.buyNoPriceUsd });
+    }
+  }
+  return [
+    ...native.sort(bySidePrice).map(({ market }): PriceCandidate => ({ market, outcome: "yes" })),
+    ...mirrored.sort(bySidePrice).map(({ market }): PriceCandidate => ({ market, outcome: "no" })),
+  ];
+}
+
+/** The candidate markets alone, for a caller that refreshes their books before deciding. */
 export function rankPriceMarkets(
   events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
   context: PriceContext = {},
 ): EventMarket[] {
-  if (hasTruncatedTarget(context.quote ?? "")) return [];
-  return events.flatMap((market) => {
-    const price = market.buyYesPriceUsd;
-    const parsed = parseEvent(market, instrument);
-    return inWindow(market, config.horizons[horizon], now) && price !== null && parsed?.direction === direction
-      && strikeFits(strikeMicro(parsed.strike), direction, context) ? [{ market, price }] : [];
-  }).sort(bySidePrice).map(({ market }) => market);
+  return priceCandidates(events, instrument, direction, horizon, now, context).map(({ market }) => market);
 }
 
 export function matchEvent(
   events: readonly EventMarket[], instrument: Instrument, direction: Direction, horizon: Horizon, now: number,
   context: PriceContext = {},
 ): EventLeg | null {
-  for (const market of rankPriceMarkets(events, instrument, direction, horizon, now, context)) {
-    const leg = quoteEvent(market, instrument);
+  for (const { market, outcome } of priceCandidates(events, instrument, direction, horizon, now, context)) {
+    const leg = quoteEvent(market, instrument, outcome);
     if (leg) return leg;
   }
   return null;

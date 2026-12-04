@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  config, decideOffer, dropLeg, formatMoney, parseJupiterAsks, parseJupiterMarkets, parsePhoenixMarkets,
+  config, decideOffer, formatMoney, keepOnly, parseJupiterAsks, parseJupiterMarkets, parsePhoenixMarkets,
   renderOffer, renderUpdate, requote, sizeBasket,
 } from "../src/basket/index.ts";
 import type {
@@ -8,7 +8,7 @@ import type {
 } from "../src/basket/index.ts";
 import { BPS, MICRO_PER_USD } from "../src/basket/config.ts";
 import {
-  extractQuoteTargets, hasTruncatedTarget, parseEvent, quoteClaim, quoteEvent, rankPriceMarkets,
+  extractQuoteTargets, hasTruncatedTarget, parseEvent, priceCandidates, quoteClaim, quoteEvent, rankPriceMarkets,
 } from "../src/basket/event.ts";
 import { findAsset } from "../src/basket/instruments.ts";
 import { divideUp } from "../src/basket/money.ts";
@@ -115,8 +115,13 @@ describe("offer", () => {
     expect(text).toEqual({
       chatLines: ["long nvda and a yes. card's below. call?"],
       card: {
-        lines: [thread.quote, "bullish NVDA · a few weeks · medium", "long NVDA perp", "yes · NVDA hits $176 by dec 31", "min $10"],
-        buttonLabel: "Call",
+        lines: [
+          thread.quote, "bullish NVDA · a few weeks · medium", "long NVDA perp · $156.72", "yes 47¢ · NVDA hits $176 by dec 31",
+          // The event's $5 minimum and one NVDA lot; at $20 the event is the $5 kicker and the perp the other $15.
+          "min $5.16", "at $20: right +$7.06 · flat -$5 · max loss $19.89",
+        ],
+        amountMicros: 20_000_000n,
+        drop: "event",
       },
     });
   });
@@ -136,10 +141,12 @@ describe("offer", () => {
     const perpOnly = offered(decide({ confidence: "high" }, recorded));
     expect(perpOnly.basket.legs).toMatchObject([{ kind: "perp" }]);
     expect(perpOnly.text.chatLines).toEqual(["long nvda. card's below. call?"]);
-    expect(perpOnly.text.card.lines.slice(2)).toEqual(["long NVDA perp", "min $0.16"]);
+    expect(perpOnly.text.card.lines.slice(2)).toEqual([
+      "long NVDA perp · $156.72", "min $0.16", "at $20: right +$1.97 · flat $0 · max loss $19.96",
+    ]);
   });
 
-  it("offers BTC's coarse lot and its event leg at any confidence, with the minimum their equal shares need", () => {
+  it("offers BTC's coarse lot and its event leg at any confidence, with the minimum the kicker split needs", () => {
     const btc = { subject: "Bitcoin", horizon: "week" } as const;
     for (const confidence of ["high", "medium", "low"] as const) {
       const { basket, text } = offered(decide({ ...btc, confidence }));
@@ -148,14 +155,15 @@ describe("offer", () => {
         { kind: "event", condition: "above", marketId: "POLY-7425153", deposit: 5_000_000n },
       ]);
       expect(text.chatLines).toEqual(["long btc and a yes. card's below. call?"]);
-      expect(text.card.lines.at(-1)).toBe("min $12.12");
+      // The perp takes what the $5 kicker leaves, so one $6.06 lot needs $11.06; a quarter of that is under $5.
+      expect(text.card.lines.at(-2)).toBe("min $11.06");
     }
     // A paused perp leaves the event leg alone; its mark still places the strike.
     const paused = { ...catalog, perps: catalog.perps.map((market) => market.symbol === "BTC" ? { ...market, marketStatus: "paused" } : market) };
     const eventOnly = offered(decide(btc, paused));
     expect(eventOnly.basket.legs).toMatchObject([{ kind: "event", condition: "above", marketId: "POLY-7425153" }]);
     expect(eventOnly.text.chatLines).toEqual(["yes on btc. card's below. call?"]);
-    expect(eventOnly.text.card.lines.at(-1)).toBe("min $5");
+    expect(eventOnly.text.card.lines.at(-2)).toBe("min $5");
     const bearish = offered(decide({ subject: "Bitcoin", horizon: "weeks", direction: "down", quote: "btc dumping" }, paused));
     expect(bearish.basket.legs).toMatchObject([{ kind: "event", condition: "hit_down", marketId: "POLY-7494887" }]);
     expect(bearish.text.chatLines).toEqual(["yes on btc dips to $55,000 by dec 31. card's below. call?"]);
@@ -167,7 +175,8 @@ describe("offer", () => {
     expect(hedged.basket.legs).toEqual(offered(decide()).basket.legs);
     expect(hedged.text.chatLines).toEqual(["long nvda and a yes. card's below. call?"]);
     expect(hedged.text.card.lines.slice(1)).toEqual([
-      "bullish NVDA · a few weeks · low", "long NVDA perp", "yes · NVDA hits $176 by dec 31", "min $10",
+      "bullish NVDA · a few weeks · low", "long NVDA perp · $156.72", "yes 47¢ · NVDA hits $176 by dec 31", "min $5.16",
+      "at $20: right +$7.06 · flat -$5 · max loss $19.89",
     ]);
   });
 
@@ -310,7 +319,7 @@ describe("event matching", () => {
       kind: "event", condition, title: market.title, eventTitle: market.eventTitle, strike, description,
       reason: `pays about $10.25 if ${reasonClause}`,
     }]);
-    expect(text.card.lines[2]).toBe(`yes · ${description}`);
+    expect(text.card.lines[2]).toBe(`yes 47¢ · ${description}`);
   });
 
   it("uses the last day of the window for a midnight New York close", () => {
@@ -542,20 +551,21 @@ describe("Call", () => {
       market.symbol === "NVDA" ? { ...market, mark: 10_000_000_000n } : market);
     const dearer = requote(paired, { ...catalog, perps }, now);
     if (dearer.kind !== "basket") throw new Error(dearer.reason);
-    expect(sizeBasket(dearer.basket, 20n * MICRO_PER_USD)).toEqual({ kind: "below_minimum", minimumMicros: 20_220_000n });
+    // A $10.11 lot beside the $5 kicker needs $15.11.
+    expect(sizeBasket(dearer.basket, 15n * MICRO_PER_USD)).toEqual({ kind: "below_minimum", minimumMicros: 15_110_000n });
   });
 
-  it("drops either leg, and the survivor takes the whole amount", () => {
-    const perp = dropLeg(paired, 1);
+  it("keeps either kind of leg, and the survivor takes the whole amount", () => {
+    const perp = keepOnly(paired, "perp")!;
     expect(perp).toEqual({ ...paired, legs: [paired.legs[0]] });
     expect(requote(perp, catalog, now)).toEqual({ kind: "basket", basket: perp });
-    const event = dropLeg(paired, 0);
+    const event = keepOnly(paired, "event")!;
     expect(event).toEqual({ ...paired, legs: [paired.legs[1]] });
     expect(renderOffer(event).chatLines).toEqual(["yes on nvda. card's below. call?"]);
-    expect(renderOffer(event).card.lines.at(-1)).toBe("min $5");
+    expect(renderOffer(event).card.lines.at(-2)).toBe("min $5");
     expect(sizeBasket(event, 20n * MICRO_PER_USD)).toMatchObject({ kind: "sized", spentMicros: 20_000_000n });
-    expect(() => dropLeg(event, 0)).toThrow("Cannot drop the last leg");
-    expect(() => dropLeg(paired, 2)).toThrow("Invalid leg index");
+    expect(keepOnly(event, "event")).toBe(event);
+    expect(keepOnly(event, "perp")).toBeUndefined();
   });
 });
 
@@ -589,7 +599,9 @@ describe("event offer horizon", () => {
     expect(leg.description).toBe("Will Anthropic's valuation hit $1.75T by December 31?");
     const text = renderOffer({ belief, instrument: null, offeredAt: now, legs: [leg] });
     expect(text.chatLines).toEqual(["yes on anthropic's valuation hit $1.75t by december 31. card's below. call?"]);
-    expect(text.card.lines.slice(2)).toEqual(["yes · Will Anthropic's valuation hit $1.75T by December 31?", "min $5"]);
+    expect(text.card.lines.slice(2)).toEqual([
+      "yes 47¢ · Will Anthropic's valuation hit $1.75T by December 31?", "min $5", "at $20: right +$21 · flat -$20 · max loss $20",
+    ]);
     expect(text.card.lines.join("\n")).not.toContain("__");
     const three = quoteClaim({ ...blanked, eventTitle: "Will BTC dip to ___ in December?", title: "↓ $80K" }, "yes");
     expect(three?.description).toBe("Will BTC dip to $80K in December?");
@@ -679,4 +691,64 @@ describe("money and text", () => {
       }
     },
   );
+});
+
+describe("the NO mirror", () => {
+  // NVDA's mark is $156.72. Each market is quoted on both sides at 47¢ / 53¢ with depth for the minimum order.
+  const quoted = (market: EventMarket): EventMarket => ({
+    ...market, buyYesPriceUsd: 470_000n, sellYesPriceUsd: 450_000n, buyNoPriceUsd: 530_000n, sellNoPriceUsd: 510_000n,
+    yesAsks: [{ price: 470_000n, contractsMicro: 100_000_000n }], noAsks: [{ price: 530_000n, contractsMicro: 100_000_000n }],
+  });
+  const hitUp = quoted(recordedEvent("POLY-7335898")); // NVDA hits $176 by dec 31
+  const hitDown = quoted(recordedEvent("POLY-7335902")); // NVDA dips to $144 by dec 31
+  const closeAbove = (strike: string) => quoted({ ...recordedEvent("POLY-7405315"), marketId: `close-${strike}`, title: strike });
+  // NVDA's perp is paused, so the card is the event alone; its mark still places the strike.
+  const paused = catalog.perps.map((market) => (market.symbol === "NVDA" ? { ...market, marketStatus: "paused" } : market));
+  const bearish = (events: EventMarket[], quote = "nvda is going to crater") =>
+    decide({ direction: "down", quote }, { ...catalog, perps: paused, events });
+
+  it("backs a bearish take with NO on a level the price must reach, and says what it pays on", () => {
+    const { basket, text } = offered(bearish([hitUp]));
+    expect(basket.legs).toMatchObject([{
+      kind: "event", condition: "hit_up", outcome: "no", marketId: "POLY-7335898", averagePrice: 530_000n,
+      description: "NVDA hits $176 by dec 31", reason: expect.stringMatching(/^pays about \$[\d.]+ if nvda doesn't hit \$176 by dec 31$/),
+    }]);
+    expect(text.chatLines).toEqual(["no on nvda hits $176 by dec 31. card's below. call?"]);
+    expect(text.card.lines[2]).toBe("no 53¢ · NVDA hits $176 by dec 31");
+  });
+
+  it("mirrors a threshold only with its strike at or under the mark, so NO pays only on a move down", () => {
+    // Closing above $150 is a level NVDA is over now: NO pays only if it falls through.
+    expect(offered(bearish([closeAbove("$150")])).basket.legs).toMatchObject([
+      { kind: "event", condition: "close_above", outcome: "no", strike: "$150", reason: expect.stringContaining("doesn't close above $150") },
+    ]);
+    // Closing above $170 is out of the money already: NO would pay with nothing moving, so it says nothing about the take.
+    expect(bearish([closeAbove("$170")])).toEqual({ kind: "none", reason: "no_market" });
+    // With no mark to place the strike against, no threshold is mirrored; a level to reach still is.
+    const unmarked = (events: EventMarket[]) => decide({ direction: "down" }, { ...catalog, perps: [], events });
+    expect(unmarked([closeAbove("$150")])).toEqual({ kind: "none", reason: "no_price" });
+    expect(offered(unmarked([hitUp])).basket.legs).toMatchObject([{ outcome: "no", condition: "hit_up" }]);
+  });
+
+  it("prefers YES on a market that moves the take's way, and never mirrors for a bull", () => {
+    expect(offered(bearish([hitUp, hitDown])).basket.legs).toMatchObject([{ marketId: "POLY-7335902", outcome: "yes" }]);
+    const nvda = instrument("NVDA");
+    expect(priceCandidates([hitUp, hitDown], nvda, "down", "weeks", now, { mark: 156_720_000n })
+      .map(({ market, outcome }) => [market.marketId, outcome])).toEqual([["POLY-7335902", "yes"], ["POLY-7335898", "no"]]);
+    // A bull never gets NO on a downside level: only YES on the way up.
+    expect(priceCandidates([hitUp, hitDown], nvda, "up", "weeks", now, { mark: 156_720_000n })
+      .map(({ market, outcome }) => [market.marketId, outcome])).toEqual([["POLY-7335898", "yes"]]);
+  });
+
+  it("keeps the band, depth and named-level rules on the NO side", () => {
+    // NO at 90¢ is outside 15–85¢.
+    const dear = { ...hitUp, buyNoPriceUsd: 900_000n, sellNoPriceUsd: 880_000n, noAsks: [{ price: 900_000n, contractsMicro: 100_000_000n }] };
+    expect(bearish([dear])).toEqual({ kind: "none", reason: "no_market" });
+    // Not enough NO on the book for the minimum order.
+    expect(bearish([{ ...hitUp, noAsks: [{ price: 530_000n, contractsMicro: 1_000_000n }] }])).toEqual({ kind: "none", reason: "no_market" });
+    // A level named in the take must be the strike: "under $120" is not "doesn't hit $176".
+    expect(bearish([hitUp], "nvda under $120 by new year")).toEqual({ kind: "none", reason: "no_market" });
+    // Outside the take's horizon.
+    expect(decide({ direction: "down", horizon: "today" }, { ...catalog, perps: paused, events: [hitUp] }).kind).toBe("none");
+  });
 });

@@ -1,5 +1,4 @@
-// Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls, and hand
-// bill events to the bill flow. The transport (Telegram or iMessage through messages.dev) only moves messages.
+// Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls. The transport (Telegram or iMessage through messages.dev) only moves messages.
 //
 // What survives a restart: stored messages (a group with any newer than its last read is read again
 // on start), each card and when it was posted, and each call. A call's claim and its confirmation are
@@ -7,11 +6,14 @@
 // What doesn't, and fails closed: a queued line (a reply or a card not yet sent) is never resent, and
 // a card whose send was ambiguous has no message to look up, so calls on it do nothing.
 //
-// Besides "call": "call perp" / "call 20 without event" (one leg of a two-leg card), "fade" (the
+// Takes are read on a lull, a whole window at a time, and the newest that gets a basket gets a card. "bluff that",
+// "price this", "bet on that" or "@bluff <take>" skips the lull: the take it names is read and priced at once, and
+// always answered (priceNow). One message saying several things gets one thesis card (sources/intake.ts).
+//
+// Besides "call": "call perp" / "call 20 without event" / "drop event" (one kind of a card's legs), "fade" (the
 // card's other side), "fold" (close an open basket), the boards ("bags", "board", "all talk",
-// "rivalries", "recap", "bets", "receipts", every number from group-state.ts), and loser-pays wagers
-// (a wager line read back, locked by both parties' 👍). Commands never reach the belief reader, and
-// "bluff board" or "@bluff bags" is the command itself. A take its author walks back in the same
+// "rivalries", "recap", "receipts", every number from group-state.ts) and "dashboard" (the web link). Commands never
+// reach the belief reader, and "bluff board" or "@bluff bags" is the command itself. A take its author walks back in the same
 // window ("lmao jk") that the reader then drops has its uncalled card withdrawn: no call lands on it.
 // An unthreaded call or fade after a take that got no card is answered, never put on an older card.
 // A bare amount ("200", "$7.50") is a call only in reply to a card or to Bluff's "how much?" line on
@@ -19,29 +21,28 @@
 // right after their card, once a day per group, so their first call goes through.
 import { randomUUID } from "node:crypto";
 import {
-  config, decideOffer, dropLeg, eventBlock, fadeBasket, minimumOf, resolveInstrument, retrieveMarkets, sizeBasket,
+  config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket,
 } from "../basket/index.ts";
-import type { Basket, Belief, OfferDecision } from "../basket/index.ts";
+import type { Belief, OfferDecision, OfferText } from "../basket/index.ts";
 import { closeRef } from "../execution/close.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
-import { isWagerCancel, isWagerConfirm, parseWager, wagerCancelledLine, wagerAskDateLine, wagerListLine, wagerLockedLine,
-  wagerReadbackLine, wagerWaitingLine } from "../loser-pays/index.ts";
-import type { LoserPaysStorage, LoserPaysWager, WagerConfirmation } from "../loser-pays/index.ts";
 import type { ReceiptService } from "../receipts/index.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import {
   formatAllTalk, formatLeaderboard, formatPortfolio, formatRivalries, formatRivalryAnnouncement, horizonDeadline,
 } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
-import type { MemberRecord } from "../bills/types.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { Cadence } from "./cadence.ts";
-import type { CatalogProvider, PreparedOffer, ReadMarkets } from "./catalog.ts";
+import type { CatalogProvider, ReadMarkets } from "./catalog.ts";
+import { decideTakes, prepareOffers } from "../sources/intake.ts";
+import type { OfferDeps } from "../sources/intake.ts";
+import type { TakeOffer } from "../sources/types.ts";
 import {
   commandText, isCommand, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption, parseFade, parseFold,
-  parseSocialCommand,
+  parseSocialCommand, parseTrigger,
 } from "./commands.ts";
 import type { Call, SocialCommand } from "./commands.ts";
 import { botConfig } from "./config.ts";
@@ -50,17 +51,18 @@ import { knownResolutions, readGroupState, readOpenPositions } from "./group-sta
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
-import { noBills } from "./bills.ts";
-import type { BillContext, BillHandler } from "./bills.ts";
 import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
-import type { Ask, BotStorage, Card } from "./storage.ts";
+import type { Ask, BotStorage, Card, GroupMessage } from "./storage.ts";
 import { ChatSendError } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
-  belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, nudgeLines,
-  offerCard, outcomeLine, receiptsLine, stockLine, textCard,
+  belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, noOfferLine,
+  nudgeLines, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
 } from "./voice.ts";
 import type { SetupLines } from "./voice.ts";
+
+/** Messages before a triggered take ("bluff that") that the reader sees with it. */
+const triggerContext = 4;
 
 export interface LoopDeps {
   transport: ChatTransport;
@@ -69,7 +71,6 @@ export interface LoopDeps {
   identities: ChatIdentities;
   wallets: Pick<WalletStorage, "member" | "recordConfirmation">;
   executor: Executor;
-  bills?: BillHandler;
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: ReadMarkets;
@@ -83,8 +84,6 @@ export interface LoopDeps {
   receipts?: Pick<ReceiptService, "stamp" | "byGroup">;
   /** The social game's tables: logged beliefs, fades and roasts. Without it there's no fade. */
   social?: SocialStorage;
-  /** Loser-pays wagers. Without it a wager line is just chat. */
-  loserPays?: LoserPaysStorage;
   /** Live positions, for the boards and folds; paper ones are read from the database. */
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   /** BLUFF_PUBLIC_URL, for the board's and the receipts' links. */
@@ -96,16 +95,14 @@ export interface LoopDeps {
 }
 
 export function createChatLoop({
-  transport, storage, members, identities, wallets, executor, bills = noBills, catalog, readBeliefs, readMarkets,
-  setupUrl, logger, random = Math.random, receipts, social, loserPays, execution, publicUrl, shareToken, instant = false,
+  transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
+  setupUrl, logger, random = Math.random, receipts, social, execution, publicUrl, shareToken, instant = false,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
   const boardLink = (url: string, groupId: string) =>
     `${url}/g/${encodeURIComponent(groupId)}${shareToken ? `?k=${encodeURIComponent(shareToken(groupId))}` : ""}`;
   const pendingStock = new Set<string>();
-  /** Rivalry announcements this process posted, by group and message, to the card each is about. */
-  const rivalryCards = new Map<string, Card>();
   /** Calls this process is running, by event, so a redelivery while one runs never resumes it. */
   const running = new Set<string>();
   /** Cards reserved and not yet sent, by offer, to their group: an unthreaded call waits for them. */
@@ -132,6 +129,13 @@ export function createChatLoop({
       if (!pacing.stopped) logger.warn("reply failed", { groupId });
     });
   }
+
+  const offerDeps: OfferDeps = {
+    catalog, readMarkets, history: (memberId) => storage.history(memberId), warn: (text, context) => logger.warn(text, context),
+  };
+  /** A card in this chat app's format, with its cue (fade only where there's a social game), or undefined when too long. */
+  const cardOf = (text: OfferText) =>
+    (transport.cardFormat === "html" ? offerCard : textCard)(text, labels, social !== undefined);
 
   /** Every reply about a call carries the executor's label ("paper mode. no real money moves."). */
   const callText = (text?: string) => [text, executor.label].filter(Boolean).join("\n");
@@ -170,68 +174,52 @@ export function createChatLoop({
       const source = index === undefined ? undefined : window.messages[index];
       return source === undefined || index === undefined ? [] : [[belief.id, { index, source }] as const];
     }));
-    const currentCatalog = catalog.forTime(now);
-
-    const prepared = new Map<string, PreparedOffer>();
-    for (const belief of newBeliefs) {
-      if (!sources.has(belief.id)) continue;
-      if (belief.kind === "event"
-        && eventBlock(belief, storage.history(belief.memberId), currentCatalog, now)) continue;
-      try {
-        if (catalog.prepareBelief) {
-          prepared.set(belief.id, await catalog.prepareBelief(belief, readMarkets));
-        } else if (belief.kind === "event") {
-          const markets = retrieveMarkets(belief, currentCatalog.events, now);
-          if (markets.length) {
-            const relations = await readMarkets(belief, markets, now);
-            prepared.set(belief.id, (history) => decideOffer(belief, history, currentCatalog, now, relations));
-          }
-        }
-      } catch {
-        logger.warn("market read failed", { groupId, beliefId: belief.id });
-      }
-      if (pacing.stopped) return;
-    }
+    const located = newBeliefs.filter((belief) => sources.has(belief.id));
+    const prepared = await prepareOffers(located, offerDeps, now);
+    if (pacing.stopped) return;
 
     // No awaits from here to the reservation, so history can't change between deciding and reserving.
     const decisionAt = catalog.prepareBelief ? Date.now() : now;
-    const decided = new Map<string, OfferDecision>();
-    const candidates = newBeliefs.flatMap((belief) => {
-      const located = sources.get(belief.id);
-      if (!located) return [];
-      const decide = prepared.get(belief.id);
-      if (catalog.prepareBelief && !decide) return [];
-      const history = storage.history(belief.memberId);
+    const { decided, offers } = decideTakes(located, prepared, offerDeps, decisionAt);
+    const candidates = offers.flatMap((offer) => {
+      const [primary] = offer.beliefs as [Belief];
+      const source = sources.get(primary.id)!;
       // Another take from them on this same ticker or topic (this read's included): they've said it before.
-      const saidBefore = storage.hasPriorTake(belief);
-      const decision = decide ? decide(history, decisionAt) : decideOffer(belief, history, currentCatalog, now);
-      decided.set(belief.id, decision);
-      if (decision.kind !== "offer") return [];
-
-      const card = transport.cardFormat === "html" ? offerCard(decision.text, labels) : textCard(decision.text, labels);
+      const saidBefore = storage.hasPriorTake(primary);
+      const card = cardOf(offer.text);
       if (card === undefined) {
-        logger.warn("offer card too long", { groupId, beliefId: belief.id });
+        logger.warn("offer card too long", { groupId, beliefId: primary.id });
         return [];
       }
-      return [{ ...located, decision, card, saidBefore }];
+      return [{ ...source, offer, card, saidBefore }];
     });
     candidates.sort((a, b) => b.index - a.index);
-    logBeliefs(newBeliefs, decided, currentCatalog);
+    logBeliefs(newBeliefs, decided, catalog.forTime(now));
 
     const chosen = candidates[0];
-    if (!chosen) return;
-    const { source, decision, card, saidBefore } = chosen;
+    if (chosen) postOffer(groupId, chosen.source, chosen.offer, chosen.card, chosen.saidBefore, false);
+  }, (groupId) => logger.warn("belief read failed", { groupId }), { instant });
+
+  /**
+   * Reserves an offer and posts it: the dare, the chat line, then the card as a reply to the take (and the take's
+   * author sent to setup after it, once a day). Synchronous up to the reservation, so a caller that decided the offer
+   * without awaiting reserves it on the history it was decided on. `prompt` for an offer a member asked for.
+   */
+  function postOffer(
+    groupId: string, source: GroupMessage & { memberName: string }, offer: TakeOffer, card: string, saidBefore: boolean,
+    prompt: boolean,
+  ): void {
     // The reply quotes the take's words when they're only part of its message; a plain reply already shows a whole one.
-    const { quote } = decision.basket.belief;
+    const { quote } = offer.basket.belief;
     const quoted = quote !== source.text && source.text.includes(quote) ? { quote } : {};
     const offerId = randomUUID();
     // Reserve synchronously so other groups see this offer while its messages are queued.
-    storage.reserveOffer(offerId, decision.basket);
+    storage.reserveOffer(offerId, offer.basket);
     queuedCards.set(offerId, groupId);
     const { topicId } = source;
     let cardAttempted = false;
     void pacing.enqueue(groupId, topicId, [
-      ...[dareLine(source.messageId, saidBefore), ...decision.text.chatLines].map((line) => send(groupId, line, { topicId })),
+      ...[dareLine(source.messageId, saidBefore), ...offer.text.chatLines].map((line) => send(groupId, line, { topicId })),
       async (signal) => {
         cardAttempted = true;
         let posted: string;
@@ -254,8 +242,60 @@ export function createChatLoop({
       queuedCards.delete(offerId);
       if (!cardAttempted) storage.releaseOffer(offerId);
       if (!pacing.stopped) logger.warn("offer send failed", { groupId, offerId });
-    });
-  }, (groupId) => logger.warn("belief read failed", { groupId }), { instant });
+    }, { prompt });
+  }
+
+  /**
+   * "bluff that", "price this", "@bluff …": the take read and priced now, not on the next lull. The take is the
+   * trigger's own words after it when there are any, else the message it replies to, else the last message before
+   * it; the reader sees it with up to four messages before it, and only beliefs from it count. Always answered: a
+   * card, or one line saying why not.
+   */
+  async function priceNow(event: InboundMessage, take: string): Promise<void> {
+    const { groupId, topicId } = event;
+    const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId, topicId }]]);
+    const now = Date.now();
+    const nameOf = members.names(app, groupId);
+    const { messages, typed } = storage.window(groupId, now);
+    const said = messages.flatMap((message) => message.messageId === event.messageId
+      || (typed.has(message.messageId) && isTypedCommand(groupId, message)) ? [] : [{ ...message, memberName: nameOf(message.memberId) }]);
+    const self = {
+      messageId: event.messageId, memberId: event.handle, memberName: nameOf(event.handle), text: take, at: event.at,
+      replyTo: event.replyTo, topicId,
+    };
+    const index = take ? said.length
+      : event.replyTo !== undefined ? said.findIndex((message) => message.messageId === event.replyTo)
+      : said.length - 1;
+    const target = take ? self : said[index];
+    if (!target) return reply(lines.noTarget);
+    const window: ChatWindow = { groupId, messages: [...said.slice(Math.max(0, index - triggerContext), index), target] };
+    let beliefs: Belief[];
+    try {
+      beliefs = (await readBeliefs(window, now)).filter((belief) => belief.messageIds[0] === target.messageId);
+    } catch {
+      logger.warn("belief read failed", { groupId });
+      return reply(lines.readFailed);
+    }
+    if (!beliefs.length) return reply(lines.noTake);
+    // A belief an earlier read stored already keeps its receipt; repeats are the decision's to refuse.
+    const fresh = beliefs.filter((belief) => storage.addBelief(belief, now));
+    for (const belief of fresh) {
+      void receipts?.stamp(belief).catch(() => logger.warn("belief receipt failed", { groupId, beliefId: belief.id }));
+    }
+    const prepared = await prepareOffers(beliefs, offerDeps, now);
+    if (pacing.stopped) return;
+    // No awaits from here to the reservation.
+    const { decided, offers } = decideTakes(beliefs, prepared, offerDeps, catalog.prepareBelief ? Date.now() : now);
+    logBeliefs(fresh, decided, catalog.forTime(now));
+    const [offer] = offers;
+    if (!offer) {
+      const first = beliefs.map((belief) => decided.get(belief.id)).find((decision) => decision !== undefined);
+      return reply(noOfferLine(first?.kind === "none" ? first.reason : "no_market"));
+    }
+    const card = cardOf(offer.text);
+    if (card === undefined) return reply(lines.noMarket);
+    postOffer(groupId, target, offer, card, storage.hasPriorTake(offer.basket.belief), true);
+  }
 
   /** Words that walk a take back. "still bullish on msft" or "sidelines" never do. */
   const retraction = /\b(?:jk|j\/k|kidding|joking|trolling|never\s*mind|nvm|take\s+that\s+(?:back|off)|scratch\s+that|cancel\s+that|retract|sarcasm|not\s+serious|just\s+playing|lol\s+no)\b/i;
@@ -448,44 +488,6 @@ export function createChatLoop({
     });
   }
 
-  function billContext(event: InboundMessage | InboundReaction): BillContext {
-    const group = members.list(app, event.groupId);
-    const found = new Map<string, MemberWallet>();
-    for (const { handle } of group) {
-      const member = identities.member(app, handle);
-      const wallet = member === undefined ? undefined : wallets.member(member);
-      if (wallet) found.set(handle, wallet);
-    }
-    const topicId = event.kind === "message" ? event.topicId : undefined;
-    return {
-      app,
-      event,
-      members: group,
-      wallets: found,
-      label: executor.label,
-      reply: (messageId, text) => answer(event.groupId, undefined, [[text, { replyTo: messageId }]]),
-      post: (text) => answer(event.groupId, topicId, [[text, { topicId }]]),
-      react: (messageId, emoji) => transport.react(event.groupId, messageId, emoji).catch(() => {}),
-      setup: (messageId) => sendSetup(event.groupId, topicId, messageId, event.handle),
-      // Confirmations are under the member's phone handle; an identity with no member has no wallet.
-      recordShare: ({ reference, revision, amountMicros }) => {
-        const handle = identities.member(app, event.handle);
-        if (handle === undefined) return undefined;
-        return wallets.recordConfirmation({
-          handle, kind: "share", ref: `${reference}#${revision}`, amountMicros, eventId: event.eventId, at: Date.now(),
-        }).id;
-      },
-      payShare: async ({ reference, revision, amountMicros, confirmationId, resumed }) => {
-        const handle = identities.member(app, event.handle);
-        // The binding went (a changed phone) after the claim: nothing was sent, unless a stop hides it.
-        if (handle === undefined) return { kind: resumed ? "ambiguous" : "failed" };
-        return executor.payShare({
-          groupId: event.groupId, reference, revision, handle, amountMicros, confirmationId, resumed,
-        }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
-      },
-    };
-  }
-
   /** One message each, the executor's label on the last, as replies to `replyTo`. */
   function sayer(event: InboundMessage | InboundReaction, replyTo: string) {
     const topicId = event.kind === "message" ? event.topicId : undefined;
@@ -587,10 +589,9 @@ export function createChatLoop({
     if (call.kind === "too_big") return refuse("too_big", lines.tooBig);
     const offered = storage.basket(card.offerId);
     if (!offered) throw new Error("A posted card has no basket");
-    if (keep && !offered.legs.some((leg) => leg.kind === keep)) return refuse("failed", noLegLine(keep));
-    // A card has at most a perp and an event: keeping one drops the other.
-    const dropped = keep && offered.legs.length > 1 ? offered.legs.findIndex((leg) => leg.kind !== keep) : -1;
-    const basket: Basket = dropped >= 0 ? dropLeg(offered, dropped) : offered;
+    // Keeping one kind drops every leg of the other, on each part of a thesis.
+    const basket = keep ? keepOnly(offered, keep) : offered;
+    if (!basket) return refuse("failed", noLegLine(keep!));
     const wallet = activeWallet(event.handle);
     if (member === undefined || !wallet) {
       members.refuseCall(eventId, card.offerId, caller, "no_wallet", now);
@@ -674,23 +675,16 @@ export function createChatLoop({
       if (rival === undefined) return undefined;
       const subject = basketSubject(offered);
       const nameOf = members.names(app, groupId);
-      return {
-        card,
-        text: formatRivalryAnnouncement(
-          nameOf(rival), nameOf(member),
-          "ticker" in subject ? subject.ticker : subject.bet, bought ? boughtSpend(bought) : stakeMicros,
-        ),
-      };
+      return formatRivalryAnnouncement(
+        nameOf(rival), nameOf(member),
+        "ticker" in subject ? subject.ticker : subject.bet, bought ? boughtSpend(bought) : stakeMicros,
+      );
     });
   }
 
-  /** Posts a rivalry announcement: a wager in reply to its message is on the card it's about. */
-  function announceRivalry(groupId: string, text: string, options: SendOptions, card: Card): void {
-    void answer(groupId, options.topicId, [[text, options]]).then((posted) => {
-      if (posted) rivalryCards.set(`${groupId}\u0000${posted}`, card);
-    }, () => {
-      if (!pacing.stopped) logger.warn("reply failed", { groupId });
-    });
+  /** Posts a rivalry announcement. */
+  function announceRivalry(groupId: string, text: string, options: SendOptions): void {
+    post(groupId, [[text, options]]);
   }
 
   /**
@@ -763,7 +757,7 @@ export function createChatLoop({
   async function execute(
     event: InboundMessage | InboundReaction, { offerId, handle, amountMicros, confirmationId }: UnfinishedCall,
     resumed: boolean, replyTo: string, say: (...texts: (string | undefined)[]) => void,
-    rivalry?: (bought: Bought | undefined) => { text: string; card: Card } | undefined,
+    rivalry?: (bought: Bought | undefined) => string | undefined,
   ): Promise<void> {
     const { eventId } = event;
     const topicId = event.kind === "message" ? event.topicId : undefined;
@@ -790,10 +784,10 @@ export function createChatLoop({
       const bought = outcome.bought && boughtLine(outcome.bought, amountMicros);
       const announcement = rivalry?.(outcome.bought);
       if (bought && announcement) {
-        return announceRivalry(event.groupId, callText(`${bought}\n${announcement.text}`), { replyTo, topicId }, announcement.card);
+        return announceRivalry(event.groupId, callText(`${bought}\n${announcement}`), { replyTo, topicId });
       }
       say(...bought ? [bought] : said ?? []);
-      if (announcement) announceRivalry(event.groupId, announcement.text, { topicId }, announcement.card);
+      if (announcement) announceRivalry(event.groupId, announcement, { topicId });
       return;
     }
     say(...said ?? [outcomeLine(outcome, amountMicros)]);
@@ -879,17 +873,16 @@ export function createChatLoop({
     say(...said, outcome.kind === "failed" ? lines.foldFailed : lines.foldUnsure);
   }
 
-  /** Bluff's record of the group's members by chat handle, as loser pays names them. */
-  function memberRecords(groupId: string): Map<string, MemberRecord> {
-    return new Map(members.list(app, groupId).map(({ handle, name }) => [handle, { handle, name }]));
-  }
-
   /** "bags", "board", "all talk", …: answered from the group's state, every number from code. */
   function answerCommand(event: InboundMessage, command: SocialCommand): void {
     const { groupId, topicId } = event;
     const now = Date.now();
+    if (command === "dashboard") {
+      const text = publicUrl ? `${lines.dashboard}\n${publicUrl}/dashboard` : lines.noDashboard;
+      return post(groupId, [[text, { replyTo: event.messageId, topicId }]]);
+    }
     const state = readGroupState({
-      db: storage.db, groupId, members, catalog: catalog.forTime(now), now, execution, social, receipts, loserPays, identities,
+      db: storage.db, groupId, members, catalog: catalog.forTime(now), now, execution, social, receipts, identities,
     });
     const nameOf = members.names(app, groupId);
     let text: string;
@@ -907,98 +900,9 @@ export function createChatLoop({
       case "all_talk": text = formatAllTalk(state.allTalk); break;
       case "rivalries": text = formatRivalries(state.rivalries); break;
       case "recap": text = state.recap.text; break;
-      case "wagers": text = wagerListLine(state.wagers, memberRecords(groupId)); break;
       case "receipts": text = receiptsLine(state.receipts, nameOf, publicUrl); break;
     }
     post(groupId, [[text, { replyTo: event.messageId, topicId }]]);
-  }
-
-  const wagerLine = /\bif\b.*\b(?:buys?|pays?)\b|\bloser\s+(?:buys?|pays?)\b/i;
-  const confirmedLine = (confirmed: WagerConfirmation, records: ReadonlyMap<string, MemberRecord>) =>
-    confirmed.wager.status === "active" ? wagerLockedLine(confirmed.wager) : wagerWaitingLine(confirmed.wager, records);
-
-  const loserLine = /\bloser\s+(?:buys?|pays?)\b/i;
-  /** How recent a lone card must be for an unthreaded "loser pays …" to be on it. */
-  const loneCardMs = 10 * 60_000;
-
-  /**
-   * The card a wager line is on: the card replied to, or the take it was threaded under, or a rivalry
-   * announcement about it. A "loser pays …" that names no card is on the group's one card posted in
-   * the last ten minutes, when there's exactly one.
-   */
-  function wagerCard(event: InboundMessage): Card | undefined {
-    const { groupId, replyTo } = event;
-    if (replyTo !== undefined) {
-      const card = storage.card(groupId, replyTo) ?? storage.cardForReply(app, groupId, replyTo, event)
-        ?? rivalryCards.get(`${groupId}\u0000${replyTo}`);
-      if (card) return card;
-    }
-    if (!loserLine.test(event.text)) return undefined;
-    const recent = storage.cardsPostedSince(groupId, Date.now() - loneCardMs);
-    return recent.length === 1 ? recent[0] : undefined;
-  }
-
-  /**
-   * A loser-pays line: a reply confirming or calling off a wager's readback, or a new wager, read by
-   * code (parseWager) and read back for both parties to 👍. True when the message was one.
-   */
-  async function wagerMessage(event: InboundMessage, fresh: boolean): Promise<boolean> {
-    if (!loserPays || !event.original || !fresh) return false;
-    const { groupId, topicId } = event;
-    const scope = { app, groupId };
-    const now = Date.now();
-    const records = memberRecords(groupId);
-    const readback = event.replyTo === undefined ? undefined : loserPays.byReadback(scope, event.replyTo);
-    if (readback && event.replyTo !== undefined && isWagerConfirm(event.text)) {
-      const confirmed = loserPays.confirm(scope, { kind: "reply", memberId: event.handle, replyTo: event.replyTo, text: event.text }, now);
-      if (confirmed?.changed) post(groupId, [[confirmedLine(confirmed, records), { replyTo: readback.readbackMessageId ?? event.messageId, topicId }]]);
-      return true;
-    }
-    if (readback && isWagerCancel(event.text)) {
-      if (loserPays.cancel(readback.id, now, "withdrawn", event.handle)) {
-        post(groupId, [[wagerCancelledLine(), { replyTo: event.messageId, topicId }]]);
-      }
-      return true;
-    }
-    if (!wagerLine.test(event.text)) return false;
-    const card = wagerCard(event);
-    const basket = card && storage.basket(card.offerId);
-    const parsed = parseWager(event.text, {
-      catalog: catalog.forTime(now), members: records, proposerHandle: event.handle, now,
-      card: card && basket ? { messageId: card.messageId, believerHandle: basket.belief.memberId, legs: basket.legs } : undefined,
-    });
-    if ("refusal" in parsed) {
-      if (parsed.refusal !== "no_deadline" || !card) return false;
-      post(groupId, [[wagerAskDateLine(), { replyTo: event.messageId, topicId }]]);
-      return true;
-    }
-    let wager: LoserPaysWager;
-    try {
-      wager = loserPays.create(parsed.proposal, {
-        id: randomUUID(), app, groupId, proposerHandle: event.handle, sourceMessageId: event.messageId,
-      }, now);
-    } catch {
-      return false;
-    }
-    try {
-      const posted = await answer(groupId, topicId, [[wagerReadbackLine(wager, records), { replyTo: event.messageId, topicId }]]);
-      loserPays.setReadback(wager.id, posted, Date.now());
-    } catch {
-      if (!pacing.stopped) logger.warn("wager readback failed", { groupId });
-    }
-    return true;
-  }
-
-  /** A 👍 on a wager's readback confirms it for that party. True when it was on one. */
-  function wagerReaction(event: InboundReaction): boolean {
-    if (!loserPays || !event.added || !isThumbsUp(event.emoji)) return false;
-    const scope = { app, groupId: event.groupId };
-    if (!loserPays.byReadback(scope, event.messageId)) return false;
-    const confirmed = loserPays.confirm(scope, {
-      kind: "tapback", memberId: event.handle, messageId: event.messageId, reaction: "custom", emoji: event.emoji,
-    }, Date.now());
-    if (confirmed?.changed) post(event.groupId, [[confirmedLine(confirmed, memberRecords(event.groupId)), { replyTo: event.messageId }]]);
-    return true;
   }
 
   async function message(event: InboundMessage): Promise<void> {
@@ -1014,9 +918,15 @@ export function createChatLoop({
     const command = parseSocialCommand(words);
     const callMe = parseCallMe(words);
     const amount = parseAmount(words);
+    // "bluff that" or "@bluff …" (Telegram takes its own @mention out of directedText, so what's left was said to Bluff).
+    const said = event.directed ? event.directedText : event.text;
+    const mentioned = event.directed && said !== event.text;
+    const trigger = !event.original || call || callOption || fade || folding || command || callMe || amount ? undefined
+      : parseTrigger(said) ?? (mentioned ? { take: said.trim() } : undefined);
     const recent = event.at >= now - botConfig.read.windowMs;
-    // A command is never a belief: "board" and "fade 20" stay out of the reader, and so does an amount on a card.
-    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe
+    // A command is never a belief: "board" and "fade 20" stay out of the reader, and so does an amount on a card. A
+    // trigger is read on its own, now.
+    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe && !trigger
       && !(amount && isTypedCommand(groupId, { ...event, text: words }));
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
@@ -1024,8 +934,6 @@ export function createChatLoop({
     }, forReader ? app : undefined);
     if (fresh && forReader) cadence.message(groupId);
 
-    if (await wagerMessage(event, fresh)) return;
-    if (await bills.handle(billContext(event))) return;
 
     if (callMe) {
       members.setName(app, handle, callMe, now);
@@ -1045,6 +953,11 @@ export function createChatLoop({
       return;
     }
     if (amount) return bareAmount(event, amount, fresh && recent);
+    // "@bluff are you a bot" is a stock line, never a take.
+    if (trigger && !(trigger.take && stockLine(trigger.take) !== undefined)) {
+      if (fresh && recent) await priceNow(event, trigger.take);
+      return;
+    }
 
     if (!fresh || !recent || !event.directed || pendingStock.has(groupId)) return;
     const line = stockLine(event.directedText);
@@ -1056,8 +969,6 @@ export function createChatLoop({
   }
 
   async function reaction(event: InboundReaction): Promise<void> {
-    if (wagerReaction(event)) return;
-    if (await bills.handle(billContext(event))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
     await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
   }
@@ -1116,7 +1027,7 @@ export function createChatLoop({
     },
 
     /**
-     * Posts a line Bluff starts itself in the group (a roast, a wager's outcome), paced, as a reply to
+     * Posts a line Bluff starts itself in the group (a roast), paced, as a reply to
      * `replyTo` when given. Resolves to the posted message's ID, or undefined when it wasn't posted.
      */
     async announce(groupId: string, text: string, replyTo?: string): Promise<string | undefined> {

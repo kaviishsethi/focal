@@ -39,6 +39,5 @@ for (const [label, override] of examples) {
   if (decision.kind === "offer") {
     console.log(decision.text.chatLines.join("\n"));
     console.log(decision.text.card.lines.join("\n"));
-    console.log(`[${decision.text.card.buttonLabel}]`);
   }
 }

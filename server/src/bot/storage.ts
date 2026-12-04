@@ -65,10 +65,10 @@ const sharedTables = new Set([
   "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_chats", "imessage_requests",
   "member_wallets", "money_confirmations", "money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
-  // Bills (bills/storage.ts), under the table names they had as bill splits.
-  "splits", "payment_requests", "posted_messages", "share_events",
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
-  "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts", "loser_pays_wagers",
+  "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts",
+  // Left in older databases by bills and loser-pays bets, which are gone: tolerated, never read or written.
+  "splits", "payment_requests", "posted_messages", "share_events", "loser_pays_wagers",
 ]);
 const botColumns = {
   messages: "groupId messageId memberId memberName text at replyTo topicId original",
@@ -89,8 +89,10 @@ export function readBasket(db: DatabaseSync, id: string): Basket | undefined {
   return decodeBasket(String(row.basket));
 }
 
-const decodeBasket = (text: string): Basket => JSON.parse(text, (key, value) => basketBigints.has(key) ? BigInt(value) : value);
-const encodeBasket = (basket: Basket) => JSON.stringify(basket, (_key, value) => typeof value === "bigint" ? value.toString() : value);
+/** A basket from its stored JSON (encodeBasket). */
+export const decodeBasket = (text: string): Basket => JSON.parse(text, (key, value) => basketBigints.has(key) ? BigInt(value) : value);
+/** A basket as stored: JSON with its bigints as strings. */
+export const encodeBasket = (basket: Basket) => JSON.stringify(basket, (_key, value) => typeof value === "bigint" ? value.toString() : value);
 
 /** The card a variant was made from (the offer itself for a card), or undefined for no such offer. */
 export function parentOffer(db: DatabaseSync, offerId: string): string | undefined {
@@ -595,15 +597,6 @@ export class BotStorage {
     if (!row) return undefined;
     const card = { offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) };
     return { card, verb: row.verb === "fade" ? "fade" : "call", ...row.keep !== null && { keep: row.keep === "event" ? "event" : "perp" } };
-  }
-
-  /** The group's posted cards, not ignored, posted at or after `since`, newest first. */
-  cardsPostedSince(groupId: string, since: number): Card[] {
-    return this.db.prepare(`
-      SELECT id, offeredAt, messageId FROM offers
-      WHERE groupId = ? AND ${cardOnly} AND messageId IS NOT NULL AND postedAt >= ? AND status != 'ignored'
-      ORDER BY postedAt DESC, rowid DESC
-    `).all(groupId, since).map((row) => ({ offerId: String(row.id), offeredAt: Number(row.offeredAt), messageId: String(row.messageId) }));
   }
 
   private cardRow(sql: string, ...params: (string | number)[]): Card | undefined {

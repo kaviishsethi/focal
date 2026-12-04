@@ -1,5 +1,4 @@
-// The live executor: a member's confirmed call or share payment, carried out with real money from
-// their own wallet. Every step runs the same way through the amount guard:
+// The live executor: a member's confirmed call, carried out with real money from their own wallet. Every step runs the same way through the amount guard:
 //   reserve (with its step row, in one transaction) → build → sign → land (with its effects, in one
 //   transaction)
 // and the run stops at the first step that's rejected (nothing moved) or ambiguous (may have).
@@ -14,8 +13,9 @@
 // each event leg (a Jupiter keeper fills it after it lands). Each trade is requoted again right
 // before it's built, inside its reservation.
 //
-// Phoenix: one plan per wallet at a time, from reading the children through the open's landing, and
-// a child whose open is unresolved, or which this member holds anything else in, is never chosen.
+// Phoenix: one plan per wallet at a time, from reading the children through its last open's landing.
+// A child whose open is unresolved is never chosen, and one this member's records say holds a position
+// counts as holding it even before the chain shows it.
 //
 // A close (close.ts) is a run of its own close confirmation, claimed the same way, and holds the
 // member's wallet through its Phoenix closes; one a stop interrupted settles its close attempts from
@@ -25,13 +25,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { requote, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg } from "../basket/index.ts";
-import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome, SharePayment } from "../bot/executor.ts";
+import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { basketLines, legName, legWhat } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
 import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount, SignError } from "../wallets/sign.ts";
-import type { Signer, SignStep } from "../wallets/sign.ts";
-import type { MemberWallet, ReserveResult, WalletStorage } from "../wallets/storage.ts";
+import type { Signer } from "../wallets/sign.ts";
+import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { awaitLanding, compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
@@ -44,9 +44,8 @@ import { checkRegister, childFacts, openInstructions, traderAccounts } from "./p
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
 import { lamportsNeeded, plan } from "./plan.ts";
 import type { ChainFacts, ChildFact, Plan, Step } from "./plan.ts";
-import { landedEffects, settleSteps, sharePaid } from "./reconcile.ts";
-import type { ReconcileDeps, Shares } from "./reconcile.ts";
-import { buildShare } from "./share.ts";
+import { landedEffects, settleSteps } from "./reconcile.ts";
+import type { ReconcileDeps } from "./reconcile.ts";
 import { atomically, ExecutionStorage } from "./storage.ts";
 import type { ExecutionStep, StepDetail, StepKind } from "./storage.ts";
 
@@ -61,7 +60,6 @@ export interface LiveDeps extends Pick<ReconcileDeps, "findSent" | "actionReceip
   db: DatabaseSync;
   wallets: WalletStorage;
   execution: ExecutionStorage;
-  shares: Shares;
   /** The card's basket, as the chat offered it (BotStorage.basket). */
   basket(offerId: string): Basket | undefined;
   signer: Signer;
@@ -115,10 +113,6 @@ export class LiveExecutor implements Executor {
   // Nothing is reserved or signed before its run is claimed, so that last case moved no money.
   callBasket(call: BasketCall): Promise<ExecutorOutcome> {
     return this.once(call.confirmationId, () => this.basketRun(call), () => this.resumeBasket(call.confirmationId));
-  }
-
-  payShare(payment: SharePayment): Promise<ExecutorOutcome> {
-    return this.once(payment.confirmationId, () => this.shareRun(payment), () => this.resumeShare(payment.confirmationId));
   }
 
   closeBasket(close: BasketClose): Promise<CloseOutcome> {
@@ -182,10 +176,11 @@ export class LiveExecutor implements Executor {
       if (planned.kind !== "plan") return { kind: "failed" };
       execution.savePlan(call.confirmationId, planned, this.now());
 
-      for (const step of planned.steps) {
+      const lastOpen = planned.steps.map((step) => step.kind).lastIndexOf("phoenix_open");
+      for (const [index, step] of planned.steps.entries()) {
         const end = await this.basketStep(call, member, requoted, step, venue);
-        // The open has landed or never will: the next plan on this wallet can read the children now.
-        if (step.kind === "phoenix_open" && end !== "unsure") release();
+        // The last open has landed or never will: the next plan on this wallet can read the children now.
+        if (index === lastOpen && end !== "unsure") release();
         if (end !== "landed") break;
       }
       return this.report(call.confirmationId, planned);
@@ -202,13 +197,6 @@ export class LiveExecutor implements Executor {
     return this.report(confirmationId, planned);
   }
 
-  private async resumeShare(confirmationId: number): Promise<ExecutorOutcome> {
-    await this.settleLeftovers(confirmationId);
-    const [step] = this.deps.execution.steps(confirmationId);
-    if (!step) return { kind: "failed" };
-    return { kind: step.landing === "landed" ? "done" : step.landing === "not_landed" ? "failed" : "ambiguous" };
-  }
-
   /** A reservation still pending was never signed, and won't be now: it goes back. The rest settle from the chain. */
   private async settleLeftovers(confirmationId: number): Promise<void> {
     const { execution, wallets } = this.deps;
@@ -219,8 +207,8 @@ export class LiveExecutor implements Executor {
   }
 
   private reconcileDeps(): ReconcileDeps {
-    const { wallets, execution, shares, chain, jupiter, findSent, actionReceipt } = this.deps;
-    return { wallets, execution, shares, chain, jupiter, findSent, actionReceipt, now: this.now, logger: this.logger };
+    const { wallets, execution, chain, jupiter, findSent, actionReceipt } = this.deps;
+    return { wallets, execution, chain, jupiter, findSent, actionReceipt, now: this.now, logger: this.logger };
   }
 
   /**
@@ -252,51 +240,6 @@ export class LiveExecutor implements Executor {
     if (held) return { kind: "done", lines };
     if (unsure) return { kind: "ambiguous", lines: lines.length ? lines : undefined };
     return { kind: "failed", lines: lines.length ? lines : undefined };
-  }
-
-  private async shareRun(payment: SharePayment): Promise<ExecutorOutcome> {
-    const { wallets, execution, shares, chain, signer, db } = this.deps;
-    const member = wallets.member(payment.handle);
-    const request = shares.request(payment.reference);
-    if (!member || !request || !request.inChat || request.member !== payment.handle || request.amount !== payment.amountMicros
-      || request.revision !== payment.revision) {
-      return { kind: "failed" };
-    }
-    let destination: string;
-    try {
-      const usdc = await chain.tokenBalance(await associatedTokenAccount(member.address, USDC_MINT));
-      if ((usdc ?? 0n) < payment.amountMicros) return { kind: "insufficient_funds" };
-      destination = await associatedTokenAccount(request.recipient, USDC_MINT);
-    } catch {
-      return { kind: "failed" };
-    }
-    // The share must still be current when its amount is reserved: one BEGIN IMMEDIATE on the
-    // shared connection, so a correction can't land between the check and the reservation.
-    const reserved = atomically(db, (): ReserveResult | { ok: false; reason: "stale" } => {
-      if (!shares.isCurrentShare(payment.reference, payment.revision)) return { ok: false, reason: "stale" };
-      const result = wallets.reserve(payment.confirmationId, payment.amountMicros, this.now());
-      if (result.ok) {
-        execution.addStep({
-          reservationId: result.reservation.id, confirmationId: payment.confirmationId, kind: "share", legIndex: null,
-          detail: { reference: payment.reference, destination, amountMicros: String(payment.amountMicros) }, at: this.now(),
-        });
-      }
-      return result;
-    });
-    if (!reserved.ok) return { kind: "failed" };
-    const id = reserved.reservation.id;
-    let built: Awaited<ReturnType<typeof buildShare>>;
-    try {
-      built = await buildShare({ chain, member: member.address, recipient: request.recipient, amountMicros: payment.amountMicros, reference: payment.reference });
-    } catch {
-      this.afterError(id);
-      return { kind: "failed" };
-    }
-    const step: SignStep = { kind: "share", destination, reference: payment.reference };
-    const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, { sponsor: true, step }));
-    if (sent !== "sent") return { kind: sent === "unsure" ? "ambiguous" : "failed" };
-    const landing = await this.land(id, wallets.reservation(id)!.signature!, undefined);
-    return { kind: landing === "landed" ? "done" : landing === "unsure" ? "ambiguous" : "failed" };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -347,7 +290,7 @@ export class LiveExecutor implements Executor {
   private async facts(member: MemberWallet, handle: string, basket: Basket, venue: Venue): Promise<ChainFacts> {
     const { chain, jupiter, phoenix, swap } = this.deps;
     const owner = member.address;
-    const perp = basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp");
+    const perp = basket.legs.some((leg) => leg.kind === "perp");
     const [lamports, usdc, accounts, phusd, positions, markets] = await Promise.all([
       chain.lamports(owner),
       associatedTokenAccount(owner, USDC_MINT).then((account) => chain.tokenBalance(account)),
@@ -357,15 +300,16 @@ export class LiveExecutor implements Executor {
       perp ? phoenix.markets() : Promise.resolve([]),
     ]);
     venue.markets = markets;
+    const assetIds = new Map(markets.map((market) => [market.symbol, market.assetId]));
     const facts: ChainFacts = {
       lamports,
       usdcMicros: usdc ?? 0n,
       phoenixCross: accounts ? accounts[0] !== null : true,
       phusdAccount: phusd[0] !== null,
-      children: accounts ? this.usableChildren(handle, perp, childFacts(accounts.slice(1))) : [],
+      children: accounts ? this.usableChildren(handle, assetIds, childFacts(accounts.slice(1))) : [],
       eventPositions: positions ?? new Set(),
       solQuote: { usdcMicros: 0n, lamports: 0n },
-      assetIds: new Map(markets.map((market) => [market.symbol, market.assetId])),
+      assetIds,
     };
     // Price SOL only when the plan will need to buy some.
     if (facts.lamports < lamportsNeeded(basket, facts)) facts.solQuote = await solQuote(swap, owner);
@@ -373,18 +317,25 @@ export class LiveExecutor implements Executor {
   }
 
   /**
-   * The chain's children, with those this member's own records rule out marked unusable: an open
-   * still unresolved, or a position here in anything but this leg's market and side (which the
-   * chain may not show yet).
+   * The chain's children as this member's own records also see them: one with an open still unresolved is
+   * unusable, and an open position recorded on one is on it, even before the chain shows it (an asset Phoenix
+   * no longer lists takes the slot all the same). chooseChild then adds a leg to a child only on its own asset
+   * and side.
    */
-  private usableChildren(handle: string, perp: PerpLeg | undefined, children: ChildFact[]): ChildFact[] {
+  private usableChildren(handle: string, assetIds: ReadonlyMap<string, number>, children: ChildFact[]): ChildFact[] {
     const { execution } = this.deps;
     const blocked = execution.unresolvedChildren(handle);
+    const recorded = new Map<number, ChildFact["positions"][number]>();
     for (const held of execution.positions(handle)) {
       if (held.venue !== "phoenix" || held.state !== "open" || held.childIndex === null) continue;
-      if (!perp || held.market !== perp.symbol || held.side !== perp.side) blocked.add(held.childIndex);
+      recorded.set(held.childIndex, { assetId: assetIds.get(held.market) ?? -1, baseLots: held.side === "long" ? 1n : -1n });
     }
-    return children.map((child) => (blocked.has(child.index) ? { index: child.index, exists: true, isolated: false, positions: [] } : child));
+    return children.map((child) => {
+      if (blocked.has(child.index)) return { index: child.index, exists: true, isolated: false, positions: [] };
+      const position = recorded.get(child.index);
+      if (!position || child.positions.some((p) => p.assetId === position.assetId && p.baseLots !== 0n)) return child;
+      return { ...child, exists: true, positions: [...child.positions, position] };
+    });
   }
 
   /** Reserves a step's amount and records the step, in one transaction. */
@@ -435,20 +386,14 @@ export class LiveExecutor implements Executor {
 
   /**
    * Watches a sent step's signature, then records how it landed together with what that means (the
-   * position, the share paid). `ownExpiry` only when the signed blockhash is the step's own.
+   * position it opens). `ownExpiry` only when the signed blockhash is the step's own.
    */
   private async land(reservationId: number, signature: string, ownExpiry: bigint | undefined): Promise<"landed" | "not_landed" | "unsure"> {
     const { db, execution } = this.deps;
     const landing = await awaitLanding(this.deps.chain, signature, {
       lastValidBlockHeight: ownExpiry, timeoutMs: executionConfig.landingTimeoutMs, pollMs: executionConfig.pollMs, now: this.now, sleep: this.sleep,
     });
-    let recorded: "landed" | "unknown" | "not_landed" = landing === "landed" ? "landed" : landing === "unknown" ? "unknown" : "not_landed";
-    // A share is paid only on its own transaction: the exact transfer, from the member, to the payer, with the reference.
-    const step = execution.step(reservationId)!;
-    if (recorded === "landed" && step.kind === "share"
-      && !await sharePaid(this.deps, this.deps.wallets.reservation(reservationId)!, step, signature).catch(() => false)) {
-      recorded = "unknown";
-    }
+    const recorded = landing === "landed" ? "landed" : landing === "unknown" ? "unknown" : "not_landed";
     atomically(db, () => {
       execution.updateStep(reservationId, { signature, landing: recorded }, this.now());
       if (recorded === "landed") landedEffects(this.reconcileDeps(), execution.step(reservationId)!, signature, "pending_fill");

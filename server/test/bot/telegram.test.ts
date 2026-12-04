@@ -8,8 +8,8 @@ import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
-import type { BillContext, BillHandler } from "../../src/bot/bills.ts";
 import { createTelegram, telegramName } from "../../src/bot/telegram.ts";
+import type { InboundEvent } from "../../src/bot/transport.ts";
 import { offerCard } from "../../src/bot/voice.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
@@ -46,7 +46,8 @@ function belief(window: ChatWindow, subject = "NVIDIA", position = 0): Belief {
   };
 }
 
-async function harness(bills?: BillHandler) {
+/** `tap` sees every event the bot hands the loop, before the loop does. */
+async function harness(tap?: (event: InboundEvent) => void) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
@@ -61,9 +62,9 @@ async function harness(bills?: BillHandler) {
     transport: telegram.transport, storage, members: new ChatMembers(db, wallets, identities), identities, wallets,
     executor: new PaperExecutor(db),
     catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
-    setupUrl: "https://bluff.example/setup", bills,
+    setupUrl: "https://bluff.example/setup",
   });
-  listen((event) => loop.receive(event));
+  listen((event) => { tap?.(event); return loop.receive(event); });
   const service = { bot, stop: () => loop.stop() };
   const calls: { method: string; payload: unknown; at: number }[] = [];
   let reactionAllowed = true;
@@ -157,13 +158,13 @@ afterEach(async () => {
 describe("photos", () => {
   it("drops a photo with no caption, and hands a captioned one on as chatter with its largest size", async () => {
     await testBot.close();
-    const seen: BillContext[] = [];
-    testBot = await harness({ handle: async (context) => { seen.push(context); return false; } });
+    const seen: InboundEvent[] = [];
+    testBot = await harness((event) => { seen.push(event); });
     const size = (file_id: string, file_size: number) => ({ file_id, file_unique_id: file_id, width: 90, height: 90, file_size });
     await testBot.message("", { text: undefined, photo: [size("small", 1_000), size("mid", 2_000)] });
     expect(seen).toEqual([]);
     await testBot.message("", { text: undefined, caption: "look", photo: [size("small", 1_000), size("mid", 2_000)] });
-    expect(seen.map(({ event }) => event)).toEqual([
+    expect(seen).toEqual([
       expect.objectContaining({ kind: "message", text: "look", original: false, media: [{ url: "mid", mimeType: "image/jpeg" }] }),
     ]);
   });
@@ -272,8 +273,9 @@ describe("group reading", () => {
   });
 
   it("escapes every line of the HTML card, so no name or quote in it can be markup", () => {
-    const text: OfferText = { card: { lines: ["the quote", "sam & <maya>'s \"call\""], buttonLabel: "Call" }, chatLines: [] };
-    expect(offerCard(text, ["<paper>"])).toBe("sam &amp; &lt;maya&gt;'s &quot;call&quot;\n\n<b>&lt;paper&gt;</b>");
+    const text: OfferText = { card: { lines: ["the quote", "sam & <maya>'s \"call\""], amountMicros: 20_000_000n, drop: "event" }, chatLines: [] };
+    expect(offerCard(text, ["<paper>"], true))
+      .toBe("sam &amp; &lt;maya&gt;'s &quot;call&quot;\n\n<b>call 20 · fade 20 · drop event</b>\n<b>&lt;paper&gt;</b>");
   });
 
   it("ignores private messages, edits, bots, its own ID, and service updates, and accepts captions", async () => {
@@ -329,8 +331,9 @@ describe("offers", () => {
       {
         chat_id: String(group.id),
         // The reply shows the take, so the card opens on its summary.
-        text: "bullish NVDA · a few weeks · medium\nlong NVDA perp\nyes · NVDA hits $176 by dec 31\nmin $10\n\n"
-          + "<b>test prices from dec 2</b>\n<b>paper mode. no real money moves.</b>",
+        text: "bullish NVDA · a few weeks · medium\nlong NVDA perp · $156.72\nyes 47¢ · NVDA hits $176 by dec 31\nmin $5.16\n"
+          + "at $20: right +$7.06 · flat -$5 · max loss $19.89\n\n"
+          + "<b>call 20 · drop event</b>\n<b>test prices from dec 2</b>\n<b>paper mode. no real money moves.</b>",
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
         reply_parameters: { message_id: 1, allow_sending_without_reply: true },
@@ -473,7 +476,9 @@ describe("event offers", () => {
       expect.objectContaining({ text: "no on this one. card's below. call?" }),
       expect.objectContaining({
         text: "says it won't · this week · high\n"
-          + "no · November Unemployment Rate — 4.2%\nmin $5\n\n<b>test prices from dec 2</b>\n"
+          + "no 74¢ · November Unemployment Rate — 4.2%\nmin $5\n"
+          // A NO on the claim pays when nothing happens too.
+          + "at $20: right +$6.52 · flat +$6.52 · max loss $20\n\n<b>call 20</b>\n<b>test prices from dec 2</b>\n"
           + "<b>paper mode. no real money moves.</b>",
       }),
     ]);
@@ -540,7 +545,6 @@ describe("stock replies", () => {
   it("answers only recognized questions directed at Bluff, including replies and case-insensitive mentions", async () => {
     await testBot.message("are you a bot?");
     await testBot.message("@BluffBotExtra are you a bot?");
-    await testBot.message("@bluffbot hey");
     await vi.advanceTimersByTimeAsync(15_000);
     expect(testBot.sends()).toHaveLength(0);
 
@@ -560,6 +564,15 @@ describe("stock replies", () => {
       expect.objectContaining({ text: "i don't do picks. say what you think and i'll back it." }),
       expect.objectContaining({ text: "i don't have takes. you do." }),
     ]);
+  });
+
+  it("prices anything else said to @bluff at once, and says so when there's no take in it", async () => {
+    await testBot.message("@bluffbot hey");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(testBot.readBeliefs).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ messages: [expect.objectContaining({ text: "hey" })] }), expect.any(Number),
+    );
+    expect(testBot.sends()).toEqual([expect.objectContaining({ text: "i don't see a take in that." })]);
   });
 });
 

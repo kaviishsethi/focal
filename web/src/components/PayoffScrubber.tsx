@@ -1,0 +1,142 @@
+// A basket's payoff, Robinhood-style: drag, hover or arrow-key across the curve and the headline P&L rewrites itself
+// for that move. x runs along the take's own axis (-40% against it to +60% its way), y is P&L at that point. The
+// floor is the max loss: the amount called, never more.
+import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { breakeven, pnlAt, signedUsd, usd } from "../lib/payoff.ts";
+import type { TakeCurve } from "../lib/takes-client.ts";
+import "./brand.css";
+
+const MIN = -40;
+const MAX = 60;
+const W = 1000;
+const H = 300;
+
+export function PayoffScrubber(props: {
+  curve: TakeCurve;
+  maxLossUsd: number;
+  /** Words for a point on the axis: "if nvda rises 20%". */
+  describe: (movePct: number) => string;
+  /** Where the figure rests when nobody's scrubbing. */
+  restMove?: number;
+}) {
+  const binary = props.curve.kind === "binary";
+  const points = useMemo(
+    () =>
+      props.curve.kind === "moves"
+        ? props.curve.points
+        : [
+            { movePct: MIN, pnlUsd: props.curve.wrongUsd },
+            { movePct: -0.001, pnlUsd: props.curve.wrongUsd },
+            { movePct: 0, pnlUsd: props.curve.rightUsd },
+            { movePct: MAX, pnlUsd: props.curve.rightUsd },
+          ],
+    [props.curve],
+  );
+  const rest = props.restMove ?? (binary ? 30 : 10);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const move = scrub ?? rest;
+  const pnl = pnlAt(points, move);
+  const figure = signedUsd(pnl);
+  const ids = useId();
+
+  const values = points.map((p) => p.pnlUsd);
+  const bottom = Math.min(-props.maxLossUsd, ...values) * 1.12;
+  const top = Math.max(props.maxLossUsd * 0.3, ...values) * 1.12;
+  const x = (m: number) => ((m - MIN) / (MAX - MIN)) * W;
+  const y = (p: number) => ((top - p) / (top - bottom)) * H;
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+  const zeroY = y(0);
+  const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.movePct).toFixed(1)} ${y(p.pnlUsd).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(points[points.length - 1]!.movePct)} ${zeroY} L${x(points[0]!.movePct)} ${zeroY} Z`;
+  const even = binary ? null : breakeven(points);
+
+  function fromPointer(e: PointerEvent<HTMLDivElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width === 0) return;
+    const at = MIN + ((e.clientX - box.left) / box.width) * (MAX - MIN);
+    setScrub(Math.round(Math.min(MAX, Math.max(MIN, at))));
+  }
+
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    const steps: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+    let next: number | null = null;
+    if (e.key in steps) next = move + steps[e.key]!;
+    else if (e.key === "Home") next = MIN;
+    else if (e.key === "End") next = MAX;
+    if (next === null) return;
+    e.preventDefault();
+    setScrub(Math.min(MAX, Math.max(MIN, next)));
+  }
+
+  return (
+    <div className="payoff">
+      <div className="payoff-readout" aria-live="polite">
+        <p className={`payoff-figure num tone-${figure.tone}`}>
+          {figure.tone === "flat" ? (
+            figure.text
+          ) : (
+            <>
+              <span className="payoff-arrow" aria-hidden="true">{figure.text.slice(0, 1)}</span>
+              {figure.text.slice(2)}
+            </>
+          )}
+        </p>
+        <p className="payoff-caption">{props.describe(move)}</p>
+      </div>
+      <div
+        className="payoff-plot"
+        role="slider"
+        tabIndex={0}
+        aria-label="payoff by price move"
+        aria-valuemin={MIN}
+        aria-valuemax={MAX}
+        aria-valuenow={move}
+        aria-valuetext={`${props.describe(move)}: ${figure.text}`}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          fromPointer(e);
+        }}
+        onPointerMove={fromPointer}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setScrub(null);
+        }}
+        onPointerUp={(e) => {
+          if (e.pointerType !== "mouse") setScrub(null);
+        }}
+        onKeyDown={onKey}
+        onBlur={() => setScrub(null)}
+      >
+        <svg className="payoff-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <clipPath id={`${ids}up`}>
+              <rect x="0" y="0" width={W} height={zeroY} />
+            </clipPath>
+            <clipPath id={`${ids}down`}>
+              <rect x="0" y={zeroY} width={W} height={H - zeroY} />
+            </clipPath>
+          </defs>
+          <path d={area} className="payoff-gain" clipPath={`url(#${ids}up)`} />
+          <path d={area} className="payoff-loss" clipPath={`url(#${ids}down)`} />
+          <line x1="0" x2={W} y1={zeroY} y2={zeroY} className="payoff-zero" />
+          <line x1="0" x2={W} y1={y(-props.maxLossUsd)} y2={y(-props.maxLossUsd)} className="payoff-floor" />
+          <path d={line} className="payoff-line" />
+        </svg>
+        <span className="payoff-floor-label num" style={{ top: pct(y(-props.maxLossUsd), H) }}>
+          max loss {usd(props.maxLossUsd)}
+        </span>
+        {even !== null && (
+          <span className="payoff-even" style={{ left: pct(x(even), W) }}>
+            <span className="payoff-even-label num">breakeven {even > 0 ? "+" : "−"}{Math.abs(Math.round(even * 10) / 10)}%</span>
+          </span>
+        )}
+        <span className="payoff-cursor" style={{ left: pct(x(move), W) }} />
+        <span className="payoff-dot" style={{ left: pct(x(move), W), top: pct(y(pnl), H) }} />
+      </div>
+      <div className="payoff-axis num" aria-hidden="true">
+        <span>{binary ? "it goes against the take" : "−40% against"}</span>
+        {!binary && <span className="payoff-axis-zero">no move</span>}
+        <span>{binary ? "the take comes true" : "+60% the take's way"}</span>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Bluff, the tell">
+<title>Bluff, the tell</title>
+<defs><mask id="d-plaque" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect x="16" y="16" width="480" height="480" rx="120" fill="#fff"/><circle cx="16" cy="256" r="28" fill="#000"/><circle cx="496" cy="256" r="28" fill="#000"/></mask><clipPath id="d-eye"><path d="M84 214H428A206.78 206.78 0 0 1 84 214Z"/></clipPath></defs>
+<rect width="512" height="512" fill="#111214" mask="url(#d-plaque)"/>
+<path fill="#F7F4EE" d="M84 214H428A206.78 206.78 0 0 1 84 214Z"/>
+<circle cx="310" cy="232" r="50" fill="#D7263D" clip-path="url(#d-eye)"/>
+</svg>

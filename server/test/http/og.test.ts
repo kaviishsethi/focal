@@ -1,0 +1,85 @@
+// Link previews: index.html served for a page carries that page's title and OpenGraph/Twitter tags, escaped, absolute
+// against BLUFF_PUBLIC_URL; a real group's board unfurls with its card only when the link has its key.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
+import { createPageMeta, escapeHtml, injectMeta } from "../../src/http/og.ts";
+import { createTakeStudio } from "../../src/http/takes.ts";
+import { pngSize, serve, stack } from "./harness.ts";
+
+const shell = `<!doctype html><html><head><meta charset="utf-8" /><title>bluff</title></head><body><div id="root"></div></body></html>`;
+const tag = (html: string, key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)" />`).exec(html)?.[1];
+
+describe("injectMeta", () => {
+  it("replaces the title, adds the tags in <head> and escapes every value", () => {
+    const html = injectMeta(shell, {
+      title: `"><script>alert(1)</script>`, description: "it's <b>bold</b> & loud", image: "/x.png", path: "/t/a",
+    }, "https://bluff.example");
+    expect(html.match(/<title>/g)).toHaveLength(1);
+    expect(html).toContain("<title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>");
+    expect(html).not.toContain("<script>");
+    expect(tag(html, "og:description")).toBe("it&#39;s &lt;b&gt;bold&lt;/b&gt; &amp; loud");
+    expect(tag(html, "twitter:card")).toBe("summary_large_image");
+    expect(tag(html, "og:image")).toBe("https://bluff.example/x.png");
+    expect(tag(html, "og:url")).toBe("https://bluff.example/t/a");
+    expect(html.indexOf("og:title")).toBeLessThan(html.indexOf("</head>"));
+    expect(escapeHtml("a\u0000b")).toBe("ab");
+  });
+});
+
+describe("pages", () => {
+  let root: string;
+  let close: () => Promise<void>;
+  let get: ReturnType<Awaited<ReturnType<typeof serve>>["visitor"]>;
+  let takeId: string;
+  const db = new DatabaseSync(":memory:");
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "bluff-og-"));
+    writeFileSync(join(root, "index.html"), shell);
+    const world = stack();
+    const takes = createTakeStudio({
+      db, catalog: () => new DemoCatalog(Date.now()), readBeliefs: (window) => demoReader.readBeliefs(window),
+      readMarkets: (belief, candidates) => demoReader.readMarkets(belief, candidates), receipts: world.receipts,
+    });
+    takeId = (await takes.submit({ text: `nvda rips "to the moon" <3`, authorName: "jen" })).id;
+    const server = await serve({ webRoot: root, publicUrl: "https://bluff.example", pageMeta: createPageMeta({ source: world.source, takes }) });
+    close = server.close;
+    get = server.visitor();
+  });
+  afterAll(async () => {
+    await close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("unfurls a take as its card", async () => {
+    const page = await get("GET", `/t/${takeId}`);
+    expect(page.status).toBe(200);
+    expect(Number(page.headers.get("content-length"))).toBe(page.bytes.byteLength);
+    expect(page.text).toContain("<title>jen on bluff: “nvda rips &quot;to the moon&quot; &lt;3”</title>");
+    expect(tag(page.text, "og:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
+    expect(tag(page.text, "twitter:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
+  });
+
+  it("gives a real board's card only with the link's key, and the cover otherwise", async () => {
+    expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://bluff.example/api/groups/g1/card.png?k=abc");
+    expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/api/groups/demo-harbor-crew/card.png");
+  });
+
+  it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
+    for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect((await get("GET", "/demo")).text).toContain("<title>bluff · live demo</title>");
+    expect((await get("GET", "/dashboard")).text).toContain("<title>bluff · your baskets</title>");
+  });
+
+  it("serves the cover as a 1200×630 PNG", async () => {
+    const cover = await get("GET", "/og-cover.png");
+    expect([cover.status, cover.headers.get("content-type")]).toEqual([200, "image/png"]);
+    expect(pngSize(cover.bytes)).toEqual({ width: 1200, height: 630 });
+  });
+});

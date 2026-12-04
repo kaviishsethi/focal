@@ -2,16 +2,29 @@ import { readFileSync } from "node:fs";
 
 import { Resvg } from "@resvg/resvg-js";
 
-import type { BoardCardData, ReceiptCardData, RivalryCardData } from "./types.ts";
+import type { BoardCardData, ReceiptCardData, RivalryCardData, TakeCardData } from "./types.ts";
 
-// The card palette is the chip itself: cream paper, one ink outline, chip red.
-const CREAM = "#F4EBD9";
-const CREAM_PANEL = "#EFE3CB";
-const CREAM_LINE = "#DCCDB2";
-const INK = "#1B1B1F";
-const RED = "#D7263D";
-const EMERALD = "#1E7F5C";
+// The Tell's palette (docs/brand/BRAND_KIT.md §4): bone card stock, a white card raised on it, ink for words, and
+// colour only where it means something: crimson is money at stake, emerald and the gain green are up, felt is the
+// receipt's stamp.
+const BONE = "#F7F4EE";
+const CARD = "#FFFFFF";
+const SUNK = "#EEEAE2";
+/** --line (10% ink) flattened onto white, so resvg draws it the same everywhere. */
+const LINE = "#E7E7E8";
+const INK = "#111214";
+const INK_2 = "#55534E";
+const CRIMSON = "#D7263D";
+const LOSS = "#BF1E36";
+const GAIN = "#0C6E4D";
+const EMERALD = "#0F7B57";
+const FELT = "#0E3B2E";
 const SLATE = "#6E6A63";
+// The names the layout code below was written against.
+const CREAM = CARD;
+const CREAM_PANEL = SUNK;
+const CREAM_LINE = LINE;
+const RED = CRIMSON;
 
 const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 const MONO = "Menlo, Monaco, 'Courier New', monospace";
@@ -20,13 +33,15 @@ const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 630;
 
 export type ChipExpression = "poker-face" | "smirk" | "nod";
+type Artwork = ChipExpression | "mark";
 
 // Master art lives outside the server package so the avatar and the cards never drift.
 const BRAND_DIR = new URL("../../../docs/brand/", import.meta.url);
-const CHIP_FILES: Record<ChipExpression, string> = {
+const CHIP_FILES: Record<Artwork, string> = {
   "poker-face": "bluff-poker-face.svg",
   smirk: "bluff-smirk.svg",
   nod: "bluff-nod.svg",
+  mark: "bluff-mark.svg",
 };
 
 const INVALID_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
@@ -169,9 +184,9 @@ function statusStyle(status: ReceiptCardData["status"]): PillStyle {
 function pnlColor(direction: ReceiptCardData["pnlDirection"]): string {
   switch (direction) {
     case "up":
-      return EMERALD;
+      return GAIN;
     case "down":
-      return RED;
+      return LOSS;
     case "flat":
       return SLATE;
   }
@@ -179,45 +194,23 @@ function pnlColor(direction: ReceiptCardData["pnlDirection"]): string {
 
 function labelColor(label: string): string {
   const trimmed = label.trim();
-  if (trimmed.startsWith("-")) return RED;
-  if (trimmed.startsWith("+")) return EMERALD;
+  if (trimmed.startsWith("-")) return LOSS;
+  if (trimmed.startsWith("+")) return GAIN;
   return SLATE;
 }
 
-const chipCache = new Map<ChipExpression, string>();
+const chipCache = new Map<Artwork, string>();
 
-function fallbackChip(expression: ChipExpression): string {
-  const mouth =
-    expression === "nod"
-      ? `M 222 314 L 290 314`
-      : expression === "smirk"
-        ? `M 218 318 L 274 318 Q 296 316 304 300`
-        : `M 222 318 L 290 318`;
-  const stripes = Array.from({ length: 8 }, (_, index) => {
-    const angle = 22.5 + index * 45;
-    return `<g transform="rotate(${angle} 256 256)"><path d="M 233 20 L 279 20 L 276 66 L 236 66 Z" fill="${CREAM}"/></g>`;
-  }).join("");
-  return (
-    `<circle cx="256" cy="256" r="236" fill="${RED}"/>` +
-    stripes +
-    `<circle cx="256" cy="256" r="236" fill="none" stroke="${INK}" stroke-width="9"/>` +
-    `<circle cx="256" cy="256" r="182" fill="${RED}" stroke="${INK}" stroke-width="9"/>` +
-    `<circle cx="256" cy="256" r="160" fill="none" stroke="${CREAM}" stroke-width="7" stroke-dasharray="22 16" stroke-linecap="round"/>` +
-    `<ellipse cx="204" cy="236" rx="34" ry="27" fill="${CREAM}"/>` +
-    `<circle cx="204" cy="246" r="12" fill="${INK}"/>` +
-    `<rect x="166" y="205" width="76" height="29" fill="${RED}"/>` +
-    `<line x1="168" y1="234" x2="240" y2="234" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>` +
-    `<ellipse cx="204" cy="236" rx="34" ry="27" fill="none" stroke="${INK}" stroke-width="9"/>` +
-    `<ellipse cx="308" cy="236" rx="34" ry="27" fill="${CREAM}"/>` +
-    `<circle cx="308" cy="246" r="12" fill="${INK}"/>` +
-    `<rect x="270" y="205" width="76" height="29" fill="${RED}"/>` +
-    `<line x1="272" y1="234" x2="344" y2="234" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>` +
-    `<ellipse cx="308" cy="236" rx="34" ry="27" fill="none" stroke="${INK}" stroke-width="9"/>` +
-    `<path d="${mouth}" fill="none" stroke="${INK}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`
-  );
+/** The Tell drawn from its geometry (BRAND_KIT.md §3), for when the master file can't be read. */
+function fallbackChip(expression: Artwork): string {
+  const plaque = expression === "mark"
+    ? `<path fill="${INK}" d="M136 16H376A120 120 0 0 1 496 136V224A32 32 0 0 0 496 288V376A120 120 0 0 1 376 496H136A120 120 0 0 1 16 376V288A32 32 0 0 0 16 224V136A120 120 0 0 1 136 16Z"/>`
+    : `<path fill="${INK}" d="M256 0A256 256 0 0 1 512 224V224A32 32 0 0 0 512 288A256 256 0 0 1 0 288A32 32 0 0 0 0 224A256 256 0 0 1 256 0Z"/>`;
+  const pupil = expression === "nod" ? "" : `<path fill="${CRIMSON}" d="M270.42 208L373.58 208A54 54 0 1 1 270.42 208Z"/>`;
+  return `${plaque}<path fill="${BONE}" d="M76 208H436A200.64 200.64 0 0 1 76 208Z"/>${pupil}`;
 }
 
-function readChip(expression: ChipExpression): string {
+function readChip(expression: Artwork): string {
   const cached = chipCache.get(expression);
   if (cached) return cached;
   let inner: string;
@@ -226,6 +219,7 @@ function readChip(expression: ChipExpression): string {
     inner = source
       .replace(/^[\s\S]*?<svg\b[^>]*>/i, "")
       .replace(/<\/svg>\s*$/i, "")
+      .replace(/<title>[\s\S]*?<\/title>/i, "")
       .trim();
     if (!inner) throw new Error("empty chip artwork");
   } catch {
@@ -236,7 +230,7 @@ function readChip(expression: ChipExpression): string {
 }
 
 /** Inlines a master chip and namespaces its clip paths so several can share one card. */
-function chip(expression: ChipExpression, x: number, y: number, size: number, prefix: string): string {
+function chip(expression: Artwork, x: number, y: number, size: number, prefix: string): string {
   let inner = readChip(expression);
   const ids = [...inner.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1] ?? "");
   for (const id of [...new Set(ids)].sort((a, b) => b.length - a.length)) {
@@ -252,17 +246,29 @@ function chip(expression: ChipExpression, x: number, y: number, size: number, pr
   );
 }
 
-function cardShell(title: string, body: string): string {
+/**
+ * The card: a white card raised on bone. `tearY` puts the tear-ticket's notch pair on that line (BRAND_KIT.md: only
+ * on a take's conviction card and a receipt), the hairline between them plain, never dashed.
+ */
+function cardShell(title: string, body: string, tearY?: number): string {
+  const tear = tearY === undefined ? "" :
+    hairline(26, 1174, tearY, LINE) +
+    `<circle cx="26" cy="${n(tearY)}" r="${NOTCH}" fill="${BONE}"/>` +
+    `<circle cx="1174" cy="${n(tearY)}" r="${NOTCH}" fill="${BONE}"/>`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" ` +
     `viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" role="img">` +
     `<title>${escapeXml(title)}</title>` +
-    `<rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${CREAM}"/>` +
-    `<rect x="26" y="26" width="1148" height="578" rx="18" fill="none" stroke="${INK}" stroke-width="3"/>` +
+    `<rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${BONE}"/>` +
+    `<rect x="26" y="26" width="1148" height="578" rx="18" fill="${CARD}"/>` +
     body +
+    tear +
     `</svg>`
   );
 }
+
+/** The notch radius: 8px where a 1200px card is shown at about half size, as chat previews show it. */
+const NOTCH = 16;
 
 function cardHeader(expression: ChipExpression, pill: string): string {
   return (
@@ -273,28 +279,35 @@ function cardHeader(expression: ChipExpression, pill: string): string {
   );
 }
 
+/** Where a receipt's tear line runs: the felt stamp below it is the stub you keep. */
+const RECEIPT_TEAR = 516;
+
+/** The receipt's stamp: felt below the tear line, with the hash, the signature and whether it's on Solana. */
 function receiptFooter(receiptHash: string | null, signature: string | null, paperMode: boolean): string {
   const verified = Boolean(signature);
   const badgeText = verified ? "VERIFIED ON SOLANA" : "LOCAL RECEIPT";
   const badge = pillEnd(
     badgeText,
     1128,
-    558,
-    verified ? { fill: EMERALD, stroke: EMERALD, color: CREAM } : QUIET_PILL,
+    560,
+    verified ? { fill: EMERALD, stroke: EMERALD, color: CARD } : { fill: "none", stroke: BONE, color: BONE },
     12,
     2,
   );
   const hash = receiptHash ? truncate(receiptHash, 26) : "none";
+  const stamp =
+    `<rect x="26" y="${RECEIPT_TEAR}" width="1148" height="${604 - RECEIPT_TEAR}" rx="18" fill="${FELT}"/>` +
+    `<rect x="26" y="${RECEIPT_TEAR}" width="1148" height="24" fill="${FELT}"/>`;
   const hashLine =
-    `<text x="72" y="552" font-family="${MONO}" font-size="13" letter-spacing="1.5">` +
-    `<tspan fill="${SLATE}">RECEIPT </tspan><tspan fill="${INK}" font-weight="700">${escapeXml(hash)}</tspan></text>`;
+    `<text x="72" y="${signature ? 556 : 566}" font-family="${MONO}" font-size="13" letter-spacing="1.5">` +
+    `<tspan fill="#A9BDB4">RECEIPT </tspan><tspan fill="${BONE}" font-weight="700">${escapeXml(hash)}</tspan></text>`;
   const signatureLine = signature
-    ? `<text x="72" y="578" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${SLATE}">SOLANA · ${escapeXml(truncate(signature, 56))}</text>`
+    ? `<text x="72" y="580" font-family="${MONO}" font-size="11" letter-spacing="1" fill="#A9BDB4">SOLANA · ${escapeXml(truncate(signature, 56))}</text>`
     : "";
   const paper = paperMode
-    ? pillEnd("PAPER MODE", 1128 - badge.width - 14, 558, INK_PILL, 11, 2).svg
+    ? pillEnd("PAPER MODE", 1128 - badge.width - 14, 560, { fill: BONE, stroke: BONE, color: INK }, 11, 2).svg
     : "";
-  return hairline(72, 1128, 522) + hashLine + signatureLine + paper + badge.svg;
+  return stamp + hashLine + signatureLine + paper + badge.svg;
 }
 
 /** Every resolved belief becomes one of these: the quote, the legs, the receipt. */
@@ -343,10 +356,10 @@ export function renderReceiptCardSvg(data: ReceiptCardData): string {
   const pnlSize = Math.min(40, Math.max(14, Math.floor(284 / (0.62 * pnlText.length))));
   const pnlFill = data.pnlLabel ? pnlColor(data.pnlDirection) : SLATE;
   const rail =
-    `<rect x="796" y="196" width="332" height="304" rx="16" fill="${CREAM_PANEL}" stroke="${INK}" stroke-width="2"/>` +
+    `<rect x="796" y="196" width="332" height="304" rx="16" fill="${CREAM_PANEL}"/>` +
     `<text x="820" y="228" font-family="${MONO}" font-size="12" letter-spacing="3" fill="${SLATE}">THE POSITION</text>` +
     legRows +
-    hairline(820, 1104, 390, "#CBBBA0") +
+    hairline(820, 1104, 390, "#D9D4CB") +
     `<text x="820" y="416" font-family="${MONO}" font-size="12" letter-spacing="2.5" fill="${SLATE}">P&amp;L SINCE THE CALL</text>` +
     `<text x="1104" y="468" font-family="${MONO}" font-size="${pnlSize}" font-weight="700" fill="${pnlFill}" text-anchor="end">${escapeXml(pnlText)}</text>`;
 
@@ -358,7 +371,7 @@ export function renderReceiptCardSvg(data: ReceiptCardData): string {
     rail +
     receiptFooter(data.receiptHash, data.onChainSignature, data.paperMode === true);
 
-  return cardShell(`Bluff receipt · ${data.memberName}`, body);
+  return cardShell(`Bluff receipt · ${data.memberName}`, body, RECEIPT_TEAR);
 }
 
 /** You're long, he's short. The card puts both sides on the table. */
@@ -383,8 +396,8 @@ export function renderRivalryCardSvg(data: RivalryCardData): string {
 
   const columnsRule = hairline(72, 1128, 336);
   const headings =
-    `<text x="72" y="370" font-family="${MONO}" font-size="13" letter-spacing="4" fill="${EMERALD}">CALL</text>` +
-    `<text x="1128" y="370" font-family="${MONO}" font-size="13" letter-spacing="4" fill="${RED}" text-anchor="end">FADE</text>`;
+    `<text x="72" y="370" font-family="${MONO}" font-size="13" letter-spacing="4" fill="${GAIN}">CALL</text>` +
+    `<text x="1128" y="370" font-family="${MONO}" font-size="13" letter-spacing="4" fill="${LOSS}" text-anchor="end">FADE</text>`;
 
   const callers = stakesRows(data.callers, 72, 520, 384);
   const faders = stakesRows(data.faders, 680, 1128, 384);
@@ -454,7 +467,7 @@ export function renderBoardCardSvg(data: BoardCardData): string {
     `<text x="72" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${INK}">SKIN IN THE GAME</text>` +
     `<rect x="72" y="220" width="44" height="4" fill="${RED}"/>` +
     `<text x="636" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${INK}">ALL TALK</text>` +
-    `<text x="748" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${RED}">($0 DOWN)</text>` +
+    `<text x="748" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${LOSS}">($0 DOWN)</text>` +
     `<rect x="1084" y="220" width="44" height="4" fill="${RED}"/>` +
     hairline(72, 1128, 240) +
     `<line x1="598" y1="258" x2="598" y2="500" stroke="${CREAM_LINE}" stroke-width="1.5"/>`;
@@ -537,4 +550,102 @@ export function renderRivalryCardPng(data: RivalryCardData): Uint8Array {
 
 export function renderBoardCardPng(data: BoardCardData): Uint8Array {
   return svgToPng(renderBoardCardSvg(data));
+}
+
+const SOURCE_LABEL: Record<TakeCardData["source"], string> = {
+  imessage: "FROM IMESSAGE",
+  telegram: "FROM TELEGRAM",
+  web: "FROM THE WEB",
+  x: "FROM X",
+};
+
+/** Where a take's conviction card tears: the call/fade row below it is the stub. */
+const TAKE_TEAR = 488;
+
+/** A public take as a conviction card: the quote, the basket it backs, what $20 does, and the call/fade stub. */
+export function renderTakeCardSvg(data: TakeCardData): string {
+  const right = data.scenarios.find((scenario) => scenario.label === "right");
+  const wrong = data.scenarios.find((scenario) => scenario.label === "wrong");
+  const expression: ChipExpression = data.legs.length === 0 ? "smirk" : "poker-face";
+  const sourcePill = pillEnd(SOURCE_LABEL[data.source], 1128, 104, INK_PILL, 13, 2).svg;
+
+  const quoteSource = data.quote.replace(/\s+/g, " ").trim();
+  const quoteLines = wrapText(quoteSource ? `“${quoteSource}”` : "…", 28, 4);
+  const quoteBottom = 300 + (quoteLines.length - 1) * 52 + 14;
+  const author =
+    `<rect x="72" y="236" width="10" height="10" fill="${CRIMSON}"/>` +
+    `<text x="94" y="246" font-family="${SANS}" font-size="22" font-weight="600" fill="${INK}">${escapeXml(truncate(data.authorName, 28))}</text>`;
+  const quote =
+    `<rect x="72" y="272" width="4" height="${n(quoteBottom - 272)}" fill="${CRIMSON}"/>` +
+    textLines(quoteLines, 100, 300, 52, `font-family="${SANS}" font-size="40" font-weight="600" fill="${INK}"`);
+
+  let rail = `<rect x="796" y="196" width="332" height="264" rx="16" fill="${SUNK}"/>` +
+    `<text x="820" y="228" font-family="${MONO}" font-size="12" letter-spacing="3" fill="${SLATE}">THE BASKET</text>`;
+  if (data.legs.length === 0) {
+    rail += textLines(wrapText(data.noOfferLine ?? "no basket for this one.", 30, 3), 820, 264, 24,
+      `font-family="${SANS}" font-size="17" font-style="italic" fill="${INK_2}"`);
+  } else {
+    // Each leg wraps to two lines while there's room for every line: four fit above the hairline.
+    const shown = data.legs.length > 3 ? data.legs.slice(0, 2) : data.legs;
+    const wrapped = shown.map((leg) => wrapText(leg, 34, 2));
+    const fits = wrapped.reduce((count, legLines) => count + legLines.length, 0) + (data.legs.length > shown.length ? 1 : 0) <= 4;
+    let y = 262;
+    for (const [index, leg] of shown.entries()) {
+      const legLines = fits ? wrapped[index]! : [truncate(leg, 34)];
+      rail += textLines(legLines, 820, y, 22, `font-family="${SANS}" font-size="16" fill="${INK}"`);
+      y += (legLines.length - 1) * 22 + 30;
+    }
+    if (data.legs.length > shown.length) {
+      rail += `<text x="820" y="${n(y)}" font-family="${MONO}" font-size="12" letter-spacing="1" fill="${SLATE}">+${data.legs.length - shown.length} MORE</text>`;
+    }
+    rail += hairline(820, 1104, 356, "#D9D4CB") +
+      `<text x="820" y="382" font-family="${MONO}" font-size="12" letter-spacing="2.5" fill="${SLATE}">` +
+      `${escapeXml(`IF ${data.previewLabel ?? "$20"} GOES IN`)}</text>`;
+    const outcome = (label: string, value: string | undefined, y: number) =>
+      `<text x="820" y="${y}" font-family="${SANS}" font-size="17" fill="${INK_2}">${label}</text>` +
+      `<text x="1104" y="${y}" font-family="${MONO}" font-size="20" font-weight="700" fill="${labelColor(value ?? "")}" text-anchor="end">${escapeXml(value ?? "—")}</text>`;
+    rail += outcome("right", right?.pnlLabel, 414) + outcome("wrong", wrong?.pnlLabel, 444);
+  }
+
+  // The stub: call and fade, each with who's on it, and the least a call takes.
+  const callPill = pillEnd(`CALL · ${data.callersCount}`, 72 + measurePill(`CALL · ${data.callersCount}`, 16, 2, 18).width, 546,
+    { fill: CRIMSON, stroke: CRIMSON, color: CARD }, 16, 2);
+  const fadePill = pillEnd(`FADE · ${data.fadersCount}`, 72 + callPill.width + 16 + measurePill(`FADE · ${data.fadersCount}`, 16, 2, 18).width, 546,
+    { fill: "none", stroke: INK, color: INK }, 16, 2);
+  const stub = (data.legs.length ? callPill.svg + fadePill.svg
+    : `<text x="72" y="552" font-family="${MONO}" font-size="15" letter-spacing="3" fill="${SLATE}">ALL TALK</text>`) +
+    (data.minCallLabel
+      ? `<text x="1128" y="540" font-family="${MONO}" font-size="18" font-weight="700" fill="${INK}" text-anchor="end">${escapeXml(data.minCallLabel)}</text>`
+      : "") +
+    `<text x="1128" y="${data.minCallLabel ? 566 : 552}" font-family="${MONO}" font-size="12" letter-spacing="1.5" fill="${SLATE}" text-anchor="end">` +
+    `${escapeXml(`${data.onChainSignature ? "ON SOLANA" : "RECEIPT"} ${data.receiptHash ? truncate(data.receiptHash, 26) : "pending"}`)}</text>`;
+
+  const body =
+    cardHeader(expression, sourcePill) +
+    `<text x="72" y="204" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${SLATE}">THE TAKE</text>` +
+    author + quote + rail + stub;
+  return cardShell(`Bluff take · ${data.authorName}`, body, TAKE_TEAR);
+}
+
+export function renderTakeCardPng(data: TakeCardData): Uint8Array {
+  return svgToPng(renderTakeCardSvg(data));
+}
+
+/** The site's own share image: the mark and the line. */
+export function renderCoverCardSvg(): string {
+  const body =
+    chip("mark", 96, 171, 288, "cover") +
+    `<text x="440" y="250" font-family="${SANS}" font-size="64" font-weight="800" fill="${INK}" letter-spacing="-2">bluff</text>` +
+    textLines(["put your money where", "your mouth is."], 440, 330, 58, `font-family="${SANS}" font-size="48" font-weight="600" fill="${INK}"`) +
+    textLines(["sits in your group chat, hears the take,", "builds the basket, keeps score."], 440, 452, 30,
+      `font-family="${SANS}" font-size="22" fill="${INK_2}"`);
+  return cardShell("Bluff", body);
+}
+
+let cover: Uint8Array | undefined;
+
+/** The cover card, rendered once. */
+export function renderCoverCardPng(): Uint8Array {
+  cover ??= svgToPng(renderCoverCardSvg());
+  return cover;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import chip from "../../../docs/brand/bluff-poker-face.svg";
 import { ApiError } from "../api.ts";
+import { BrandHeader } from "../components/BrandHeader.tsx";
 import { fetchBoard, type PublicBoardResponse } from "../public-api.ts";
 
 export function Board({ groupId }: { groupId: string }) {
@@ -30,22 +31,8 @@ export function Board({ groupId }: { groupId: string }) {
   }, [groupId, key, loads]);
 
   return (
-    <main className="wide-page board-page">
-      <nav className="site-bar">
-        <a className="site-mark" href="/">
-          <img src={chip} alt="" width={28} height={28} />
-          <span>bluff</span>
-        </a>
-        <span className="bar-spacer" />
-        {board && (
-          <a className="bar-link" href={board.cardPngUrl} download="bluff-board.png">
-            download board
-          </a>
-        )}
-        <a className="bar-link" href="/demo">
-          live demo
-        </a>
-      </nav>
+    <main className="wide-page board-page with-bh">
+      <BrandHeader links={[{ label: "demo", href: "/demo" }]} />
 
       {!board && !error && <p className="page-note" aria-busy="true">loading the board…</p>}
 
@@ -64,9 +51,13 @@ export function Board({ groupId }: { groupId: string }) {
           <header className="board-head">
             <img className="board-mark" src={chip} alt="" width={44} height={44} />
             <div>
-              <p className="kicker">group scoreboard</p>
               <h1 className="board-title">{board.groupLabel}</h1>
-              <p className="board-sub">updated {when(board.updatedAt)} · every number is from the chat.</p>
+              <p className="board-sub">
+                group scoreboard ·{" "}
+                <a className="b-link" href={board.cardPngUrl} download="bluff-board.png">
+                  download board
+                </a>
+              </p>
             </div>
           </header>
           <BoardSections board={board} />
@@ -164,7 +155,6 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
             ))}
           </ul>
         )}
-        <p className="panel-foot">right, but never put a dollar on it.</p>
       </section>
 
       <section className="panel" aria-labelledby="rivalries-title">
@@ -200,38 +190,6 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
               </article>
             ))}
           </div>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="wagers-title">
-        <div className="panel-head">
-          <h2 className="panel-title" id="wagers-title">
-            loser-pays dinner
-          </h2>
-          <span className="panel-count">{board.wagers.length} on the table</span>
-        </div>
-        {board.wagers.length === 0 ? (
-          <p className="panel-empty">no dinner on the line. someone make a call.</p>
-        ) : (
-          <ul className="wager-list">
-            {board.wagers.map((wager) => (
-              <li className="wager-row" key={wager.id}>
-                <div className="wager-top">
-                  <span className="wager-desc">{wager.description}</span>
-                  <span className="wager-amount">{wager.amountLabel}</span>
-                </div>
-                <p className="wager-summary">{wager.summary}</p>
-                <div className="wager-foot">
-                  <span className={`wager-status status-${wager.status}`}>{statusLabel(wager.status)}</span>
-                  {wager.winnerName && wager.loserName && (
-                    <span className="wager-result">
-                      {wager.winnerName} won. {wager.loserName} pays.
-                    </span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
 
@@ -303,12 +261,6 @@ function leaderLabel(leader: "callers" | "faders" | "tied", settled: boolean): s
   if (leader === "callers") return `${state}callers ahead`;
   if (leader === "faders") return `${state}faders ahead`;
   return `${state}all square`;
-}
-
-function statusLabel(status: PublicBoardResponse["wagers"][number]["status"]): string {
-  if (status === "active") return "live";
-  if (status === "cancelled") return "called off";
-  return status;
 }
 
 /** A lowercase, local date: "dec 2, 4:05 pm". */

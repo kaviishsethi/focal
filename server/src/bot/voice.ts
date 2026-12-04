@@ -2,7 +2,7 @@ import { assets, MICRO_PER_CENT, MICRO_PER_USD } from "../basket/config.ts";
 import { formatMoney } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { clip, resultWords } from "../social/voice.ts";
-import type { Leg, OfferText } from "../basket/index.ts";
+import type { Leg, NoOfferReason, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, ExecutorOutcome } from "./executor.ts";
 
@@ -40,19 +40,28 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Telegram's card: the basket builder's lines after the quote, then any labels in bold. It goes as a reply to the take,
- * which shows the quote, so the card doesn't repeat it.
+ * What a member can say to a card, with the card's own amount: "call 20 · fade 20 · drop event". Fade only where the
+ * social game is on; drop only on a card with both kinds of leg.
  */
-export function offerCard(text: OfferText, labels: readonly string[]): string | undefined {
-  const [, ...lines] = text.card.lines;
-  const blank = labels.length ? [""] : [];
-  if ([...lines, ...blank, ...labels].join("\n").length > botConfig.send.maxTextLength) return undefined;
-  return [...lines.map(escapeHtml), ...blank, ...labels.map((label) => `<b>${escapeHtml(label)}</b>`)].join("\n");
+export function cueLine(card: OfferText["card"], fade: boolean): string {
+  const dollars = card.amountMicros / MICRO_PER_USD;
+  return [`call ${dollars}`, ...fade ? [`fade ${dollars}`] : [], ...card.drop ? [`drop ${card.drop}`] : []].join(" · ");
 }
 
-/** iMessage's card: plain text, the basket builder's lines, any labels, and "call?". */
-export function textCard(text: OfferText, labels: readonly string[]): string | undefined {
-  const card = [...text.card.lines, ...labels, "call?"].join("\n");
+/**
+ * Telegram's card: the basket builder's lines after the quote, then the cue and any labels in bold. It goes as a
+ * reply to the take, which shows the quote, so the card doesn't repeat it.
+ */
+export function offerCard(text: OfferText, labels: readonly string[], fade: boolean): string | undefined {
+  const [, ...lines] = text.card.lines;
+  const bold = [cueLine(text.card, fade), ...labels];
+  if ([...lines, "", ...bold].join("\n").length > botConfig.send.maxTextLength) return undefined;
+  return [...lines.map(escapeHtml), "", ...bold.map((line) => `<b>${escapeHtml(line)}</b>`)].join("\n");
+}
+
+/** iMessage's card: plain text, the basket builder's lines, any labels, and the cue last. */
+export function textCard(text: OfferText, labels: readonly string[], fade: boolean): string | undefined {
+  const card = [...text.card.lines, ...labels, cueLine(text.card, fade)].join("\n");
   return card.length > botConfig.send.maxTextLength ? undefined : card;
 }
 
@@ -75,7 +84,24 @@ export const lines = {
   foldFailed: "didn't close. still yours.",
   foldUnsure: "not sure that closed. checking.",
   noReceipts: "no receipts yet.",
+  /** "bluff that" with nothing to read: a reply to something Bluff can't see, or an empty chat. */
+  noTarget: "can't see that one. reply to the take.",
+  noTake: "i don't see a take in that.",
+  readFailed: "couldn't read that. try again.",
+  noMarket: "nothing to back that with.",
+  dashboard: "everything you've called, live:",
+  noDashboard: "dashboard's not set up here yet.",
 } as const;
+
+/** Why an asked-for take got no card, in a line. */
+export function noOfferLine(reason: NoOfferReason): string {
+  switch (reason) {
+    case "daily_cap": return "that's your limit for today.";
+    case "repeat": return "already priced that one.";
+    case "stale_prices": return "prices are stale. try again in a minute.";
+    case "unknown_subject": case "no_market": case "no_price": return lines.noMarket;
+  }
+}
 
 /** What the group hears when Bluff sends a member to setup (the loop's setupTexts). */
 export interface SetupLines {

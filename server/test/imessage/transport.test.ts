@@ -126,7 +126,7 @@ afterEach(async () => {
 });
 
 const messageSends = () => requests.filter(({ path }) => path === "/messages");
-const isCard = (body: Record<string, unknown>) => String(body.text).endsWith("\ncall?");
+const isCard = (body: Record<string, unknown>) => /\ncall \d+(?: · [a-z 0-9]+)*$/.test(String(body.text));
 
 /** Sam's take, then the dare, the line and the card. Resolves to the card's msg_ ID. */
 async function card(h: ReturnType<typeof harness>): Promise<string> {
@@ -153,7 +153,7 @@ describe("iMessage through messages.dev", () => {
     expect(requests.filter(({ path }) => path.startsWith("/chats"))).toHaveLength(1);
     const cardSend = messageSends()[2]!.body!;
     expect(cardSend).toMatchObject({ from: line, to: chatId, reply_to: "msg_take" });
-    expect(cardSend.text).toMatch(/^lol jensen's cooking again, i'm not selling\n[\s\S]+\ncall\?$/);
+    expect(cardSend.text).toMatch(/^lol jensen's cooking again, i'm not selling\n[\s\S]+\ncall 20 · drop event$/);
     expect(requests.find(({ path }) => path === "/typing")!.body).toEqual({ from: line, to: chatId, state: "on" });
   });
 
@@ -177,7 +177,7 @@ describe("iMessage through messages.dev", () => {
     // The 👍 lands on the card: Bluff asks how much there, and buys nothing.
     expect(requests.filter(({ path }) => path === "/reactions")).toEqual([]);
     expect(messageSends().at(-1)!.body).toMatchObject({
-      to: chatId, reply_to: sentId(3), text: "how much? say call 20. min $10.\npaper mode. no real money moves.",
+      to: chatId, reply_to: sentId(3), text: "how much? say call 20. min $5.16.\npaper mode. no real money moves.",
     });
     expect(db.prepare("SELECT handle, outcome FROM chat_calls").all()).toEqual([{ handle: maya, outcome: "no_amount" }]);
   });

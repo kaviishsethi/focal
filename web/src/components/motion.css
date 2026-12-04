@@ -1,0 +1,527 @@
+/* RivalryClash (.rc) and TakeRoulette (.rl). Both are obsidian moments, so each root sets the dark tokens it needs
+   (BRAND_KIT.md §4) and falls back to literal values if it's mounted outside .brand. Only transform and opacity
+   animate. */
+
+.rc,
+.rl {
+  --mo-ink: #f3f0ea;
+  --mo-ink-2: #a7a49d;
+  --mo-ink-3: #8c8981;
+  --mo-gain: #34c98e;
+  --mo-loss: #ff5a6e;
+  --mo-line: rgba(243, 240, 234, 0.1);
+  --mo-line-strong: rgba(243, 240, 234, 0.18);
+  --mo-bone: #f7f4ee;
+  --mo-obsidian: #0b0c0e;
+  --mo-crimson: #d7263d;
+  --mo-crimson-press: #bf1e36;
+  --mo-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mo-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --mo-display: var(--font-display, "Archivo", "Helvetica Neue", Arial, sans-serif);
+  --mo-ui: var(--font-ui, "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif);
+
+  font-family: var(--mo-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.rc p,
+.rl p {
+  margin: 0;
+}
+
+.mo-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- RivalryClash ---------- */
+
+.rc {
+  background: var(--mo-obsidian);
+  border: 1px solid var(--mo-line);
+  border-radius: 20px;
+  padding: 24px 16px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .rc {
+    padding: 32px;
+  }
+}
+
+.rc-quote {
+  font-family: var(--mo-display);
+  font-stretch: 100%;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.rc-meta {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mo-ink-2);
+}
+
+.rc-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.rc-side {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  transition: opacity 240ms var(--mo-ease);
+}
+
+.rc-side.is-behind {
+  opacity: 0.64;
+}
+
+.rc-side-fader {
+  justify-items: end;
+  text-align: right;
+}
+
+.rc-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mo-display);
+  font-stretch: 112%;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.rc-chip {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.rc-chip-caller {
+  background: var(--mo-crimson);
+}
+
+.rc-chip-fader {
+  background: var(--mo-bone);
+}
+
+.rc-bet {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mo-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.rc-pnl {
+  font-size: clamp(22px, 5vw, 28px);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.rc-pnl.tone-gain {
+  color: var(--mo-gain);
+}
+
+.rc-pnl.tone-loss {
+  color: var(--mo-loss);
+}
+
+.rc-pnl.tone-flat {
+  color: var(--mo-ink-2);
+}
+
+/* The field: two rails grow from the edges and meet at the knot. --rc-l / --rc-r are each rail's share of the width,
+   --rc-k is where the knot sits (0 left, 1 right). */
+.rc-field {
+  position: relative;
+  height: 72px;
+}
+
+.rc-rail {
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  height: 10px;
+  margin-top: -5px;
+  will-change: transform;
+}
+
+.rc-rail-caller {
+  left: 0;
+  background: var(--mo-crimson);
+  border-radius: 4px 0 0 4px;
+  transform-origin: left center;
+  transform: scaleX(var(--rc-l));
+}
+
+.rc-rail-fader {
+  right: 0;
+  background: var(--mo-bone);
+  border-radius: 0 4px 4px 0;
+  transform-origin: right center;
+  transform: scaleX(var(--rc-r));
+}
+
+.rc-even {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 28px;
+  margin: -14px 0 0;
+  background: var(--mo-line-strong);
+}
+
+.rc-knot-track {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transform: translateX(calc((var(--rc-k) - 0.5) * 100%));
+  will-change: transform;
+}
+
+/* The expressions are drawn for bone, so the knot is a bone disc and the token sits on it. */
+.rc-knot {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--mo-bone);
+}
+
+.rc-knot img {
+  position: absolute;
+  inset: 4px;
+  width: 56px;
+  height: 56px;
+  opacity: 0;
+  transform: scale(0.9);
+  transition:
+    opacity 160ms var(--mo-ease),
+    transform 240ms var(--mo-ease);
+}
+
+.rc-knot img.is-on {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.rc-shock {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--mo-bone);
+  opacity: 0;
+  animation: rc-shock 640ms var(--mo-ease) forwards;
+}
+
+@keyframes rc-shock {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* One timing per phase: pull back, slam in, settle on the new split, or follow the slider directly. */
+.rc[data-phase="recoil"] .rc-rail,
+.rc[data-phase="recoil"] .rc-knot-track {
+  transition: transform 200ms var(--mo-ease-exit);
+}
+
+.rc[data-phase="impact"] .rc-rail,
+.rc[data-phase="impact"] .rc-knot-track {
+  transition: transform 240ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+
+.rc[data-phase="settled"] .rc-rail,
+.rc[data-phase="settled"] .rc-knot-track {
+  transition: transform 560ms var(--mo-ease);
+}
+
+.rc[data-phase="drag"] .rc-rail,
+.rc[data-phase="drag"] .rc-knot-track {
+  transition: transform 80ms linear;
+}
+
+.rc-verdict {
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--mo-ink);
+  min-height: 48px;
+}
+
+.rc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--mo-line);
+}
+
+.rc-swing {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rc-swing-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mo-ink-2);
+}
+
+.rc-swing input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.rc-swing input:focus {
+  outline: none;
+}
+
+.rc-swing input::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--mo-line-strong);
+  border-radius: 1px;
+}
+
+.rc-swing input::-moz-range-track {
+  height: 2px;
+  background: var(--mo-line-strong);
+  border-radius: 1px;
+}
+
+.rc-swing input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -10px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mo-bone);
+}
+
+.rc-swing input::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mo-bone);
+}
+
+.rc-swing input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--mo-obsidian), 0 0 0 4px var(--mo-ink);
+}
+
+.rc-swing input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--mo-obsidian), 0 0 0 4px var(--mo-ink);
+}
+
+.rc-play,
+.rl-spin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  font: 600 16px/24px var(--mo-ui);
+  cursor: pointer;
+  transition: transform 140ms var(--mo-ease);
+}
+
+.rc-play:active,
+.rl-spin:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.rc-play:focus-visible,
+.rl-spin:focus-visible {
+  outline: 2px solid var(--mo-ink);
+  outline-offset: 2px;
+}
+
+.rc-play {
+  background: var(--mo-bone);
+  color: var(--mo-obsidian);
+}
+
+/* ---------- TakeRoulette ---------- */
+
+.rl {
+  --rl-row: 72px;
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The window carries the tear-ticket notches (BRAND_KIT.md §3) on the payline's axis. */
+.rl-window {
+  position: relative;
+  justify-self: stretch;
+  height: calc(var(--rl-row) * 3);
+  overflow: hidden;
+  background: var(--mo-obsidian);
+  border-radius: 20px;
+  --notch: 8px;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+
+.rl-strip {
+  transform: translateY(calc(var(--rl-row) * var(--rl-o) * -1));
+  will-change: transform;
+}
+
+.rl-strip.is-spinning {
+  transition: transform 1150ms cubic-bezier(0.12, 0.9, 0.2, 1);
+}
+
+.rl-row {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: center;
+  gap: 12px;
+  height: var(--rl-row);
+  padding: 0 24px;
+}
+
+.rl-tag {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--mo-ink-2);
+}
+
+.rl-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-family: var(--mo-display);
+  font-stretch: 100%;
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mo-bone);
+}
+
+/* Flat dimming over the rows off the payline, so the middle row reads as the one that counts. */
+.rl-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--rl-row);
+  background: rgba(11, 12, 14, 0.62);
+  pointer-events: none;
+}
+
+.rl-shade-top {
+  top: 0;
+  border-bottom: 1px solid var(--mo-line);
+}
+
+.rl-shade-bottom {
+  bottom: 0;
+  border-top: 1px solid var(--mo-line);
+}
+
+.rl-spin {
+  background: var(--mo-crimson);
+  color: #ffffff;
+}
+
+.rl-spin:active:not(:disabled) {
+  background: var(--mo-crimson-press);
+}
+
+.rl-spin:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.rl-spin:focus-visible {
+  outline-color: var(--focus, #111214);
+}
+
+.rl-wheel {
+  flex: none;
+  transition: transform 1150ms cubic-bezier(0.12, 0.9, 0.2, 1);
+}
+
+/* ---------- reduced motion: no movement, state changes are short cross-fades ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .rc .rc-rail,
+  .rc .rc-knot-track,
+  .rl-strip,
+  .rl-strip.is-spinning,
+  .rl-wheel,
+  .rc-play,
+  .rl-spin {
+    transition: none !important;
+  }
+
+  .rc-knot img,
+  .rc-knot img.is-on {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
+
+  .rc-shock {
+    display: none;
+  }
+
+  .rc-play:active,
+  .rl-spin:active:not(:disabled) {
+    transform: none;
+  }
+}

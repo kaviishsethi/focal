@@ -9,8 +9,8 @@ Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - Privy pays network fees
 - on-chain receipts
 
-Updated on 3 Dec 2026: bill splitting is out. Bluff is the group's takes as real positions first, and the social game
-around them second. The only money that moves between members is a lost loser-pays bet.
+Updated on 4 Dec 2026: bill splitting and loser-pays bets are out. Bluff is the group's takes as real positions first,
+and the social game around them second. No money ever moves between members: Bluff can't transfer anyone's USDC.
 
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
@@ -68,8 +68,8 @@ tracks it in the chat.
    - The card names its instruments, never an amount, and the least a call on it takes.
    - Every leg shows why it's there, and the member can drop any leg.
 4. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
-   replying with their amount, "call 20", which Bluff splits equally across the legs; a plain "call" or a 👍 gets "how
-   much?".
+   replying with their amount, "call 20", which code splits across the legs (a perp and its event kicker 75/25,
+   anything else evenly); a plain "call" or a 👍 gets "how much?".
    - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
    - For a 1x perp or an event deposit, it's also the most the member can lose.
    - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
@@ -99,10 +99,6 @@ The second beat: every take counts, money down or not.
   "recap". The board ranks members by profit on the baskets they traded plus their hit rate across every logged belief.
 - **Fade and rivalries:** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
 - **Shareable cards:** every resolved belief becomes a card quoting the original message.
-- **Loser pays:** a bet tied to a market ("if btc's above 100k friday, maya buys dinner $120", or "loser pays dinner $80"
-  on a card). Both sides 👍 it, Bluff decides it from the market by code, and the loser gets a bill for exactly that
-  amount. The winner 👍s it to send it, and the loser confirms their own line before Bluff moves that USDC from their
-  wallet; a loser without a Bluff wallet gets a Solana Pay link instead.
 
 The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is the product.
 
@@ -112,7 +108,7 @@ A new friend goes from being added to the group to holding a live basket in unde
 
 - **Join:** someone adds Bluff's contact to the group. There are no setup screens for the group.
 - **Set up:** one link. The member signs in with their phone number and adds money with Apple Pay.
-- **Call:** they reply "call 20" with their own amount, split equally across the card's legs. A plain "call" or 👍 gets
+- **Call:** they reply "call 20" with their own amount, split by code across the card's legs. A plain "call" or 👍 gets
   "how much?". There are no wallet pop-ups or venue screens.
 - **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
 
@@ -133,7 +129,7 @@ and fees and confirmation are fast and cheap enough that a $5 dare taken mid-con
   into this). Bluff is a contact that joins the chats groups already use.
 - **The model reads; code decides.**
   - The model turns banter into a belief and reads what a market's question means.
-  - Sizes, caps, market matches, sides, orders, bills and outcomes come from deterministic code.
+  - Sizes, caps, market matches, sides, orders, payoffs and outcomes come from deterministic code.
   - When anything is ambiguous, there's no offer.
 - **Always show the quote.** Every offer carries the exact message it came from, because reading beliefs from banter
   will sometimes misfire.
@@ -141,8 +137,8 @@ and fees and confirmation are fast and cheap enough that a $5 dare taken mid-con
   wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
 - **Bluff acts only on a confirmation, for the amount confirmed.**
   - Each member authorises Bluff once, at setup. After that, Bluff moves their money only when they confirm in the chat
-    ("call", "call 20", "pay", or a 👍), and only for the amount that confirmation covers.
-  - Privy's policies restrict which programs Bluff can touch at all.
+    ("call", "call 20", "fade 20", "fold", or a 👍), and only for the amount that confirmation covers.
+  - Privy's policies restrict which programs Bluff can touch at all, and allow no token transfer of any kind.
   - Members can pause Bluff or revoke it at any time.
 - **Fees and receipts.** Privy pays members' network fees where it can. Phoenix's account setup and Jupiter's event
   orders need a little SOL of the member's own. So a member's first trade starts by swapping about $1.10 of their
@@ -151,8 +147,8 @@ and fees and confirmation are fast and cheap enough that a $5 dare taken mid-con
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
 - **The amount is the limit.** There are no fixed spending limits. Bluff never sizes a basket: the member's call sets
-  the amount (any amount down to the card's minimum, where each leg's equal share still buys its smallest order), Bluff
-  splits it equally across the legs, and Bluff never spends past it.
+  the amount (any amount down to the card's minimum, where each leg's share still buys its smallest order), code splits
+  it across the legs, and Bluff never spends past it.
 - **Rare offers.** A few a day at most, none without a real market.
 - **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 

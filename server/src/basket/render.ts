@@ -1,49 +1,96 @@
 import { config, MICRO_PER_CENT } from "./config.ts";
-import { abs, divideUp, formatMoney } from "./money.ts";
-import { minimumOf } from "./size.ts";
-import type { Basket, EventKind, OfferText } from "./types.ts";
+import { abs, divideUp, formatMoney, formatPrice } from "./money.ts";
+import { payoff, previewAmount } from "./payoff.ts";
+import { minimumOf, sizeBasket } from "./size.ts";
+import { partOf, partsOf } from "./thesis.ts";
+import type { Basket, EventKind, Leg, OfferText, Outcome, ThesisPart } from "./types.ts";
 
 export function cleanChatText(value: string): string {
   return value.toLowerCase().replace(/[!\p{Extended_Pictographic}\p{Regional_Indicator}️‍⃣]/gu, "").trim();
 }
 
-// The card names instruments, never dollars: the member names the amount when they call, and the card says the least
-// a call takes.
-export function renderOffer(basket: Basket): OfferText {
-  const { belief, instrument, legs } = basket;
+/** A leg's side and instrument with its live price: "long NVDA perp · $182.40", "yes 42¢ · NVDA hits $176 by dec 31". */
+function legLine(leg: Leg): string {
+  return leg.kind === "perp"
+    ? `${leg.side} ${leg.symbol} perp · ${formatPrice(leg.mark)}`
+    : `${leg.outcome} ${(leg.averagePrice + MICRO_PER_CENT / 2n) / MICRO_PER_CENT}¢ · ${leg.description}`;
+}
+
+/** A part's words in the chat line: "long nvda and a yes", "no on btc above $100,000 on dec 31", "yes on this one". */
+function partLine({ belief, instrument }: ThesisPart, legs: readonly Leg[], single: boolean): string {
   const perp = legs.find((leg) => leg.kind === "perp");
   const event = legs.find((leg) => leg.kind === "event");
-  let line: string;
-  let view: string;
   if (belief.kind === "event") {
     if (!event || perp) throw new RangeError("An event belief's offer has one event leg");
     const claim = event.condition === null ? claimStatement(event.eventTitle, event.title) : null;
-    line = `${event.outcome} on ${claim ?? "this one"}`;
-    view = belief.stance === "yes" ? "says it happens" : "says it won't";
-  } else {
-    if (!instrument) throw new RangeError("A price belief's offer needs its instrument");
-    const ticker = instrument.symbol.toLowerCase();
-    if (perp) {
-      line = `${perp.side} ${ticker}${event ? " and a yes" : ""}`;
-    } else if (event) {
-      // "yes on btc" reads bullish, so a downside bet says what it pays on.
-      line = belief.direction === "down" ? `yes on ${event.description.toLowerCase()}` : `yes on ${ticker}`;
-    } else {
-      throw new RangeError("An offer needs a leg");
-    }
-    view = `${belief.direction === "up" ? "bullish" : "bearish"} ${instrument.symbol}`;
+    return `${event.outcome} on ${claim ?? (single ? "this one" : cleanChatText(event.description))}`;
   }
+  if (!instrument) throw new RangeError("A price belief's offer needs its instrument");
+  const ticker = instrument.symbol.toLowerCase();
+  if (perp) return `${perp.side} ${ticker}${event ? ` and a ${event.outcome}` : ""}`;
+  if (!event) throw new RangeError("An offer needs a leg");
+  // "yes on btc" reads bullish, so a downside bet, or any no, says what it pays on.
+  return belief.direction === "down" || event.outcome === "no"
+    ? `${event.outcome} on ${event.description.toLowerCase()}`
+    : `yes on ${ticker}`;
+}
 
-  const horizon = event && belief.kind === "event" && event.closesAt - basket.offeredAt > longDatedMs
+/** A part's view: "bullish NVDA · a few weeks · medium", or an event's "says it happens · by nov 2028 · high". */
+function partSummary({ belief, instrument }: ThesisPart, legs: readonly Leg[], offeredAt: number): string {
+  const event = legs.find((leg) => leg.kind === "event");
+  const view = belief.kind === "event"
+    ? belief.stance === "yes" ? "says it happens" : "says it won't"
+    : `${belief.direction === "up" ? "bullish" : "bearish"} ${instrument?.symbol ?? ""}`.trim();
+  const horizon = event && belief.kind === "event" && event.closesAt - offeredAt > longDatedMs
     ? `by ${renderMonthYear(event.closesAt)}`
     : config.horizons[belief.horizon].label;
-  const summary = [view, horizon, belief.confidence].filter(Boolean).join(" · ");
-  const legLines = legs.map((leg) => leg.kind === "perp"
-    ? `${leg.side} ${leg.symbol} perp`
-    : `${leg.outcome} · ${leg.description}`);
+  return [view, horizon, belief.confidence].filter(Boolean).join(" · ");
+}
+
+/** "+$4.20", "-$5", "$0": a gain never rounded up, a loss never rounded down. */
+function signedMoney(pnl: bigint): string {
+  if (pnl < 0n) return formatMoney(-(divideUp(-pnl, MICRO_PER_CENT) * MICRO_PER_CENT));
+  return `${pnl >= MICRO_PER_CENT ? "+" : ""}${formatMoney(pnl)}`;
+}
+
+/** "at $20: right +$6.10 · flat -$5 · max loss $19.98": the basket sized for `amountMicros`, then its payoff. */
+export function previewLine(basket: Basket, amountMicros: bigint, marks: ReadonlyMap<string, bigint> = new Map()): string {
+  const sized = sizeBasket(basket, amountMicros);
+  if (sized.kind !== "sized") throw new RangeError("A preview is at or above the basket's minimum");
+  const { scenarios: [, flat, right], maxLossMicros } = payoff(sized.basket, marks);
+  return `at ${formatMoney(amountMicros)}: right ${signedMoney(right.pnlMicros)} · flat ${signedMoney(flat.pnlMicros)}`
+    + ` · max loss ${formatMoney(maxLossMicros)}`;
+}
+
+/**
+ * The offer: one chat line, then the card. The card is the quote, each belief's view and legs with their live prices
+ * (a thesis has one block a belief), the least a call takes, and what a call at the preview amount pays when the take
+ * is right, when nothing moves, and at most loses. It names instruments, never what to buy, and every number is from
+ * code. `marks` are the catalog's, for an event leg's underlying when no perp leg carries one.
+ */
+export function renderOffer(basket: Basket, marks: ReadonlyMap<string, bigint> = new Map()): OfferText {
+  const parts = partsOf(basket).flatMap((part) => {
+    const legs = basket.legs.filter((leg) => partOf(basket, leg).belief.id === part.belief.id);
+    return legs.length ? [{ part, legs }] : [];
+  });
+  const said = parts.map(({ part, legs }) => partLine(part, legs, parts.length === 1));
+  const line = said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0]!;
+  const minimumMicros = minimumOf(basket);
+  const amountMicros = previewAmount(minimumMicros);
+  const kinds = new Set(basket.legs.map((leg) => leg.kind));
   return {
     chatLines: [`${line}. card's below. call?`],
-    card: { lines: [belief.quote, summary, ...legLines, `min ${formatMoney(minimumOf(basket))}`], buttonLabel: "Call" },
+    card: {
+      lines: [
+        basket.belief.quote,
+        ...parts.flatMap(({ part, legs }) => [partSummary(part, legs, basket.offeredAt), ...legs.map(legLine)]),
+        `min ${formatMoney(minimumMicros)}`,
+        previewLine(basket, amountMicros, marks),
+      ],
+      amountMicros,
+      // The kicker is what a member drops most, so a card with both kinds offers dropping the event.
+      ...kinds.size > 1 ? { drop: "event" as const } : {},
+    },
   };
 }
 
@@ -65,6 +112,22 @@ export function renderDate(closesAt: number): string {
     day: "numeric",
     timeZone: config.event.dateTimeZone,
   }).format(closesAt - 1).toLowerCase();
+}
+
+/**
+ * When a template's held side pays, as a clause: "BTC is above $100,000 on dec 31" for a yes, "BTC isn't above
+ * $100,000 on dec 31" or "BTC doesn't hit $150,000 by dec 31" for a no.
+ */
+export function renderEventCondition(symbol: string, kind: EventKind, strike: string, closesAt: number, outcome: Outcome): string {
+  const yes = {
+    above: `is above ${strike} on`, below: `is below ${strike} on`, close_above: `closes above ${strike} on`,
+    close_below: `closes below ${strike} on`, hit_up: `hits ${strike} by`, hit_down: `dips to ${strike} by`,
+  };
+  const no = {
+    above: `isn't above ${strike} on`, below: `isn't below ${strike} on`, close_above: `doesn't close above ${strike} on`,
+    close_below: `doesn't close below ${strike} on`, hit_up: `doesn't hit ${strike} by`, hit_down: `doesn't dip to ${strike} by`,
+  };
+  return `${symbol} ${(outcome === "yes" ? yes : no)[kind]} ${renderDate(closesAt)}`;
 }
 
 export function renderEventDescription(symbol: string, kind: EventKind, strike: string, closesAt: number): string {

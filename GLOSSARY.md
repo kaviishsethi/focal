@@ -56,30 +56,18 @@ Bluff to act for them on their calls, and add money.
 _Avoid_: onboarding, signup, app
 
 **Amount**:
-The dollars a member puts on a basket when they call it ("call 20"), split equally across its legs; a plain "call" or
-a 👍 gets "how much?". Bluff never spends more than that on the basket. There are no fixed spending limits.
+The dollars a member puts on a basket when they call it ("call 20"). Code splits it: a perp with its event kicker gives
+the event 25% (at least its $5 order) and the perp the rest; other legs, and each belief of a thesis, split it evenly;
+every share rounds down. A plain "call" or a 👍 gets "how much?". Bluff never spends more than that on the basket.
+There are no fixed spending limits.
 _Avoid_: limit, allowance, budget
 
 **Confirm**:
-A member's "call", "pay" or 👍 in the chat, or an amount on its own ("20") in reply to a card or to its "how much?". It's
+A member's "call", "fade", "fold" or 👍 in the chat, or an amount on its own ("20") in reply to a card or to its "how much?". It's
 the only thing that lets Bluff move that member's money, and only for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group
-
-**Bill**:
-What a lost loser-pays bet becomes: the loser owes the winner the bet's exact amount, in USDC. It never changes once
-sent.
-_Avoid_: split, expense, tab
-
-**Share**:
-The loser's line on a bill: the amount they pay, which they confirm themselves before Bluff moves it.
-_Avoid_: portion, cut
-
-**Readback**:
-Bluff's restatement of a bet or a bill in its own words, with every number from code. The bet's parties confirm a
-bet's readback to lock it; the winner confirms a bill's readback to send it.
-_Avoid_: summary, preview
 
 **Receipt**:
 The on-chain record of a belief, stamped on Solana so anyone can verify what was said and when.

@@ -80,7 +80,7 @@ describe("display names", () => {
 describe("inside a caller's transaction", () => {
   it("joins it, so a rollback leaves no reservation and no confirmation", () => {
     db.exec("BEGIN IMMEDIATE");
-    const { id } = confirm("share", 46_000_000n);
+    const { id } = confirm("basket", 46_000_000n);
     const result = storage.reserve(id, 46_000_000n, at);
     expect(result.ok).toBe(true);
     expect(db.isTransaction).toBe(true);
@@ -107,6 +107,12 @@ describe("inside a caller's transaction", () => {
 });
 
 describe("confirmations", () => {
+  it("holds only a call on a basket: nothing a member confirms can pay anyone", () => {
+    const kind = "share" as unknown as ConfirmationKind;
+    expect(() => storage.recordConfirmation({ handle: HANDLE, kind, ref: "ref#1", amountMicros: 46_000_000n, eventId: "evt-share", at }))
+      .toThrow(/CHECK/);
+  });
+
   it("stores one row per chat event, and a redelivered event returns the same row", () => {
     const first = confirm("basket", 20_000_000n, "evt-1");
     const again = storage.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "basket-1", amountMicros: 20_000_000n, eventId: "evt-1", at: at + 5 });
@@ -117,7 +123,6 @@ describe("confirmations", () => {
 
   it.each([
     ["another member", { handle: "+14155550000" }],
-    ["another kind", { kind: "share" }],
     ["another basket", { ref: "basket-2" }],
     ["another amount", { amountMicros: 99_000_000n }],
   ] as const)("refuses a reused event ID with %s instead of returning someone else's confirmation", (_name, change) => {
@@ -161,29 +166,6 @@ describe("reserve", () => {
     const { id } = confirm("basket", 10_000_000n);
     expect(storage.reserve(id, 1_000_000n, at + window - 1).ok).toBe(true);
     expect(storage.reserve(id, 1_000_000n, at + window)).toEqual({ ok: false, reason: "expired" });
-  });
-
-  it("takes a share only for exactly its amount, and only once", () => {
-    const { id } = confirm("share", 46_000_000n);
-    expect(storage.reserve(id, 45_990_000n, at)).toEqual({ ok: false, reason: "share_not_exact" });
-    expect(storage.reserve(id, 46_000_001n, at)).toEqual({ ok: false, reason: "share_not_exact" });
-    const first = storage.reserve(id, 46_000_000n, at);
-    expect(first).toMatchObject({ ok: true, reservation: { amountMicros: 46_000_000n, state: "pending" } });
-    expect(storage.reserve(id, 46_000_000n, at)).toEqual({ ok: false, reason: "share_taken" });
-    // A second "pay" for the same share is a new confirmation, but the share is still taken.
-    const again = confirm("share", 46_000_000n, "evt-pay-again");
-    expect(storage.reserve(again.id, 46_000_000n, at)).toEqual({ ok: false, reason: "share_taken" });
-  });
-
-  it("lets a share be reserved again once its reservation is rejected, never after ambiguous", () => {
-    const { id } = confirm("share", 46_000_000n);
-    const first = storage.reserve(id, 46_000_000n, at);
-    if (!first.ok) throw new Error("expected a reservation");
-    settle(first.reservation.id, "rejected");
-    const second = storage.reserve(id, 46_000_000n, at);
-    if (!second.ok) throw new Error("expected a reservation");
-    settle(second.reservation.id, "ambiguous");
-    expect(storage.reserve(id, 46_000_000n, at)).toEqual({ ok: false, reason: "share_taken" });
   });
 
   it("splits a basket across legs but never past its amount", () => {
@@ -250,8 +232,8 @@ describe("reserve", () => {
   });
 
   it("orders confirmations made at the same moment by arrival", () => {
-    const first = confirm("share", 7_000_000n, "evt-a");
-    const second = confirm("share", 7_000_000n, "evt-b");
+    const first = confirm("basket", 7_000_000n, "evt-a");
+    const second = confirm("basket", 7_000_000n, "evt-b");
     expect(storage.reserve(first.id, 7_000_000n, at)).toEqual({ ok: false, reason: "superseded" });
     expect(storage.reserve(second.id, 7_000_000n, at).ok).toBe(true);
   });
@@ -273,9 +255,7 @@ describe("zero reservations", () => {
     expect(storage.reserve(again.id, 0n, at).ok).toBe(true);
   });
 
-  it("never gives a share a zero reservation, and refuses a negative amount", () => {
-    const { id } = confirm("share", 46_000_000n);
-    expect(storage.reserve(id, 0n, at)).toEqual({ ok: false, reason: "share_not_exact" });
+  it("refuses a negative amount", () => {
     expect(() => storage.reserve(confirm("basket", 1n).id, -1n, at)).toThrow(/negative/);
   });
 });

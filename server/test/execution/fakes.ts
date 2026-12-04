@@ -8,7 +8,6 @@ import {
   getAddressEncoder,
   getBase64Decoder,
   getBase64Encoder,
-  getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   getProgramDerivedAddress,
   getTransactionEncoder,
@@ -17,9 +16,9 @@ import {
 import { buildOnboardTraderDelegatedIx, buildRegisterTraderIx } from "@ellipsis-labs/rise";
 import { AccountRole, type Instruction } from "@solana/kit";
 import { vi } from "vitest";
-import { decideOffer, dropLeg } from "../../src/basket/index.ts";
+import { decideOffer, keepOnly } from "../../src/basket/index.ts";
 import type { Basket, EventBelief, EventLeg, PriceBelief } from "../../src/basket/index.ts";
-import type { Chain, LandedTransaction, SignatureStatus } from "../../src/execution/chain.ts";
+import type { Chain, SignatureStatus } from "../../src/execution/chain.ts";
 import { compile } from "../../src/execution/chain.ts";
 import type { SwapApi, SwapBuild } from "../../src/execution/gas.ts";
 import { JUPITER_COSIGNER } from "../../src/execution/jupiter.ts";
@@ -27,8 +26,7 @@ import { traderAccount } from "../../src/execution/phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "../../src/execution/phoenix.ts";
 import type { Quotes } from "../../src/execution/run.ts";
 import type { SendResult } from "../../src/venues/http.ts";
-import { JUPITER_PREDICTION_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
-import { associatedTokenAccount } from "../../src/wallets/sign.ts";
+import { JUPITER_PREDICTION_PROGRAM } from "../../src/wallets/policy.ts";
 import { loadCatalog, now } from "../fixtures/load.ts";
 import { ix } from "../wallets/helpers.ts";
 
@@ -53,7 +51,7 @@ export function card(override: Partial<PriceBelief> = {}): Basket {
 /** NVDA long perp plus a YES on "NVDA hits $176 by dec 31", quoted at one lot and $5. */
 export const paired = card();
 /** NVDA long perp only: the paired card with its event leg dropped. */
-export const perpOnly = dropLeg(paired, 1);
+export const perpOnly = keepOnly(paired, "perp")!;
 /** The paired card's event leg on its own, as an event belief's basket. */
 export const eventOnly: Basket = (() => {
   const event = paired.legs.find((leg): leg is EventLeg => leg.kind === "event")!;
@@ -81,40 +79,13 @@ export const FAILED: SignatureStatus = { kind: "seen", commitment: "confirmed", 
 export const FAILED_FINAL: SignatureStatus = { kind: "seen", commitment: "finalized", failed: true };
 export const NONE: SignatureStatus = { kind: "none" };
 
-/** A share's payment as it lands: one USDC TransferChecked from the member's account, with the reference. */
-export async function shareTransfer(member: string, recipient: string, amountMicros: bigint, reference: string): Promise<LandedTransaction> {
-  const data = new Uint8Array(10);
-  data[0] = 12;
-  new DataView(data.buffer).setBigUint64(1, amountMicros, true);
-  data[9] = 6;
-  const [source, destination] = await Promise.all([associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(recipient, USDC_MINT)]);
-  return { failed: false, instructions: [{ program: TOKEN_PROGRAM, accounts: [source, USDC_MINT, destination, member, reference], data }] };
-}
-
-/** A legacy transaction as the chain would return it once landed: its instructions, accounts resolved. */
-export function landedAs(transactionBase64: string): LandedTransaction {
-  const { messageBytes } = getTransactionDecoder().decode(getBase64Encoder().encode(transactionBase64));
-  const message = getCompiledTransactionMessageDecoder().decode(messageBytes);
-  if (message.version !== "legacy") throw new Error("Only legacy transactions here");
-  return {
-    failed: false,
-    instructions: message.instructions.map((ix) => ({
-      program: message.staticAccounts[ix.programAddressIndex]!,
-      accounts: (ix.accountIndices ?? []).map((index) => message.staticAccounts[index]!),
-      data: new Uint8Array(ix.data ?? []),
-    })),
-  };
-}
-
-/** A chain whose balances, accounts, statuses and transactions the test sets. */
+/** A chain whose balances, accounts and statuses the test sets. */
 export function fakeChain() {
   const state = {
     lamports: [] as bigint[],
     usdc: 100_000_000n as bigint | null,
     accounts: new Map<string, Uint8Array>(),
     statuses: new Map<string, SignatureStatus>(),
-    byAddress: new Map<string, string[]>(),
-    transactions: new Map<string, LandedTransaction>(),
     /** The confirmed height; `finalized` defaults to it. */
     height: 100n,
     finalized: undefined as bigint | undefined,
@@ -136,11 +107,6 @@ export function fakeChain() {
     signatureStatus: vi.fn(async (signature: string) => {
       if (state.down) throw new Error("RPC unavailable");
       return state.statuses.get(signature) ?? state.defaultStatus;
-    }),
-    signaturesFor: vi.fn(async (account) => state.byAddress.get(account) ?? []),
-    transaction: vi.fn(async (signature: string) => {
-      if (state.down) throw new Error("RPC unavailable");
-      return state.transactions.get(signature) ?? null;
     }),
     simulateUnits: vi.fn(async () => null),
     lookupTable: vi.fn(async () => []),

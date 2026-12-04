@@ -52,7 +52,6 @@ export const executionConfig = {
     /** How far Jupiter's quoted payout may fall short of the requoted leg's before the order stops. */
     payoutToleranceBps: 100n,
   },
-  share: { computeUnits: 60_000, computeUnitPriceMicroLamports: 10_000n },
   /** Simulated units are padded by a fifth and capped at Solana's ceiling. */
   computeUnitPaddingBps: 12_000n,
   maxComputeUnits: 1_400_000,

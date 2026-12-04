@@ -14,16 +14,16 @@ import { LiveExecutor } from "../../src/execution/run.ts";
 import type { LiveDeps } from "../../src/execution/run.ts";
 import { ExecutionStorage } from "../../src/execution/storage.ts";
 import { emberDepositAmount } from "../../src/wallets/decode.ts";
-import { EMBER_PROGRAM, PHOENIX_PROGRAM, PHUSD_MINT, USDC_MINT } from "../../src/wallets/policy.ts";
+import { EMBER_PROGRAM, PHOENIX_PROGRAM, PHUSD_MINT } from "../../src/wallets/policy.ts";
 import { associatedTokenAccount, createSigner } from "../../src/wallets/sign.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
-import { fakePrivy, httpError, PAYEE } from "../wallets/helpers.ts";
+import { fakePrivy, httpError } from "../wallets/helpers.ts";
 import { quotePerp } from "../../src/basket/perp.ts";
 import { sizeBasket } from "../../src/basket/index.ts";
 import type { PerpLeg } from "../../src/basket/index.ts";
 import { reconcile } from "../../src/execution/reconcile.ts";
 import {
-  card, catalog, eventOnly, fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, LANDED, now, orderAccounts, paired, perpOnly, privySigns, shareTransfer, TAKER,
+  card, catalog, eventOnly, fakeChain, fakeJupiter, fakePhoenix, fakeQuotes, fakeSwap, LANDED, now, orderAccounts, paired, perpOnly, privySigns, TAKER,
 } from "./fakes.ts";
 
 const perpOf = (basket: { legs: readonly { kind: string }[] }) => basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
@@ -47,7 +47,6 @@ const logger = { warn: vi.fn(), info: vi.fn() };
 function executor(override: Partial<LiveDeps> = {}) {
   deps = {
     db, wallets, execution, basket: () => paired, chain: chain.chain, phoenix, jupiter: jupiter.jupiter, swap: fakeSwap, quotes: fakeQuotes,
-    shares: { isCurrentShare: vi.fn(() => true), markPaid: vi.fn(), request: vi.fn(() => undefined), settlePayment: vi.fn() },
     signer: createSigner({ storage: wallets, privy: privy.sdk, authorizationKey: "test-key", logger, now: () => clock }),
     findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })),
     now: () => clock, sleep: async (ms) => { clock += ms; }, logger,
@@ -133,9 +132,12 @@ describe("callBasket", () => {
     expect(positions[0]).toMatchObject({ childIndex: 1 });
     expect(positions[0]!.spentMicros).toBeLessThanOrEqual(amounts[2]!.amount);
     expect(positions[0]!.spentMicros).toBe(emberDeposit((privy.signAndSendTransaction.mock.calls[1]![1] as { transaction: string }).transaction));
-    // The gas comes out first; the legs split what's left in equal whole-cent shares.
-    const share = (basketCall.amountMicros - amounts[0]!.amount) / 2n / 10_000n * 10_000n;
-    expect(positions[0]!.spentMicros).toBeLessThanOrEqual(share);
+    // The gas comes out first; the event kicker takes a quarter of what's left, or its $5 minimum when that's more,
+    // and the perp the rest.
+    const left = basketCall.amountMicros - amounts[0]!.amount;
+    const quarter = left / 4n / 10_000n * 10_000n;
+    const share = quarter > 5_000_000n ? quarter : 5_000_000n;
+    expect(positions[0]!.spentMicros).toBeLessThanOrEqual(left - share);
     expect(positions[1]).toMatchObject({ spentMicros: share });
     // Every leg went in: what it bought, from the landed steps, and the swap that came out of the amount, in one line.
     expect(outcome).toEqual({ kind: "done", bought: {
@@ -148,7 +150,7 @@ describe("callBasket", () => {
     await onboarded();
     const basketCall = call();
     expect(await executor().callBasket(basketCall)).toEqual({ kind: "done", bought: {
-      legs: [{ name: "long nvda", spentMicros: 9_980_000n }, { name: "yes on nvda hits $176 by dec 31", spentMicros: 10_000_000n }], gasMicros: 0n,
+      legs: [{ name: "long nvda", spentMicros: 14_890_000n }, { name: "yes on nvda hits $176 by dec 31", spentMicros: 5_000_000n }], gasMicros: 0n,
     } });
     expect(execution.steps(basketCall.confirmationId).map((s) => s.kind)).toEqual(["phoenix_open", "jupiter_order"]);
   });
@@ -175,8 +177,8 @@ describe("callBasket", () => {
     const live = executor();
     const outcome = await live.callBasket(basketCall);
     expect(outcome).toEqual({ kind: "ambiguous", lines: [
-      "not sure about long nvda $9.98 yet. checking.",
-      "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it.",
+      "not sure about long nvda $14.89 yet. checking.",
+      "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it.",
     ] });
     expect(reserved(basketCall.confirmationId).map((r) => r.state)).toEqual(["ambiguous"]);
     expect(jupiter.calls.filter((c) => c.path === "/orders")).toHaveLength(0);
@@ -194,9 +196,9 @@ describe("callBasket", () => {
     const outcome = await executor().callBasket(basketCall);
     expect(outcome).toEqual({
       kind: "done",
-      lines: ["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."],
+      lines: ["long nvda $14.89 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."],
     });
-    // The order's $10 is back: refused before anything was signed.
+    // The order's $5 is back: refused before anything was signed.
     expect(reserved(basketCall.confirmationId).map((r) => r.state)).toEqual(["sent", "rejected"]);
     expect(privy.signTransaction).not.toHaveBeenCalled();
   });
@@ -216,7 +218,7 @@ describe("callBasket", () => {
     // Jupiter quotes half the payout the requote expects.
     jupiter = fakeJupiter(TAKER, () => ({ ...event, estimatedPayout: event.estimatedPayout / 2n }));
     const outcome = await executor().callBasket(call());
-    expect(outcome.lines).toEqual(["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."]);
+    expect(outcome.lines).toEqual(["long nvda $14.89 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."]);
     expect(privy.signTransaction).not.toHaveBeenCalled();
   });
 
@@ -224,7 +226,7 @@ describe("callBasket", () => {
     await onboarded();
     jupiter = fakeJupiter(TAKER, () => event, { "GET /orders/status": () => ({ kind: "response", status: 200, body: { status: "pending" } }) });
     const outcome = await executor().callBasket(call());
-    expect(outcome).toEqual({ kind: "done", lines: ["yes on nvda hits $176 by dec 31 $10 is in, waiting to fill."] });
+    expect(outcome).toEqual({ kind: "done", lines: ["yes on nvda hits $176 by dec 31 $5 is in, waiting to fill."] });
   });
 
   it("says more than they've got, and too small with the least amount that fits, before reserving anything", async () => {
@@ -238,81 +240,6 @@ describe("callBasket", () => {
     expect(outcome).toMatchObject({ kind: "below_minimum" });
     expect(reserved(poor.confirmationId)).toEqual([]);
     expect(reserved(small.confirmationId)).toEqual([]);
-  });
-});
-
-describe("payShare", () => {
-  const reference = "8HjW4mR2vY1cK5nLqT7eXzA3bD9fG6hJ2kM4pS8uV1wQ";
-
-  async function share(override: Partial<LiveDeps["shares"]> = {}) {
-    // What lands under the first signature Privy returns: exactly the share's transfer.
-    chain.state.transactions.set("sig-1", await shareTransfer(TAKER, PAYEE, 46_000_000n, reference));
-    const shares = {
-      request: vi.fn(() => ({ member: HANDLE, inChat: true, recipient: PAYEE, amount: 46_000_000n, revision: 2, ambiguous: false })),
-      isCurrentShare: vi.fn(() => true),
-      markPaid: vi.fn(),
-      settlePayment: vi.fn(),
-      ...override,
-    };
-    const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "share", ref: `${reference}#2`, amountMicros: 46_000_000n, eventId: `e${Math.random()}`, at: clock });
-    return { shares, payment: { groupId: "g", reference, revision: 2, handle: HANDLE, amountMicros: 46_000_000n, confirmationId: id, resumed: false } };
-  }
-
-  it("pays exactly the share to the bill payer's USDC account and marks it paid", async () => {
-    const { shares, payment } = await share();
-    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "done" });
-    expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
-    expect(shares.markPaid).toHaveBeenCalledWith(reference, expect.any(Number));
-    expect(reserved(payment.confirmationId)).toEqual([{ amount: 46_000_000n, state: "sent" }]);
-    // What reconciling would hold the payment to, kept with the step before anything was signed.
-    expect(execution.steps(payment.confirmationId)[0]!.detail).toEqual({
-      reference, destination: await associatedTokenAccount(PAYEE, USDC_MINT), amountMicros: "46000000",
-    });
-  });
-
-  it("checks the share is current and reserves it in one BEGIN IMMEDIATE, so a correction can't land in between", async () => {
-    const other = new DatabaseSync(join(dir, "bluff.sqlite"));
-    other.exec("PRAGMA busy_timeout = 0");
-    let blocked: unknown;
-    const { shares, payment } = await share({
-      isCurrentShare: vi.fn(() => {
-        expect(db.isTransaction).toBe(true);
-        // A correction from another connection can't write while the check holds the lock.
-        try {
-          other.exec("BEGIN IMMEDIATE");
-          other.exec("ROLLBACK");
-        } catch (error) {
-          blocked = error;
-        }
-        return true;
-      }),
-    });
-    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "done" });
-    expect(String(blocked)).toMatch(/locked|busy/i);
-    other.close();
-  });
-
-  it("refuses a share a correction made stale, without reserving or signing", async () => {
-    const { shares, payment } = await share({ isCurrentShare: vi.fn(() => false) });
-    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "failed" });
-    expect(reserved(payment.confirmationId)).toEqual([]);
-    expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
-  });
-
-  it("leaves a share unpaid when what landed under its signature isn't exactly the transfer", async () => {
-    const { shares, payment } = await share();
-    chain.state.transactions.set("sig-1", await shareTransfer(TAKER, PAYEE, 45_000_000n, reference));
-    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "ambiguous" });
-    expect(shares.markPaid).not.toHaveBeenCalled();
-    expect(execution.steps(payment.confirmationId)[0]!.landing).toBe("unknown");
-  });
-
-  it("says ambiguous when Privy's answer never comes, and keeps the share taken", async () => {
-    privy.signAndSendTransaction.mockRejectedValueOnce(new Error("socket hang up"));
-    const { shares, payment } = await share();
-    expect(await executor({ shares }).payShare(payment)).toEqual({ kind: "ambiguous" });
-    expect(reserved(payment.confirmationId)).toEqual([{ amount: 46_000_000n, state: "ambiguous" }]);
-    expect(shares.markPaid).not.toHaveBeenCalled();
   });
 });
 
@@ -396,7 +323,7 @@ describe("resuming after a stop", () => {
     chain.state.statuses.set("open-sig", LANDED);
     const outcome = await executor({ runOwner: "after", findSent }).callBasket(basketCall);
     expect(outcome).toEqual({
-      kind: "done", lines: ["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."],
+      kind: "done", lines: ["long nvda $14.89 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."],
     });
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
     expect(privy.signTransaction).not.toHaveBeenCalled();
@@ -466,10 +393,7 @@ describe("a landing and what it means are one write", () => {
       inside.push([execution.step(id)!.landing, db.isTransaction]);
       openPosition(id, signature, state, at);
     });
-    const shares = { request: vi.fn(() => undefined), isCurrentShare: vi.fn(() => true), settlePayment: vi.fn(), markPaid: vi.fn(() => {
-      inside.push(["share", db.isTransaction]);
-    }) };
-    expect((await executor({ shares }).callBasket(call())).kind).toBe("done");
+    expect((await executor().callBasket(call())).kind).toBe("done");
     // The perp, then the order (landed, then its fill): every one inside a transaction with its landing.
     expect(inside).toEqual([["landed", true], ["landed", true], ["landed", true]]);
   });
@@ -485,7 +409,7 @@ describe("a landing and what it means are one write", () => {
     expect(step).toMatchObject({ kind: "phoenix_open", landing: "unknown" });
     expect(execution.positions(HANDLE)).toEqual([]);
     openPosition.mockRestore();
-    await reconcile({ ...deps, shares: deps.shares, logger });
+    await reconcile({ ...deps, logger });
     expect(execution.step(step!.reservationId)?.landing).toBe("landed");
     expect(execution.positions(HANDLE)).toHaveLength(1);
   });

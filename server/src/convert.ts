@@ -130,6 +130,6 @@ for (const belief of reading.beliefs) {
   console.log("  chat:");
   for (const line of [dareLine(belief.messageIds[0] ?? "1"), ...offer.chatLines]) console.log(`    ${line}`);
   console.log("  card (telegram html):");
-  for (const line of (offerCard(offer, []) ?? "card too long").split("\n")) console.log(`    ${line}`);
+  for (const line of (offerCard(offer, [], true) ?? "card too long").split("\n")) console.log(`    ${line}`);
 }
 console.log(`\ncost: $${usd.toFixed(4)}`);

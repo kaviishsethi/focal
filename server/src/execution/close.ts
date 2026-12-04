@@ -28,7 +28,7 @@
 // Left out on purpose: withdrawing a swept perp's PhUsd back to USDC (Phoenix's cross account keeps
 // it, as phoenix.ts P2 says), parsing fills from the landed transaction, and retries. The guard (wallets/sign.ts) checks each
 // leg's step (phoenix_close, jupiter_sell, jupiter_claim) against its own zero reservation on the
-// close confirmation, so no close moves USDC out. A basket with a perp leg closes its perp first.
+// close confirmation, so no close moves USDC out. A basket closes its perps first, each from its own child.
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { config as basketConfig } from "../basket/index.ts";

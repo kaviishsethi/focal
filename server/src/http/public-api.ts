@@ -14,7 +14,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Basket } from "../basket/index.ts";
+import type { Basket, Catalog } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import { groupApp, knownResolutions, readGroupState } from "../bot/group-state.ts";
@@ -22,21 +22,26 @@ import type { GroupState, OpenPosition } from "../bot/group-state.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer, readBasket } from "../bot/storage.ts";
 import { isHandleFallback } from "../bot/transport.ts";
-import { renderBoardCardPng, renderReceiptCardPng, renderRivalryCardPng } from "../cards/index.ts";
+import { renderBoardCardPng, renderReceiptCardPng, renderRivalryCardPng, renderTakeCardPng } from "../cards/index.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
-import { wagerListLine } from "../loser-pays/index.ts";
-import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
 import { canonicalJson, commitmentHash, formatMemo } from "../receipts/index.ts";
 import type { BeliefReceipt, ReceiptService } from "../receipts/index.ts";
 import { centsRounded, clip, signedMoney } from "../social/voice.ts";
-import type { LegSpend, SocialStorage } from "../social/index.ts";
-import type { MemberRecord } from "../bills/types.ts";
+import type { LegSpend, Rivalry, SocialStorage } from "../social/index.ts";
 import { legSpend } from "../tracking/holdings.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { formatMoney } from "../basket/money.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import type { DemoSandbox, DemoSessionPool } from "./demo-sandbox.ts";
+import { GuardPlanError } from "./guard-preview.ts";
+import { buildLiveMarkets } from "./markets-live.ts";
+import type { LiveMarketsResponse } from "./markets-live.ts";
+import { allowCors, amountMicros, bearerOf, fail, json, keepSession, png, readJson, segment, sessionOf } from "./respond.ts";
+import { TakeLimitError, takeBody } from "./takes.ts";
+import type { PublicTakeActResponse, TakeStudio } from "./takes.ts";
+import { isSolanaAddress, publicRpcUrl, readWalletBalance, RpcReadError, usdcBaseUnits } from "./wallet-read.ts";
+import { PostReadError } from "./x-post.ts";
 
 // The JSON contract, copied verbatim from web/src/public-api.ts (the web app's client): change both together.
 export interface PublicReceiptResponse {
@@ -106,15 +111,6 @@ export interface PublicBoardResponse {
     callers: { name: string; amountLabel: string; pnlLabel: string }[];
     faders: { name: string; amountLabel: string; pnlLabel: string }[];
   }[];
-  wagers: {
-    id: string;
-    description: string;
-    amountLabel: string;
-    summary: string;
-    status: "proposed" | "active" | "settled" | "cancelled";
-    winnerName: string | null;
-    loserName: string | null;
-  }[];
   receipts: {
     beliefId: string;
     shortHash: string;
@@ -174,7 +170,6 @@ export interface GroupSource {
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   social?: SocialStorage;
   receipts: Pick<ReceiptService, "get" | "byGroup"> & Partial<Pick<ReceiptService, "verify">>;
-  loserPays?: LoserPaysStorage;
   identities?: { member(app: ChatApp, handle: string): string | undefined };
   /** The source's clock; the demo sandbox keeps its own. */
   now?: () => number;
@@ -209,7 +204,7 @@ const receiptCardUrl = (receipt: Pick<BeliefReceipt, "commitmentHash">) => `/api
 const displayHash = (hash: string) => `${hash.slice(0, 6)}...${hash.slice(-4)}`;
 
 /** A name from ChatMembers.names as a page shows it: one that's only a handle's digits is "member". */
-function publicName(name: string): string {
+export function publicName(name: string): string {
   return isHandleFallback(name) ? "member" : cleanChatText(name).trim() || "member";
 }
 
@@ -235,7 +230,6 @@ function stateOf(source: GroupSource, groupId: string, now = nowOf(source)): Gro
   return readGroupState({
     db: source.db, groupId, members: source.members, catalog: source.catalog.forTime(now), now, execution: source.execution,
     markets: source.markets?.(), identities: source.identities, social: source.social, receipts: source.receipts,
-    loserPays: source.loserPays,
   });
 }
 
@@ -246,14 +240,6 @@ function knownGroup(source: GroupSource, groupId: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The group's wagers, newest first: in play, settled and called off. */
-function groupWagers(source: GroupSource, app: ChatApp | undefined, groupId: string): LoserPaysWager[] {
-  const { loserPays } = source;
-  if (!loserPays || !app) return [];
-  return source.db.prepare("SELECT id FROM loser_pays_wagers WHERE app = ? AND groupId = ? ORDER BY rowid DESC LIMIT 20")
-    .all(app, groupId).flatMap((row) => loserPays.get(String(row.id)) ?? []);
 }
 
 /** Each leg that went in, with what went into it; the card's basket names its event legs. */
@@ -362,6 +348,25 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string): Receipt
   };
 }
 
+/** A rivalry as a page shows it, each side named by `name` (publicName). */
+export function publicRivalry(rivalry: Rivalry, name: (handle: string) => string): PublicBoardResponse["rivalries"][number] {
+  const side = (participants: typeof rivalry.callers) => participants.map((participant) => ({
+    name: name(participant.handle),
+    amountLabel: formatMoney(participant.amountMicros),
+    pnlLabel: signedMoney(participant.pnlMicros),
+  }));
+  return {
+    offerId: rivalry.offerId,
+    quote: rivalry.quote,
+    subject: rivalry.subject,
+    leader: rivalry.leader,
+    settled: rivalry.settled,
+    cardPngUrl: `/api/rivalries/${encodeURIComponent(rivalry.offerId)}/card.png`,
+    callers: side(rivalry.callers),
+    faders: side(rivalry.faders),
+  };
+}
+
 /** The board as /g/:groupId shows it. Undefined for a group Bluff doesn't know. */
 export function buildBoard(source: GroupSource, groupId: string): PublicBoardResponse | undefined {
   if (!knownGroup(source, groupId)) return undefined;
@@ -369,7 +374,6 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
   const state = stateOf(source, groupId, now);
   const nameOf = source.members.names(state.app, groupId);
   const name = (handle: string) => publicName(nameOf(handle));
-  const wagers = groupWagers(source, state.app, groupId);
   return {
     groupId,
     groupLabel: source.groupLabel?.(groupId) ?? "group chat",
@@ -394,33 +398,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
       latestQuote: row.latestQuote,
       latestAt: row.latestAt,
     })),
-    rivalries: state.rivalries.map((rivalry) => {
-      const side = (participants: typeof rivalry.callers) => participants.map((participant) => ({
-        name: name(participant.handle),
-        amountLabel: formatMoney(participant.amountMicros),
-        pnlLabel: signedMoney(participant.pnlMicros),
-      }));
-      return {
-        offerId: rivalry.offerId,
-        quote: rivalry.quote,
-        subject: rivalry.subject,
-        leader: rivalry.leader,
-        settled: rivalry.settled,
-        cardPngUrl: `/api/rivalries/${encodeURIComponent(rivalry.offerId)}/card.png`,
-        callers: side(rivalry.callers),
-        faders: side(rivalry.faders),
-      };
-    }),
-    wagers: wagers.map((wager) => ({
-      id: wager.id,
-      description: wager.description ?? "bet",
-      amountLabel: formatMoney(wager.amount),
-      summary: wagerListLine([wager], new Map([wager.proposerHandle, wager.opponentHandle].map((handle): [string, MemberRecord] =>
-        [handle, { handle, name: name(handle) }]))),
-      status: wager.status,
-      winnerName: wager.winnerHandle === null ? null : name(wager.winnerHandle),
-      loserName: wager.loserHandle === null ? null : name(wager.loserHandle),
-    })),
+    rivalries: state.rivalries.map((rivalry) => publicRivalry(rivalry, name)),
     receipts: state.receipts.map((receipt) => ({
       beliefId: receipt.beliefId,
       shortHash: shortHash(receipt),
@@ -483,11 +461,10 @@ export function buildRivalryCard(source: GroupSource, offerId: string): RivalryC
 
 export type PublicApi = (request: IncomingMessage, response: ServerResponse, path: string) => Promise<void>;
 
-/** The /api/ prefixes this API answers. */
-export const publicApiPrefixes = ["/api/receipts/", "/api/groups/", "/api/rivalries/", "/api/demo/"] as const;
-
-const maxBodyBytes = 8 * 1024;
-const idPattern = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** The /api/ paths this API answers: these prefixes, and /api/takes itself. */
+export const publicApiPrefixes = [
+  "/api/receipts/", "/api/groups/", "/api/rivalries/", "/api/demo/", "/api/takes", "/api/markets/", "/api/wallet/",
+] as const;
 
 const memberId = z.string().min(1).max(32);
 const messageBody = z.object({ memberId, text: z.string().trim().min(1).max(280), replyTo: z.string().min(1).max(128).optional() }).strict();
@@ -496,84 +473,53 @@ const marketBody: z.ZodType<DemoMarketMove> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("perp"), symbol: z.string().min(1).max(16), deltaPct: z.number().finite().min(-90).max(300) }).strict(),
   z.object({ kind: z.literal("event"), marketId: z.string().min(1).max(64), resolve: z.enum(["yes", "no"]) }).strict(),
 ]);
-
-const securityHeaders = {
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-};
-
-function json(response: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  response.writeHead(status, {
-    ...securityHeaders, "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(text),
-  }).end(text);
-}
-
-function png(response: ServerResponse, bytes: Uint8Array, head: boolean): void {
-  response.writeHead(200, { ...securityHeaders, "content-type": "image/png", "content-length": bytes.byteLength });
-  response.end(head ? undefined : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-}
-
-const fail = (response: ServerResponse, status: number) => json(response, status, { error: status === 404 ? "not found" : "bad request" });
-
-/** The body as JSON, or undefined when it's over 8KB or not JSON. */
-async function readJson(request: IncomingMessage): Promise<unknown> {
-  if (Number(request.headers["content-length"]) > maxBodyBytes) return undefined;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBodyBytes) return undefined;
-    chunks.push(chunk);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks, size).toString("utf8") || "{}");
-  } catch {
-    return undefined;
-  }
-}
-
-/** A path segment, decoded, or undefined when it isn't a plain ID. */
-function segment(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined;
-  try {
-    const decoded = decodeURIComponent(raw);
-    return idPattern.test(decoded) ? decoded : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const actBody = z.object({
+  side: z.enum(["call", "fade"]), amountUsd: z.number(), dropLeg: z.enum(["perp", "event"]).optional(),
+}).strict();
+const verifyBody = z.object({
+  side: z.enum(["call", "fade"]), amountUsd: z.number(), dropLeg: z.enum(["perp", "event"]).optional(),
+  walletAddress: z.string().min(1).max(64).optional(),
+}).strict();
+const demoActions = new Set(["reset", "message", "react", "market"]);
+/** Solana RPC reads a minute, across everyone: the RPC's quota is Bluff's own. */
+const rpcReadsPerMinute = 60;
 
 export interface PublicApiDeps extends GroupSource {
   /** The /demo sandboxes, one per viewer; without them the /api/demo/ routes are 404. */
   demo?: DemoSessionPool;
+  /** The Take Studio and Live Arena (/api/takes); without it those routes are 404. */
+  takes?: TakeStudio;
   /** The key behind real groups' board links (groupShareToken). */
   shareSecret: string;
+  /** What /api/markets/live lists: the live venues while fresh, else the demo's; without it that route is 404. */
+  liveMarkets?: () => { catalog: Catalog; source: LiveMarketsResponse["source"] };
+  /** The Solana RPC wallet reads go through (SOLANA_RPC_URL); public mainnet without one. */
+  rpcUrl?: string | null;
+  /** The RPC's fetch; a test's stand-in. */
+  rpcFetch?: typeof fetch;
   logger?: Pick<Console, "warn">;
 }
 
-const demoCookie = "bluff_demo_sid";
-const demoActions = new Set(["reset", "message", "react", "market"]);
+/** A demo sandbox to read from: the caller's own, else the showcase. Never another visitor's. */
+export async function demoReadSandbox(demo: DemoSessionPool | undefined, request: IncomingMessage): Promise<DemoSandbox | undefined> {
+  if (!demo) return undefined;
+  return demo.find(sessionOf(request)) ?? await demo.showcase();
+}
 
-/** The caller's demo session ID: the x-bluff-demo-session header, else the cookie. */
-function sessionOf(request: IncomingMessage): string | undefined {
-  const header = request.headers["x-bluff-demo-session"];
-  if (typeof header === "string" && header) return header;
-  for (const part of (request.headers.cookie ?? "").split(";")) {
-    const at = part.indexOf("=");
-    if (at > 0 && part.slice(0, at).trim() === demoCookie) return part.slice(at + 1).trim();
+export function createPublicApi({
+  demo, takes, shareSecret, liveMarkets, rpcUrl, rpcFetch = fetch, logger = console, ...source
+}: PublicApiDeps): PublicApi {
+  const rpc = rpcUrl?.trim() || publicRpcUrl;
+  const rpcReads: number[] = [];
+  /** Whether another RPC read fits in this minute's budget; counts it when it does. */
+  function rpcBudget(): boolean {
+    const at = Date.now();
+    while (rpcReads.length && rpcReads[0]! <= at - 60_000) rpcReads.shift();
+    if (rpcReads.length >= rpcReadsPerMinute) return false;
+    rpcReads.push(at);
+    return true;
   }
-  return undefined;
-}
 
-/** Hands a new session's ID back, as the cookie and (for header clients) the header. */
-function keepSession(response: ServerResponse, sessionId: string): void {
-  response.setHeader("set-cookie", `${demoCookie}=${sessionId}; Path=/; HttpOnly; SameSite=Lax`);
-  response.setHeader("x-bluff-demo-session", sessionId);
-}
-
-export function createPublicApi({ demo, shareSecret, logger = console, ...source }: PublicApiDeps): PublicApi {
   /** Whether `key` is the group's share key, compared in constant time. */
   function keyFits(groupId: string, key: string | null): boolean {
     if (!key) return false;
@@ -582,25 +528,11 @@ export function createPublicApi({ demo, shareSecret, logger = console, ...source
     return given.length === expected.length && timingSafeEqual(given, expected);
   }
 
-  /** The caller's own sandbox, else (no live session) the most recently used one: read-only demo links still render. */
-  const demoReader = (sessionId: string | undefined) => demo?.find(sessionId) ?? demo?.latest();
-
   /** A real group's board, only with its key; its card link carries the key on. */
   function realBoard(groupId: string, key: string | null): PublicBoardResponse | undefined {
     if (!keyFits(groupId, key)) return undefined;
     const board = buildBoard(source, groupId);
     return board && { ...board, cardPngUrl: `${board.cardPngUrl}?k=${encodeURIComponent(key!)}` };
-  }
-
-  /** The demo group's sandbox for a read; with no live sandbox at all, a fresh one for this caller. */
-  async function demoBoardSandbox(request: IncomingMessage, response: ServerResponse): Promise<DemoSandbox | undefined> {
-    if (!demo) return undefined;
-    const sessionId = sessionOf(request);
-    const found = demoReader(sessionId);
-    if (found) return found;
-    const fresh = await demo.acquire(sessionId);
-    if (fresh.created) keepSession(response, fresh.sessionId);
-    return fresh.sandbox;
   }
 
   async function demoRoute(request: IncomingMessage, response: ServerResponse, action: string): Promise<void> {
@@ -634,10 +566,103 @@ export function createPublicApi({ demo, shareSecret, logger = console, ...source
     json(response, 200, next);
   }
 
+  /**
+   * /api/takes: POST a take, GET the arena, GET one, POST /:id/act to call or fade it in the visitor's own demo
+   * session, GET /:id/card.png. A signed-in member's money only moves from their group chat, so act is demo-only.
+   */
+  async function takesRoute(request: IncomingMessage, response: ServerResponse, rest: readonly string[]): Promise<void> {
+    if (!takes) return fail(response, 404);
+    const head = request.method === "HEAD";
+    const get = request.method === "GET" || head;
+    if (rest.length === 0) {
+      if (get) return json(response, 200, await takes.list());
+      if (request.method !== "POST") return fail(response, 404);
+      const input = takeBody.safeParse(await readJson(request));
+      if (!input.success) return fail(response, 400, "a take is 3 to 280 characters, or a link to a post on x.");
+      try {
+        return json(response, 201, await takes.submit(input.data));
+      } catch (error) {
+        if (error instanceof TakeLimitError || error instanceof PostReadError) {
+          return fail(response, error instanceof TakeLimitError ? 429 : error.status, error.message);
+        }
+        throw error;
+      }
+    }
+    const id = segment(rest[0]);
+    if (id === undefined || rest.length > 2) return fail(response, 404);
+    const take = takes.get(id);
+    if (!take) return fail(response, 404);
+    if (rest.length === 1) return get ? json(response, 200, take) : fail(response, 404);
+    if (rest[1] === "card.png" && get) return png(response, renderTakeCardPng(takes.cardData(id)!), head);
+    if (rest[1] === "verify" && request.method === "POST") {
+      const input = verifyBody.safeParse(await readJson(request));
+      const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
+      if (!input.success || amount === undefined) return fail(response, 400, "say an amount, like 20.");
+      const { side, dropLeg, walletAddress } = input.data;
+      if (side === "fade" && dropLeg) return fail(response, 400, "a fade takes the whole card.");
+      if (walletAddress !== undefined && !isSolanaAddress(walletAddress)) return fail(response, 400, "that's not a solana address.");
+      let walletUsdcMicros: bigint | null | undefined;
+      if (walletAddress !== undefined) {
+        walletUsdcMicros = rpcBudget() ? await usdcBaseUnits(rpcFetch, rpc, walletAddress).catch(() => null) : null;
+      }
+      try {
+        const verified = await takes.verify(take, { side, amountMicros: amount, dropLeg, walletUsdcMicros });
+        return verified ? json(response, 200, verified) : fail(response, 409, "this take has no basket to call.");
+      } catch (error) {
+        if (error instanceof GuardPlanError) return fail(response, 409, error.message);
+        throw error;
+      }
+    }
+    if (rest[1] !== "act" || request.method !== "POST") return fail(response, 404);
+    const input = actBody.safeParse(await readJson(request));
+    const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
+    if (!input.success || amount === undefined) return fail(response, 400, "say an amount, like 20.");
+    if (bearerOf(request)) return fail(response, 409, "call it from your group chat: that's where your money moves.");
+    if (!demo) return fail(response, 404);
+    const { sessionId, sandbox, created } = await demo.acquire(sessionOf(request));
+    if (created) keepSession(response, sessionId);
+    const offerId = await sandbox.importTake({ id: take.id, quote: take.quote, authorName: take.authorName });
+    if (!offerId) return fail(response, 409, "the demo has no basket for this one.");
+    const acted = await sandbox.act({ offerId, side: input.data.side, amountMicros: amount, dropLeg: input.data.dropLeg });
+    takes.count(take.id, input.data.side);
+    json(response, 200, { takeId: take.id, ...acted } satisfies PublicTakeActResponse);
+  }
+
+  /** GET /api/wallet/balance?address=: a Solana wallet's SOL and USDC, read-only. */
+  async function walletRoute(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const address = new URL(request.url ?? "/", "http://localhost").searchParams.get("address")?.trim() ?? "";
+    if (!isSolanaAddress(address)) return fail(response, 400, "that's not a solana address.");
+    if (!rpcBudget()) return fail(response, 429, "too many wallet reads right now. try again in a minute.");
+    try {
+      return json(response, 200, await readWalletBalance(address, rpc, rpcFetch));
+    } catch (error) {
+      if (error instanceof RpcReadError) return fail(response, 502, "couldn't reach solana right now.");
+      throw error;
+    }
+  }
+
   return async (request, response, path) => {
     try {
       const parts = path.split("/").slice(2);
       const [area, rawId, leaf, ...rest] = parts;
+      // Read and preview routes answer any origin (the browser extension on x.com); act keeps its demo cookie same-site.
+      const open = area === "markets" || area === "wallet" || (area === "takes" && leaf !== "act");
+      if (open) allowCors(response);
+      if (request.method === "OPTIONS") {
+        if (!open) return fail(response, 404);
+        response.writeHead(204, {
+          "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "600",
+        }).end();
+        return;
+      }
+      if (area === "takes") return await takesRoute(request, response, parts.slice(1).filter(Boolean));
+      if (area === "markets" || area === "wallet") {
+        if (request.method !== "GET" || parts.length !== 2) return fail(response, 404);
+        if (area === "wallet") return rawId === "balance" ? await walletRoute(request, response) : fail(response, 404);
+        if (rawId !== "live" || !liveMarkets) return fail(response, 404);
+        const { catalog, source: venues } = liveMarkets();
+        return json(response, 200, buildLiveMarkets(catalog, venues, Date.now()));
+      }
       if (area === "demo") {
         if (parts.length !== 2) return fail(response, 404);
         return await demoRoute(request, response, rawId ?? "");
@@ -646,34 +671,33 @@ export function createPublicApi({ demo, shareSecret, logger = console, ...source
       if (request.method !== "GET" && !head) return fail(response, 404);
       const id = segment(rawId);
       if (id === undefined || rest.length) return fail(response, 404);
-      const sessionId = sessionOf(request);
       const key = new URL(request.url ?? "/", "http://localhost").searchParams.get("k");
       const isDemoGroup = demo !== undefined && id === demoGroupId;
       if (area === "receipts" && leaf === undefined) {
-        const found = (await buildReceipt(source, id)) ?? await demoReader(sessionId)?.receipt(id);
+        const found = (await buildReceipt(source, id)) ?? await (await demoReadSandbox(demo, request))?.receipt(id);
         return found ? json(response, 200, found) : fail(response, 404);
       }
       if (area === "receipts" && leaf === "card.png") {
-        const data = buildReceiptCard(source, id) ?? demoReader(sessionId)?.receiptCardData(id);
+        const data = buildReceiptCard(source, id) ?? (await demoReadSandbox(demo, request))?.receiptCardData(id);
         return data ? png(response, renderReceiptCardPng(data), head) : fail(response, 404);
       }
       if (area === "groups" && leaf === "board") {
-        const found = isDemoGroup ? (await demoBoardSandbox(request, response))?.board() : realBoard(id, key);
+        const found = isDemoGroup ? (await demoReadSandbox(demo, request))?.board() : realBoard(id, key);
         return found ? json(response, 200, found) : fail(response, 404);
       }
       if (area === "groups" && leaf === "card.png") {
         const data = isDemoGroup
-          ? (await demoBoardSandbox(request, response))?.boardCardData()
+          ? (await demoReadSandbox(demo, request))?.boardCardData()
           : keyFits(id, key) ? buildBoardCard(source, id) : undefined;
         return data ? png(response, renderBoardCardPng(data), head) : fail(response, 404);
       }
       if (area === "rivalries" && leaf === "card.png") {
-        const data = buildRivalryCard(source, id) ?? demoReader(sessionId)?.rivalryCardData(id);
+        const data = buildRivalryCard(source, id) ?? (await demoReadSandbox(demo, request))?.rivalryCardData(id);
         return data ? png(response, renderRivalryCardPng(data), head) : fail(response, 404);
       }
       return fail(response, 404);
     } catch (error) {
-      if (error instanceof DemoError) return json(response, error.status, { error: error.message });
+      if (error instanceof DemoError) return fail(response, error.status, error.message);
       logger.warn("public API request failed");
       if (!response.headersSent && !response.destroyed) json(response, 500, { error: "something broke" });
     }

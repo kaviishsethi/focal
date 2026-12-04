@@ -57,18 +57,16 @@ export class PhoenixClient {
     return this.refused ? undefined : this.marks.get(symbol);
   }
 
-  // `asOf` is the oldest priced mark's observation time; `markTimes` gives each priced symbol's own.
-  forTime(now: number, symbol?: string): Pick<Catalog, "instruments" | "perps"> & { asOf: number; markTimes: Map<string, number> } {
+  // `asOf` is the oldest priced mark's observation time.
+  forTime(now: number, symbol?: string): Pick<Catalog, "instruments" | "perps" | "asOf"> {
     const marks = this.refused ? [] : [...this.marks.values()].filter((mark) => (symbol === undefined || mark.symbol === symbol)
       && now - mark.asOf <= config.maxCatalogAgeMs);
     const { instruments, perps } = parsePhoenixMarkets(this.markets, marks);
     const priced = perps.filter(({ mark }) => mark !== null && mark > 0n);
-    const markTimes = new Map(priced.map(({ symbol }) => [symbol, this.marks.get(symbol)!.asOf]));
     return {
       instruments,
       perps: priced,
-      asOf: [...markTimes.values()].reduce((oldest, asOf) => Math.min(oldest, asOf), now),
-      markTimes,
+      asOf: priced.reduce((oldest, { symbol }) => Math.min(oldest, this.marks.get(symbol)!.asOf), now),
     };
   }
 

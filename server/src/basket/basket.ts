@@ -4,6 +4,7 @@ import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent, 
 import { resolveInstrument } from "./instruments.ts";
 import { isEligiblePerp, quotePerp } from "./perp.ts";
 import { renderOffer } from "./render.ts";
+import { partOf, partsOf } from "./thesis.ts";
 import type {
   Basket, Belief, Catalog, EventBelief, EventLeg, Leg, MarketRelation, NoOfferReason, OfferDecision, OfferKey, PastOffer,
   PriceBelief, RequoteDecision,
@@ -13,17 +14,25 @@ function none(reason: NoOfferReason): OfferDecision {
   return { kind: "none", reason };
 }
 
-// A price basket keys on its asset and direction, and every event leg of any basket keys on its event and outcome.
+// Each price belief on a basket (a thesis has several) keys on its asset and direction, and every event leg of any
+// basket keys on its event and outcome.
 export function offerKeys(basket: Basket): OfferKey[] {
-  const { belief, instrument, legs } = basket;
-  const events = legs.flatMap((leg): OfferKey[] =>
+  const prices = partsOf(basket).flatMap(({ belief, instrument }): OfferKey[] => {
+    if (belief.kind !== "price") return [];
+    if (!instrument) throw new RangeError("A price belief's basket needs its instrument");
+    return [{ kind: "price", symbol: instrument.symbol, direction: belief.direction }];
+  });
+  const events = basket.legs.flatMap((leg): OfferKey[] =>
     leg.kind === "event" ? [{ kind: "event", eventId: leg.eventId, outcome: leg.outcome }] : []);
-  if (belief.kind === "event") {
-    if (legs.length !== 1 || events.length !== 1) throw new RangeError("An event belief's basket has one event leg");
-    return events;
+  if (basket.legs.some((leg) => leg.kind === "perp" && partOf(basket, leg).belief.kind === "event")) {
+    throw new RangeError("An event belief is backed by event legs only");
   }
-  if (!instrument) throw new RangeError("A price belief's basket needs its instrument");
-  return [{ kind: "price", symbol: instrument.symbol, direction: belief.direction }, ...events];
+  return [...prices, ...events];
+}
+
+/** The catalog's fresh marks by symbol, for an event leg's underlying (a card's preview reads them). */
+export function marksOf(catalog: Pick<Catalog, "perps">): Map<string, bigint> {
+  return new Map(catalog.perps.flatMap(({ symbol, mark }) => (mark !== null && mark > 0n ? [[symbol, mark] as const] : [])));
 }
 
 function offerExpired(offeredAt: number, now: number): boolean {
@@ -84,7 +93,7 @@ function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog
   }
 
   const basket = { belief, instrument, offeredAt: now, legs };
-  return { kind: "offer", basket, text: renderOffer(basket) };
+  return { kind: "offer", basket, text: renderOffer(basket, marksOf(catalog)) };
 }
 
 function decideEvent(
@@ -108,15 +117,18 @@ export function decideOffer(
     : decideEvent(belief, history, catalog, now, relations);
 }
 
-/** The card's basket quoted fresh, each leg at the size a card offers it, for sizeBasket to size at the called amount. */
+/**
+ * The card's basket quoted fresh, each leg at the size a card offers it, for sizeBasket to size at the called amount.
+ * Each leg is checked against its own belief (a thesis has several): its side, its template and its window.
+ */
 export function requote(basket: Basket, freshCatalog: Catalog, now: number): RequoteDecision {
   if (offerExpired(basket.offeredAt, now)) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
-  const { belief, instrument } = basket;
-  const window = belief.kind === "price" ? config.horizons[belief.horizon] : claimWindow(belief);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
+    const { belief, instrument } = partOf(basket, leg);
+    const window = belief.kind === "price" ? config.horizons[belief.horizon] : claimWindow(belief);
     if (leg.kind === "perp") {
       const market = freshCatalog.perps.find((market) => market.symbol === leg.symbol);
       if (!market || !isEligiblePerp(market) || belief.kind !== "price") {
@@ -124,7 +136,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       }
       const repriced = quotePerp(market, belief.direction);
       if (!repriced) return { kind: "none", reason: "market_closed" };
-      legs.push(repriced);
+      legs.push(leg.beliefId === undefined ? repriced : { ...repriced, beliefId: leg.beliefId });
     } else {
       // Storage expires legacy open offers without fingerprints during migration. Reject any that still reach requote.
       if (leg.rulesHash === undefined) return { kind: "none", reason: "market_changed" };
@@ -133,26 +145,22 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       );
       if (!market || !isOpenEvent(market, now)) return { kind: "none", reason: "market_closed" };
       // The market must still ask the same question under the same rules, on the same side, inside the belief's window.
+      // A YES moves the belief's way; a NO (the mirror) is on a market that moves the other way.
       const parsed = instrument && parseEvent(market, instrument);
-      const sameTemplate = !instrument || (parsed && belief.kind === "price" && parsed.direction === belief.direction
+      const moves = belief.kind === "price" && (leg.outcome === "yes" ? belief.direction : belief.direction === "up" ? "down" : "up");
+      const sameTemplate = !instrument || (parsed && parsed.direction === moves
         && parsed.kind === leg.condition && parsed.strike === leg.strike);
       if (market.eventTitle !== leg.eventTitle || market.title !== leg.title || rulesHash(market) !== leg.rulesHash
         || !sameTemplate || !inWindow(market, window, now)) {
         return { kind: "none", reason: "market_changed" };
       }
-      const repriced = instrument ? quoteEvent(market, instrument) : quoteClaim(market, leg.outcome);
+      const repriced = instrument ? quoteEvent(market, instrument, leg.outcome) : quoteClaim(market, leg.outcome);
       if (!repriced) return { kind: "none", reason: "price_moved" };
       if (repriced.outcome !== leg.outcome) return { kind: "none", reason: "market_changed" };
-      legs.push(repriced);
+      // A faded basket has no instrument: its legs keep the card's own words for the market.
+      const worded = instrument ? repriced : { ...repriced, condition: leg.condition, strike: leg.strike, description: leg.description };
+      legs.push(leg.beliefId === undefined ? worded : { ...worded, beliefId: leg.beliefId });
     }
   }
   return { kind: "basket", basket: { ...basket, legs } };
-}
-
-export function dropLeg(basket: Basket, index: number): Basket {
-  const dropped = basket.legs[index];
-  if (!dropped) throw new RangeError("Invalid leg index");
-  if (basket.legs.length === 1) throw new RangeError("Cannot drop the last leg");
-
-  return { ...basket, legs: basket.legs.filter((_, legIndex) => legIndex !== index) };
 }

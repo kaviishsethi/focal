@@ -10,7 +10,7 @@ import { walletConfig } from "../../src/wallets/config.ts";
 import { PHUSD_MINT, USDC_MINT, WSOL_MINT } from "../../src/wallets/policy.ts";
 import { KEYS, MARKET, paired } from "../execution/fakes.ts";
 import {
-  DESTINATION, fakePrivy, HANDLE, httpError, ix, MEMBER, OTHER_MINT, OWN, PAYEE, REFERENCE, STRANGER, tx, WALLET_ID,
+  DESTINATION, fakePrivy, HANDLE, httpError, ix, MEMBER, OTHER_MINT, OWN, PAYEE, STRANGER, tx, WALLET_ID,
 } from "./helpers.ts";
 
 const KEY = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg-test-only-not-a-key";
@@ -29,10 +29,8 @@ function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed, 
 }
 
 const signer = () => createSigner({ storage, privy: privy.sdk, authorizationKey: KEY, logger, now: () => at + 7 });
-/** A share pays the bill payer's USDC account, which the test transfers name as DESTINATION, with the reference. */
-const shareStep: SignStep = { kind: "share", destination: DESTINATION, reference: REFERENCE };
-const share = { sponsor: true, step: shareStep };
-const as = (kind: Exclude<SignStep["kind"], "share">) => ({ sponsor: true, step: { kind } as SignStep });
+const as = (kind: SignStep["kind"]) => ({ sponsor: true, step: { kind } });
+const stepKinds: SignStep["kind"][] = ["gas", "phoenix_onboard", "phoenix_open", "phoenix_close", "jupiter_order", "jupiter_sell", "jupiter_claim"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const perp = paired.legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
 const ONBOARDER = address("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
@@ -91,10 +89,10 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe("signAndSend", () => {
-  it("sends a share's exact USDC transfer from the reservation's member wallet, once", async () => {
-    const id = reserve("share", 46_000_000n);
-    const transaction = tx([ix.computeBudget(), ix.transferChecked(46_000_000n)]);
-    const settled = await signer().signAndSend(id, transaction, share);
+  it("sends a step's transaction from the reservation's member wallet, once", async () => {
+    const id = reserve("basket", 5_000_000n);
+    const transaction = tx([ix.computeBudget(), ix.createOrder2(5_000_000n)]);
+    const settled = await signer().signAndSend(id, transaction, as("jupiter_order"));
     expect(settled).toMatchObject({ state: "sent", signature: "5igSig" });
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
     const key = storage.reservation(id)!.idempotencyKey;
@@ -124,7 +122,7 @@ describe("signAndSend", () => {
 
   it("signs each basket step with exactly the instructions that step builds", async () => {
     const send = signer();
-    const cases: [Exclude<SignStep["kind"], "share">, bigint, Instruction[]][] = [
+    const cases: [SignStep["kind"], bigint, Instruction[]][] = [
       ["gas", 1_100_000n, steps.gas(1_100_000n)],
       ["jupiter_order", 5_000_000n, [ix.createOrder2(5_000_000n)]],
       ["phoenix_open", perp.collateral, await steps.open()],
@@ -171,57 +169,77 @@ describe("signAndSend", () => {
     expect(lastReason()).toBe("zero_reservation_step");
   });
 
-  it("refuses a step signed for the other kind of confirmation", async () => {
-    expect(await code(signer().signAndSend(reserve("basket", 46_000_000n), tx([ix.transferChecked(46_000_000n)]), share))).toBe("policy_denied");
-    expect(lastReason()).toBe("step_kind");
-    expect(await code(signer().signAndSend(reserve("share", 5_000_000n), tx([ix.createOrder2(5_000_000n)]), as("jupiter_order")))).toBe("policy_denied");
-    expect(lastReason()).toBe("step_kind");
-  });
-
   it.each([
-    ["a share transfer short of the share", "share", 46_000_000n, () => [ix.transferChecked(45_000_000n)], "over_amount"],
-    ["a share transfer over the share", "share", 46_000_000n, () => [ix.transferChecked(46_000_001n)], "over_amount"],
-    ["a share with no transfer", "share", 46_000_000n, () => [ix.computeBudget()], "step_instructions"],
-    ["a share with two transfers", "share", 5_000_000n, () => [ix.transferChecked(2_000_000n), ix.transferChecked(3_000_000n)], "step_instructions"],
-    ["a share from another account than the member's own", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { source: PAYEE })], "wrong_source"],
-    ["a share moved by another authority", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { authority: STRANGER })], "wrong_authority"],
-    ["a share without its reference", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { reference: null })], "token_instruction"],
-    ["a share with another reference", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { reference: STRANGER })], "wrong_reference"],
-    ["a share to another destination", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { destination: PAYEE })], "wrong_destination"],
-    ["a non-USDC transfer", "share", 5_000_000n, () => [ix.otherMintTransfer(5_000_000n)], "not_usdc"],
-    ["a USDC transfer with the wrong decimals", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n, { decimals: 9 })], "not_usdc"],
-    ["a basket transfer", "basket", 5_000_000n, () => [ix.transferChecked(3_000_000n)], "token_instruction"],
+    ["a USDC transfer", "basket", 5_000_000n, () => [ix.transferChecked(3_000_000n)], "token_instruction"],
+    ["a non-USDC transfer", "basket", 5_000_000n, () => [ix.otherMintTransfer(5_000_000n)], "token_instruction"],
+    ["a USDC transfer beside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.transferChecked(5_000_000n)], "token_instruction"],
+    ["a token account for someone else", "basket", 5_000_000n, () => [ix.createTokenAccount({ mint: WSOL_MINT }), ix.createOrder2(5_000_000n)], "mint_not_allowed"],
     ["an SPL Approve", "basket", 5_000_000n, () => [ix.approve()], "token_instruction"],
     ["a Token-2022 instruction", "basket", 5_000_000n, () => [ix.token2022Transfer()], "token_2022"],
     ["a System instruction", "basket", 5_000_000n, () => [ix.system()], "program_not_allowed"],
-    ["a share with a Phoenix venue instruction", "share", 5_000_000n, () => [ix.phoenix(), ix.transferChecked(5_000_000n)], "share_instruction"],
-    ["a share with a Jupiter venue instruction", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n), ix.createOrder2(1n)], "share_instruction"],
-    ["a share closing a token account", "share", 5_000_000n, () => [ix.transferChecked(5_000_000n), ix.closeAccount(DESTINATION)], "token_instruction"],
-    ["a System instruction in a share", "share", 5_000_000n, () => [ix.system(), ix.transferChecked(5_000_000n)], "share_instruction"],
-    ["a share's token account for another mint", "share", 5_000_000n, () => [ix.createTokenAccount({ mint: OTHER_MINT }), ix.transferChecked(5_000_000n)], "mint_not_allowed"],
-    ["a share creating another account than its destination", "share", 5_000_000n, () => [ix.createTokenAccount({ account: PAYEE }), ix.transferChecked(5_000_000n)], "token_account"],
     ["an order's token account", "basket", 5_000_000n, () => [ix.createTokenAccount({ mint: USDC_MINT }), ix.createOrder2(5_000_000n)], "mint_not_allowed"],
     ["an Associated Token plain Create", "basket", 5_000_000n, () => [ix.createTokenAccount({ data: [0] }), ix.createOrder2(5_000_000n)], "associated_token_instruction"],
-    ["an Associated Token plain Create with no data", "share", 5_000_000n, () => [ix.createTokenAccount({ data: [] }), ix.transferChecked(5_000_000n)], "associated_token_instruction"],
     ["an Associated Token RecoverNested", "basket", 5_000_000n, () => [ix.createTokenAccount({ data: [2] })], "associated_token_instruction"],
     ["a compute unit price over the cap", "basket", 5_000_000n, () => [ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports + 1n), ix.createOrder2(5_000_000n)], "compute_unit_price"],
-    ["a share's compute unit price over the cap", "share", 5_000_000n, () => [ix.computeUnitPrice(2n ** 63n), ix.transferChecked(5_000_000n)], "compute_unit_price"],
     ["an unknown ComputeBudget instruction", "basket", 5_000_000n, () => [{ ...ix.computeBudget(), data: new Uint8Array([9]) }, ix.createOrder2(5_000_000n)], "compute_budget_instruction"],
     ["two orders", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.createOrder2(5_000_000n)], "step_instructions"],
     ["a swap inside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.routeV2(1_000_000n, OWN.wsol)], "instruction_for_step"],
     ["Phoenix inside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.phoenix()], "phoenix_instruction"],
   ] as const)("refuses %s without calling Privy and gives the amount back", async (_name, kind, amount, build, reason) => {
     const id = reserve(kind, amount);
-    expect(await code(signer().signAndSend(id, tx([...build()]), kind === "share" ? share : as("jupiter_order")))).toBe("policy_denied");
+    expect(await code(signer().signAndSend(id, tx([...build()]), as("jupiter_order")))).toBe("policy_denied");
     expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
     expect(storage.reservation(id)?.state).toBe("rejected");
     expect(lastReason()).toBe(reason);
   });
 
-  it("sends a share that creates the payee's USDC account and bids within the compute unit price cap", async () => {
-    const id = reserve("share", 46_000_000n);
-    const transaction = tx([ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports), ix.createTokenAccount(), ix.transferChecked(46_000_000n)]);
-    expect(await signer().signAndSend(id, transaction, share)).toMatchObject({ state: "sent", settledAt: at + 7 });
+  it("sends a step that bids within the compute unit price cap", async () => {
+    const id = reserve("basket", 5_000_000n);
+    const transaction = tx([ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports), ix.createOrder2(5_000_000n)]);
+    expect(await signer().signAndSend(id, transaction, as("jupiter_order"))).toMatchObject({ state: "sent", settledAt: at + 7 });
+  });
+
+  describe("never moves a member's USDC to anyone", () => {
+    // Every way a token transfer could ride along: the plain and checked forms, the full amount and a sliver, to an
+    // outsider's account, under every step there is, sponsored or not, signed or only signed-for.
+    const transfers = [
+      ["TransferChecked of the whole amount", () => ix.transferChecked(5_000_000n)],
+      ["TransferChecked of one micro", () => ix.transferChecked(1n)],
+      ["TransferChecked to the member's own account", () => ix.transferChecked(5_000_000n, { destination: OWN.usdc })],
+      ["plain Transfer", () => ({ ...ix.transferChecked(5_000_000n), data: Uint8Array.from([3, ...u64(5_000_000n)]) })],
+      ["Approve", () => ix.approve()],
+    ] as const;
+    it.each(stepKinds.flatMap((kind) => transfers.map(([name, build]) => [kind, name, build] as const)))(
+      "refuses %s carrying a %s, without calling Privy",
+      async (kind, _name, build) => {
+        // Onboarding and closes run on a zero reservation; every other step on the amount.
+        const zero = ["phoenix_onboard", "phoenix_close", "jupiter_sell", "jupiter_claim"].includes(kind);
+        const held = () => reserve("basket", 5_000_000n, zero ? 0n : 5_000_000n, `${zero ? "close:" : ""}${Math.random()}`);
+        expect(await code(signer().signAndSend(held(), tx([ix.computeBudget(), build()]), as(kind)))).toBe("policy_denied");
+        expect(lastReason()).toBe("token_instruction");
+        expect(await code(signer().signOnly(held(), tx([build()]), { kind }))).toBe("policy_denied");
+        expect(lastReason()).toBe("token_instruction");
+        expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
+        expect(privy.signTransaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses a confirmation of any kind but a basket, as an older database could still hold", async () => {
+      // A database from before bills were removed kept the old CHECK, so a share confirmation can still be there.
+      const legacy = new DatabaseSync(":memory:");
+      legacy.exec(`CREATE TABLE money_confirmations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, handle TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('basket', 'share')), ref TEXT NOT NULL,
+        amount_micros INTEGER NOT NULL CHECK (amount_micros > 0), confirmed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      ) STRICT`);
+      const old = new WalletStorage(legacy);
+      old.saveMember({ handle: HANDLE, privyUserId: "did:privy:member", walletId: WALLET_ID, address: MEMBER }, at);
+      old.setSigner(HANDLE, "active", at);
+      legacy.prepare(`INSERT INTO money_confirmations (event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at)
+        VALUES ('legacy', ?, 'share', 'ref#1', 46000000, ?, ?)`).run(HANDLE, at, at + 3_600_000);
+      expect(old.reserve(1, 46_000_000n, at)).toEqual({ ok: false, reason: "unknown_confirmation" });
+      legacy.close();
+    });
   });
 
   describe("Phoenix steps admit only their own Phoenix and Ember instructions", () => {
@@ -310,15 +328,15 @@ describe("signAndSend", () => {
   });
 
   it("refuses a token account whose mint comes from a lookup table", async () => {
-    const transaction = tx([ix.createTokenAccount(), ix.transferChecked(5_000_000n)], { lookupTable: true });
-    expect(await code(signer().signAndSend(reserve("share", 5_000_000n), transaction, share))).toBe("policy_denied");
+    const transaction = tx([ix.createTokenAccount(), ix.createOrder2(5_000_000n)], { lookupTable: true });
+    expect(await code(signer().signAndSend(reserve("basket", 5_000_000n), transaction, as("jupiter_order")))).toBe("policy_denied");
     expect(logger.warn.mock.calls[0]?.[1]).toMatchObject({ reason: "lookup_table_mint" });
   });
 
   it("refuses a USDC transfer whose accounts come from a lookup table", async () => {
-    const id = reserve("share", 5_000_000n);
-    expect(await code(signer().signAndSend(id, tx([ix.transferChecked(5_000_000n)], { lookupTable: true }), share))).toBe("policy_denied");
-    expect(logger.warn).toHaveBeenCalledWith("Bluff signing failed", { reservationId: id, code: "policy_denied", reason: "lookup_table_transfer" });
+    const id = reserve("basket", 5_000_000n);
+    expect(await code(signer().signAndSend(id, tx([ix.transferChecked(5_000_000n)], { lookupTable: true }), as("jupiter_order")))).toBe("policy_denied");
+    expect(lastReason()).toBe("token_instruction");
     expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
   });
 
@@ -444,8 +462,8 @@ describe("swapToSol", () => {
     });
   });
 
-  it("never swaps for a share, and settles a Privy timeout as ambiguous", async () => {
-    expect(await code(signer().swapToSol(reserve("share", 1_000_000n), { slippageBps: 100 }))).toBe("policy_denied");
+  it("never swaps on a zero reservation, and settles a Privy timeout as ambiguous", async () => {
+    expect(await code(signer().swapToSol(reserve("basket", 1_000_000n, 0n, `close:${Math.random()}`), { slippageBps: 100 }))).toBe("policy_denied");
     privy.swapExecute.mockRejectedValueOnce(new Error("timeout"));
     const id = reserve("basket", 1_000_000n);
     expect(await code(signer().swapToSol(id, { slippageBps: 100 }))).toBe("ambiguous");

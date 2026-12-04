@@ -1,5 +1,5 @@
 // The /demo sandbox: a four-friend group chat ("harbor crew") wired to Bluff's real chat loop,
-// executor, tracker, social game, receipts and loser pays with its bills, on its own in-memory SQLite
+// executor, tracker, social game and receipts, on its own in-memory SQLite
 // database, so a click on the demo page never touches data/bluff.sqlite. Nothing here decides a price,
 // a size, a card or a settlement: the sandbox only stands in for the chat app (DemoTransport), the
 // venues (DemoCatalog: marks and books a viewer can move) and the model (a deterministic reader for
@@ -8,10 +8,11 @@
 // Everything runs instantly: the loop's lull, typing and delays are off (`instant`), the tracker
 // ignores quiet hours, and each action waits for everything it set off before answering. The
 // tracker's clock is the sandbox's own (demoNow), moved forward on a perp move so the once-a-day
-// update rule and a loser-pays deadline can be watched in one sitting.
+// update rule can be watched in one sitting.
 //
 // Each viewer gets their own sandbox (createDemoSessionPool), keyed by a random session ID in a
-// cookie, so two judges clicking at once never see or reset each other's chat.
+// cookie, so two judges clicking at once never see or reset each other's chat. A read with no session
+// (a shared board link, a crawler) gets the showcase: a separate seeded sandbox nobody acts on.
 import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import OpenAI from "openai";
@@ -22,17 +23,14 @@ import type {
 import { MICRO_PER_CENT, MICRO_PER_USD } from "../basket/config.ts";
 import type { CatalogProvider, PreparedOffer, ReadMarkets } from "../bot/catalog.ts";
 import { parseCall, parseCallMe, parseCallOption, parseFade, parseFold, parseSocialCommand } from "../bot/commands.ts";
-import { PaperExecutor } from "../bot/executor.ts";
+import { PaperExecutor, paperCloses } from "../bot/executor.ts";
 import { readOpenPositions } from "../bot/group-state.ts";
 import { createChatLoop } from "../bot/loop.ts";
 import type { ChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
-import { createBillHandler } from "../bot/bill-chat.ts";
 import { BotStorage } from "../bot/storage.ts";
 import type { ChatTransport, InboundMessage, InboundReaction, SendOptions } from "../bot/transport.ts";
-import { BillStorage } from "../bills/index.ts";
 import { ExecutionStorage } from "../execution/storage.ts";
-import { LoserPaysStorage, loserPaysConfig } from "../loser-pays/index.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
 import { createReceiptService } from "../receipts/index.ts";
 import { readMarkets as modelReadMarkets } from "../reader/markets.ts";
@@ -41,10 +39,13 @@ import type { ChatWindow, ModelBelief } from "../reader/types.ts";
 import { SocialStorage } from "../social/index.ts";
 import { createTracker } from "../tracking/tracker.ts";
 import type { Tracker, TrackerQuotes } from "../tracking/tracker.ts";
+import { decodeLegs, spendOf } from "../tracking/holdings.ts";
 import { eventValue } from "../tracking/value.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import { WalletStorage } from "../wallets/storage.ts";
+import { buildDashboard } from "./dashboard.ts";
+import type { DashboardSummaryResponse } from "./dashboard.ts";
 import {
   buildBoard, buildBoardCard, buildReceipt, buildReceiptCard, buildRivalryCard, demoGroupId, DemoError, shortHash,
 } from "./public-api.ts";
@@ -66,11 +67,52 @@ const demoMembers = [
   { id: "jo", handle: "+15550001004", name: "jo" },
 ] as const;
 
-/** The opening exchange: Sam's NVDA card stays open to call, fade and fold; dev's hedged ETH take goes uncalled (all talk). */
-const openingLines = [
-  { member: "sam", text: "lol jensen's cooking again, i'm not selling" },
-  { member: "dev", text: "lowkey think eth rips this month" },
-] as const;
+/** Whose account /dashboard shows in the demo: the first crew member. */
+const demoAccount = demoMembers[0];
+
+/**
+ * The opening scenario, played through the real loop so every card, call, settlement and roast is the loop's and the
+ * tracker's own:
+ *   - sam's NVDA take, paired (long NVDA + YES on NVDA closing above $150), called by sam; NVDA then moves up 4%
+ *   - maya's BTC take, called by jo and faded by sam (short BTC + the NO mirror); BTC then slips 3%: a live rivalry,
+ *     the faders ahead
+ *   - dev's Fed take (event only), called by sam and faded by maya, then resolved yes: a settled rivalry
+ *   - sam's CPI take (event only), called by sam and faded by jo, then resolved yes: sam's own call, settled right
+ *   - sam's gold take (perp only), called by sam; gold then moves up 3%
+ *   - sam's Tesla short, all talk; Tesla then rallies 12%, and Bluff roasts it
+ *   - dev's hedged ETH take ("lowkey": low confidence), left open for anyone to call or fade
+ * So the demo account opens with three live positions, two settled wins, a scored take gone wrong (a 75% hit rate on
+ * four takes) and a live rivalry. A price move here leaves the tracker's clock alone, so every card is still open.
+ */
+type OpeningStep =
+  | { take: string; member: string; text: string }
+  | { on: string; member: string; text: string }
+  | { resolve: string; result: "yes" | "no" }
+  | { move: string; deltaPct: number };
+
+const openingScenario: readonly OpeningStep[] = [
+  { take: "nvda", member: "sam", text: "lol jensen's cooking again, i'm not selling" },
+  { on: "nvda", member: "sam", text: "call 25" },
+  { take: "btc", member: "maya", text: "btc hits 100k this month, easy" },
+  { on: "btc", member: "jo", text: "call 20" },
+  { on: "btc", member: "sam", text: "fade 20" },
+  { take: "fed", member: "dev", text: "fed cuts rates in december, lock it" },
+  { on: "fed", member: "sam", text: "call 10" },
+  { on: "fed", member: "maya", text: "fade 10" },
+  { resolve: "jup-fed-dec", result: "yes" },
+  { take: "cpi", member: "sam", text: "cpi prints hot, above 2.8 easy" },
+  { on: "cpi", member: "sam", text: "call 10" },
+  { on: "cpi", member: "jo", text: "fade 10" },
+  { resolve: "jup-cpi-nov", result: "yes" },
+  { take: "gold", member: "sam", text: "gold rips this month" },
+  { on: "gold", member: "sam", text: "call 15" },
+  { take: "tsla", member: "sam", text: "tesla tanking this week" },
+  { move: "NVDA", deltaPct: 4 },
+  { move: "XAU", deltaPct: 3 },
+  { move: "BTC", deltaPct: -3 },
+  { move: "TSLA", deltaPct: 12 },
+  { take: "eth", member: "dev", text: "lowkey think eth rips this month" },
+];
 
 // --- The venues -----------------------------------------------------------------------------------
 
@@ -103,14 +145,19 @@ interface EventSeed {
   yesCents: number;
   closesAt: string;
   rules: string;
-  /** The neutral claim the reader gives a take on this market, and its topics. */
+}
+
+/**
+ * A claim market: a question no perp prices (the Fed, an IPO). The reader gives a take on it this neutral claim, and
+ * the take names it when it matches `pattern`.
+ */
+interface ClaimSeed extends EventSeed {
   claim: string;
   topics: readonly string[];
-  /** A take names this market when it matches. */
   pattern: RegExp;
 }
 
-const eventSeeds: readonly EventSeed[] = [
+const claimSeeds: readonly ClaimSeed[] = [
   {
     marketId: "jup-fed-dec", category: "economics", eventTitle: "Fed cuts rates in December", title: "25 bps decrease", yesCents: 62,
     closesAt: "2026-12-16T19:00:00Z", rules: "Resolves yes if the FOMC lowers the federal funds target range by 25 bps at its December 2026 meeting.",
@@ -118,10 +165,10 @@ const eventSeeds: readonly EventSeed[] = [
     pattern: /\bfed\b[^.]*\bcuts?\b|\brate cuts?\b|\bcuts? rates\b|\b25 ?bps\b/,
   },
   {
-    marketId: "jup-btc-100k", category: "crypto", eventTitle: "Will Bitcoin hit $100,000 in December?", title: "BTC hits $100k by Dec 31", yesCents: 54,
-    closesAt: "2026-12-31T23:59:00Z", rules: "Resolves yes if any Coinbase BTC-USD 1-minute candle trades at or above $100,000 before Dec 31, 2026 11:59 PM ET.",
-    claim: "bitcoin hits $100,000 in december", topics: ["bitcoin", "100k"],
-    pattern: /\b(?:btc|bitcoin)\b[^.]*(?:\b100k\b|\$?100,000)|(?:\b100k\b|\$?100,000)[^.]*\b(?:btc|bitcoin)\b/,
+    marketId: "jup-cpi-nov", category: "economics", eventTitle: "November CPI above 2.8%?", title: "Above 2.8%", yesCents: 48,
+    closesAt: "2026-12-10T13:30:00Z", rules: "Resolves yes if the BLS reports November 2026 CPI-U year-over-year inflation above 2.8%.",
+    claim: "november cpi comes in above 2.8%", topics: ["cpi", "inflation"],
+    pattern: /\bcpi\b|\binflation\b/,
   },
   {
     marketId: "jup-openai-ipo", category: "tech", eventTitle: "Will OpenAI IPO before 2027?", title: "OpenAI IPO before 2027", yesCents: 22,
@@ -129,18 +176,42 @@ const eventSeeds: readonly EventSeed[] = [
     claim: "openai goes public before 2027", topics: ["openai", "ipo"],
     pattern: /\bopenai\b[^.]*\b(?:ipo|goes public|go public)\b|\bipo\b[^.]*\bopenai\b/,
   },
+];
+
+/**
+ * Price templates, worded the way Jupiter lists them (basket/event.ts parseEvent), so a price take on a perp below
+ * gets its event leg by the same matching the live catalog uses: the perp and a YES on its level, or for a bear the
+ * NO mirror on the rally level.
+ */
+const templateSeeds: readonly EventSeed[] = [
   {
-    marketId: "jup-sol-300", category: "crypto", eventTitle: "Will Solana hit $300 in December?", title: "SOL hits $300 by Dec 31", yesCents: 31,
+    marketId: "jup-nvda-150", category: "finance", eventTitle: "NVIDIA closes above ___ on December 31?", title: "$150", yesCents: 44,
+    closesAt: "2026-12-31T21:00:00Z", rules: "Resolves yes if NVIDIA (NVDA) closes above $150.00 on Dec 31, 2026.",
+  },
+  {
+    marketId: "jup-btc-100k", category: "crypto", eventTitle: "What price will Bitcoin hit in December?", title: "↑ $100,000", yesCents: 54,
+    closesAt: "2026-12-31T23:59:00Z", rules: "Resolves yes if any Coinbase BTC-USD 1-minute candle trades at or above $100,000 before Dec 31, 2026 11:59 PM ET.",
+  },
+  {
+    marketId: "jup-sol-300", category: "crypto", eventTitle: "What price will Solana hit in December?", title: "↑ $300", yesCents: 31,
     closesAt: "2026-12-31T23:59:00Z", rules: "Resolves yes if any Coinbase SOL-USD 1-minute candle trades at or above $300 before Dec 31, 2026 11:59 PM ET.",
-    claim: "solana hits $300 in december", topics: ["solana", "300"],
-    pattern: /\b(?:sol|solana)\b[^.]*\$?\b300\b/,
+  },
+  {
+    marketId: "jup-eth-4k", category: "crypto", eventTitle: "What price will Ethereum hit in December?", title: "↑ $4,000", yesCents: 38,
+    closesAt: "2026-12-31T23:59:00Z", rules: "Resolves yes if any Coinbase ETH-USD 1-minute candle trades at or above $4,000 before Dec 31, 2026 11:59 PM ET.",
+  },
+  {
+    marketId: "jup-tsla-400", category: "finance", eventTitle: "Tesla closes above ___ on December 31?", title: "$400", yesCents: 35,
+    closesAt: "2026-12-31T21:00:00Z", rules: "Resolves yes if Tesla (TSLA) closes above $400.00 on Dec 31, 2026.",
   },
 ];
 
-const claimMarkets = new Map(eventSeeds.map((seed) => [seed.claim, seed.marketId]));
+const eventSeeds: readonly EventSeed[] = [...claimSeeds, ...templateSeeds];
+
+const claimMarkets = new Map(claimSeeds.map((seed) => [seed.claim, seed.marketId]));
 
 /** Phoenix and Jupiter as the demo has them: marks and books a viewer can move or resolve, always fresh. */
-class DemoCatalog implements CatalogProvider {
+export class DemoCatalog implements CatalogProvider {
   readonly instruments: readonly Instrument[] = perpSeeds.map(({ symbol, name, assetClass }) => ({ symbol, name, assetClass }));
   readonly marks = new Map(perpSeeds.map((seed) => [seed.symbol, seed.markMicros]));
   readonly yesCents = new Map(eventSeeds.map((seed) => [seed.marketId, seed.yesCents]));
@@ -148,10 +219,11 @@ class DemoCatalog implements CatalogProvider {
   private readonly closesAt: Map<string, number>;
 
   constructor(now: number) {
-    // A demo run after the seeds' dates still has a month of open markets.
+    // A demo run within a week of the seeds' dates (or after them) still has a month of open markets, inside the
+    // window a take with no stated horizon reads (7 to 45 days).
     this.closesAt = new Map(eventSeeds.map((seed) => {
       const fixed = Date.parse(seed.closesAt);
-      return [seed.marketId, fixed > now + 3 * day ? fixed : now + 29 * day];
+      return [seed.marketId, fixed > now + 8 * day ? fixed : now + 29 * day];
     }));
   }
 
@@ -223,12 +295,18 @@ const bullish = ["cooking", "rips", "rip", "ripping", "pumps", "pump", "pumping"
   "higher", "send it", "sending", "clears", "hits", "going up", "rally", "rallies", "up only", "buying"];
 const bearish = ["cooked", "dumping", "dump", "dumps", "short", "shorting", "bearish", "lower", "topping", "topped", "tanking", "tank",
   "tanks", "crash", "crashing", "going down", "puts"];
-const strong = ["cooking", "mooning", "not selling", "send it", "rips", "pumps", "tanking", "no way", "lock", "guaranteed", "easy"];
-const unsure = ["idk", "could be wrong", "maybe", "might", "not sure"];
+const strong = ["cooking", "mooning", "not selling", "send it", "rips", "pumps", "tanking", "no way", "lock", "lock it", "guaranteed", "easy"];
+/** A hedge wins over a strong word: "lowkey think eth rips" is low. */
+const unsure = ["idk", "could be wrong", "maybe", "might", "not sure", "lowkey", "low key", "kinda", "probably", "prob", "i guess",
+  "nfa", "not financial advice"];
 const tells = ["not financial advice", "could be wrong", "lowkey", "low key", "nfa", "idk", "maybe", "probably", "kinda"];
 const noWords = ["no way", "won't", "wont", "not", "never", "doubt", "isn't", "aren't", "no chance"];
-/** A wager line ("if btc is above 100k friday, maya buys dinner $120") is a bet, not a take. */
-const wagerLine = /\bif\b.*\b(?:buys?|pays?)\b|\bloser\s+(?:buys?|pays?)\b/;
+
+/** How sure a take sounds: a hedge ("lowkey", "idk") makes it low even beside a strong word, then strong words high. */
+export function confidenceOf(text: string): ModelBelief["confidence"] {
+  const said = plain(text);
+  return says(said, unsure) ? "low" : says(said, strong) ? "high" : "medium";
+}
 
 function horizonOf(text: string): ModelBelief["horizon"] {
   if (says(text, ["today", "tonight", "eod", "by close"])) return "today";
@@ -248,10 +326,10 @@ function tellOf(original: string): string | null {
   return null;
 }
 
-/** Whether a message is a command or a bet, which the loop never sends to a reader. */
+/** Whether a message is a command, which the loop never sends to a reader. */
 function isCommand(text: string): boolean {
   return Boolean(parseCall(text) || parseCallOption(text) || parseFade(text) || parseFold(text) || parseSocialCommand(text)
-    || parseCallMe(text) || wagerLine.test(plain(text)));
+    || parseCallMe(text));
 }
 
 /** The demo's reading of one message, as the model's raw output, for the reader's own checks (toBeliefs). */
@@ -265,12 +343,12 @@ function readMessage(message: ChatWindow["messages"][number]): ModelBelief | und
     memberId: message.memberId, quoteMessageId: message.messageId, threadMessageIds: [], quote, horizon, tell,
     subject: null, ticker: null, assetClass: null, direction: null, claim: null, stance: null, topics: [],
   };
-  const event = eventSeeds.find((seed) => seed.pattern.test(text));
+  const event = claimSeeds.find((seed) => seed.pattern.test(text));
   if (event) {
     return {
       ...base, kind: "event", claim: event.claim, topics: [...event.topics],
       stance: says(text, noWords) ? "no" : "yes",
-      confidence: says(text, unsure) ? "low" : says(text, strong) ? "high" : "medium",
+      confidence: confidenceOf(text),
     };
   }
   const asset = perpSeeds.find((seed) => says(text, seed.words));
@@ -281,9 +359,21 @@ function readMessage(message: ChatWindow["messages"][number]): ModelBelief | und
   return {
     ...base, kind: "price", subject: asset.name.toLowerCase(), ticker: asset.symbol, assetClass: asset.assetClass,
     direction: up ? "up" : "down",
-    confidence: says(text, unsure) ? "low" : says(text, strong) ? "high" : "medium",
+    confidence: confidenceOf(text),
   };
 }
+
+/** The demo's deterministic reader: no model, the demo's phrasings only. The Take Studio uses it without OPENAI_API_KEY. */
+export const demoReader = {
+  async readBeliefs(window: ChatWindow): Promise<Belief[]> {
+    return toBeliefs({ beliefs: window.messages.flatMap((message) => readMessage(message) ?? []) }, window).beliefs;
+  },
+  async readMarkets(belief: EventBelief, candidates: readonly EventMarket[]): Promise<MarketRelation[]> {
+    const target = claimMarkets.get(belief.claim);
+    if (target === undefined || !candidates.some((market) => market.marketId === target)) return [];
+    return candidates.map((market) => ({ marketId: market.marketId, relation: market.marketId === target ? "yes_if_true" : "unrelated" }));
+  },
+};
 
 // --- The chat app ----------------------------------------------------------------------------------
 
@@ -344,7 +434,23 @@ export interface DemoSandbox {
   receiptCardData(idOrHash: string): ReceiptCardData | undefined;
   rivalryCardData(offerId: string): RivalryCardData | undefined;
   boardCardData(): BoardCardData;
+  /** The demo account's portfolio (sam), read from the same database as the chat and the board. */
+  dashboard(): DashboardSummaryResponse;
+  /** The demo account calls or fades a card, said in the chat as a reply to it. A refusal is a 409 with Bluff's reply. */
+  act(input: DemoAct): Promise<{ positionId: string; message: string; summary: DashboardSummaryResponse }>;
+  /** The demo account folds a basket, "fold" in reply to its card. */
+  fold(positionId: string): Promise<{ realizedPnlMicros: bigint; message: string; summary: DashboardSummaryResponse }>;
+  /** A public take said in the chat by its author as a guest; the card Bluff offered on it, once per take. */
+  importTake(take: { id: string; quote: string; authorName: string }): Promise<string | undefined>;
   stop(): Promise<void>;
+}
+
+/** A call or fade from the dashboard: `dropLeg` drops one kind of a two-leg card's legs (a call only). */
+export interface DemoAct {
+  offerId: string;
+  side: "call" | "fade";
+  amountMicros: bigint;
+  dropLeg?: "perp" | "event";
 }
 
 const base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -383,9 +489,7 @@ function createWorld(generation: number) {
   const storage = new BotStorage(db);
   const identities = new ChatIdentities(db);
   const members = new ChatMembers(db, wallets, identities);
-  const billStorage = new BillStorage(db);
   const social = new SocialStorage(db);
-  const loserPays = new LoserPaysStorage(db);
   const execution = new ExecutionStorage(db);
   const receipts = createReceiptService({ db, env: {}, logger: quiet });
   const catalog = new DemoCatalog(startedAt);
@@ -395,8 +499,7 @@ function createWorld(generation: number) {
   const client = process.env.OPENAI_API_KEY ? new OpenAI({ logLevel: "off", maxRetries: 0 }) : undefined;
 
   async function readBeliefs(window: ChatWindow, now: number): Promise<Belief[]> {
-    const output = window.messages.flatMap((message) => readMessage(message) ?? []);
-    const { beliefs } = toBeliefs({ beliefs: output }, window);
+    const beliefs = await demoReader.readBeliefs(window);
     const newest = window.messages.at(-1);
     if (!client || !newest || isCommand(newest.text) || beliefs.some((belief) => belief.messageIds[0] === newest.messageId)) return beliefs;
     const read = await modelReadBeliefs({ groupId: window.groupId, messages: [newest] }, now, { client }).catch(() => []);
@@ -404,23 +507,19 @@ function createWorld(generation: number) {
   }
 
   async function readMarkets(belief: EventBelief, candidates: readonly EventMarket[], now: number): Promise<MarketRelation[]> {
-    const target = claimMarkets.get(belief.claim);
-    if (target !== undefined && candidates.some((market) => market.marketId === target)) {
-      return candidates.map((market) => ({ marketId: market.marketId, relation: market.marketId === target ? "yes_if_true" : "unrelated" }));
-    }
-    if (!client) return [];
+    const known = await demoReader.readMarkets(belief, candidates);
+    if (known.length || !client) return known;
     return (await modelReadMarkets(belief, candidates, now, { client }).catch(() => undefined))?.relations ?? [];
   }
 
   const transport = new DemoTransport(log, () => nextId("b"));
-  const bills = createBillHandler({ bills: billStorage, logger: quiet });
   const loop: ChatLoop = createChatLoop({
-    transport, storage, members, identities, wallets, executor, bills, catalog, readBeliefs, readMarkets, logger: quiet,
-    random: () => 0, receipts, social, loserPays, execution, publicUrl: "", instant: true,
+    transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets, logger: quiet,
+    random: () => 0, receipts, social, execution, publicUrl: "", instant: true,
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, loserPays, bills: billStorage, ignoreQuietHours: true, now: demoNow,
+    social, ignoreQuietHours: true, now: demoNow,
   });
 
   for (const member of demoMembers) {
@@ -433,24 +532,23 @@ function createWorld(generation: number) {
   }
 
   const source: GroupSource = {
-    db, members, catalog, execution, social, receipts, loserPays, identities, now: demoNow,
+    db, members, catalog, execution, social, receipts, identities, now: demoNow,
     markets: () => catalog.resolvedStates(), groupLabel: () => groupLabel, paperOnly: true,
   };
 
-  /** Each member's cash: $250, less what went into baskets and shares, plus what folds and shares paid back and what resolved. */
+  /**
+   * Each member's cash: $250, less what their baskets' legs actually put in (what a call leaves unspent "stays in your
+   * wallet"), plus what folds paid back and what resolved. So cash plus what's held is always $250 plus their P&L.
+   */
   function balances(): Map<string, bigint> {
     const cash = new Map<string, bigint>(demoMembers.map((member) => [member.handle, startingBalanceMicros]));
     const add = (handle: string, micros: bigint) => {
       if (cash.has(handle)) cash.set(handle, cash.get(handle)! + micros);
     };
-    const payer = db.prepare("SELECT splitId FROM payment_requests WHERE reference = ?");
-    for (const row of db.prepare("SELECT kind, handle, ref, amount_micros FROM paper_executions").all()) {
-      const amount = BigInt(row.amount_micros as number | bigint);
-      add(String(row.handle), -amount);
-      if (row.kind !== "share") continue;
-      const request = payer.get(String(row.ref).split("#", 1)[0]!);
-      const bill = request ? billStorage.get(String(request.splitId)) : undefined;
-      if (bill) add(bill.bill.payerId, amount);
+    for (const row of db.prepare("SELECT handle, amount_micros, legs FROM paper_executions").all()) {
+      const spent = row.legs === null ? BigInt(row.amount_micros as number | bigint)
+        : decodeLegs(String(row.legs)).reduce((sum, leg) => sum + spendOf(leg), 0n);
+      add(String(row.handle), -spent);
     }
     for (const row of db.prepare("SELECT handle, proceeds_micros FROM paper_closes").all()) add(String(row.handle), BigInt(row.proceeds_micros as number | bigint));
     // A resolved market pays out (or doesn't) whether or not the basket was folded.
@@ -477,21 +575,30 @@ function createWorld(generation: number) {
     return Math.max(Date.now(), last + 1);
   }
 
-  async function sendMessage(memberId: string, text: string, replyTo?: string): Promise<void> {
-    const member = memberById(memberId);
+  /** Someone in the chat: a crew member, or a guest whose public take was brought in. */
+  type Speaker = { id: string; handle: string; name: string };
+  const guests = new Map<string, Speaker>();
+
+  /** A message from `speaker`, through the loop; resolves to its ID once everything it set off is done. */
+  async function say(speaker: Speaker, text: string, replyTo?: string): Promise<string> {
     if (replyTo !== undefined && !log.some((message) => message.id === replyTo)) throw new DemoError(404, "no such message");
     const at = await nextAt();
     const messageId = nextId("m");
-    log.push({ id: messageId, senderId: member.id, senderName: member.name, text, at, replyTo, reactions: [] });
+    log.push({ id: messageId, senderId: speaker.id, senderName: speaker.name, text, at, replyTo, reactions: [] });
     const toBluff = replyTo !== undefined && log.find((message) => message.id === replyTo)?.senderId === "bluff";
     const mention = /(?<![\p{L}\p{N}])@?bluff(?![\p{L}\p{N}])/iu;
     const event: InboundMessage = {
-      kind: "message", eventId: `${messageId}:event`, groupId: demoGroupId, messageId, handle: member.handle, fallbackName: member.name,
+      kind: "message", eventId: `${messageId}:event`, groupId: demoGroupId, messageId, handle: speaker.handle, fallbackName: speaker.name,
       text, media: [], original: true, at, replyTo, directed: toBluff || mention.test(text),
       directedText: text.replace(mention, "").trim(),
     };
     await loop.receive(event);
     await loop.flush();
+    return messageId;
+  }
+
+  async function sendMessage(memberId: string, text: string, replyTo?: string): Promise<void> {
+    await say(memberById(memberId), text, replyTo);
   }
 
   async function sendReaction(memberId: string, messageId: string, emoji: string): Promise<void> {
@@ -511,28 +618,11 @@ function createWorld(generation: number) {
     await loop.flush();
   }
 
-  /**
-   * How far a perp move moves the tracker's clock: a day and a minute, so the next move is due an
-   * update, or just past the deadline of a locked bet on this asset, so it's decided now. Never past
-   * the window after any locked bet's deadline in which its price can still be read.
-   */
-  function advanceFor(symbol: string): number {
-    const now = demoNow();
-    const fixed = loserPays.activeWagers().flatMap((wager) => {
-      const { condition } = wager;
-      const judgedAtDeadline = condition.kind === "offer_card"
-        || (condition.kind === "price_target" && (condition.test === "above" || condition.test === "below"));
-      return judgedAtDeadline && wager.deadline >= now ? [{ symbol: condition.symbol, deadline: wager.deadline }] : [];
-    });
-    const onThis = fixed.filter((wager) => wager.symbol === symbol).map((wager) => wager.deadline);
-    let target = onThis.length ? Math.min(...onThis) + 60_000 : now + day + 60_000;
-    for (const { deadline } of fixed) {
-      if (deadline < target && target > deadline + loserPaysConfig.lateMs) target = deadline + 60_000;
-    }
-    return Math.max(0, target - now);
-  }
+  /** How far a perp move moves the tracker's clock: a day and a minute, so the next move is due an update. */
+  const advanceMs = day + 60_000;
 
-  async function moveMarket(action: DemoMarketMove): Promise<void> {
+  /** A viewer's move: a perp move also moves the tracker's clock (advanceMs); the opening scenario's (`advance` off) doesn't. */
+  async function moveMarket(action: DemoMarketMove, advance = true): Promise<void> {
     if (action.kind === "perp") {
       const symbol = action.symbol.toUpperCase();
       const mark = catalog.marks.get(symbol);
@@ -540,7 +630,7 @@ function createWorld(generation: number) {
       const moved = (mark * BigInt(Math.round((100 + action.deltaPct) * 100))) / 10_000n;
       if (moved <= 0n) throw new DemoError(400, "that move goes below zero");
       catalog.marks.set(symbol, moved);
-      offsetMs += advanceFor(symbol);
+      if (advance) offsetMs += advanceMs;
     } else {
       if (!catalog.yesCents.has(action.marketId)) throw new DemoError(404, "no such market");
       if (catalog.resolved.has(action.marketId)) throw new DemoError(409, "that market already resolved");
@@ -590,7 +680,7 @@ function createWorld(generation: number) {
     // The demo group is known from its first read; before that (mid-seed) it's an empty board.
     return buildBoard(source, demoGroupId) ?? {
       groupId: demoGroupId, groupLabel, updatedAt: demoNow(), cardPngUrl: `/api/groups/${demoGroupId}/card.png`,
-      leaderboard: [], allTalk: [], rivalries: [], wagers: [], receipts: [],
+      leaderboard: [], allTalk: [], rivalries: [], receipts: [],
     };
   }
 
@@ -619,12 +709,102 @@ function createWorld(generation: number) {
     };
   }
 
+  /** The posted card Bluff offered on a take's message, as its offer and its message. */
+  function cardOnTake(takeMessageId: string): { offerId: string; messageId: string } | undefined {
+    const row = db.prepare(`
+      SELECT o.id, o.messageId FROM offers o JOIN beliefs b ON b.id = o.beliefId
+      WHERE o.groupId = ? AND instr(o.id, ':') = 0 AND o.messageId IS NOT NULL AND json_extract(b.messageIds, '$[0]') = ?
+      ORDER BY o.rowid DESC LIMIT 1
+    `).get(demoGroupId, takeMessageId);
+    return row ? { offerId: String(row.id), messageId: String(row.messageId) } : undefined;
+  }
+
   async function seed(): Promise<void> {
-    for (const line of openingLines) await sendMessage(line.member, line.text);
+    const takes = new Map<string, string>();
+    for (const step of openingScenario) {
+      if ("resolve" in step) {
+        await moveMarket({ kind: "event", marketId: step.resolve, resolve: step.result });
+      } else if ("move" in step) {
+        await moveMarket({ kind: "perp", symbol: step.move, deltaPct: step.deltaPct }, false);
+      } else if ("take" in step) {
+        takes.set(step.take, await say(memberById(step.member), step.text));
+      } else {
+        const card = cardOnTake(takes.get(step.on)!);
+        if (!card) throw new Error(`The demo's ${step.on} take got no card`);
+        await say(memberById(step.member), step.text, card.messageId);
+      }
+    }
+  }
+
+  const account = memberById(demoAccount.id);
+
+  function dashboard(): DashboardSummaryResponse {
+    return buildDashboard({ ...source, storage, calls: members }, {
+      handle: account.handle, chatHandles: [{ app, handle: account.handle }], displayName: account.name,
+      walletAddress: demoAddress(account.id), signer: "active", paused: false,
+      balanceMicros: balances().get(account.handle) ?? 0n, groupIds: [demoGroupId],
+    }, "demo");
+  }
+
+  /** What Bluff said in reply to a message, one line each. */
+  const repliesTo = (messageId: string) => log.filter((message) => message.senderId === "bluff" && message.replyTo === messageId)
+    .map((message) => message.text);
+
+  const heldNow = () => readOpenPositions({ db, members, catalog: catalog.forTime(demoNow()), now: demoNow(), execution }, demoGroupId)
+    .filter((position) => position.handle === account.handle);
+
+  /** A dollar amount as the chat types it: "20", "7.50". */
+  const typed = (micros: bigint) => {
+    const cents = micros / MICRO_PER_CENT;
+    return cents % 100n === 0n ? String(cents / 100n) : `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+  };
+
+  async function act({ offerId, side, amountMicros, dropLeg }: DemoAct) {
+    const row = db.prepare("SELECT messageId FROM offers WHERE id = ? AND groupId = ? AND instr(id, ':') = 0").get(offerId, demoGroupId);
+    if (!row || row.messageId === null) throw new DemoError(404, "no such card");
+    if (side === "fade" && dropLeg) throw new DemoError(400, "a fade takes the whole card");
+    const before = new Set(heldNow().map((position) => position.confirmationId));
+    const words = side === "fade" ? `fade ${typed(amountMicros)}`
+      : dropLeg ? `call ${typed(amountMicros)} without ${dropLeg}` : `call ${typed(amountMicros)}`;
+    const messageId = await say(account, words, String(row.messageId));
+    const message = repliesTo(messageId).join("\n");
+    const related = new Set(storage.relatedOffers(offerId));
+    const opened = heldNow().find((position) => !before.has(position.confirmationId) && related.has(position.offerId));
+    if (!opened) throw new DemoError(409, message || "that didn't go in.");
+    return { positionId: String(opened.confirmationId), message, summary: dashboard() };
+  }
+
+  async function fold(positionId: string) {
+    const position = heldNow().find((candidate) => String(candidate.confirmationId) === positionId);
+    if (!position) throw new DemoError(404, "no such position");
+    const row = db.prepare("SELECT messageId FROM offers WHERE id = ?").get(position.cardOfferId);
+    if (!row || row.messageId === null) throw new DemoError(404, "no such card");
+    const messageId = await say(account, "fold", String(row.messageId));
+    const message = repliesTo(messageId).join("\n");
+    const closed = paperCloses(db, account.handle).find((candidate) => candidate.openConfirmationId === position.confirmationId);
+    if (!closed) throw new DemoError(409, message || "that didn't fold.");
+    return { realizedPnlMicros: closed.realizedPnlMicros, message, summary: dashboard() };
+  }
+
+  /** Public takes already brought in, by take ID, to the card Bluff offered (or none). */
+  const imported = new Map<string, string | undefined>();
+
+  async function importTake({ id, quote, authorName }: { id: string; quote: string; authorName: string }): Promise<string | undefined> {
+    if (imported.has(id)) return imported.get(id);
+    const name = authorName.trim().toLowerCase().slice(0, 24) || "guest";
+    let guest = guests.get(name);
+    if (!guest) {
+      guest = { id: `guest-${guests.size + 1}`, handle: `+1555000${9001 + guests.size}`, name };
+      guests.set(name, guest);
+      members.see(demoGroupId, guest.handle, guest.name, demoNow());
+    }
+    const card = cardOnTake(await say(guest, quote));
+    imported.set(id, card?.offerId);
+    return card?.offerId;
   }
 
   return {
-    seed, state, sendMessage, sendReaction, moveMarket, board, source,
+    seed, state, sendMessage, sendReaction, moveMarket, board, source, dashboard, act, fold, importTake,
     async stop(): Promise<void> {
       await Promise.allSettled([loop.stop(), tracker.stop()]);
       db.close();
@@ -676,6 +856,10 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
     boardCardData: () => buildBoardCard(world.source, demoGroupId) ?? {
       groupLabel, dateLabel: "", topCallers: [], allTalk: [],
     },
+    dashboard: () => world.dashboard(),
+    act: (input) => serial(() => world.act(input)),
+    fold: (positionId) => serial(() => world.fold(positionId)),
+    importTake: (take) => serial(() => world.importTake(take)),
     stop: () => serial(() => world.stop()),
   };
 }
@@ -691,8 +875,11 @@ export interface DemoSessionPool {
   acquire(sessionId: string | undefined): Promise<{ sessionId: string; sandbox: DemoSandbox; created: boolean }>;
   /** The session's sandbox when it's live, without making one. */
   find(sessionId: string | undefined): DemoSandbox | undefined;
-  /** The most recently used live sandbox, for a read of the demo board with no session. */
-  latest(): DemoSandbox | undefined;
+  /**
+   * The showcase: one shared sandbox, seeded and never acted on, for a read with no session of its own (a shared
+   * /g/demo-harbor-crew link, a crawler fetching a card). No visitor's chat is ever shown to anyone else.
+   */
+  showcase(): Promise<DemoSandbox>;
   stop(): Promise<void>;
 }
 
@@ -707,6 +894,7 @@ export function createDemoSessionPool({
   /** Least recently used first: a use moves a session to the end. */
   const sessions = new Map<string, { sandbox: DemoSandbox; usedAt: number }>();
   let creating: Promise<unknown> = Promise.resolve();
+  let shown: Promise<DemoSandbox> | undefined;
   let stopped = false;
 
   const close = (sessionId: string) => {
@@ -751,16 +939,26 @@ export function createDemoSessionPool({
       sessions.set(id, { sandbox, usedAt: now() });
       return { sessionId: id, sandbox, created: true };
     },
-    latest() {
-      sweep();
-      return [...sessions.values()].at(-1)?.sandbox;
+    showcase() {
+      if (stopped) return Promise.reject(new Error("The demo is stopping"));
+      if (!shown) {
+        const made = creating.then(() => create());
+        creating = made.catch(() => {});
+        // A failed seed is tried again on the next read.
+        shown = made.catch((error: unknown) => {
+          shown = undefined;
+          throw error;
+        });
+      }
+      return shown;
     },
     async stop() {
       stopped = true;
-      const all = [...sessions.values()];
+      const all = [...sessions.values()].map((session) => session.sandbox);
       sessions.clear();
       await creating;
-      await Promise.allSettled(all.map((session) => session.sandbox.stop()));
+      const kept = await shown?.catch(() => undefined);
+      await Promise.allSettled([...all, ...kept ? [kept] : []].map((sandbox) => sandbox.stop()));
     },
   };
 }

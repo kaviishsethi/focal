@@ -3,13 +3,15 @@
 //
 // Every top-level instruction must hit an ALLOW rule:
 //   1. the instruction's program is in PROGRAMS (both signing methods), or
-//   2. it's an SPL Token TransferChecked of USDC (both signing methods), or
-//   3. it's Jupiter's swap program, for the one-time USDC-to-SOL gas swap (signAndSendTransaction only), or
-//   4. it's an SPL Token CloseAccount whose destination and authority are the signing wallet itself: the
+//   2. it's Jupiter's swap program, for the one-time USDC-to-SOL gas swap (signAndSendTransaction only), or
+//   3. it's an SPL Token CloseAccount whose destination and authority are the signing wallet itself: the
 //      swap's own wSOL account, closed back to the member (signAndSendTransaction only).
-// The SPL Token program itself is not in PROGRAMS (that would also allow Approve and SetAuthority),
-// and neither is the System program, so there is no path for a SOL transfer. What a rule can't pin
-// (the amount inside a venue instruction, the account being closed) the server's guard pins.
+// That is the whole of it: Bluff's signer opens and closes the member's own Phoenix and Jupiter positions
+// and swaps a little USDC for gas, and nothing else. There is no token-transfer rule, so no SPL Token
+// Transfer or TransferChecked (USDC or any mint) to any wallet can ever be signed. The SPL Token program
+// itself is not in PROGRAMS (that would also allow Transfer, Approve and SetAuthority), and neither is the
+// System program, so there is no path for a SOL transfer either. What a rule can't pin (the amount inside
+// a venue instruction, the account being closed) the server's guard pins.
 import type { PolicyCreateParams } from "@privy-io/node/resources";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -34,7 +36,7 @@ export const PROGRAMS = [
   JUPITER_PREDICTION_PROGRAM,
   PHOENIX_PROGRAM,
   EMBER_PROGRAM,
-  // Associated Token: creates a token account (USDC for a bill recipient; PhUsd and wSOL for a basket).
+  // Associated Token: creates the member's own token accounts (PhUsd and wSOL for a basket, USDC for a payout).
   ASSOCIATED_TOKEN_PROGRAM,
   COMPUTE_BUDGET_PROGRAM,
 ] as const;
@@ -46,7 +48,7 @@ type Rule = PolicyCreateParams["rules"][number];
 export function buildPolicy() {
   return {
     version: "1.0",
-    name: "bluff calls and shares",
+    name: "bluff calls",
     chain_type: "solana",
     rules: [
       ...METHODS.flatMap((method): Rule[] => [
@@ -56,15 +58,6 @@ export function buildPolicy() {
           action: "ALLOW",
           conditions: [
             { field_source: "solana_program_instruction", field: "programId", operator: "in", value: [...PROGRAMS] },
-          ],
-        },
-        {
-          name: `${method} usdc transfers`,
-          method,
-          action: "ALLOW",
-          conditions: [
-            { field_source: "solana_token_program_instruction", field: "instructionName", operator: "eq", value: "TransferChecked" },
-            { field_source: "solana_token_program_instruction", field: "TransferChecked.mint", operator: "eq", value: USDC_MINT },
           ],
         },
       ]),

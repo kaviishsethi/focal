@@ -50,8 +50,12 @@ for as long as they like. Bluff only builds the basket from what they said and t
 
 ## 6. Running bits
 
-- **"call?":** every offer ends with that one word. The member calls it by replying "call" or giving the card a 👍, or
-  names their own amount: "call 20". Anyone in the group can call it, not just the member whose take it was.
+- **"call?":** every offer's chat line ends with that one word, and the card ends with what to say to it: "call 20 ·
+  fade 20 · drop event". The member calls it by replying "call" or giving the card a 👍, or names their own amount:
+  "call 20". Anyone in the group can call it, not just the member whose take it was.
+- **"bluff that":** "bluff that", "price this", "bet on that" or "@bluff" on a take gets it read and priced right
+  away, and always an answer: the card, or one line why not ("i don't see a take in that.", "nothing to back that
+  with.", "already priced that one.").
 - **One offer, once:** an ignored offer is never repeated.
 - **Every number is read back:** before money moves, Bluff states it in its own words, and the person whose money it is
   confirms.
@@ -77,10 +81,6 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | First call from an iMessage email account | "sent you the link." (the link goes in a private message) |
 | That private link can't go, because they've never texted Bluff | "text me first. then call again." |
 | First call on Telegram | "one link, once. then it's all in here." with a link that opens a private chat with Bluff |
-| Loser-pays bet decided (a reply to the bet) | "nvda's at $110. maya, you're buying dinner. $40 to sam. sam, 👍 to send the bill." |
-| Bill sent (a reply to the bet) | "maya, you're $40 to sam. 👍 to pay." |
-| Bill sent, two mayas in the group | "jo, you're $30 to maya …5678. 👍 to pay." |
-| Bill paid | a 👀 reaction (a 👍 tapback on iMessage) |
 | Call for more than they have | "that's more than you've got. add money or call less." |
 | Call on a card they already called | "you're already in." |
 | Call on an expired card | "that one's gone." |
@@ -88,9 +88,10 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | An amount that looks like a typo | "say it again with the amount." |
 | An amount on its own right after a card, not a reply to it ("200$") | "say call 200 to back it." (nothing is bought) |
 | Call while paused | "you paused me. /access to turn me back on." |
-| A trade or payment failed | "didn't go through. nothing moved." |
+| A trade failed | "didn't go through. nothing moved." |
 | Unsure whether it went through | "not sure that went through. checking." |
 | "call me sam" | a 👍 reaction |
+| "dashboard" (or "portfolio", "my baskets", "web") | "everything you've called, live:" then the dashboard link |
 | Any card or reply before real orders exist | "paper mode. no real money moves." |
 | First trade, after the SOL swap | "about $1.48 of that went to sol for network fees. it stays yours." (the real figure) |
 | Part of a basket went in | "long sol $3.90 went in." then "yes on fed cuts in december $5 didn't go through. nothing moved on it." |
@@ -107,7 +108,7 @@ day, and when an event market resolves. Nothing between 11pm and 9am.
 > *(Bluff is typing… 40 seconds)*
 > **bluff:** you keep saying that
 > **bluff:** never put a dollar on it
-> **bluff:** *[card: the quote · bullish NVDA · a few weeks · medium · long NVDA perp · yes · NVDA hits $176 by dec 31 · min $10 · call?]*
+> **bluff:** *[card: the quote · bullish NVDA · a few weeks · medium · long NVDA perp · $182.40 · yes 42¢ · NVDA hits $176 by dec 31 · min $20 · at $20: right +$6.10 · flat -$0.20 · max loss $20 · call 20 · fade 20 · drop event]*
 > **maya:** lmao call it sam
 > **sam:** call 20
 > *(Bluff puts $10 on each leg from sam's wallet and reacts 👀)*
@@ -132,15 +133,19 @@ short, settle it."), a Monday roast and one bot-started topic a day.
 
 ## 10. Look
 
-Chat apps show Bluff as a small round avatar: the iMessage contact photo, or the Telegram profile photo. So the
-character is drawn to fill a circle.
+Bluff's face is **The Tell** (picked 4 Dec 2026): a notched casino plaque with one bone eye-slit and a crimson pupil
+pushed to the right. Side-eye: Bluff noticing your tell. Geometry, clear space and the rules for using it are in
+[brand/BRAND_KIT.md](brand/BRAND_KIT.md) §3.
 
-- **The chip:** a red poker chip with a poker face. Cream stripes around the edge, two half-lidded eyes, a flat mouth,
-  drawn flat with one even ink outline. It fills a round avatar exactly.
-- **Expressions:** poker face (the default and the avatar), a flat smirk (a basket is down), a small nod (a basket is
-  up).
-- **Masters:** `docs/brand/bluff-poker-face.svg`, `bluff-smirk.svg`, `bluff-nod.svg` (512 × 512, approved 1 Dec
-  2026). The poker face is the avatar.
-- **Colours:** chip red `#D7263D`, cream `#F4EBD9`, ink `#1B1B1F`.
+- **Avatar:** `docs/brand/bluff-avatar.svg`, a full-bleed obsidian square with the eye and no notches, because chat
+  apps crop contact photos to a circle. It's the iMessage contact photo and the Telegram profile photo; upload
+  `docs/brand/banners/chat-avatar-512.png`.
+- **The mark:** `bluff-mark.svg` (obsidian plaque) on light surfaces, `bluff-mark-dark.svg` (crimson plaque) on
+  obsidian and felt.
+- **Expressions:** notched round tokens, used on light surfaces only.
+  - `bluff-poker-face.svg`: the default, the mark's eye.
+  - `bluff-smirk.svg`: the upper lid drops and tilts toward the pupil. A basket is down.
+  - `bluff-nod.svg`: the eye closed, no pupil. A basket is up.
+- **Colours:** crimson `#D7263D` (the pupil, and money at stake), bone `#F7F4EE` (the slit), obsidian `#111214`.
 - **Profile:** display name "Bluff". About text, where the app has one: "i read the chat. i back your takes. put your
   money where your mouth is."

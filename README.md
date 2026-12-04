@@ -3,12 +3,12 @@
 **Put your money where your mouth is.** Your group chat's takes become real positions: Bluff is a chat account you add
 to the group, iMessage first, and when someone says what they actually believe ("jensen's cooking again, i'm not
 selling"), it offers a basket that backs it: a Phoenix perp, plus a Jupiter prediction position when an event market
-matches. Anyone in the group calls it with "call 20", their own amount from their own wallet, split equally across
-the legs. There is no app.
+matches. Anyone in the group calls it with "call 20", their own amount from their own wallet: a perp with an event
+kicker splits it 75/25, anything else evenly. There is no app.
 
 Then it keeps score. Every take gets a hashed receipt, money down or not; when the market answers, Bluff roasts it or
-says "fine. you called it.", and the boards rank who talks and who's right. Friends can fade each other and put a
-loser-pays bet on a take.
+says "fine. you called it.", and the boards rank who talks and who's right. Friends can fade each other. Bluff never
+moves money between members: it can't transfer anyone's USDC anywhere.
 
 Paper mode is the default: no real money moves until live execution is switched on (see running Bluff, below).
 
@@ -28,23 +28,23 @@ Planning lives in Notion under **Bluff HQ**.
 | Part | What it does | Where |
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
-| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. It never sizes: a call's amount is split equally across the legs | `server/src/basket/` |
-| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
+| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market (YES, or the NO of the opposite question) when one fits; up to three beliefs from one message make one thesis basket. It never sizes: a call's amount is split by code (sizeBasket), and the card's payoff preview is code too (payoff.ts) | `server/src/basket/` |
+| **Take intake** | One take from any source (iMessage, Telegram, the web, X) read and priced the same way: beliefs, basket, payoff | `server/src/sources/` |
+| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "bluff that" or "@bluff", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
 | **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
-| **Signer and amount guard** | Bluff's Privy signer under one shared policy, and the server guard that holds every money movement to the amount confirmed | `server/src/wallets/` |
-| **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made | `server/src/venues/` |
-| **Execution** | Real Phoenix 1x perps, Jupiter YES or NO orders, the first-trade USDC→SOL swap and a lost bet's USDC payment, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
+| **Signer and amount guard** | Bluff's Privy signer under one shared policy with no token-transfer rule at all, and the server guard that holds every trade to the amount confirmed and refuses any token instruction but the gas swap's own account close | `server/src/wallets/` |
+| **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made; event venues plug in behind `EventVenue` | `server/src/venues/` |
+| **Execution** | Real Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders and the first-trade USDC→SOL swap, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
 | **Exit and claim** | "fold" or "close" (optionally with a ticker) closes a basket: Phoenix closes the perp and sweeps the margin, Jupiter sells or claims the event leg, and the chat gets the realized P&L | `server/src/execution/close.ts`, `server/src/bot/` |
 | **Fade and rivalries** | "fade" or "fade 20" takes the other side of a card as its own basket, and every card becomes a call vs. fade matchup | `server/src/basket/fade.ts`, `server/src/social/` |
-| **Social game** | "bags", "board", "all talk", "rivalries" and "recap", and a blunt roast for every take once the market answers it, money down or not | `server/src/social/` |
+| **Social game** | "bags", "board", "all talk", "rivalries", "recap" and "dashboard", and a blunt roast for every take once the market answers it, money down or not | `server/src/social/` |
 | **Belief receipts** | Each belief is hashed (SHA-256) and stamped on Solana with SPL Memo v2 by Bluff's own receipt key, which never touches funds; `/r/:id` checks the hash and the transaction | `server/src/receipts/` |
-| **Loser pays** | "if btc is above 100k friday, maya buys dinner $120", or "loser pays dinner $80" on a card: both sides 👍, Bluff decides it from the marks, the winner 👍s the bill, and the loser confirms it before any USDC moves | `server/src/loser-pays/`, `server/src/bills/` |
 | **Cards and demo** | 1200×630 PNG receipt, rivalry and board cards (`@resvg/resvg-js`), a group's board at `/g/:groupId`, and `/demo`, a playground group chat that needs no keys | `server/src/cards/`, `server/src/http/`, `web/src/screens/` |
 
 Two rules hold everywhere:
-- **The model reads; code decides.** Sizes, caps, matches, sides, orders, outcomes and bills come from deterministic code.
+- **The model reads; code decides.** Sizes, caps, matches, sides, orders, payoffs and outcomes come from deterministic code.
 - **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only for the
   amount they confirmed.
 
@@ -58,7 +58,7 @@ open http://127.0.0.1:3000/demo
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
 Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
-`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and bill payments stay in paper mode unless `BLUFF_LIVE=1` and the
+`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls stay in paper mode unless `BLUFF_LIVE=1` and the
 signer's keys and an RPC URL are present.
 The iMessage loop runs on messages.dev with `MESSAGES_DEV_API_KEY`, `MESSAGES_DEV_WEBHOOK_SECRET` and
 `MESSAGES_DEV_LINE` (Bluff's line as messages.dev's `from` takes it: its +1… number or Apple ID). Point the line's

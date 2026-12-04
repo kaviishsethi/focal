@@ -1,13 +1,14 @@
 // Serves the built web app (web/dist) on the same origin as the API, so Funnel exposes one host.
-// /setup, /access, /demo, /r/:id (a receipt) and /g/:groupId (a board) are single-page routes: all get index.html.
+// /setup, /access, /demo, /dashboard, /t/:id (a take), /r/:id (a receipt) and /g/:groupId (a board) are single-page
+// routes: all get index.html, with the page's own title and link-preview tags when `page` is given (og.ts).
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 
-const pages = new Set(["/", "/setup", "/access", "/demo"]);
-/** /r/<id> and /g/<id>: one segment that isn't a file name. */
-const pageRoute = /^\/[rg]\/[^/]+$/;
+const pages = new Set(["/", "/setup", "/access", "/demo", "/dashboard"]);
+/** /t/<id>, /r/<id> and /g/<id>: one segment that isn't a file name. */
+const pageRoute = /^\/[trg]\/[^/]+$/;
 const fileName = /\.(?:html|js|css|svg|png|ico|json|woff2|webmanifest|map|txt)$/i;
 
 const types: Record<string, string> = {
@@ -22,8 +23,10 @@ const types: Record<string, string> = {
   ".webmanifest": "application/manifest+json",
 };
 
-/** Answers a GET or HEAD for a web file. Returns false when there's no such file. */
-export async function serveStatic(root: string, path: string, response: ServerResponse, head: boolean): Promise<boolean> {
+/** Answers a GET or HEAD for a web file. Returns false when there's no such file. `rewrite` rewrites a page's index.html. */
+export async function serveStatic(
+  root: string, path: string, response: ServerResponse, head: boolean, rewrite?: (html: string, route: string) => Promise<string>,
+): Promise<boolean> {
   const route = path.replace(/(?<=.)\/$/, "");
   const page = pages.has(route) || (pageRoute.test(route) && !fileName.test(route));
   let relative: string;
@@ -38,10 +41,11 @@ export async function serveStatic(root: string, path: string, response: ServerRe
   if (!file.startsWith(base + sep)) return false;
   const info = await stat(file).catch(() => undefined);
   if (!info?.isFile()) return false;
+  const rewritten = page && rewrite ? Buffer.from(await rewrite(await readFile(file, "utf8"), route)) : undefined;
 
   response.writeHead(200, {
     "content-type": types[extname(file)] ?? "application/octet-stream",
-    "content-length": info.size,
+    "content-length": rewritten?.byteLength ?? info.size,
     // Vite fingerprints everything under assets/; pages must always be fresh.
     "cache-control": relative.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
@@ -51,6 +55,10 @@ export async function serveStatic(root: string, path: string, response: ServerRe
   });
   if (head) {
     response.end();
+    return true;
+  }
+  if (rewritten) {
+    response.end(rewritten);
     return true;
   }
   await new Promise<void>((done, fail) => {

@@ -1,11 +1,14 @@
-export { decideOffer, dropLeg, eventBlock, offerKeys, requote } from "./basket.ts";
+export { decideOffer, eventBlock, marksOf, offerKeys, requote } from "./basket.ts";
 export { fadeBasket } from "./fade.ts";
 export { parseJupiterAsks, parseJupiterMarkets, parsePhoenixMarkets } from "./catalog.ts";
 export { retrieveMarkets } from "./claims.ts";
 export { config } from "./config.ts";
 export { resolveInstrument } from "./instruments.ts";
-export { formatMoney } from "./money.ts";
-export { renderDate, renderOffer, renderUpdate } from "./render.ts";
+export { formatMoney, formatPrice } from "./money.ts";
+export { payoff, payoffConfig, previewAmount } from "./payoff.ts";
+export type { Payoff, PayoffCurve, Scenario, ScenarioKind } from "./payoff.ts";
+export { previewLine, renderDate, renderOffer, renderUpdate } from "./render.ts";
 export { minimumOf, sizeBasket } from "./size.ts";
 export type { SizedBasket } from "./size.ts";
+export { combineThesis, keepOnly, legsByPart, maxThesisParts, partOf, partsOf } from "./thesis.ts";
 export type * from "./types.ts";

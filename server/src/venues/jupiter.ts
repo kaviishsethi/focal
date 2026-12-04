@@ -1,7 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { deserialize, serialize } from "node:v8";
 import { parseJupiterAsks, parseJupiterMarkets } from "../basket/index.ts";
-import type { EventMarket } from "../basket/index.ts";
+import type { EventBelief, EventMarket } from "../basket/index.ts";
+import { words } from "../basket/claims.ts";
+import { parseMarketState } from "../tracking/value.ts";
+import type { MarketState } from "../tracking/value.ts";
+import type { EventVenue, MarketQuote } from "./event-venue.ts";
 import { pathSegment, record, VenueHttp } from "./http.ts";
 import type { SendResult, VenueOptions } from "./http.ts";
 
@@ -20,11 +24,6 @@ interface Page {
   sportEvents: EventHeader[];
   eventCount: number;
   hasNext: boolean;
-}
-
-export interface MarketQuote {
-  market: EventMarket;
-  asOf: number;
 }
 
 const pageSize = 100;
@@ -86,7 +85,7 @@ interface CategoryCache {
   updatedAt: number;
 }
 
-export class JupiterClient {
+export class JupiterClient implements EventVenue {
   private readonly http: VenueHttp;
   private readonly db: DatabaseSync | undefined;
   private readonly warn: NonNullable<VenueOptions["warn"]>;
@@ -127,7 +126,30 @@ export class JupiterClient {
 
   events(): readonly EventMarket[] { return this.refused ? [] : this.markets; }
 
-  sports(): readonly EventHeader[] { return this.refused ? [] : this.cache.get("sports")?.sportEvents ?? []; }
+  /**
+   * The crawl, plus the markets of up to four sports events whose titles share the most words with the claim (the
+   * crawl lists sports events without their markets). A market listed twice is left out: it can't be told apart.
+   */
+  async claimMarkets(belief: EventBelief): Promise<readonly EventMarket[]> {
+    const events = this.events();
+    const sports = this.refused ? [] : this.cache.get("sports")?.sportEvents ?? [];
+    if (!sports.length) return events;
+    const query = words([belief.claim, ...belief.topics].join(" "));
+    const ranked = sports.flatMap((event) => {
+      const title = words(event.metadata.title);
+      const score = [...query].filter((word) => title.has(word)).length;
+      return score ? [{ event, score }] : [];
+    }).sort((a, b) => b.score - a.score || a.event.eventId.localeCompare(b.event.eventId));
+    const sportsMarkets = await Promise.all(ranked.slice(0, 4).map(({ event }) => this.eventMarkets(event)));
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    const combined = [...events, ...sportsMarkets.flat()];
+    for (const { marketId } of combined) {
+      if (seen.has(marketId)) duplicates.add(marketId);
+      seen.add(marketId);
+    }
+    return combined.filter(({ marketId }) => !duplicates.has(marketId));
+  }
 
   async page(category: Category, start = 0): Promise<Page | undefined> {
     const sports = category === "sports";
@@ -194,7 +216,7 @@ export class JupiterClient {
     this.warn(`jupiter ${category} crawl exceeded ${maxPages} pages`);
   }
 
-  async eventMarkets(event: EventHeader): Promise<EventMarket[]> {
+  private async eventMarkets(event: EventHeader): Promise<EventMarket[]> {
     const path = pathSegment(event.eventId);
     if (!path) return [];
     const body = record(await this.http.get(`/events/${path}`));
@@ -228,10 +250,10 @@ export class JupiterClient {
     return this.refused ? new Map() : quotes;
   }
 
-  /** One market's details (GET /markets/{id}), open or not, through the crawl's rate limit. Undefined on any failure. */
-  market(marketId: string): Promise<unknown> {
+  /** One market's state (GET /markets/{id}), open or not, through the crawl's rate limit. Unknown on any failure. */
+  async marketState(marketId: string, now: number): Promise<MarketState> {
     const path = pathSegment(marketId);
-    return path ? this.http.get(`/markets/${path}`) : Promise.resolve(undefined);
+    return parseMarketState(path ? await this.http.get(`/markets/${path}`) : undefined, marketId, now);
   }
 
   /** A trading call through the same rate limit as the crawl, ahead of it (execution/jupiter.ts). */

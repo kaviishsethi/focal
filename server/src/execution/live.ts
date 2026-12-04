@@ -4,8 +4,6 @@
 // naming what's missing, never a value.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket } from "../basket/index.ts";
-import type { BillStorage } from "../bills/index.ts";
-import type { ChatIdentities } from "../wallets/identities.ts";
 import { actionReceipt, findSent } from "../wallets/privy.ts";
 import type { PrivySdk, SignerIds } from "../wallets/privy.ts";
 import { createSigner } from "../wallets/sign.ts";
@@ -15,7 +13,6 @@ import { jupiterSwapApi } from "./gas.ts";
 import type { JupiterTrading } from "./jupiter.ts";
 import { phoenixApi } from "./phoenix.ts";
 import { reconcile } from "./reconcile.ts";
-import type { Shares } from "./reconcile.ts";
 import { LiveExecutor } from "./run.ts";
 import type { Quotes } from "./run.ts";
 import { ExecutionStorage } from "./storage.ts";
@@ -43,41 +40,17 @@ export function chooseExecutor(pieces: {
   return { live: true, privy, authorizationKey, rpcUrl };
 }
 
-/**
- * The bill storage as execution uses it. A share is owed by a chat identity (a Telegram user, an
- * iMessage handle); its member is whoever that identity is bound to on the bill's own app.
- */
-export function billShares(bills: BillStorage, identities: Pick<ChatIdentities, "member">): Shares {
-  return {
-    request(reference) {
-      const request = bills.request(reference);
-      if (!request) return undefined;
-      const { app } = bills.scopeOf(request.billId);
-      const member = app === "imessage" || app === "telegram" ? identities.member(app, request.memberId) : undefined;
-      const { recipient, amount, revision, inChat } = request;
-      return { member, recipient, amount, revision, inChat, ambiguous: request.ambiguousAt !== null };
-    },
-    isCurrentShare: (reference, revision) => bills.isCurrentShare(reference, revision),
-    markPaid: (reference, at) => bills.markPaid(reference, at),
-    settlePayment: (reference, confirmationId, outcome, at) => bills.settlePayment(reference, confirmationId, outcome, at),
-  };
-}
-
 export function createLiveExecution(options: {
   db: DatabaseSync;
   wallets: WalletStorage;
-  /** The bill storage and chat identities, on the same connection as `db`. */
-  bills: BillStorage;
-  identities: Pick<ChatIdentities, "member">;
   basket(offerId: string): Basket | undefined;
   jupiter: JupiterTrading;
   quotes: Quotes;
   choice: Extract<LiveChoice, { live: true }>;
   logger?: Pick<Console, "info" | "warn">;
 }) {
-  const { db, wallets, bills, identities, basket, jupiter, quotes, choice, logger = console } = options;
+  const { db, wallets, basket, jupiter, quotes, choice, logger = console } = options;
   const execution = new ExecutionStorage(db);
-  const shares = billShares(bills, identities);
   const chain = createChain(choice.rpcUrl);
   const signer = createSigner({ storage: wallets, privy: choice.privy, authorizationKey: choice.authorizationKey, logger });
   const privy = {
@@ -85,10 +58,10 @@ export function createLiveExecution(options: {
     actionReceipt: (walletId: string, actionId: string) => actionReceipt(choice.privy, walletId, actionId),
   };
   const executor = new LiveExecutor({
-    db, wallets, execution, shares, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), quotes, logger, ...privy,
+    db, wallets, execution, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), quotes, logger, ...privy,
   });
   return {
     executor,
-    reconcile: () => reconcile({ wallets, execution, shares, chain, jupiter, logger, ...privy }),
+    reconcile: () => reconcile({ wallets, execution, chain, jupiter, logger, ...privy }),
   };
 }

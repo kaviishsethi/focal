@@ -1,7 +1,7 @@
 // Member wallets and the amount guard: the server's half of "the amount is the limit".
 //
 // Every money movement goes through it:
-//   1. recordConfirmation stores the member's "call", "call 20", "pay" or 👍, once per chat event.
+//   1. recordConfirmation stores the member's "call", "call 20", "fold" or 👍, once per chat event.
 //   2. reserve takes part of that amount, atomically, before anything is signed. Each reservation
 //      gets a random UUID when it's made, stored on its row: Privy's idempotency key and reference ID
 //      for anything signed against it, so no two reservations can ever share a key.
@@ -11,20 +11,19 @@
 //   5. resolve, for reconciling only, settles a reservation left signing or ambiguous: as sent on
 //      proof it landed, as rejected on proof it never can. Without proof it stays as it is.
 //
-// The member's latest word wins: a confirmation with a newer one for the same basket or share can't
-// be reserved against, so "call 20" then "call 5" leaves 5 as the cap.
-// The limit belongs to the basket or share (handle, kind, ref), not to one message: reservations
-// under every confirmation of the same basket count against the confirmation being spent, so a
-// second "call" never doubles a basket and a second "pay" never pays a share twice.
+// The member's latest word wins: a confirmation with a newer one for the same basket can't be
+// reserved against, so "call 20" then "call 5" leaves 5 as the cap.
+// The limit belongs to the basket (handle, kind, ref), not to one message: reservations under every
+// confirmation of the same basket count against the confirmation being spent, so a second "call"
+// never doubles a basket. Every confirmation is a basket's: there is no transfer to anyone to confirm.
 // A basket confirmation may hold one zero reservation, once: Phoenix onboarding, which moves no USDC.
 // The signer then refuses any transaction that moves more than 0 (sign.ts refusal).
 // Money is integer micro-USD (USDC base units) as bigint.
 //
 // Transactions: each method runs inside the connection's open transaction if there is one, and in
-// its own BEGIN IMMEDIATE otherwise. A caller that checks something in another storage (say, that a
-// bill share is still current) and then reserves against it must build both storages on the same
-// DatabaseSync connection and open the outer transaction with BEGIN IMMEDIATE, so the check and the
-// reservation commit or roll back together.
+// its own BEGIN IMMEDIATE otherwise. A caller that records something in another storage with a
+// reservation (execution's step row) builds both storages on the same DatabaseSync connection and
+// opens the outer transaction with BEGIN IMMEDIATE, so the two commit or roll back together.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { walletConfig } from "./config.ts";
@@ -37,7 +36,7 @@ declare module "node:sqlite" {
 }
 
 export type SignerState = "none" | "active" | "mismatch";
-export type ConfirmationKind = "basket" | "share";
+export type ConfirmationKind = "basket";
 export type ReservationState = "pending" | "signing" | "sent" | "rejected" | "ambiguous";
 export type Outcome = Exclude<ReservationState, "pending" | "signing">;
 export type ReserveRefusal =
@@ -46,8 +45,6 @@ export type ReserveRefusal =
   | "signer_inactive"
   | "expired"
   | "superseded"
-  | "share_not_exact"
-  | "share_taken"
   | "over_amount"
   | "zero_taken";
 
@@ -158,7 +155,7 @@ export class WalletStorage {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id TEXT NOT NULL UNIQUE,
         handle TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('basket', 'share')),
+        kind TEXT NOT NULL CHECK (kind = 'basket'),
         ref TEXT NOT NULL,
         amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
         confirmed_at INTEGER NOT NULL,
@@ -286,7 +283,8 @@ export class WalletStorage {
       `);
       select.setReadBigInts(true);
       const row = select.get(confirmationId);
-      if (!row) return { ok: false, reason: "unknown_confirmation" };
+      // Only a basket's confirmation is ever reserved against (an older database may hold others).
+      if (!row || row.kind !== "basket") return { ok: false, reason: "unknown_confirmation" };
       const confirmed = confirmation(row);
       if (Number(row.paused) === 1) return { ok: false, reason: "paused" };
       if (row.signer !== "active") return { ok: false, reason: "signer_inactive" };
@@ -304,10 +302,7 @@ export class WalletStorage {
       `);
       held.setReadBigInts(true);
       const heldMicros = BigInt(held.get(confirmed.handle, confirmed.kind, confirmed.ref)!.held as bigint);
-      if (confirmed.kind === "share") {
-        if (amountMicros !== confirmed.amountMicros) return { ok: false, reason: "share_not_exact" };
-        if (heldMicros > 0n) return { ok: false, reason: "share_taken" };
-      } else if (heldMicros + amountMicros > confirmed.amountMicros) {
+      if (heldMicros + amountMicros > confirmed.amountMicros) {
         return { ok: false, reason: "over_amount" };
       } else if (amountMicros === 0n && !confirmed.ref.startsWith("close:") && this.db.prepare(
         "SELECT 1 FROM money_reservations WHERE confirmation_id = ? AND amount_micros = 0 LIMIT 1",

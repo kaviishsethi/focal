@@ -42,3 +42,23 @@ export type BoardCardData = {
   topCallers: readonly { rank: number; name: string; pnlLabel: string; hitRateLabel: string }[];
   allTalk: readonly { name: string; takesCount: number; hitRateLabel: string }[];
 };
+
+/** A public take as a conviction card (/t/:id): the quote, its basket, what a preview amount does, the stub. */
+export type TakeCardData = {
+  quote: string;
+  authorName: string;
+  source: "imessage" | "telegram" | "web" | "x";
+  /** Each leg in words, "long nvda". Empty: no basket. */
+  legs: readonly string[];
+  /** "min $5.15", or null without a basket. */
+  minCallLabel: string | null;
+  /** "$20": the amount the scenarios are at. */
+  previewLabel: string | null;
+  scenarios: readonly { label: "wrong" | "flat" | "right"; pnlLabel: string }[];
+  /** Why there's no basket, as the card says it. */
+  noOfferLine: string | null;
+  callersCount: number;
+  fadersCount: number;
+  receiptHash: string | null;
+  onChainSignature: string | null;
+};

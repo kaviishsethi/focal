@@ -23,29 +23,23 @@
 // that's due is recorded, then posted as a reply to the take, at most one a group a tick. A traded
 // belief whose basket just got its move or resolution said this tick is recorded but not posted: the
 // update already said it, and posting it later would say it twice. A price take whose basket still
-// holds an open event leg beside its perp gets the move and the basket so far, never a verdict. With loser
-// pays on, it decides locked wagers (loser-pays/engine.ts, which records each outcome before anything
-// is said) and posts the outcome; a settled wager's bill is stored with that line as its readback,
-// so the winner's 👍 opens the loser's share through the bill flow, and nothing moves until the
-// loser confirms it. Both wait out quiet hours like everything else.
+// holds an open event leg beside its perp gets the move and the basket so far, never a verdict. Roasts
+// wait out quiet hours like everything else.
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { groupApp, knownResolutions, readTrades } from "../bot/group-state.ts";
-import { settlementBill, settleWagers, wagerSettledLine, wagerVoidLine } from "../loser-pays/index.ts";
-import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
 import { findDueRoasts } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
-import type { BillStorage, MemberRecord } from "../bills/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
 import { atomically, ExecutionStorage } from "../execution/storage.ts";
-import type { JupiterClient } from "../venues/jupiter.ts";
+import type { EventVenue } from "../venues/event-venue.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { groupBy, openHoldings, spendOf } from "./holdings.ts";
 import type { HeldEvent, HeldPerp, Holding } from "./holdings.ts";
-import { eventValue, parseMarketState, perpValue } from "./value.ts";
+import { eventValue, perpValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
 import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
 import type { Move, Subject } from "./voice.ts";
@@ -72,23 +66,17 @@ export interface Poster {
 export interface TrackerQuotes {
   /** Phoenix perps with a fresh mark. */
   perps(now: number): readonly PerpMarket[];
-  /** When the oldest of those marks was observed, by Phoenix's own timestamp; a wager waits for one at its deadline. */
-  marksAsOf?(now: number): number;
-  /** When each of those marks was observed, by symbol; a symbol left out falls back to `marksAsOf`. */
-  markTimes?(now: number): ReadonlyMap<string, number>;
   market(marketId: string): Promise<MarketState>;
 }
 
-/** The live catalog's Phoenix marks (refreshed every 15 s) and Jupiter's market reads, through its rate limit. */
+/** The live catalog's Phoenix marks (refreshed every 15 s) and the event venue's market reads, through its rate limit. */
 export function liveQuotes(
-  catalog: { forTime(now: number): Pick<Catalog, "perps" | "asOf"> & { markTimes?: ReadonlyMap<string, number> } },
-  jupiter: Pick<JupiterClient, "market">,
+  catalog: { forTime(now: number): Pick<Catalog, "perps"> },
+  events: Pick<EventVenue, "marketState">,
 ): TrackerQuotes {
   return {
     perps: (now) => catalog.forTime(now).perps,
-    marksAsOf: (now) => catalog.forTime(now).asOf,
-    markTimes: (now) => catalog.forTime(now).markTimes ?? new Map(),
-    market: async (marketId) => parseMarketState(await jupiter.market(marketId), marketId, Date.now()),
+    market: (marketId) => events.marketState(marketId, Date.now()),
   };
 }
 
@@ -101,10 +89,6 @@ export interface TrackerDeps {
   logger: Pick<Console, "warn">;
   /** The social game's tables: with them, due roasts are posted. */
   social?: SocialStorage;
-  /** Loser-pays wagers: with them, locked wagers are decided and said. */
-  loserPays?: LoserPaysStorage;
-  /** Where a settled wager's bill goes, for the loser to confirm. */
-  bills?: Pick<BillStorage, "create" | "postReadback">;
   /** The demo sandbox runs at any hour: no quiet hours. Off in production. */
   ignoreQuietHours?: boolean;
   /** The clock a check reads; the demo sandbox moves its own forward. Defaults to Date.now. */
@@ -135,7 +119,7 @@ interface Valued {
 }
 
 export function createTracker({
-  db, members, quotes, posters, logger, social, loserPays, bills, ignoreQuietHours = false, now = Date.now,
+  db, members, quotes, posters, logger, social, ignoreQuietHours = false, now = Date.now,
 }: TrackerDeps) {
   const quiet = (at: number) => !ignoreQuietHours && isQuiet(at);
   const execution = new ExecutionStorage(db);
@@ -341,72 +325,18 @@ export function createTracker({
     }
   }
 
-  /** The wager's group as Bluff names it, its two parties included, so two members named alike are told apart as in the chat. */
-  function parties(wager: LoserPaysWager): Map<string, MemberRecord> {
-    const app = wager.app as ChatApp;
-    const nameOf = members.names(app, wager.groupId);
-    const records = new Map<string, MemberRecord>(members.list(app, wager.groupId).map((member) => [member.handle, member]));
-    for (const handle of [wager.proposerHandle, wager.opponentHandle]) if (!records.has(handle)) records.set(handle, { handle, name: nameOf(handle) });
-    return records;
-  }
-
-  /** Decides locked wagers (recorded before anything is said), then says each and stores a settled one's bill. */
-  async function decideWagers(
-    at: number, perps: readonly PerpMarket[], marksAsOf: number | undefined, markTimes: ReadonlyMap<string, number> | undefined,
-    resolved: ReadonlyMap<string, "yes" | "no">,
-  ): Promise<void> {
-    if (!loserPays || !loserPays.activeWagers().length) return;
-    const marks = new Map(perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
-    const { settled, voided } = settleWagers({ storage: loserPays, marks, marksAsOf, markTimes, resolvedMarkets: resolved, now: at });
-    for (const wager of voided) {
-      const poster = posterFor(wager.app);
-      if (poster) void announce(poster, wager.groupId, wagerVoidLine(wager), wager.sourceMessageId).catch(() => {});
-    }
-    for (const settlement of settled) {
-      const { wager } = settlement;
-      let billed = false;
-      if (bills) {
-        try {
-          bills.create(settlementBill(settlement), wager.app, at);
-          billed = true;
-        } catch {
-          logger.warn("wager bill not stored", { wagerId: wager.id });
-        }
-      }
-      const poster = posterFor(wager.app);
-      if (!poster) {
-        logger.warn("wager outcome not said", { wagerId: wager.id });
-        continue;
-      }
-      const records = parties(wager);
-      const ask = billed ? ` ${cleanChatText(records.get(settlement.winnerHandle)!.name)}, 👍 to send the bill.` : "";
-      const posted = await announce(poster, wager.groupId, `${wagerSettledLine(settlement, records)}${ask}`, wager.sourceMessageId)
-        .catch(() => undefined);
-      if (!posted || !billed || !bills) continue;
-      try {
-        bills.postReadback(settlement.billId, 1, posted, Date.now());
-      } catch {
-        logger.warn("wager bill readback not bound", { wagerId: wager.id });
-      }
-    }
-  }
-
   async function tick(): Promise<void> {
     if (stopped || quiet(now())) return;
     const holdings = openHoldings(db, execution).filter((holding) => posters(holding.app) && !posters(holding.app)!.stopped);
-    const game = Boolean(social || loserPays);
+    const game = Boolean(social);
     if (!holdings.length && !game) return;
     const resolutions = said();
-    // Only markets still unresolved in a held basket are read, and the markets logged beliefs and
-    // locked wagers wait on.
+    // Only markets still unresolved in a held basket are read, and the markets logged beliefs wait on.
     const marketIds = new Set(holdings.flatMap((holding) => holding.legs.flatMap((leg) =>
       leg.kind === "event" && !resolutions.get(holding.confirmationId)?.has(leg.marketId) ? [leg.marketId] : [])));
     const known = game ? knownResolutions(db) : new Map<string, "yes" | "no">();
     for (const snap of social?.unroastedDueSnapshots(now()) ?? []) {
       if (snap.kind === "event" && snap.marketId !== null && !known.has(snap.marketId)) marketIds.add(snap.marketId);
-    }
-    for (const wager of loserPays?.activeWagers() ?? []) {
-      if (wager.condition.kind === "event_market" && !known.has(wager.condition.marketId)) marketIds.add(wager.condition.marketId);
     }
     const markets = new Map<string, MarketState>();
     for (const marketId of marketIds) {
@@ -416,8 +346,6 @@ export function createTracker({
     const at = now();
     if (quiet(at)) return;
     const perpList = quotes.perps(at);
-    const marksAsOf = quotes.marksAsOf?.(at);
-    const markTimes = quotes.markTimes?.(at);
     const perps = new Map(perpList.map((market) => [market.symbol, market]));
     const valued = holdings.flatMap((holding) => value(holding, perps, markets, resolutions.get(holding.confirmationId)) ?? []);
     for (const basket of valued) seed(basket);
@@ -443,7 +371,6 @@ export function createTracker({
     if (!game || stopped) return;
     const resolved = knownResolutions(db, markets);
     roast(at, perpList, markets, resolved, updated, holdings);
-    await decideWagers(at, perpList, marksAsOf, markTimes, resolved);
   }
 
   /** One check at a time: a minute whose check is still reading prices is skipped. */

@@ -1,6 +1,12 @@
-import { config, MICRO_PER_CENT } from "./config.ts";
+import { BPS, config, MICRO_PER_CENT } from "./config.ts";
 import { divideUp, formatMoney } from "./money.ts";
+import { legsByPart } from "./thesis.ts";
 import type { Basket, EventLeg, Leg, PerpLeg } from "./types.ts";
+
+export const sizeConfig = {
+  /** A perp-and-event part's event, the kicker, takes this share of the part, or its own minimum when that's more. */
+  kickerBps: 2_500n,
+} as const;
 
 export type SizedBasket =
   | { kind: "sized"; basket: Basket; spentMicros: bigint }
@@ -45,25 +51,68 @@ function legMinimum(leg: Leg): bigint {
   return increments > minimumDeposit ? increments : minimumDeposit;
 }
 
-/** The least amount a call on this basket takes: its legs' equal whole-cent shares each fill that leg's own minimum. */
-export function minimumOf({ legs }: Basket): bigint {
-  if (legs.length === 0) throw new RangeError("A basket needs legs");
-  return BigInt(legs.length) * legs.reduce((highest, leg) => {
-    const need = legMinimum(leg);
-    return need > highest ? need : highest;
-  }, 0n);
+/** A part's legs are one perp and one event: the event is the kicker. */
+const isPaired = (legs: readonly Leg[]) =>
+  legs.length === 2 && legs.some((leg) => leg.kind === "perp") && legs.some((leg) => leg.kind === "event");
+
+/**
+ * Each leg's whole-cent share of one part's amount, in leg order, or undefined when a leg would fall under its own
+ * minimum. A perp and an event: the event gets a quarter, or its minimum when that's more, and the perp the rest.
+ * Anything else: equal shares, the leftover cents unspent.
+ */
+function partShares(legs: readonly Leg[], amount: bigint): bigint[] | undefined {
+  if (isPaired(legs)) {
+    const quarter = floorCents(amount * sizeConfig.kickerBps / BPS);
+    const event = legs.find((leg) => leg.kind === "event")!;
+    const minimum = legMinimum(event);
+    const kicker = quarter > minimum ? quarter : minimum;
+    const shares = legs.map((leg) => (leg.kind === "event" ? kicker : amount - kicker));
+    return shares.every((share, index) => share >= legMinimum(legs[index]!)) ? shares : undefined;
+  }
+  const share = floorCents(amount / BigInt(legs.length));
+  return legs.every((leg) => share >= legMinimum(leg)) ? legs.map(() => share) : undefined;
+}
+
+/** The least whole-cent amount a part takes: each share at its leg's minimum. */
+function partMinimum(legs: readonly Leg[]): bigint {
+  if (!isPaired(legs)) return BigInt(legs.length) * legs.reduce((high, leg) => (legMinimum(leg) > high ? legMinimum(leg) : high), 0n);
+  const event = legMinimum(legs.find((leg) => leg.kind === "event")!);
+  const perp = legMinimum(legs.find((leg) => leg.kind === "perp")!);
+  // The perp's share is the rest after the kicker, at most three quarters of the part: both bounds hold here, and
+  // the cent rounding of the quarter settles within a few cents.
+  let amount = event + perp;
+  const threeQuarters = ceilCents(divideUp(perp * BPS, BPS - sizeConfig.kickerBps));
+  if (threeQuarters > amount) amount = threeQuarters;
+  while (!partShares(legs, amount)) amount += MICRO_PER_CENT;
+  return amount;
+}
+
+/** The least amount a call on this basket takes: every part's equal whole-cent share at that part's own minimum. */
+export function minimumOf(basket: Basket): bigint {
+  const parts = legsByPart(basket);
+  if (parts.length === 0) throw new RangeError("A basket needs legs");
+  return BigInt(parts.length) * parts.reduce((high, legs) => (partMinimum(legs) > high ? partMinimum(legs) : high), 0n);
 }
 
 /**
- * Sizes a basket for a called amount, in equal weights: each of its n legs gets floor(amount / n) in whole cents,
- * a perp floored to whole lots and an event to Jupiter's contract increment. Cents left over stay unspent, so the
- * legs never spend more than the amount. Under the minimum (minimumOf) nothing is sized: the result says the minimum.
+ * Sizes a basket for a called amount. Each thesis part (one per belief, legsByPart) gets an equal whole-cent share;
+ * inside a part, a perp and an event split it a quarter to the event (its minimum when that's more) and the rest to
+ * the perp, and anything else splits it equally. A perp is floored to whole lots and an event to Jupiter's contract
+ * increment, so the legs never spend more than the amount: cents left over stay unspent. Under the minimum
+ * (minimumOf) nothing is sized: the result says the minimum.
  */
 export function sizeBasket(basket: Basket, amountMicros: bigint): SizedBasket {
   const minimumMicros = minimumOf(basket);
   if (amountMicros < minimumMicros) return { kind: "below_minimum", minimumMicros };
-  const share = floorCents(amountMicros / BigInt(basket.legs.length));
-  const legs = basket.legs.map((leg) => (leg.kind === "perp" ? scalePerp(leg, share) : scaleEvent(leg, share)));
+  const parts = legsByPart(basket);
+  const partAmount = floorCents(amountMicros / BigInt(parts.length));
+  const shares = new Map<Leg, bigint>();
+  for (const legs of parts) {
+    const split = partShares(legs, partAmount);
+    if (!split) throw new Error("A basket at its minimum has a leg under its own");
+    legs.forEach((leg, index) => shares.set(leg, split[index]!));
+  }
+  const legs = basket.legs.map((leg) => (leg.kind === "perp" ? scalePerp(leg, shares.get(leg)!) : scaleEvent(leg, shares.get(leg)!)));
   const spentMicros = legs.reduce((total, leg) => total + spendOf(leg), 0n);
   if (spentMicros > amountMicros) throw new Error("A sized basket spent past its amount");
   return { kind: "sized", basket: { ...basket, legs }, spentMicros };

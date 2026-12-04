@@ -1,12 +1,12 @@
 // A fade: the other side of a card, quoted fresh. Every leg flips, by code alone: a perp long goes
 // short (and short long), one lot at the fresh mark; an event leg takes the opposite outcome of the
 // same market under the same rules, quoted from the fresh book. A call sizes it like any card.
-// The belief flips with it (up/down, yes/no), so whatever reads the basket reads the side it holds.
+// Every belief flips with it (up/down, yes/no), a thesis's parts too, and each leg keeps the part it
+// backs, so whatever reads the basket reads the side it holds.
 //
-// A faded basket carries no instrument. That's what lets execution's requote quote a template event
-// leg's NO (requote quotes an instrument's template as YES only) while still repricing the perp from
-// the flipped belief's direction. Nothing that needs an instrument (offer keys, a card's rendering)
-// ever reads a faded basket.
+// A faded basket carries no instruments. Execution's requote then reprices each event leg as the
+// card worded it, on its own outcome, and each perp from its flipped belief's direction. Nothing that
+// needs an instrument (offer keys, a card's rendering) ever reads a faded basket.
 import { config } from "./config.ts";
 import { isOpenEvent, quoteClaim, rulesHash } from "./event.ts";
 import { isEligiblePerp, quotePerp } from "./perp.ts";
@@ -20,7 +20,6 @@ function flipBelief(belief: Belief): Belief {
 
 export function fadeBasket(basket: Basket, freshCatalog: Catalog, now: number): RequoteDecision {
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
-  const belief = flipBelief(basket.belief);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
     if (leg.kind === "perp") {
@@ -28,7 +27,7 @@ export function fadeBasket(basket: Basket, freshCatalog: Catalog, now: number): 
       if (!market || !isEligiblePerp(market)) return { kind: "none", reason: "market_closed" };
       const flipped = quotePerp(market, leg.side === "long" ? "down" : "up");
       if (!flipped) return { kind: "none", reason: "market_closed" };
-      legs.push(flipped);
+      legs.push(leg.beliefId === undefined ? flipped : { ...flipped, beliefId: leg.beliefId });
       continue;
     }
     if (leg.rulesHash === undefined) return { kind: "none", reason: "market_changed" };
@@ -41,7 +40,12 @@ export function fadeBasket(basket: Basket, freshCatalog: Catalog, now: number): 
     const quoted = quoteClaim(market, leg.outcome === "yes" ? "no" : "yes");
     if (!quoted) return { kind: "none", reason: "price_moved" };
     // The card's own words for the market, so "no on btc above $100k by fri" reads the way the card did.
-    legs.push({ ...quoted, condition: leg.condition, strike: leg.strike, description: leg.description });
+    const worded: Leg = { ...quoted, condition: leg.condition, strike: leg.strike, description: leg.description };
+    legs.push(leg.beliefId === undefined ? worded : { ...worded, beliefId: leg.beliefId });
   }
-  return { kind: "basket", basket: { ...basket, belief, instrument: null, offeredAt: now, legs } };
+  const also = basket.also?.map(({ belief }) => ({ belief: flipBelief(belief), instrument: null }));
+  return {
+    kind: "basket",
+    basket: { ...basket, belief: flipBelief(basket.belief), instrument: null, offeredAt: now, legs, ...also ? { also } : {} },
+  };
 }

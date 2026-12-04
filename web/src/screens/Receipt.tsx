@@ -5,6 +5,7 @@ import chip from "../../../docs/brand/bluff-poker-face.svg";
 import nod from "../../../docs/brand/bluff-nod.svg";
 import smirk from "../../../docs/brand/bluff-smirk.svg";
 import { ApiError } from "../api.ts";
+import { BrandHeader } from "../components/BrandHeader.tsx";
 import { demoGroupId, fetchReceipt, type PublicReceiptResponse } from "../public-api.ts";
 
 export function Receipt({ id }: { id: string }) {
@@ -30,16 +31,10 @@ export function Receipt({ id }: { id: string }) {
   }, [id, loads]);
 
   return (
-    <main className="wide-page narrow-page receipt-page">
-      <nav className="site-bar">
-        <a className="site-mark" href="/">
-          <img src={chip} alt="" width={28} height={28} />
-          <span>bluff</span>
-        </a>
-        <span className="bar-spacer" />
-        {receipt?.groupId === demoGroupId && <a className="bar-link" href={`/g/${demoGroupId}`}>group board</a>}
-        <a className="bar-link" href="/demo">live demo</a>
-      </nav>
+    <main className="wide-page narrow-page receipt-page with-bh">
+      <BrandHeader
+        links={[...(receipt?.groupId === demoGroupId ? [{ label: "group board", href: `/g/${demoGroupId}` }] : []), { label: "demo", href: "/demo" }]}
+      />
 
       {!receipt && !error && <p className="page-note" aria-busy="true">loading the receipt…</p>}
 
@@ -66,12 +61,16 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
 
   const kindLabel = receipt.kind === "price" ? "price belief" : "event belief";
   const trade = receipt.trade;
+  // The felt stub says what the stamp is, and "verified" only when both checks hold. Never a fake check.
   const stamp =
     receipt.status === "stamped"
-      ? { label: "stamped on solana", tone: "ink" }
+      ? receipt.hashValid && receipt.onChainVerified
+        ? "✓ verified on solana"
+        : "stamped on solana"
       : receipt.status === "failed"
-        ? { label: "stamp failed", tone: "chip" }
-        : { label: "local receipt", tone: "outline" };
+        ? "the stamp didn't land"
+        : "not stamped yet";
+  const [sigCopied, setSigCopied] = useState(false);
   const face = trade?.status === "won" ? nod : trade?.status === "lost" ? smirk : chip;
 
   async function copyLink() {
@@ -90,10 +89,9 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
       <div className="receipt-main">
         <header className="receipt-head">
           <div>
-            <p className="kicker">{kindLabel}</p>
             <blockquote className="receipt-quote">“{receipt.quote}”</blockquote>
             <p className="receipt-by">
-              {receipt.memberName} · {when(receipt.beliefAt)}
+              {receipt.memberName} · {when(receipt.beliefAt)} · {kindLabel}
             </p>
           </div>
           <img className="receipt-face" src={face} alt="" width={56} height={56} />
@@ -142,89 +140,105 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
       </div>
 
       <aside className="receipt-side">
-        <section className="verify-panel" aria-labelledby="verify-title">
-          <div className="verify-head">
-            <h2 className="panel-title" id="verify-title">
-              solana verification
-            </h2>
-            <span className={`badge badge-${stamp.tone}`}>{stamp.label}</span>
-          </div>
+        {/* One tear line (BRAND_KIT.md §3): the checks above it, the felt stamp below it as the stub you keep. */}
+        <section className="ticket brand receipt-ticket" aria-labelledby="verify-title">
+          <div className="ticket-body">
+            <div className="verify-head">
+              <h2 className="panel-title" id="verify-title">
+                solana verification
+              </h2>
+            </div>
 
-          <dl className="verify-rows">
-            <div className="verify-row">
-              <dt className="verify-label">sha-256 commitment</dt>
-              <dd className="verify-value mono hash">{receipt.commitmentHash}</dd>
-            </div>
-            <div className="verify-row">
-              <dt className="verify-label">memo</dt>
-              <dd className="verify-value mono hash">{receipt.memoText}</dd>
-            </div>
-            <div className="verify-row">
-              <dt className="verify-label">hash check</dt>
-              <dd className="verify-value">
-                <span className={`badge badge-${receipt.hashValid ? "ink" : "chip"}`}>
-                  {receipt.hashValid ? "hash matches" : "hash doesn't match"}
-                </span>
-              </dd>
-            </div>
-            {local !== "none" && (
+            <dl className="verify-rows">
               <div className="verify-row">
-                <dt className="verify-label">browser sha-256</dt>
+                <dt className="verify-label">sha-256 commitment</dt>
+                <dd className="verify-value mono hash">{receipt.commitmentHash}</dd>
+              </div>
+              <div className="verify-row">
+                <dt className="verify-label">memo</dt>
+                <dd className="verify-value mono hash">{receipt.memoText}</dd>
+              </div>
+              <div className="verify-row">
+                <dt className="verify-label">hash check</dt>
                 <dd className="verify-value">
-                  <span className={`badge badge-${local === "verified" ? "emerald" : local === "mismatch" ? "chip" : "outline"}`}>
-                    {localLabel(local)}
+                  <span className={`badge badge-${receipt.hashValid ? "ink" : "chip"}`}>
+                    {receipt.hashValid ? "hash matches" : "hash doesn't match"}
                   </span>
                 </dd>
               </div>
-            )}
-            <div className="verify-row">
-              <dt className="verify-label">on-chain</dt>
-              <dd className="verify-value">
-                {receipt.status === "stamped" ? onChainLabel(receipt.onChainVerified) : receipt.status === "failed" ? "didn't land" : "not stamped yet"}
-              </dd>
-            </div>
-            {receipt.signerAddress && (
+              {local !== "none" && (
+                <div className="verify-row">
+                  <dt className="verify-label">browser sha-256</dt>
+                  <dd className="verify-value">
+                    <span className={`badge badge-${local === "verified" ? "emerald" : local === "mismatch" ? "chip" : "outline"}`}>
+                      {localLabel(local)}
+                    </span>
+                  </dd>
+                </div>
+              )}
               <div className="verify-row">
-                <dt className="verify-label">signed by</dt>
-                <dd className="verify-value mono" title={receipt.signerAddress}>
-                  {short(receipt.signerAddress)}
+                <dt className="verify-label">on-chain</dt>
+                <dd className="verify-value">
+                  {receipt.status === "stamped" ? onChainLabel(receipt.onChainVerified) : receipt.status === "failed" ? "didn't land" : "not stamped yet"}
                 </dd>
               </div>
-            )}
-            {receipt.stampedAt && (
-              <div className="verify-row">
-                <dt className="verify-label">stamped</dt>
-                <dd className="verify-value">{when(receipt.stampedAt)}</dd>
-              </div>
-            )}
-          </dl>
+              {receipt.signerAddress && (
+                <div className="verify-row">
+                  <dt className="verify-label">signed by</dt>
+                  <dd className="verify-value mono" title={receipt.signerAddress}>
+                    {short(receipt.signerAddress)}
+                  </dd>
+                </div>
+              )}
+              {receipt.stampedAt && (
+                <div className="verify-row">
+                  <dt className="verify-label">stamped</dt>
+                  <dd className="verify-value">{when(receipt.stampedAt)}</dd>
+                </div>
+              )}
+            </dl>
 
-          {receipt.status === "stamped" && receipt.explorerUrl ? (
-            <a className="button-ghost verify-link" href={receipt.explorerUrl} target="_blank" rel="noreferrer">
-              view on solana explorer ↗
-            </a>
-          ) : (
             <p className="verify-note">
-              {receipt.status === "failed"
-                ? "the stamp didn't go through. nothing moved, the hash still works."
-                : "waiting for solana. the hash works now."}
+              the hash is sha-256 of the belief's canonical payload. the memo carries it on solana. anyone can check both, forever.
             </p>
-          )}
 
-          <p className="verify-note">
-            the hash is sha-256 of the belief's canonical payload. the memo carries it on solana. anyone can check both, forever.
-          </p>
-
-          {receipt.canonicalPayloadJson !== null && (
-            <details className="payload-details">
-              <summary>inspect canonical payload</summary>
-              <pre className="payload-json mono">{receipt.canonicalPayloadJson}</pre>
-              <p className="verify-note">
-                these exact bytes, utf-8, are what's hashed. this page hashed them in your browser. the group and member are
-                salted hashes: no phone number is in here.
+            {receipt.canonicalPayloadJson !== null && (
+              <details className="payload-details">
+                <summary>inspect canonical payload</summary>
+                <pre className="payload-json mono">{receipt.canonicalPayloadJson}</pre>
+                <p className="verify-note">
+                  these exact bytes, utf-8, are what's hashed. this page hashed them in your browser. the group and member are
+                  salted hashes: no phone number is in here.
+                </p>
+              </details>
+            )}
+          </div>
+          <div className="ticket-stub receipt-stamp">
+            <p className="receipt-stamp-title">{stamp}</p>
+            {receipt.signature && (
+              <button
+                type="button"
+                className="receipt-stamp-sig addr"
+                title={receipt.signature}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(receipt.signature!).then(() => setSigCopied(true), () => undefined);
+                }}
+              >
+                {sigCopied ? "signature copied" : middle(receipt.signature)}
+              </button>
+            )}
+            {receipt.status === "stamped" && receipt.explorerUrl ? (
+              <a className="b-link receipt-stamp-link" href={receipt.explorerUrl} target="_blank" rel="noreferrer">
+                view on solana explorer ↗
+              </a>
+            ) : (
+              <p className="receipt-stamp-note">
+                {receipt.status === "failed"
+                  ? "the stamp didn't go through. nothing moved, the hash still works."
+                  : "waiting for solana. the hash works now."}
               </p>
-            </details>
-          )}
+            )}
+          </div>
         </section>
 
         <p className="fineprint side-note">bluff never holds a position. the basket is {receipt.memberName}'s, in their own wallet.</p>
@@ -297,6 +311,11 @@ function onChainLabel(verified: boolean | null): string {
   if (verified === true) return "checked · memo found";
   if (verified === false) return "not found on chain";
   return "not checked yet";
+}
+
+/** A signature's ends, so it fits one line: "5xKq9…r3fP2". */
+function middle(signature: string): string {
+  return signature.length <= 16 ? signature : `${signature.slice(0, 6)}…${signature.slice(-6)}`;
 }
 
 function short(address: string): string {

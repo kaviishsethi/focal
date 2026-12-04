@@ -21,18 +21,13 @@ describe("buildPolicy", () => {
         "ComputeBudget111111111111111111111111111111",
       ],
     };
-    const usdc = [
-      { field_source: "solana_token_program_instruction", field: "instructionName", operator: "eq", value: "TransferChecked" },
-      { field_source: "solana_token_program_instruction", field: "TransferChecked.mint", operator: "eq", value: USDC_MINT },
-    ];
     expect(JSON.parse(JSON.stringify(policy))).toEqual({
       version: "1.0",
-      name: "bluff calls and shares",
+      name: "bluff calls",
       chain_type: "solana",
       rules: [
         ...["signTransaction", "signAndSendTransaction"].flatMap((method) => [
           { name: `${method} listed programs`, method, action: "ALLOW", conditions: [programs] },
-          { name: `${method} usdc transfers`, method, action: "ALLOW", conditions: usdc },
         ]),
         {
           name: "signAndSendTransaction jupiter swap", method: "signAndSendTransaction", action: "ALLOW",
@@ -75,11 +70,13 @@ describe("buildPolicy", () => {
     expect(PROGRAMS).toHaveLength(5);
   });
 
-  it("pins USDC transfers to the USDC mint with no amount condition", () => {
+  it("has no token-transfer rule at all: no TransferChecked or Transfer of USDC or any mint, to anyone", () => {
     const token = conditions.filter((c) => c.field_source === "solana_token_program_instruction");
-    expect(token.filter((c) => c.field === "TransferChecked.mint").every((c) => c.operator === "eq" && c.value === USDC_MINT)).toBe(true);
-    expect(token.filter((c) => !c.field.startsWith("CloseAccount.")).map((c) => c.field).sort())
-      .toEqual(["TransferChecked.mint", "TransferChecked.mint", "instructionName", "instructionName", "instructionName"]);
+    // The only SPL Token instruction any rule names is CloseAccount, pinned back to the signing wallet.
+    expect(token.filter((c) => c.field === "instructionName").map((c) => c.value)).toEqual(["CloseAccount"]);
+    expect(token.every((c) => c.field === "instructionName" || c.field.startsWith("CloseAccount."))).toBe(true);
+    expect(JSON.stringify(policy)).not.toMatch(/Transfer/);
+    expect(JSON.stringify(policy)).not.toContain(USDC_MINT);
     expect(JSON.stringify(policy)).not.toMatch(/amount|lamports/i);
   });
 

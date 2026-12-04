@@ -1,0 +1,480 @@
+/* /dashboard and /t/:id. Tokens and components come from components/brand.css; this is the pages' layout. Every
+   class is db- or tk-prefixed so nothing here reaches the other pages. BRAND_KIT.md §6–§8. */
+
+html:has(.db),
+body:has(.db),
+body:has(.tk) { background: #f7f4ee; }
+
+@media (prefers-color-scheme: dark) {
+  html:has(.db),
+  body:has(.db) { background: #0b0c0e; }
+}
+
+.db,
+.tk {
+  min-height: 100vh;
+  background: var(--bone);
+  overflow-x: clip;
+}
+
+.db {
+  padding-top: 64px;
+}
+
+.db-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.db-main {
+  width: 100%;
+  max-width: 1248px;
+  margin: 0 auto;
+  padding: 28px 24px 72px;
+}
+
+.tk-main {
+  width: 100%;
+  max-width: 1248px;
+  margin: 0 auto;
+  padding: 88px 24px 72px;
+}
+
+/* The demo bar sits under the fixed nav, bone on ink in light mode, card surface in dark mode. */
+.db-demo-bar {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 24px;
+  background: var(--ink);
+  color: var(--bone);
+  font: 500 14px/20px var(--font-ui);
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  .db-demo-bar {
+    background: var(--card);
+    color: var(--ink-2);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .db-demo-bar a { color: var(--ink); }
+}
+
+.db-demo-bar a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+.db-demo-bar + .db-main { padding-top: 28px; }
+
+.db-account { margin-bottom: 24px; }
+
+.db-line { margin: 0; color: var(--ink-2); font: 400 16px/24px var(--font-ui); }
+.db-empty { display: grid; justify-items: start; gap: 16px; padding: 24px 0; }
+.db-error { margin: 8px 0 0; color: var(--loss); font: 500 14px/20px var(--font-ui); }
+
+/* Equity strip: four facts, one row on desktop, two on phones. */
+
+.db-strip { display: grid; gap: 16px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
+
+.db-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 24px 32px;
+}
+
+.db-equity-figure {
+  margin: 0;
+  font: 600 clamp(44px, 6vw, 72px) / 1 var(--font-ui);
+  letter-spacing: -0.03em;
+}
+
+.db-cents { color: var(--ink-3); font-size: 0.62em; letter-spacing: -0.01em; }
+
+.db-fact-figure { margin: 0; font: 600 28px/32px var(--font-ui); letter-spacing: -0.02em; }
+
+.db-label { margin: 4px 0 0; color: var(--ink-2); font: 400 14px/20px var(--font-ui); }
+
+.db-signer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  color: var(--ink-2);
+  font: 400 14px/20px var(--font-ui);
+}
+
+.db-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.db-dot-on { background: var(--gain); }
+.db-dot-off { background: var(--ink-3); }
+.db-wallet { color: var(--ink-3); }
+.db-quick { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
+.db-quick .b-link { font-weight: 500; }
+
+/* A connected browser wallet: one hairline-topped line of mainnet facts. */
+.db-mainnet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font: 400 14px/20px var(--font-ui);
+}
+
+.db-mainnet-addr { color: var(--ink); font-weight: 600; }
+.db-mainnet .num { color: var(--ink); font-weight: 500; }
+.db-mainnet-rpc { color: var(--ink-3); }
+.db-mainnet .wc-btn { margin-left: auto; font-weight: 500; }
+
+/* Workspace controls */
+
+.db-work { padding-top: 24px; }
+
+.db-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 16px;
+}
+
+.db-notice {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--sunk);
+  color: var(--ink);
+  font: 400 16px/24px var(--font-ui);
+  animation: db-in var(--slow) var(--ease);
+}
+
+@keyframes db-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Active positions: hairline rows, no boxes. */
+
+.db-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.db-row { border-bottom: 1px solid var(--line); }
+
+.db-row-line { display: flex; align-items: center; gap: 16px; }
+
+.db-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 72px;
+  padding: 12px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.db-row-main:hover { background: color-mix(in srgb, var(--sunk) 60%, transparent); }
+
+.db-row-what { display: grid; gap: 4px; min-width: 0; }
+
+.db-row-quote {
+  overflow: hidden;
+  font: 600 16px/24px var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-side { font-family: var(--font-ui); color: var(--ink-2); }
+
+.db-row-meta,
+.db-row-sub {
+  overflow: hidden;
+  color: var(--ink-3);
+  font: 400 14px/20px var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-row-money { display: grid; justify-items: end; gap: 4px; }
+.db-row-pnl { font: 600 18px/24px var(--font-ui); }
+
+.db-fold { flex: none; display: flex; align-items: center; min-height: 44px; }
+
+.db-fold-btn,
+.db-text-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 14px;
+  color: var(--ink);
+  font: 600 14px/1 var(--font-ui);
+  transition: background-color var(--fast) var(--ease), opacity var(--fast) var(--ease), transform var(--fast) var(--ease);
+}
+
+.db-fold-btn { background: var(--sunk); }
+.db-fold-btn:hover { background: color-mix(in srgb, var(--sunk) 86%, var(--ink)); }
+.db-fold-btn:active,
+.db-text-btn:active { transform: scale(0.97); }
+.db-text-btn { padding: 0 8px; color: var(--ink-2); }
+.db-text-btn:hover:not(:disabled) { color: var(--ink); }
+.db-text-strong { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.db-text-btn:disabled { opacity: 0.45; }
+
+.db-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 4px;
+  color: var(--ink);
+  font: 500 14px/20px var(--font-ui);
+  animation: db-fade var(--fast) var(--ease);
+}
+
+.db-confirm-ask { margin-right: 4px; }
+
+@keyframes db-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.db-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px 48px;
+  padding: 8px 0 24px;
+  animation: db-in var(--slow) var(--ease);
+}
+
+.db-legs { margin: 0; padding: 0; list-style: none; }
+
+.db-leg {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.db-leg:last-child { border-bottom: 0; }
+.db-leg-what { display: grid; gap: 2px; min-width: 0; }
+.db-leg-label { font: 600 16px/24px var(--font-ui); }
+.db-leg-reason { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
+.db-leg-nums { display: grid; justify-items: end; gap: 2px; color: var(--ink-2); font: 500 14px/20px var(--font-ui); white-space: nowrap; }
+
+.db-payoff { min-width: 0; }
+.db-payoff .payoff-figure { font-size: 32px; }
+.db-payoff .payoff-plot { height: 160px; }
+
+.db-links { display: flex; gap: 20px; margin: 0; grid-column: 1 / -1; font: 400 14px/20px var(--font-ui); }
+
+/* Open cards: a grid of tickets, each with its amount and call/fade. */
+
+.db-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db .ticket { height: 100%; }
+.db-stub { display: grid; gap: 12px; }
+.db-amount { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.db-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font: 500 14px/1 var(--font-ui);
+}
+
+.db-custom:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.db-custom input {
+  width: 5ch;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 600 14px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+/* History: compact 13px rows. Rivalries: one hairline block per card, no boxes. */
+
+.db-history,
+.db-rivals { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+
+.db-hist-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto 64px;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font: 500 13px/18px var(--font-ui);
+  letter-spacing: 0.005em;
+}
+
+.db-hist-date { color: var(--ink-3); }
+.db-hist-what { display: grid; gap: 2px; min-width: 0; }
+.db-hist-quote { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.db-hist-verdict { color: var(--ink-2); font-weight: 400; }
+.db-hist-pnl { text-align: right; white-space: nowrap; }
+.db-hist-link { justify-self: end; }
+
+.db-rival {
+  display: grid;
+  gap: 12px;
+  padding: 20px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.db-rival-quote { font: 600 22px/28px var(--font-display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.db-rival-line { color: var(--ink-2); font: 400 14px/20px var(--font-ui); }
+.db-rival-line strong { color: var(--ink); font-weight: 600; }
+.db-rival .split { max-width: 640px; }
+
+.db-rival-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; max-width: 640px; }
+.db-rival-side { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.db-rival-side-title { color: var(--ink-3); font: 500 13px/18px var(--font-ui); }
+.db-rival-lead .db-rival-side-title { color: var(--ink); font-weight: 600; }
+
+.db-rival-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font: 500 13px/18px var(--font-ui);
+}
+
+.db-rival-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-rival-in { color: var(--ink-3); font-weight: 400; }
+.db-rival-pnl { text-align: right; }
+.db-rival-none { display: block; color: var(--ink-3); font-weight: 400; }
+
+/* An active position's rivalry: who it's against, on its own line under the meta. */
+.db-row-rival { color: var(--ink-2); font: 500 14px/20px var(--font-ui); }
+
+/* Loading: skeletons at their final heights, no shimmer. */
+
+.db-skel { display: grid; gap: 16px; }
+.db-skel span { display: block; border-radius: 8px; background: var(--sunk); }
+.db-skel-equity { width: min(320px, 70%); height: 72px; }
+.db-skel-line { width: min(560px, 90%); height: 20px; margin-bottom: 24px; }
+.db-skel-row { height: 72px; }
+
+@media (max-width: 860px) {
+  .db-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-equity { grid-column: 1 / -1; }
+  .db-panel { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .db-main,
+  .tk-main { padding-left: 16px; padding-right: 16px; }
+  .db-demo-bar { padding: 8px 16px; }
+  .db-quick { margin-left: 0; }
+  .db-rival-sides { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  /* Four sections don't fit one row at phone width: two by two, so none is cut off. */
+  .db-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-rival-quote { font-size: 18px; line-height: 24px; }
+  .db-row-line { align-items: flex-start; flex-wrap: wrap; gap: 0 12px; }
+  .db-row-main { grid-template-columns: minmax(0, 1fr); }
+  .db-row-money { justify-items: start; }
+  .db-fold { margin-left: auto; padding-bottom: 12px; }
+  .db-hist-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .db-hist-date { display: none; }
+  .db-hist-link { grid-column: 2; }
+  .db-controls .seg { width: 100%; overflow-x: auto; }
+}
+
+/* /t/:id: the card at full size, centred, then the split, the payoff and the receipt. */
+
+.tk-main { display: grid; justify-items: center; gap: 32px; }
+.tk-col { display: grid; gap: 32px; width: 100%; max-width: 560px; }
+.tk-stub,
+.tk-payoff { display: grid; gap: 12px; }
+.tk-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tk-amount-label { color: var(--ink-2); font: 500 14px/20px var(--font-ui); }
+.tk-note { margin: 0; color: var(--ink-2); font: 400 14px/20px var(--font-ui); }
+.tk-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.tk-copy { min-height: 44px; padding: 0 16px; }
+
+/* Verify before signing: hairline rows, the guard's checks with a mark each, one verdict line. */
+
+.tk-verify { display: grid; gap: 16px; padding-top: 24px; border-top: 1px solid var(--line); }
+.tk-verify-spend { display: grid; gap: 4px; transition: opacity var(--fast) var(--ease); }
+.tk-verify[aria-busy="true"] .tk-verify-spend { opacity: 0.55; }
+.tk-verify-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.tk-h2 { margin: 0; font: 700 28px/32px var(--font-display); letter-spacing: -0.015em; }
+.tk-verify-figure { margin: 0; font: 600 22px/28px var(--font-ui); letter-spacing: -0.01em; }
+
+.tk-verify-legs,
+.tk-checks { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+
+.tk-verify-legs li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tk-verify-leg,
+.tk-check-what { display: grid; gap: 2px; min-width: 0; }
+.tk-verify-label { font: 600 16px/24px var(--font-ui); overflow-wrap: anywhere; }
+.tk-verify-detail,
+.tk-check-detail { color: var(--ink-3); font: 400 14px/20px var(--font-ui); overflow-wrap: anywhere; }
+.tk-verify-amount { flex: none; font: 600 16px/24px var(--font-ui); }
+
+.tk-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tk-check-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font: 700 13px/1 var(--font-ui);
+}
+
+.tk-check-pass .tk-check-mark { background: var(--emerald); color: #ffffff; }
+.tk-check-fail .tk-check-mark { background: var(--crimson); color: var(--on-crimson); }
+.tk-check-label { font: 500 16px/24px var(--font-ui); }
+.tk-verdict { margin: 0; font: 600 16px/24px var(--font-ui); }
+.tk-verify-wallet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-verify-spend { transition: none; }
+  .db-notice,
+  .db-panel,
+  .db-confirm { animation: none; }
+}

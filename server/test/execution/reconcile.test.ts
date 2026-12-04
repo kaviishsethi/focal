@@ -3,23 +3,18 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventLeg } from "../../src/basket/index.ts";
-import type { LandedTransaction } from "../../src/execution/chain.ts";
 import { reconcile } from "../../src/execution/reconcile.ts";
 import type { ReconcileDeps } from "../../src/execution/reconcile.ts";
 import { ExecutionStorage } from "../../src/execution/storage.ts";
 import type { StepDetail, StepKind } from "../../src/execution/storage.ts";
-import { TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 import type { SentRecord } from "../../src/wallets/privy.ts";
-import { associatedTokenAccount } from "../../src/wallets/sign.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import type { Outcome } from "../../src/wallets/storage.ts";
 import { FAILED, FAILED_FINAL, fakeChain, fakeJupiter, LANDED, PROCESSED, TAKER } from "./fakes.ts";
 
 const HANDLE = "+14155552671";
 const at = Date.parse("2026-12-02T18:00:00Z");
-const REFERENCE = "8HjW4mR2vY1cK5nLqT7eXzA3bD9fG6hJ2kM4pS8uV1wQ";
-const DESTINATION = "4ttoAm54pccsEAgMt8ggURx4MYemHGP5pA2NFmAH1FCG";
-const SHARE = 5_000_000n;
+const AMOUNT = 5_000_000n;
 let db: DatabaseSync;
 let wallets: WalletStorage;
 let execution: ExecutionStorage;
@@ -38,9 +33,9 @@ function left(kind: StepKind, outcome: Outcome | "signing", { detail = {}, signa
   detail?: StepDetail; signature?: string; stepSignature?: string | null;
 } = {}) {
   const { id: confirmationId } = wallets.recordConfirmation({
-    handle: HANDLE, kind: kind === "share" ? "share" : "basket", ref: `ref-${Math.random()}`, amountMicros: SHARE, eventId: `e${Math.random()}`, at,
+    handle: HANDLE, kind: "basket", ref: `ref-${Math.random()}`, amountMicros: AMOUNT, eventId: `e${Math.random()}`, at,
   });
-  const result = wallets.reserve(confirmationId, kind === "phoenix_onboard" ? 0n : SHARE, at);
+  const result = wallets.reserve(confirmationId, kind === "phoenix_onboard" ? 0n : AMOUNT, at);
   if (!result.ok) throw new Error(result.reason);
   const id = result.reservation.id;
   execution.addStep({ reservationId: id, confirmationId, kind, legIndex: 0, detail, at });
@@ -50,19 +45,6 @@ function left(kind: StepKind, outcome: Outcome | "signing", { detail = {}, signa
   else if (outcome === "sent") execution.updateStep(id, { landing: "unknown" }, at);
   return id;
 }
-
-/** The share's payment as it lands: one USDC TransferChecked, with whatever the test changes. */
-async function payment(change: Partial<{ amount: bigint; source: string; destination: string; authority: string; reference: string | null; extra: boolean }> = {}): Promise<LandedTransaction> {
-  const data = new Uint8Array(10);
-  data[0] = 12;
-  new DataView(data.buffer).setBigUint64(1, change.amount ?? SHARE, true);
-  data[9] = 6;
-  const source = change.source ?? await associatedTokenAccount(TAKER, USDC_MINT);
-  const transfer = { program: TOKEN_PROGRAM, accounts: [source, USDC_MINT, change.destination ?? DESTINATION, change.authority ?? TAKER, ...change.reference === null ? [] : [change.reference ?? REFERENCE]], data };
-  return { failed: false, instructions: [transfer, ...change.extra ? [transfer] : []] };
-}
-
-const shareDetail: StepDetail = { reference: REFERENCE, destination: DESTINATION, amountMicros: String(SHARE) };
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
@@ -77,7 +59,6 @@ beforeEach(() => {
   deps = {
     wallets, execution, chain: chain.chain,
     jupiter: fakeJupiter(TAKER, () => ({}) as EventLeg).jupiter,
-    shares: { markPaid: vi.fn(), settlePayment: vi.fn() },
     findSent: vi.fn(async (reference: string) => records.get(reference) ?? null),
     actionReceipt: vi.fn(async (_wallet: string, actionId: string) => receipts.get(actionId) ?? { status: "pending", signatures: [] }),
     now: () => at + 1,
@@ -121,49 +102,6 @@ describe("reconcile", () => {
     chain.state.statuses.set("failed-sig", FAILED_FINAL);
     await reconcile(deps);
     expect(wallets.reservation(gas)?.state).toBe("rejected");
-  });
-
-  it.each([
-    ["the chat left the payment unknown", "ambiguous"],
-    ["a stop kept the chat from recording anything", "signing"],
-  ] as const)("frees a share proven never to have landed for a new confirmation when %s", async (_name, state) => {
-    const share = left("share", state, { detail: shareDetail });
-    records.set(wallets.reservation(share)!.idempotencyKey, { hash: "failed-sig", status: "execution_reverted" });
-    chain.state.statuses.set("failed-sig", FAILED_FINAL);
-    await reconcile(deps);
-    expect(wallets.reservation(share)?.state).toBe("rejected");
-    const { confirmationId } = execution.step(share)!;
-    expect(deps.shares.settlePayment).toHaveBeenCalledExactlyOnceWith(REFERENCE, confirmationId, "failed", at + 1);
-    expect(deps.shares.markPaid).not.toHaveBeenCalled();
-  });
-
-  it("settles an ambiguous share on the reference's transaction once it's exactly the payment, and marks it paid", async () => {
-    const paid = left("share", "ambiguous", { detail: shareDetail });
-    chain.state.byAddress.set(REFERENCE, ["older", "share-sig"]);
-    chain.state.statuses.set("older", LANDED);
-    chain.state.statuses.set("share-sig", LANDED);
-    chain.state.transactions.set("older", await payment({ amount: 1n }));
-    chain.state.transactions.set("share-sig", await payment());
-    await reconcile(deps);
-    expect(wallets.reservation(paid)).toMatchObject({ state: "sent", signature: "share-sig" });
-    expect(deps.shares.markPaid).toHaveBeenCalledWith(REFERENCE, at + 1);
-  });
-
-  it.each([
-    ["another amount", { amount: SHARE - 1n }],
-    ["from another account", { source: DESTINATION }],
-    ["to another destination", { destination: REFERENCE }],
-    ["by another authority", { authority: DESTINATION }],
-    ["without the reference", { reference: null }],
-    ["with a second transfer", { extra: true }],
-  ] as const)("leaves a share unresolved when the reference's transaction pays %s", async (_name, change) => {
-    const share = left("share", "ambiguous", { detail: shareDetail });
-    chain.state.byAddress.set(REFERENCE, ["share-sig"]);
-    chain.state.statuses.set("share-sig", LANDED);
-    chain.state.transactions.set("share-sig", await payment(change));
-    expect(await reconcile(deps)).toMatchObject({ settled: 0, left: 1 });
-    expect(wallets.reservation(share)?.state).toBe("ambiguous");
-    expect(deps.shares.markPaid).not.toHaveBeenCalled();
   });
 
   it.each([

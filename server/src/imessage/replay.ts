@@ -17,6 +17,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { getBase58Decoder } from "@solana/kit";
 import { z } from "zod";
 import type { Belief } from "../basket/index.ts";
 import { recordedCatalog } from "../bot/catalog.ts";
@@ -26,7 +27,6 @@ import { createChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
 import { BotStorage } from "../bot/storage.ts";
 import type { ChatWindow } from "../reader/types.ts";
-import { base58 } from "../bills/pay.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import { WalletStorage } from "../wallets/storage.ts";
 import { MessagesDevClient } from "./client.ts";
@@ -52,7 +52,7 @@ const scenario = z.object({
 });
 
 /** A replay member's wallet address: a valid Solana public key made from their handle. */
-export const replayAddress = (handle: string) => base58(createHash("sha256").update(`replay:${handle}`).digest());
+export const replayAddress = (handle: string) => getBase58Decoder().decode(createHash("sha256").update(`replay:${handle}`).digest());
 
 /** Moves time forward to `at`, running every timer due on the way. */
 export type AdvanceTo = (at: number) => Promise<void>;

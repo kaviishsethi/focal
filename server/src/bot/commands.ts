@@ -51,18 +51,24 @@ const space = "[\\p{Zs}\\t]+";
 const amount = `\\$?(\\d{1,12})(?:\\.(\\d{1,2}))?`;
 
 /**
- * A call on one leg of a two-leg card: "call perp", "call 20 event", "call without event" (keeps the
- * perp). Plain "call" and "call 20" are parseCall's.
+ * A call on one kind of a card's legs: "call perp", "call 20 event", "call without event" or "drop event" /
+ * "drop event 20" (each keeps the perps). Plain "call" and "call 20" are parseCall's.
  */
 export function parseCallOption(text: string): { call: Call; keep: "perp" | "event" } | undefined {
   if (lineBreak.test(text)) return;
+  const other = (kind: string) => (kind.toLowerCase() === "perp" ? "event" : "perp");
+  const dropped = new RegExp(`^drop${space}(perp|event)(?:${space}${amount})?$`, "iu").exec(text.trim());
+  if (dropped) {
+    const [, kind, whole, cents] = dropped;
+    const call = amountCall(whole, cents);
+    return call && { call, keep: other(kind!) };
+  }
   const match = new RegExp(`^call(?:${space}${amount})?${space}(?:(perp|event)|without${space}(perp|event))$`, "iu").exec(text.trim());
   if (!match) return;
   const [, whole, cents, kept, without] = match;
   const call = amountCall(whole, cents);
   if (!call) return;
-  const keep = (kept ?? (without!.toLowerCase() === "perp" ? "event" : "perp")).toLowerCase() as "perp" | "event";
-  return { call, keep };
+  return { call, keep: kept ? kept.toLowerCase() as "perp" | "event" : other(without!) };
 }
 
 /**
@@ -94,16 +100,16 @@ export function parseFold(text: string): { kind: "fold"; symbol?: string } | und
   return match[1] === undefined ? { kind: "fold" } : { kind: "fold", symbol: match[1].toUpperCase() };
 }
 
-export type SocialCommand = "bags" | "board" | "all_talk" | "rivalries" | "recap" | "wagers" | "receipts";
+export type SocialCommand = "bags" | "board" | "all_talk" | "rivalries" | "recap" | "receipts" | "dashboard";
 
 const socialWords: Record<string, SocialCommand> = {
-  bags: "bags", positions: "bags", "my bets": "bags",
+  bags: "bags", positions: "bags", "my bets": "bags", bets: "bags",
   board: "board", leaderboard: "board", score: "board", scores: "board",
   "all talk": "all_talk", alltalk: "all_talk",
   rivalries: "rivalries", rivalry: "rivalries", fades: "rivalries",
   recap: "recap", digest: "recap",
-  wagers: "wagers", bets: "wagers",
   receipts: "receipts",
+  dashboard: "dashboard", portfolio: "dashboard", "my baskets": "dashboard", web: "dashboard",
 };
 
 /** One of the board commands, said alone on one line. */
@@ -111,6 +117,22 @@ export function parseSocialCommand(text: string): SocialCommand | undefined {
   if (lineBreak.test(text)) return;
   const said = text.trim().toLowerCase().replace(/[\p{Zs}\t]+/gu, " ");
   return Object.hasOwn(socialWords, said) ? socialWords[said] : undefined;
+}
+
+const triggerPhrase = new RegExp(
+  `^[\\p{Zs}\\t]*(?:@bluff\\w*[\\p{Zs}\\t,:]*)?(?:bluff|price|bet${space}on)${space}(?:that|this)[\\p{Zs}\\t]*((?:[:,.!?\\-–—][\\s\\S]*)?)$`, "iu",
+);
+const mention = /^[\p{Zs}\t]*@bluff\w*(?![\p{L}\p{N}])([\s\S]*)$/iu;
+
+/**
+ * An ask to price a take now: "bluff that", "bluff this", "price this", "bet on that" (alone, or with the take after
+ * a colon or dash: "price this: nvda to 200", never "price this out later"), or "@bluff" before anything else.
+ * `take` is the words after the trigger, empty when the take is the message it replies to or the one before.
+ * Commands are parsed first: "@bluff board" is "board".
+ */
+export function parseTrigger(text: string): { take: string } | undefined {
+  const rest = triggerPhrase.exec(text)?.[1] ?? mention.exec(text)?.[1];
+  return rest === undefined ? undefined : { take: rest.replace(/^[\p{Zs}\t,:.!?\-–—]+/u, "").trim() };
 }
 
 /** A leading "bluff", "@bluff" (or Telegram's "@BluffBot"), "bluff," or "bluff:" addressing Bluff; the rest is what was said. */

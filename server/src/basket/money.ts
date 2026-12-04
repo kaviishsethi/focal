@@ -30,3 +30,22 @@ export function formatMoney(micro: bigint): string {
     ? `${sign}$${dollars}`
     : `${sign}$${dollars}.${String(remainder).padStart(2, "0")}`;
 }
+
+const thousands = (whole: bigint) => whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/**
+ * A market price as a card shows it, rounded down: "$97,432" from $1,000, "$182.40" from $1, and "$0.1234" under it
+ * (at most four significant decimals, trailing zeros dropped).
+ */
+export function formatPrice(micro: bigint): string {
+  if (micro < 0n) throw new RangeError("A price is never negative");
+  if (micro >= 1_000n * MICRO_PER_USD) return `$${thousands(micro / MICRO_PER_USD)}`;
+  if (micro >= MICRO_PER_USD) {
+    const cents = micro / MICRO_PER_CENT;
+    return `$${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+  }
+  const decimals = String(micro).padStart(6, "0");
+  const leading = decimals.length - decimals.replace(/^0+/, "").length;
+  const kept = decimals.slice(0, Math.min(6, leading + 4)).replace(/0+$/, "");
+  return `$0.${kept || "0"}`;
+}

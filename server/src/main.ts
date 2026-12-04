@@ -13,14 +13,20 @@ import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
 import { ChatMembers } from "./bot/members.ts";
-import { BillStorage } from "./bills/index.ts";
-import { createBillHandler } from "./bot/bill-chat.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
 import { httpConfig } from "./http/config.ts";
-import { createDemoSessionPool } from "./http/demo-sandbox.ts";
+import { config as basketConfig } from "./basket/index.ts";
+import type { Belief, EventBelief, EventMarket } from "./basket/index.ts";
+import type { CatalogProvider } from "./bot/catalog.ts";
+import { createDashboardApi } from "./http/dashboard-api.ts";
+import { createDemoSessionPool, DemoCatalog, demoReader } from "./http/demo-sandbox.ts";
+import { createPageMeta } from "./http/og.ts";
 import { createPublicApi, groupShareToken } from "./http/public-api.ts";
 import { createHttpServer } from "./http/server.ts";
+import { createTakeStudio } from "./http/takes.ts";
+import { createWebTrade } from "./http/web-trade.ts";
+import type { ChatWindow } from "./reader/types.ts";
 import { MessagesDevClient } from "./imessage/client.ts";
 import { handle } from "./imessage/handle.ts";
 import { IMessageInbox } from "./imessage/inbox.ts";
@@ -29,7 +35,6 @@ import { IMessageStorage } from "./imessage/storage.ts";
 import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { ExecutionStorage } from "./execution/storage.ts";
-import { LoserPaysStorage } from "./loser-pays/index.ts";
 import { createReceiptService } from "./receipts/index.ts";
 import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
@@ -71,11 +76,9 @@ async function run(): Promise<void> {
     const members = new ChatMembers(db, wallets, identities);
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
-    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });
-    const billStorage = new BillStorage(db);
+    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), events: jupiter });
     const execution = new ExecutionStorage(db);
     const social = new SocialStorage(db);
-    const loserPays = new LoserPaysStorage(db);
     // Receipts commit locally at once and stamp on Solana when BLUFF_LIVE or BLUFF_RECEIPTS_LIVE is 1.
     const receipts = createReceiptService({ db, env, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
@@ -92,7 +95,7 @@ async function run(): Promise<void> {
     let executor: Executor;
     if (choice.live) {
       const live = createLiveExecution({
-        db, wallets, bills: billStorage, identities, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
+        db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
       });
       executor = live.executor;
       // Settle whatever a stop left open; nothing new waits on it.
@@ -119,10 +122,9 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
-    const bills = createBillHandler({ bills: billStorage, logger: console });
     const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
-      transport, storage, members, identities, wallets, executor, bills, catalog, ...reader,
-      setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, loserPays, execution, publicUrl,
+      transport, storage, members, identities, wallets, executor, catalog, ...reader,
+      setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, execution, publicUrl,
       shareToken,
     });
 
@@ -151,7 +153,44 @@ async function run(): Promise<void> {
     // /demo: each viewer gets their own sandbox on its own in-memory database, made on their first visit.
     const demo = createDemoSessionPool();
     stops.push(() => demo.stop());
-    const publicApi = createPublicApi({ db, members, catalog, execution, social, receipts, loserPays, identities, demo, shareSecret });
+
+    // The Take Studio prices with the live catalog while it's fresh and the demo's otherwise, and reads a take with
+    // the demo's deterministic reader first, the model (when there's a key) for anything it doesn't know.
+    const demoCatalog = new DemoCatalog(Date.now());
+    const venuesNow = (): { provider: CatalogProvider; source: "live" | "demo" } => {
+      const now = Date.now();
+      const live = catalog.forTime(now);
+      return live.perps.some((perp) => perp.mark !== null && perp.mark > 0n) && now - live.asOf <= basketConfig.maxCatalogAgeMs
+        ? { provider: catalog, source: "live" } : { provider: demoCatalog, source: "demo" };
+    };
+    const studioCatalog = () => venuesNow().provider;
+    const studioReader = {
+      async readBeliefs(window: ChatWindow, now: number): Promise<Belief[]> {
+        const known = await demoReader.readBeliefs(window);
+        return known.length ? known : reader.readBeliefs(window, now).catch(() => []);
+      },
+      async readMarkets(belief: EventBelief, candidates: readonly EventMarket[], now: number) {
+        const known = await demoReader.readMarkets(belief, candidates);
+        return known.length ? known : reader.readMarkets(belief, candidates, now).catch(() => []);
+      },
+    };
+    const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
+    stops.push(async () => takesDb.close());
+    const takes = createTakeStudio({ db: takesDb, catalog: studioCatalog, ...studioReader, receipts, members });
+
+    const groupSource = { db, members, catalog, execution, social, receipts, identities };
+    const publicApi = createPublicApi({
+      ...groupSource, demo, takes, shareSecret, rpcUrl: env.SOLANA_RPC_URL,
+      liveMarkets: () => {
+        const { provider, source } = venuesNow();
+        return { catalog: provider.forTime(Date.now()), source };
+      },
+    });
+    const dashboardApi = createDashboardApi({
+      source: { ...groupSource, storage, calls: members },
+      trade: createWebTrade({ storage, members, identities, wallets, executor, catalog, social, execution }),
+      wallets, identities, privy, live: choice.live, demo,
+    });
 
     const service = createHttpServer({
       storage: imessage,
@@ -162,6 +201,9 @@ async function run(): Promise<void> {
       },
       setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       publicApi,
+      dashboardApi,
+      pageMeta: createPageMeta({ source: groupSource, takes }),
+      publicUrl,
       webRoot: httpConfig.webRoot,
     });
 
@@ -186,7 +228,7 @@ async function run(): Promise<void> {
 
     const tracker = createTracker({
       db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console,
-      social, loserPays, bills: billStorage,
+      social,
     });
     catalog.start();
     inbox?.start();

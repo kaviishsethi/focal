@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sizeBasket } from "../../src/basket/index.ts";
+import { combineThesis, keepOnly, sizeBasket } from "../../src/basket/index.ts";
 import type { Basket, EventLeg, Leg, PerpLeg } from "../../src/basket/index.ts";
 import { executionConfig } from "../../src/execution/config.ts";
 import { chooseChild, lamportsNeeded, plan } from "../../src/execution/plan.ts";
 import type { ChainFacts, ChildFact } from "../../src/execution/plan.ts";
-import { ASSET_IDS, eventOnly, paired, perpOnly } from "./fakes.ts";
+import { ASSET_IDS, card, eventOnly, paired, perpOnly } from "./fakes.ts";
 
 const L = executionConfig.lamports;
 const spend = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
@@ -48,7 +48,7 @@ describe("plan", () => {
     expect(result.legs.map(spend)).toEqual(sized.basket.legs.map(spend));
   });
 
-  it("puts a first call's gas swap inside the called amount, and splits what's left equally across the legs", () => {
+  it("puts a first call's gas swap inside the called amount, and splits what's left between the perp and its kicker", () => {
     const amount = AMOUNT;
     const result = planned(paired, amount, fresh());
     expect(result.steps.map((s) => s.kind)).toEqual(["gas", "phoenix_onboard", "phoenix_open", "jupiter_order"]);
@@ -57,12 +57,15 @@ describe("plan", () => {
     // Everything, gas included, stays inside the amount.
     expect(result.gasMicros + result.legs.reduce((sum, leg) => sum + spend(leg), 0n)).toBeLessThanOrEqual(amount);
     expect(result.steps.reduce((sum, step) => sum + step.usdcMicros, 0n)).toBeLessThanOrEqual(amount);
-    // Each leg gets an equal whole-cent share of what the gas leaves; the perp spends what whole lots of it buy.
-    const share = (amount - result.gasMicros) / 2n / 10_000n * 10_000n;
-    expect(eventOf(result.legs).deposit).toBe(share);
+    // The event kicker gets a quarter of what the gas leaves, or its $5 minimum when that's more; the perp spends
+    // what whole lots of the rest buy.
+    const left = amount - result.gasMicros;
+    const quarter = left / 4n / 10_000n * 10_000n;
+    const kicker = quarter > 5_000_000n ? quarter : 5_000_000n;
+    expect(eventOf(result.legs).deposit).toBe(kicker);
     const perp = perpOf(result.legs);
-    expect(perp.collateral).toBeLessThanOrEqual(share);
-    expect(perp.collateral + perpOf(paired.legs).collateral).toBeGreaterThan(share);
+    expect(perp.collateral).toBeLessThanOrEqual(left - kicker);
+    expect(perp.collateral + perpOf(paired.legs).collateral).toBeGreaterThan(left - kicker);
     expect(perp.priceLimit).toBe(perpOf(paired.legs).priceLimit);
     // Onboarding moves no USDC.
     expect(result.steps.find((s) => s.kind === "phoenix_onboard")?.usdcMicros).toBe(0n);
@@ -168,5 +171,31 @@ describe("chooseChild", () => {
     const full = Array.from({ length: 100 }, (_, i) => child(i + 1, [{ assetId: 1, baseLots: 1n }]));
     expect(chooseChild(full, nvda, "long")).toBeNull();
     expect(plan(paired, AMOUNT, facts({ children: full }))).toEqual({ kind: "no_child" });
+  });
+
+});
+
+describe("thesis plan", () => {
+  it("gives each perp of a thesis basket its own child, and each belief an equal share of the amount", () => {
+    const btc = keepOnly(card({ id: "belief-btc", subject: "Bitcoin", ticker: null, assetClass: "crypto", horizon: "week" }), "perp")!;
+    const thesis = combineThesis([paired, btc])!;
+    expect(thesis.also?.map(({ belief }) => belief.id)).toEqual(["belief-btc"]);
+    const assetIds = new Map([...ASSET_IDS, ["BTC", 1]]);
+    // The member already holds an NVDA short on child 1: the long never nets against it.
+    const held: ChildFact = { index: 1, exists: true, isolated: true, positions: [{ assetId: 7, baseLots: -1_000n }] };
+    const result = planned(thesis, 40_000_000n, facts({ assetIds, children: slots([held]) }));
+    expect(result.steps.map((s) => s.kind)).toEqual(["phoenix_open", "phoenix_open", "jupiter_order"]);
+    const opens = result.steps.flatMap((s) => (s.kind === "phoenix_open" ? [s] : []));
+    expect(opens.map((s) => [s.leg.symbol, s.assetId])).toEqual([["NVDA", 7], ["BTC", 1]]);
+    expect(new Set(opens.map((s) => s.child.index)).size).toBe(2);
+    expect(opens.map((s) => s.child.index)).not.toContain(1);
+    // $20 a belief: NVDA's $5 kicker and $15 of perp, BTC's $20 of perp in whole $6.06 lots.
+    expect(eventOf(result.legs).deposit).toBe(5_000_000n);
+    expect(perpOf(result.legs).collateral).toBeLessThanOrEqual(15_000_000n);
+    const btcLeg = result.legs.find((leg): leg is PerpLeg => leg.kind === "perp" && leg.symbol === "BTC")!;
+    expect(btcLeg).toMatchObject({ numBaseLots: 3n, beliefId: "belief-btc" });
+    expect(result.legs.reduce((sum, leg) => sum + spend(leg), 0n)).toBeLessThanOrEqual(40_000_000n);
+    // A thesis perp Phoenix doesn't list fails the whole plan before anything is built.
+    expect(plan(thesis, 40_000_000n, facts()).kind).toBe("unknown_market");
   });
 });

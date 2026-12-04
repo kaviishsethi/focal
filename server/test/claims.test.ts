@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
-  config, decideOffer, dropLeg, offerKeys, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
+  config, decideOffer, keepOnly, offerKeys, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
 } from "../src/basket/index.ts";
 import type {
   Ask, Catalog, EventBelief, EventMarket, MarketRelation, OfferDecision, Outcome, PastOffer,
@@ -116,8 +116,12 @@ describe("deciding an event leg", () => {
     expect(text).toEqual({
       chatLines: ["no on this one. card's below. call?"],
       card: {
-        lines: [claim.quote, "says it won't · this week · high", "no · November Unemployment Rate — 4.2%", "min $5"],
-        buttonLabel: "Call",
+        lines: [
+          claim.quote, "says it won't · this week · high", "no 74¢ · November Unemployment Rate — 4.2%", "min $5",
+          // A won't-happen claim pays when nothing happens: flat is right.
+          "at $20: right +$6.52 · flat +$6.52 · max loss $20",
+        ],
+        amountMicros: 20_000_000n,
       },
     });
     expect(offered(decide({ stance: "yes" })).basket.legs[0]).toMatchObject({ outcome: "yes", averagePrice: 280_000n });
@@ -241,7 +245,7 @@ describe("event baskets", () => {
     for (const read of [{ confidence: "medium" }, { confidence: "low" }, { confidence: "low", tell: "idk" }] as const) {
       const { basket, text } = offered(decide(read));
       expect(basket.legs).toEqual(legs);
-      expect(text.card.lines.at(-1)).toBe("min $5");
+      expect(text.card.lines.at(-2)).toBe("min $5");
     }
     const hedged = offered(decide({ tell: "NFA!" }));
     expect(hedged.text.chatLines).toEqual(["no on this one. card's below. call?"]);
@@ -251,10 +255,10 @@ describe("event baskets", () => {
   it("drops the market title from the card only when it is exactly the event title", () => {
     const card = (title: string, eventTitle = unemployment[1]!.eventTitle) =>
       offered(decide({}, undefined, { ...catalog, events: [{ ...unemployment[1]!, title, eventTitle }] })).text.card.lines[2];
-    expect(card(" November Unemployment Rate ")).toBe("no · November Unemployment Rate");
-    expect(card("november unemployment rate?")).toBe("no · November Unemployment Rate — november unemployment rate?");
+    expect(card(" November Unemployment Rate ")).toBe("no 74¢ · November Unemployment Rate");
+    expect(card("november unemployment rate?")).toBe("no 74¢ · November Unemployment Rate — november unemployment rate?");
     expect(card("November unemployment 4.2‰", "November unemployment 4.2%"))
-      .toBe("no · November unemployment 4.2% — November unemployment 4.2‰");
+      .toBe("no 74¢ · November unemployment 4.2% — November unemployment 4.2‰");
   });
 
   it("apply the daily cap, stale prices and repeats keyed on member, event and leg outcome", () => {
@@ -316,7 +320,7 @@ describe("event baskets", () => {
     // Expired at exactly the lifetime.
     expect(requote(basket, { ...catalog, asOf: now + day - 1 }, now + day - 1).kind).toBe("basket");
     expect(requote(basket, { ...catalog, asOf: now + day }, now + day)).toEqual({ kind: "none", reason: "expired" });
-    expect(() => dropLeg(basket, 0)).toThrow("Cannot drop the last leg");
+    expect(keepOnly(basket, "perp")).toBeUndefined();
   });
 
   it("fit cost plus a rounded-up fee per fill inside the deposit, in whole 0.01 contracts", () => {
@@ -383,7 +387,7 @@ describe("event baskets", () => {
       offers += 1;
       expect(result.basket.legs).toHaveLength(1);
       expect(result.basket.legs[0]).toMatchObject({ kind: "event", outcome: "no", deposit: config.event.minimumDeposit });
-      expect(result.text.card.lines.at(-1)).toBe("min $5");
+      expect(result.text.card.lines.at(-2)).toBe("min $5");
     }
     expect(offers).toBeGreaterThan(20);
   });

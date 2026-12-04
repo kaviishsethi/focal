@@ -3,10 +3,12 @@
 //
 // The amount is the limit, gas included. When the member's SOL is short of what this call's legs
 // need (plus a fee buffer), a USDC-to-SOL swap comes first and its USDC comes out of the amount; the
-// legs split what's left in equal weights (sizeBasket). A Jupiter order under $5 is refused, so an
-// event leg whose share is under $5 makes the call too small; so does a perp leg under one lot.
+// legs split what's left (sizeBasket: a perp and its event kicker 75/25, anything else evenly). A
+// Jupiter order under $5 is refused, so an event leg whose share is under $5 makes the call too
+// small; so does a perp leg under one lot.
 //
-// Phoenix holds one position per isolated child. A basket in the same direction as a position the
+// Phoenix holds one position per isolated child, and a thesis basket can hold a perp on each of up
+// to three assets, so each perp leg gets its own child. A leg in the same direction as a position the
 // member already holds on that asset adds to that child; the opposite direction always gets a fresh
 // child, so it never nets against the first.
 import { sizeBasket } from "../basket/index.ts";
@@ -91,26 +93,48 @@ export function chooseChild(children: readonly ChildFact[], assetId: number, sid
   return empty ?? fresh ?? null;
 }
 
-/** The SOL this call's legs need in the member's own wallet before they run. */
-export function lamportsNeeded(basket: Basket, facts: Omit<ChainFacts, "solQuote">): bigint {
-  const perp = basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp");
-  const assetId = perp && facts.assetIds.get(perp.symbol);
-  return need(basket, facts, perp && assetId !== undefined ? chooseChild(facts.children, assetId, perp.side) : null);
+interface Open {
+  assetId: number;
+  child: ChildChoice;
 }
 
-function need(basket: Basket, facts: Omit<ChainFacts, "solQuote">, child: ChildChoice | null): bigint {
+/**
+ * Each perp leg's asset and child, by leg index, no two legs on one child. A string says why not: an asset
+ * Phoenix doesn't list, or no child left.
+ */
+function opens(basket: Basket, facts: Pick<ChainFacts, "assetIds" | "children">): Map<number, Open> | "unknown_market" | "no_child" {
+  const found = new Map<number, Open>();
+  const taken = new Set<number>();
+  for (const [legIndex, leg] of basket.legs.entries()) {
+    if (leg.kind !== "perp") continue;
+    const assetId = facts.assetIds.get(leg.symbol);
+    if (assetId === undefined) return "unknown_market";
+    const child = chooseChild(facts.children.filter((candidate) => !taken.has(candidate.index)), assetId, leg.side);
+    if (!child) return "no_child";
+    taken.add(child.index);
+    found.set(legIndex, { assetId, child });
+  }
+  return found;
+}
+
+/** The SOL this call's legs need in the member's own wallet before they run. */
+export function lamportsNeeded(basket: Basket, facts: Omit<ChainFacts, "solQuote">): bigint {
+  const chosen = opens(basket, facts);
+  return need(basket, facts, typeof chosen === "string" ? [] : [...chosen.values()]);
+}
+
+function need(basket: Basket, facts: Omit<ChainFacts, "solQuote">, children: readonly Open[]): bigint {
   const { lamports } = executionConfig;
   let need = lamports.floor;
   for (const leg of basket.legs) {
-    if (leg.kind === "event") {
-      need += facts.eventPositions.has(eventKey(leg)) ? lamports.eventExistingPosition : lamports.eventNewPosition;
-      continue;
-    }
-    if (!facts.phoenixCross) need += lamports.phoenixOnboarding;
-    if (!executionConfig.sponsorPaysRent) {
-      if (child?.register) need += lamports.phoenixChild;
-      if (!facts.phusdAccount) need += lamports.tokenAccount;
-    }
+    if (leg.kind === "event") need += facts.eventPositions.has(eventKey(leg)) ? lamports.eventExistingPosition : lamports.eventNewPosition;
+  }
+  // Onboarding and the PHUSD account are once a member; a child is registered once per new slot.
+  if (!basket.legs.some((leg) => leg.kind === "perp")) return need;
+  if (!facts.phoenixCross) need += lamports.phoenixOnboarding;
+  if (!executionConfig.sponsorPaysRent) {
+    need += lamports.phoenixChild * BigInt(children.filter(({ child }) => child.register).length);
+    if (!facts.phusdAccount) need += lamports.tokenAccount;
   }
   return need;
 }
@@ -126,23 +150,15 @@ function gasFor(need: bigint, facts: ChainFacts): bigint {
 
 /** The basket's legs sized to fit `amount` after `gas`, or null when one can't keep its minimum. */
 function fit(basket: Basket, amount: bigint, gas: bigint): Leg[] | null {
-  if (basket.legs.filter((leg) => leg.kind === "perp").length > 1) throw new RangeError("A basket has one perp leg at most");
   if (amount <= gas) return null;
   const sized = sizeBasket(basket, floorCents(amount - gas));
   return sized.kind === "sized" ? [...sized.basket.legs] : null;
 }
 
 export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): Plan {
-  const perpLeg = basket.legs.find((leg): leg is PerpLeg => leg.kind === "perp");
-  let open: { assetId: number; child: ChildChoice } | undefined;
-  if (perpLeg) {
-    const assetId = facts.assetIds.get(perpLeg.symbol);
-    if (assetId === undefined) return { kind: "unknown_market" };
-    const child = chooseChild(facts.children, assetId, perpLeg.side);
-    if (!child) return { kind: "no_child" };
-    open = { assetId, child };
-  }
-  const needLamports = need(basket, facts, open?.child ?? null);
+  const chosen = opens(basket, facts);
+  if (typeof chosen === "string") return { kind: chosen };
+  const needLamports = need(basket, facts, [...chosen.values()]);
   const gasMicros = gasFor(needLamports, facts);
   const legs = fit(basket, amountMicros, gasMicros);
   if (!legs) {
@@ -159,11 +175,10 @@ export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): P
 
   const steps: Step[] = [];
   if (gasMicros > 0n) steps.push({ kind: "gas", usdcMicros: gasMicros, needLamports });
-  if (perpLeg && !facts.phoenixCross) steps.push({ kind: "phoenix_onboard", usdcMicros: 0n });
+  if (chosen.size && !facts.phoenixCross) steps.push({ kind: "phoenix_onboard", usdcMicros: 0n });
   legs.forEach((leg, legIndex) => {
-    if (leg.kind === "perp") {
-      steps.push({ kind: "phoenix_open", usdcMicros: leg.collateral, legIndex, leg, assetId: open!.assetId, child: open!.child });
-    }
+    const open = chosen.get(legIndex);
+    if (leg.kind === "perp" && open) steps.push({ kind: "phoenix_open", usdcMicros: leg.collateral, legIndex, leg, ...open });
   });
   legs.forEach((leg, legIndex) => {
     if (leg.kind === "event") {

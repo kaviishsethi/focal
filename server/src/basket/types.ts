@@ -98,8 +98,6 @@ export interface Catalog {
   instruments: readonly Instrument[];
   perps: readonly PerpMarket[];
   events: readonly EventMarket[];
-  // Each priced perp symbol's own mark observation time, from Phoenix.
-  readonly markTimes?: ReadonlyMap<string, number>;
 }
 
 export interface PerpLeg {
@@ -114,6 +112,8 @@ export interface PerpLeg {
   collateral: bigint;
   leverage: 1;
   reason: string;
+  // The id of the belief this leg backs in a thesis basket; absent means the basket's primary belief.
+  beliefId?: string;
 }
 
 export interface EventLeg {
@@ -135,9 +135,17 @@ export interface EventLeg {
   estimatedPayout: bigint;
   closesAt: number;
   reason: string;
+  // The id of the belief this leg backs in a thesis basket; absent means the basket's primary belief.
+  beliefId?: string;
 }
 
 export type Leg = PerpLeg | EventLeg;
+
+// One belief inside a basket, with its resolved Phoenix instrument (null for an event belief, and on a fade).
+export interface ThesisPart {
+  belief: Belief;
+  instrument: Instrument | null;
+}
 
 export interface Basket {
   belief: Belief;
@@ -146,11 +154,21 @@ export interface Basket {
   offeredAt: number;
   // A card's legs are one perp lot and the event at its minimum order; sizeBasket scales them to a called amount.
   legs: readonly Leg[];
+  // A thesis basket: further beliefs said in the same message ("btc rips and fed cuts in dec"), each backed by the
+  // legs that name it by beliefId. Absent on a one-belief basket, and on every basket stored before theses existed.
+  also?: readonly ThesisPart[];
 }
 
 export interface OfferText {
   chatLines: string[];
-  card: { lines: string[]; buttonLabel: "Call" };
+  card: {
+    /** The quote first, then the card's own lines (Telegram's card is a reply that already shows the quote). */
+    lines: string[];
+    /** The amount the preview line is at, and the card's "call 20" example: $20, or the least call when that's more. */
+    amountMicros: bigint;
+    /** The leg kind a call can drop on this card ("drop event"), when it has both. */
+    drop?: Leg["kind"];
+  };
 }
 
 // The model's reading of how a candidate market's YES relates to an event belief's claim.

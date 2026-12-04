@@ -80,7 +80,6 @@ function closeDeps(): CloseDeps {
 function reconcileDeps(): ReconcileDeps {
   return {
     wallets, execution, chain: chain.chain, jupiter: fakeJupiter(TAKER, () => eventOnly.legs[0] as never).jupiter,
-    shares: { markPaid: vi.fn(), settlePayment: vi.fn() },
     findSent: vi.fn(async () => null), actionReceipt: vi.fn(async () => ({ status: "pending", signatures: [] })), now: () => clock, logger,
   };
 }

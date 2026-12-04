@@ -14,7 +14,7 @@ class SmokeJupiter extends JupiterClient {
 
 const phoenix = new PhoenixClient();
 const jupiter = new SmokeJupiter();
-const provider = new LiveCatalogProvider(undefined, {}, { phoenix, jupiter });
+const provider = new LiveCatalogProvider(undefined, {}, { phoenix, events: jupiter });
 
 const phoenixSmoke = async () => {
   await phoenix.refreshMarkets();

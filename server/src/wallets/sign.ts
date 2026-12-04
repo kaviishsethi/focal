@@ -2,9 +2,6 @@
 // The wallet is the reservation's member, never an argument. Before Privy sees the transaction,
 // the reservation is claimed (pending to signing, once), then its top-level instructions are checked
 // against the one step it's for, which the caller names:
-//   - share: ComputeBudget, Associated Token CreateIdempotent of the expected USDC account, and one
-//     USDC TransferChecked from the member's own USDC account, by the member, to the expected
-//     destination, carrying the bill's reference, for exactly the share
 //   - gas: CreateIdempotent of the member's wSOL account, one route_v2 from the member's USDC account
 //     to it, and closing it back to the member
 //   - jupiter_order: one CreateOrder2 owned by the member
@@ -21,7 +18,12 @@
 // Plus, everywhere: ComputeBudget's unit price at most walletConfig.maxComputeUnitPriceMicroLamports;
 // never Token-2022 or the System program; every account a check reads comes from the message
 // itself, not a lookup table; USDC moved (counting Ember deposits, CreateOrder2 deposits and route_v2
-// inputs, decode.ts) totals exactly a share, or at most a basket step's reservation. A zero
+// inputs, decode.ts) totals at most the step's reservation.
+// No step transfers tokens: the only SPL Token instruction ever signed is the gas swap's CloseAccount of
+// the member's own wSOL account back to the member. A Transfer or TransferChecked of USDC (or any mint),
+// to anyone, is refused for every step, so Bluff's signer can never move a member's money to another
+// wallet. Every USDC that leaves the member's account goes into their own position (Ember to their own
+// PhUsd, a Jupiter order they own) or their own SOL (the gas swap). A zero
 // reservation is only ever onboarding or a close (Phoenix, a Jupiter sale or claim), and those only
 // ever a zero reservation, so a close moves no USDC out at all.
 // Privy's idempotency key and reference ID are the reservation's stored UUID. Nothing is retried.
@@ -57,9 +59,7 @@ export class SignError extends Error {
   }
 }
 
-const TRANSFER_CHECKED = 12;
 const CLOSE_ACCOUNT = 9;
-const USDC_DECIMALS = 6;
 const CREATE_IDEMPOTENT = 1;
 const SET_COMPUTE_UNIT_PRICE = 3;
 /** ComputeBudget instructions by discriminator, with their data length: heap frame, unit limit, unit price, loaded data size. */
@@ -81,10 +81,10 @@ export async function associatedTokenAccount(owner: string, mint: string): Promi
   return account;
 }
 
-/** The step one signature is for. A share names where it must pay and the reference it carries. */
-export type SignStep =
-  | { kind: "share"; destination: string; reference: string }
-  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim" };
+/** The step one signature is for. */
+export interface SignStep {
+  kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim";
+}
 
 /** The member's own accounts the checks compare against. */
 export interface MemberAccounts {
@@ -125,7 +125,6 @@ export interface Allowance {
 
 /** The venue instructions each step builds, in order; "?" marks one that may be left out. */
 const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
-  share: [["transfer"]],
   gas: [["swap"], ["swap", "close"]],
   jupiter_order: [["order"]],
   phoenix_onboard: [["onboard"], ["register_trader", "onboard"]],
@@ -180,13 +179,13 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
       if (data.length !== 1 || data[0] !== CREATE_IDEMPOTENT || indices.length !== 6) return "associated_token_instruction";
       const mint = at(3);
       if (mint === undefined) return "lookup_table_mint";
-      const expected = step.kind === "share" ? { mint: USDC_MINT, account: step.destination, owner: undefined }
-        : step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
+      // Only ever the member's own account, owned by the member.
+      const expected = step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
           : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member }
             : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" ? { mint: USDC_MINT, account: own.usdc, owner: member }
               : undefined;
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
-      if (at(1) !== expected.account || (expected.owner !== undefined && at(2) !== expected.owner)) return "token_account";
+      if (at(1) !== expected.account || at(2) !== expected.owner) return "token_account";
       continue;
     }
     if (program === TOKEN_PROGRAM) {
@@ -196,19 +195,9 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
         seen.push("close");
         continue;
       }
-      if (step.kind !== "share" || data.length !== 10 || data[0] !== TRANSFER_CHECKED || indices.length !== 5) return "token_instruction";
-      // TransferChecked: source, mint, destination, authority, then the bill's reference.
-      if (indices.some((i) => i >= keys.length)) return "lookup_table_transfer";
-      if (at(1) !== USDC_MINT || data[9] !== USDC_DECIMALS) return "not_usdc";
-      if (at(0) !== own.usdc) return "wrong_source";
-      if (at(2) !== step.destination) return "wrong_destination";
-      if (at(3) !== member) return "wrong_authority";
-      if (at(4) !== step.reference) return "wrong_reference";
-      usdcMicros += u64(data, 1);
-      seen.push("transfer");
-      continue;
+      // Transfer, TransferChecked, Approve, SetAuthority and every other token instruction: never.
+      return "token_instruction";
     }
-    if (step.kind === "share") return "share_instruction";
     if (program === JUPITER_SWAP_PROGRAM) {
       if (step.kind !== "gas") return "instruction_for_step";
       // Accounts: transfer authority, source account, destination account, source mint, destination mint, …
@@ -302,7 +291,7 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
     return "step_instructions";
   }
   if (step.kind === "phoenix_open" && ember !== deposited) return "deposit_mismatch";
-  if (step.kind === "share" ? usdcMicros !== amountMicros : usdcMicros > amountMicros) return "over_amount";
+  if (usdcMicros > amountMicros) return "over_amount";
   return null;
 }
 
@@ -366,7 +355,8 @@ export function createSigner(options: {
     const accounts = before === undefined ? undefined : await memberAccounts(before).catch(() => undefined);
     const { reservation, confirmation, member } = claim(reservationId);
     if (accounts === undefined || member.address !== before) fail(reservationId, "policy_denied", "wallet_changed");
-    if ((confirmation.kind === "share") !== (step.kind === "share")) fail(reservationId, "policy_denied", "step_kind");
+    // Only a basket confirmation (a call or its fold) is ever signed against.
+    if (confirmation.kind !== "basket") fail(reservationId, "policy_denied", "step_kind");
     let bytes: Uint8Array;
     try {
       bytes = Uint8Array.from(getBase64Encoder().encode(transactionBase64));

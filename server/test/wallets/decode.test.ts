@@ -157,7 +157,6 @@ describe("route_v2", () => {
     const allowance: Allowance = { step: { kind: "gas" }, amountMicros: 500_000n, member: taker, accounts };
     expect(refusal(transaction, allowance)).toBeNull();
     expect(refusal(transaction, { ...allowance, amountMicros: 499_999n })).toBe("over_amount");
-    expect(refusal(transaction, { ...allowance, step: { kind: "share", destination: accounts.wsol, reference: accounts.wsol } })).not.toBeNull();
     expect(refusal(transaction, { ...allowance, step: { kind: "jupiter_order" } })).not.toBeNull();
   });
 

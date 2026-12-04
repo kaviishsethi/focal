@@ -16,7 +16,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket, Catalog } from "../basket/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
-import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
 import type { BeliefReceipt } from "../receipts/storage.ts";
 import {
   buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries,
@@ -68,8 +67,6 @@ export interface GroupState {
   allTalk: AllTalkRow[];
   rivalries: Rivalry[];
   recap: GroupRecap;
-  /** Wagers still in play (proposed and active). */
-  wagers: LoserPaysWager[];
   receipts: BeliefReceipt[];
 }
 
@@ -89,7 +86,6 @@ export interface GroupStateInput extends StateSources {
   groupId: string;
   social?: Pick<SocialStorage, "snapshotsForGroup">;
   receipts?: { byGroup(groupId: string, limit?: number): BeliefReceipt[] };
-  loserPays?: Pick<LoserPaysStorage, "byGroup">;
 }
 
 /** A member's name in a group, each group's names read once (ChatMembers.names). */
@@ -219,7 +215,7 @@ export function readTrades(
   return [...readClosedTrades(sources, groupId), ...open];
 }
 
-/** Fresh marks by Phoenix symbol, for scoring beliefs and deciding wagers. */
+/** Fresh marks by Phoenix symbol, for scoring beliefs. */
 export function marksOf(catalog: Catalog): Map<string, bigint> {
   return new Map(catalog.perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
 }
@@ -276,7 +272,7 @@ function groupMembers(
 }
 
 export function readGroupState(input: GroupStateInput): GroupState {
-  const { db, groupId, catalog, now, social, receipts, loserPays, identities } = input;
+  const { db, groupId, catalog, now, social, receipts, identities } = input;
   const app = groupApp(db, groupId);
   const positions = readOpenPositions(input, groupId);
   const trades = readTrades(input, groupId, positions);
@@ -310,7 +306,6 @@ export function readGroupState(input: GroupStateInput): GroupState {
     allTalk: computeAllTalkBoard(score),
     rivalries: computeRivalries({ cards, participants }),
     recap: buildGroupRecap({ ...score, cards, participants }),
-    wagers: app && loserPays ? loserPays.byGroup({ app, groupId }) : [],
     receipts: receipts?.byGroup(groupId) ?? [],
   };
 }

@@ -11,7 +11,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
-import type { GroupMember } from "./bills.ts";
 import { handleFallback } from "./transport.ts";
 
 /**
@@ -34,6 +33,12 @@ export interface UnfinishedCall {
 }
 
 const holding = "(outcome IN ('done', 'ambiguous') OR (outcome IS NULL AND confirmation_id IS NOT NULL))";
+
+/** A member of one group, named from Bluff's own record, never from the model. */
+export interface GroupMember {
+  handle: string;
+  name: string;
+}
 
 /** One person as Bluff names them. */
 interface Person {

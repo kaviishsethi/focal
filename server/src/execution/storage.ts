@@ -8,7 +8,7 @@
 // No transaction body, key or secret is ever stored.
 import type { DatabaseSync } from "node:sqlite";
 
-export type StepKind = "gas" | "phoenix_onboard" | "phoenix_open" | "jupiter_order" | "share";
+export type StepKind = "gas" | "phoenix_onboard" | "phoenix_open" | "jupiter_order";
 /** pending: not yet known; landed / not_landed: proven; unknown: watched, no proof either way. */
 export type Landing = "pending" | "landed" | "not_landed" | "unknown";
 
@@ -23,10 +23,6 @@ export interface StepDetail {
   lastValidBlockHeight?: string;
   orderPubkey?: string;
   positionPubkey?: string;
-  /** A share's Solana Pay reference, the USDC account it pays and its exact amount. */
-  reference?: string;
-  destination?: string;
-  amountMicros?: string;
   /** "privy_swap" when the gas swap went through Privy's Swap action; then its action ID. */
   via?: "privy_swap";
   actionId?: string;
@@ -223,7 +219,7 @@ export class ExecutionStorage {
       CREATE TABLE IF NOT EXISTS execution_steps (
         reservation_id INTEGER PRIMARY KEY,
         confirmation_id INTEGER NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'share')),
+        kind TEXT NOT NULL CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order')),
         leg_index INTEGER,
         signature TEXT,
         landing TEXT NOT NULL CHECK (landing IN ('pending', 'landed', 'not_landed', 'unknown')),

@@ -1,13 +1,10 @@
-// The tracker's social game: due roasts, said once as replies to the take, and locked wagers decided
-// from the marks, said, and billed with the outcome line as the bill's readback.
+// The tracker's social game: due roasts, said once as replies to the take, and updates on held baskets.
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basket, Belief, EventLeg, PerpLeg, PerpMarket } from "../../src/basket/index.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage, variantId } from "../../src/bot/storage.ts";
-import { BillStorage } from "../../src/bills/index.ts";
-import { LoserPaysStorage } from "../../src/loser-pays/index.ts";
 import { horizonDeadline, SocialStorage } from "../../src/social/index.ts";
 import { createTracker } from "../../src/tracking/tracker.ts";
 import type { Poster } from "../../src/tracking/tracker.ts";
@@ -30,8 +27,6 @@ function harness() {
   const storage = new BotStorage(db);
   const members = new ChatMembers(db, wallets, new ChatIdentities(db));
   const social = new SocialStorage(db);
-  const loserPays = new LoserPaysStorage(db);
-  const bills = new BillStorage(db);
   storage.recordRead(groupId, "imessage", 0);
   members.setName("imessage", sam, "Sam", noon);
   members.setName("imessage", maya, "maya", noon);
@@ -51,12 +46,10 @@ function harness() {
   };
   let mark = usd(100);
   let market: MarketState = { kind: "unknown" };
-  // When Phoenix observed the mark; by default, as it's read.
-  let markAsOf: number | undefined;
   const tracker = createTracker({
-    db, members, quotes: { perps: () => [nvda(mark)], marksAsOf: (now) => markAsOf ?? now, market: async () => market },
+    db, members, quotes: { perps: () => [nvda(mark)], market: async () => market },
     posters: () => poster,
-    logger: { warn: vi.fn() }, social, loserPays, bills,
+    logger: { warn: vi.fn() }, social,
   });
   const executor = new PaperExecutor(db);
   let cards = 0;
@@ -80,9 +73,8 @@ function harness() {
     return { offerId, cardId };
   };
   return {
-    db, storage, social, loserPays, bills, said, updates, tracker, card, setMark: (dollars: number, asOf?: number) => {
+    db, storage, social, said, updates, tracker, card, setMark: (dollars: number) => {
       mark = usd(dollars);
-      markAsOf = asOf;
     },
     setMarket: (state: MarketState) => { market = state; },
   };
@@ -181,60 +173,6 @@ describe("roasts", () => {
     h.setMark(97);
     await h.tracker.tick();
     expect(h.said).toEqual([]);
-  });
-});
-
-describe("wagers", () => {
-  it("decides a locked wager at its deadline, says it, and binds the bill's readback to that line", async () => {
-    const h = harness();
-    const scope = { app: "imessage", groupId };
-    const wager = h.loserPays.create({
-      condition: { kind: "price_target", symbol: "NVDA", test: "above", target: usd(105) }, deadline: noon + 3_600_000, amount: usd(40),
-      description: "dinner", opponentHandle: maya, ifTrueLoserHandle: maya, ifFalseLoserHandle: sam,
-    }, { id: "w-1", app: "imessage", groupId, proposerHandle: sam, sourceMessageId: "m-1" }, noon);
-    h.loserPays.setReadback(wager.id, "readback-1", noon);
-    for (const memberId of [sam, maya]) {
-      h.loserPays.confirm(scope, { kind: "tapback", memberId, messageId: "readback-1", reaction: "like" }, noon);
-    }
-    expect(h.loserPays.get(wager.id)?.status).toBe("active");
-
-    await h.tracker.tick();
-    expect(h.said).toEqual([]);
-    vi.setSystemTime(noon + 3_600_000 + 60_000);
-    h.setMark(110);
-    await h.tracker.tick();
-    expect(h.said).toHaveLength(1);
-    expect(h.said[0]).toMatchObject({ replyTo: "m-1" });
-    expect(h.said[0]!.text).toMatch(/^nvda's at \$110(\.00)?\. maya, you're buying dinner\. \$40 to sam\. sam, 👍 to send the bill\.$/);
-    expect(h.loserPays.get(wager.id)).toMatchObject({ status: "settled", winnerHandle: sam, loserHandle: maya });
-    expect(h.bills.readbackBill(scope, "bluff-1")?.bill).toMatchObject({ payerId: sam, debtorId: maya, amount: usd(40) });
-    await h.tracker.tick();
-    expect(h.said).toHaveLength(1);
-  });
-
-  it("waits past the deadline for a mark observed at or after it, never a cached one from before", async () => {
-    const h = harness();
-    const scope = { app: "imessage", groupId };
-    const deadline = noon + 3_600_000;
-    const wager = h.loserPays.create({
-      condition: { kind: "price_target", symbol: "NVDA", test: "above", target: usd(105) }, deadline, amount: usd(40),
-      description: "dinner", opponentHandle: maya, ifTrueLoserHandle: maya, ifFalseLoserHandle: sam,
-    }, { id: "w-1", app: "imessage", groupId, proposerHandle: sam, sourceMessageId: "m-1" }, noon);
-    h.loserPays.setReadback(wager.id, "readback-1", noon);
-    for (const memberId of [sam, maya]) {
-      h.loserPays.confirm(scope, { kind: "tapback", memberId, messageId: "readback-1", reaction: "like" }, noon);
-    }
-    // 10 s past the deadline, the catalog still holds a $110 mark Phoenix observed 30 s before it.
-    vi.setSystemTime(deadline + 10_000);
-    h.setMark(110, deadline - 30_000);
-    await h.tracker.tick();
-    expect(h.said).toEqual([]);
-    expect(h.loserPays.get(wager.id)?.status).toBe("active");
-    // The first mark observed at the deadline decides it: $100, not above $105.
-    vi.setSystemTime(deadline + 20_000);
-    h.setMark(100, deadline);
-    await h.tracker.tick();
-    expect(h.loserPays.get(wager.id)).toMatchObject({ status: "settled", winnerHandle: maya, loserHandle: sam });
   });
 });
 

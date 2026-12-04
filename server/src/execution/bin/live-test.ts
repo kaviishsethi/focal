@@ -1,25 +1,25 @@
-// `npm run live:test -w server -- T1` (T0 to T8): the execution design's live tests (§8), one at a
-// time, each the smallest that settles one unknown. Every test but T0 prints what it costs and signs
-// nothing until you type "yes". T0 is build-only: it changes nothing and needs no keys.
+// `npm run live:test -w server -- T3` (T0, T2 to T7): the execution design's live tests (§8), one at
+// a time, each the smallest that settles one unknown. Every test but T0 prints what it costs and signs
+// nothing until you type "yes". T0 is build-only: it changes nothing and needs no keys. T1 and T8, the
+// USDC transfer tests, are gone with transfers themselves: Bluff's signer can't send USDC to anyone.
 //
-// T1 and T3–T8 use the test member set up through the setup page (BLUFF_TEST_HANDLE, signer active),
-// and T1 and T8 a second one (BLUFF_TEST_HANDLE_2). T2, the policy probe, goes past the guard, so it
+// T3–T7 use the test member set up through the setup page (BLUFF_TEST_HANDLE, signer active).
+// T2, the policy probe, goes past the guard, so it
 // runs only on a wallet kept for it alone (BLUFF_POLICY_PROBE_HANDLE), which its prompt names. They
 // need Privy's app ID and secret, Bluff's signer from `npm run privy:init`, and SOLANA_RPC_URL. Run
 // T2 right after privy:init.
 // Nothing here prints a key, a secret or a transaction body.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { createInterface } from "node:readline/promises";
-import { getTransactionDecoder } from "@solana/kit";
+import { getBase58Decoder, getTransactionDecoder } from "@solana/kit";
 import { config as basketConfig } from "../../basket/index.ts";
 import type { EventLeg, PerpLeg } from "../../basket/index.ts";
 import { botConfig } from "../../bot/config.ts";
-import { newReference } from "../../bills/pay.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";
 import { USDC_MINT } from "../../wallets/policy.ts";
-import { createPrivy, findSent, loadAuthorizationKey, loadSignerIds } from "../../wallets/privy.ts";
-import { associatedTokenAccount, createSigner, SignError } from "../../wallets/sign.ts";
+import { createPrivy, loadAuthorizationKey, loadSignerIds } from "../../wallets/privy.ts";
+import { createSigner, SignError } from "../../wallets/sign.ts";
 import { WalletStorage } from "../../wallets/storage.ts";
 import type { MemberWallet } from "../../wallets/storage.ts";
 import { awaitLanding, compile, computeBudget, createChain, toInstruction } from "../chain.ts";
@@ -31,7 +31,6 @@ import { policyProbes } from "./probe.ts";
 import { checkRegister, childFacts, closeInstructions, openInstructions, phoenixApi, traderAccounts } from "../phoenix.ts";
 import type { PhoenixMarket } from "../phoenix.ts";
 import { chooseChild } from "../plan.ts";
-import { buildShare } from "../share.ts";
 
 const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
 const env = process.env;
@@ -60,7 +59,7 @@ async function rpc(url: string, method: string, params: unknown[]): Promise<unkn
   return body.result;
 }
 
-const randomAddress = () => newReference();
+const randomAddress = () => getBase58Decoder().decode(randomBytes(32));
 const usd = (micros: bigint) => `$${(Number(micros) / 1e6).toFixed(2)}`;
 const sol = (lamports: bigint) => `${(Number(lamports) / 1e9).toFixed(6)} SOL`;
 
@@ -156,9 +155,9 @@ function live() {
   const chain = createChain(choice.rpcUrl);
   const signer = createSigner({ storage: wallets, privy: choice.privy, authorizationKey: choice.authorizationKey });
   /** A confirmation made for this test alone, so its amount is the test's limit. */
-  const reserve = (who: MemberWallet, kind: "basket" | "share", confirmMicros: bigint, amountMicros: bigint) => {
+  const reserve = (who: MemberWallet, confirmMicros: bigint, amountMicros: bigint) => {
     const { id } = wallets.recordConfirmation({
-      handle: who.handle, kind, ref: `live-test-${test}-${randomUUID()}`, amountMicros: confirmMicros, eventId: `live-test-${randomUUID()}`, at: Date.now(),
+      handle: who.handle, kind: "basket", ref: `live-test-${test}-${randomUUID()}`, amountMicros: confirmMicros, eventId: `live-test-${randomUUID()}`, at: Date.now(),
     });
     const reserved = wallets.reserve(id, amountMicros, Date.now());
     if (!reserved.ok) throw new Error(`Not reserved: ${reserved.reason}`);
@@ -191,30 +190,6 @@ async function signed<T>(work: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function t1(): Promise<void> {
-  const { member, chain, signer, reserve, land, report } = live();
-  const payer = member("BLUFF_TEST_HANDLE");
-  const other = member("BLUFF_TEST_HANDLE_2");
-  const ata = await associatedTokenAccount(other.address, USDC_MINT);
-  const [existing] = await chain.accounts([ata]);
-  if (existing) return console.log(`  ${other.address} already has a USDC account; T1 needs one without it`);
-  // The guard signs a token account for someone else only inside a share, so T1 is the smallest share.
-  const amount = 10_000n;
-  const reference = newReference();
-  await confirmCost(`${usd(amount)} of USDC to ${other.address}, and at most 1,488,440 lamports of Privy's gas credits for their USDC account`);
-  const before = await chain.lamports(payer.address);
-  const reservation = reserve(payer, "share", amount, amount);
-  const built = await buildShare({ chain, member: payer.address, recipient: other.address, amountMicros: amount, reference });
-  const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, {
-    sponsor: true, step: { kind: "share", destination: built.destination, reference },
-  }));
-  if (!sent?.signature) return;
-  console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
-  await report(sent.signature);
-  console.log(`  member lamports ${before} -> ${await chain.lamports(payer.address)}`);
-  console.log(`  Privy's record by reference ID: ${JSON.stringify(await findSent(reservation.idempotencyKey).catch((e: Error) => e.message))}`);
-}
-
 async function t2(): Promise<void> {
   const { member, choice } = live();
   const who = member("BLUFF_POLICY_PROBE_HANDLE");
@@ -235,7 +210,7 @@ async function t3(usdcMicros: bigint): Promise<void> {
   const who = member("BLUFF_TEST_HANDLE");
   await confirmCost(`${usd(usdcMicros)} of the test member's USDC, swapped to their own SOL`);
   const before = await chain.lamports(who.address);
-  const reservation = reserve(who, "basket", usdcMicros, usdcMicros);
+  const reservation = reserve(who, usdcMicros, usdcMicros);
   if (test === "T3B") {
     const done = await signed(() => signer.swapToSol(reservation.id, { slippageBps: executionConfig.swapSlippageBps }));
     if (done) console.log(`  Privy swap action ${done.actionId}; waiting a minute for the SOL`);
@@ -265,7 +240,7 @@ async function t4(): Promise<void> {
   console.log(`  build: max price ${build.maxBuyPriceUsd}, payout ${build.payoutUsd}, signers ${build.requiredSigners.join(", ")}, model ${build.executionModel}`);
   await confirmCost(`${usd(deposit)} of USDC into a ${outcome.toUpperCase()} order on ${marketId}, plus about 0.0059 SOL (0.0042 back once it fills)`);
   const before = await chain.lamports(who.address);
-  const reservation = reserve(who, "basket", deposit, deposit);
+  const reservation = reserve(who, deposit, deposit);
   const signedOnly = await signed(() => signer.signOnly(reservation.id, build.transaction, { kind: "jupiter_order" }));
   if (!signedOnly) return;
   const cosigned = (transaction: string) => getTransactionDecoder().decode(Buffer.from(transaction, "base64")).signatures[JUPITER_COSIGNER as never];
@@ -297,7 +272,7 @@ async function t5(): Promise<void> {
   const built = await phoenix.buildRegister(who.address);
   checkRegister(built.instructions);
   await confirmCost(`Phoenix onboarding at ${executionConfig.phoenix.maxPositions} positions: its rent (at most 8,371,840 lamports) and about 10,000 lamports of fees, from the member's SOL`);
-  const reservation = reserve(who, "basket", 1n, 0n);
+  const reservation = reserve(who, 1n, 0n);
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
   const transaction = compile({ feePayer: who.address, instructions: built.instructions.map(toInstruction), blockhash, lastValidBlockHeight });
   const signedOnly = await signed(() => signer.signOnly(reservation.id, transaction, { kind: "phoenix_onboard" }));
@@ -343,7 +318,7 @@ async function t6(farFromBook: boolean): Promise<void> {
   await confirmCost(farFromBook
     ? `nothing: a ${usd(leg.collateral)} fill-or-kill bid at one tick, which Privy's simulation should reject`
     : `${usd(leg.collateral)} into a 1-lot isolated SOL long at ${usd(leg.priceLimit)} or better (child ${child.index}${child.register ? ", new" : ""}), plus rent`);
-  const reservation = reserve(who, "basket", leg.collateral, leg.collateral);
+  const reservation = reserve(who, leg.collateral, leg.collateral);
   const instructions = await openInstructions({ member: who.address, keys, market, leg, child });
   const lookupTables = { [executionConfig.phoenix.lookupTable]: await chain.lookupTable(executionConfig.phoenix.lookupTable) };
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
@@ -373,7 +348,7 @@ async function t7(): Promise<void> {
   const lots = held.positions.find((p) => p.assetId === market.assetId)!.baseLots;
   const leg = await oneLot(market, lots > 0n ? "short" : "long", 200n);
   await confirmCost(`Phoenix's taker fee on closing ${lots} lots of SOL in child ${held.index}; the collateral moves to the cross account`);
-  const reservation = reserve(who, "basket", 1n, 0n);
+  const reservation = reserve(who, 1n, 0n);
   const instructions = await closeInstructions({ member: who.address, keys, market, childIndex: held.index, positionLots: lots, priceLimit: leg.priceLimit });
   const lookupTables = { [executionConfig.phoenix.lookupTable]: await chain.lookupTable(executionConfig.phoenix.lookupTable) };
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
@@ -387,26 +362,8 @@ async function t7(): Promise<void> {
   await report(sent.signature);
 }
 
-async function t8(): Promise<void> {
-  const { member, chain, signer, reserve, land, report } = live();
-  const payer = member("BLUFF_TEST_HANDLE");
-  const recipient = member("BLUFF_TEST_HANDLE_2");
-  const amount = 10_000n;
-  const reference = newReference();
-  await confirmCost(`${usd(amount)} of USDC from the test member to ${recipient.address}, with reference ${reference}`);
-  const reservation = reserve(payer, "share", amount, amount);
-  const built = await buildShare({ chain, member: payer.address, recipient: recipient.address, amountMicros: amount, reference });
-  const sent = await signed(() => signer.signAndSend(reservation.id, built.transaction, {
-    sponsor: true, step: { kind: "share", destination: built.destination, reference },
-  }));
-  if (!sent?.signature) return;
-  console.log(`  sent ${sent.signature}: ${await land(sent.signature)}`);
-  await report(sent.signature);
-  console.log(`  found by reference: ${(await chain.signaturesFor(reference)).includes(sent.signature)}`);
-}
-
 const tests: Record<string, () => Promise<void>> = {
-  T0: t0, T1: t1, T2: t2, T3: () => t3(500_000n), T3B: () => t3(510_000n), T4: t4, T5: t5, T6A: () => t6(true), T6: () => t6(false), T7: t7, T8: t8,
+  T0: t0, T2: t2, T3: () => t3(500_000n), T3B: () => t3(510_000n), T4: t4, T5: t5, T6A: () => t6(true), T6: () => t6(false), T7: t7,
 };
 
 const run = tests[test];
