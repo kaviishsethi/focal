@@ -41,13 +41,15 @@ import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
 import {
-  commandText, isCommand, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption, parseFade, parseFold,
-  parseSocialCommand, parseTrigger,
+  commandText, isCommand, isExplicitPriceTrigger, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption,
+  parseFade, parseFold, parseLookup, parseSocialCommand, parseTrigger,
 } from "./commands.ts";
-import type { Call, SocialCommand } from "./commands.ts";
+import type { Call, LookupQuery, SocialCommand } from "./commands.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
+import { formatLookupReply, sanitizeCatalyst, snapshotForSubject } from "./lookup.ts";
+import type { CatalystLookup } from "./lookup.ts";
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
@@ -90,13 +92,16 @@ export interface LoopDeps {
   publicUrl?: string;
   /** A group's board key (groupShareToken), carried on its board link as `?k=`: the board is a 404 without it. */
   shareToken?: (groupId: string) => string;
+  /** Optional neutral catalyst lookup (e.g. web search) for "@bluff why is X dumping?" asks. */
+  lookupCatalyst?: CatalystLookup;
   /** The demo sandbox: every read and every line at once, with no lull, delay or typing. Off in production. */
   instant?: boolean;
 }
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
-  setupUrl, logger, random = Math.random, receipts, social, execution, publicUrl, shareToken, instant = false,
+  setupUrl, logger, random = Math.random, receipts, social, execution, publicUrl, shareToken, lookupCatalyst,
+  instant = false,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
@@ -295,6 +300,27 @@ export function createChatLoop({
     const card = cardOf(offer.text);
     if (card === undefined) return reply(lines.noMarket);
     postOffer(groupId, target, offer, card, storage.hasPriorTake(offer.basket.belief), true);
+  }
+
+  /**
+   * Neutral factual lookup ("@bluff why is nvda dumping?", "@bluff nvda price"): every price and odd comes from
+   * `catalog`; an optional neutral catalyst search adds one factual sentence. Never gives opinions or creates a card.
+   */
+  async function lookupNow(event: InboundMessage, query: LookupQuery): Promise<void> {
+    const { groupId, topicId } = event;
+    const now = Date.now();
+    const snapshot = snapshotForSubject(query.subject, catalog.forTime(now), now);
+    let catalyst: string | null = null;
+    if (query.kind === "catalyst" && lookupCatalyst) {
+      try {
+        catalyst = sanitizeCatalyst(await lookupCatalyst(query, now));
+      } catch {
+        logger.warn("catalyst lookup failed", { groupId, subject: query.subject });
+      }
+    }
+    if (pacing.stopped) return;
+    const replyLines = formatLookupReply(query, snapshot, catalyst);
+    post(groupId, replyLines.map((text, index) => [text, index === 0 ? { replyTo: event.messageId, topicId } : { topicId }] as const));
   }
 
   /** Words that walk a take back. "still bullish on msft" or "sidelines" never do. */
@@ -923,10 +949,18 @@ export function createChatLoop({
     const mentioned = event.directed && said !== event.text;
     const trigger = !event.original || call || callOption || fade || folding || command || callMe || amount ? undefined
       : parseTrigger(said) ?? (mentioned ? { take: said.trim() } : undefined);
+    const stockTarget = trigger?.take || event.directedText;
+    const isStock = event.directed && stockLine(stockTarget) !== undefined;
+    // Neutral factual lookups ("@bluff why is nvda dumping?", "@bluff nvda price") run only when Bluff is directly
+    // addressed, never on explicit pricing triggers ("bluff that") and never ahead of deadpan opinion refusals.
+    const lookup = !event.original || !event.directed || isExplicitPriceTrigger(said) || isStock
+      || call || callOption || fade || folding || command || callMe || amount
+      ? undefined
+      : parseLookup(trigger ? trigger.take : words);
     const recent = event.at >= now - botConfig.read.windowMs;
     // A command is never a belief: "board" and "fade 20" stay out of the reader, and so does an amount on a card. A
-    // trigger is read on its own, now.
-    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe && !trigger
+    // trigger or directed lookup is handled on its own, now.
+    const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe && !trigger && !lookup
       && !(amount && isTypedCommand(groupId, { ...event, text: words }));
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
@@ -953,7 +987,11 @@ export function createChatLoop({
       return;
     }
     if (amount) return bareAmount(event, amount, fresh && recent);
-    // "@bluff are you a bot" is a stock line, never a take.
+    if (lookup) {
+      if (fresh && recent) await lookupNow(event, lookup);
+      return;
+    }
+    // "@bluff are you a bot" or "@bluff is nvda bullish or bearish?" is a stock line, never a take.
     if (trigger && !(trigger.take && stockLine(trigger.take) !== undefined)) {
       if (fresh && recent) await priceNow(event, trigger.take);
       return;

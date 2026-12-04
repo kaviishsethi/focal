@@ -145,6 +145,88 @@ export function commandText(text: string): string {
   return rest.trim() === "" ? text : rest;
 }
 
+export type LookupKind = "catalyst" | "quote";
+export type LookupMove = "down" | "up";
+
+export interface LookupQuery {
+  kind: LookupKind;
+  subject: string;
+  move?: LookupMove;
+  question: string;
+}
+
+const downWords = /\b(?:dump(?:ing|ed)?|drop(?:ping|ped)?|tank(?:ing|ed)?|crash(?:ing|ed)?|down|sell(?:ing)?\s*off|selloff|fall(?:ing)?|fell|slip(?:ping|ped)?|dip(?:ping|ped)?|bleed(?:ing)?|plunge(?:d|ing)?|red|nuk(?:ing|ed))\b/i;
+const upWords = /\b(?:pump(?:ing|ed)?|rip(?:ping|ped)?|rally(?:ing|ied)?|surg(?:ing|ed)|up|moon(?:ing|ed)?|spik(?:ing|ed)|jump(?:ing|ed)?|green|soar(?:ing|ed)|run(?:ning)?)\b/i;
+
+function cleanSubject(raw: string): string | undefined {
+  const cleaned = raw
+    .replace(/\b(?:today|right now|rn|now|so hard|so much|all of a sudden|suddenly|lately|this week|this month)\b/gi, "")
+    .replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")
+    .replace(/^(?:the|on|for|about|with|to|in|of|behind)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length > 48) return undefined;
+  // Drop vague pronouns or bare chatter words.
+  if (/^(?:it|this|that|everything|markets?|stuff|things|they|them)$/i.test(cleaned)) return undefined;
+  return cleaned;
+}
+
+function detectMove(text: string): LookupMove | undefined {
+  const down = downWords.test(text);
+  const up = upWords.test(text);
+  if (down && !up) return "down";
+  if (up && !down) return "up";
+  return undefined;
+}
+
+/**
+ * Neutral factual lookup when Bluff is explicitly addressed: "why is nvda dumping?", "reason behind btc dump",
+ * "what happened to sol?", "any news on tsla?", "where is nvda trading?", "what's btc at?", "nvda price", "fed odds".
+ * Fails closed on multi-line text, vague subjects, or opinion asks (handled by stockLine).
+ */
+export function parseLookup(text: string): LookupQuery | undefined {
+  if (lineBreak.test(text)) return;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 180) return;
+  // Strip trailing question marks/punctuation for matching, keep original for the search prompt.
+  const body = trimmed.replace(/[?!.\s]+$/u, "").trim();
+  if (!body) return;
+
+  // 1. "why is/did/are/was <subject> <move/doing ...>"
+  const whyMove = /^why(?:'s| is| did| are| was| were)?\s+(.+?)\s+(?:so\s+)?(?:dump(?:ing|ed)?|drop(?:ping|ped)?|tank(?:ing|ed)?|crash(?:ing|ed)?|down|selling\s*off|falling|fell|slipping|dipping|bleeding|plunging|nuking|pump(?:ing|ed)?|rip(?:ping|ped)?|rally(?:ing|ied)?|surging|up|mooning|spiking|jumping|soaring|moving|red|green)\b(.*)$/i.exec(body);
+  if (whyMove) {
+    const subject = cleanSubject(whyMove[1]!);
+    if (subject) return { kind: "catalyst", subject, move: detectMove(body), question: trimmed };
+  }
+
+  // 2. "why the <subject> dump/drop/pump/move" or "reason behind/for <subject> dump/drop/pump/move"
+  const reasonMove = /^(?:what(?:'s| is) the )?(?:why the|reason (?:behind|for))\s+(?:the\s+)?(.+?)(?:\s+(?:dump|drop|crash|selloff|sell-off|dip|tank|fall|slide|pump|rip|rally|surge|spike|jump|move))?$/i.exec(body);
+  if (reasonMove) {
+    const subject = cleanSubject(reasonMove[1]!);
+    if (subject) return { kind: "catalyst", subject, move: detectMove(body), question: trimmed };
+  }
+
+  // 3. "what happened to/with <subject>", "what's going on with <subject>", "any news on <subject>", "news on <subject>"
+  const newsAsk = /^(?:what(?:'s| is)?\s+(?:happened|happening|going on|the deal|the news|the catalyst)\s+(?:to|with|on|for)|(?:any|latest)\s+news\s+(?:on|about|for)|news\s+(?:on|about)|catalyst\s+(?:for|on))\s+(.+)$/i.exec(body);
+  if (newsAsk) {
+    const subject = cleanSubject(newsAsk[1]!);
+    if (subject) return { kind: "catalyst", subject, move: detectMove(body), question: trimmed };
+  }
+
+  // 4. Live venue quote / odds checks: "where is nvda trading", "what's nvda at", "nvda price", "price of btc", "fed odds"
+  const quoteAsk = /^(?:where(?:'s| is)\s+(.+?)(?:\s+(?:trading|at))?|what(?:'s| is)\s+(.+?)\s+(?:at|trading at|priced at)|(?:price|mark)\s+(?:of|on|for)\s+(.+)|odds\s+(?:on|for|of)\s+(.+)|(\$?[a-z][a-z0-9]{0,9}|[a-z][a-z0-9 ]{1,24})\s+(?:price|mark|odds))$/i.exec(body);
+  if (quoteAsk) {
+    const raw = quoteAsk[1] ?? quoteAsk[2] ?? quoteAsk[3] ?? quoteAsk[4] ?? quoteAsk[5];
+    const subject = raw ? cleanSubject(raw) : undefined;
+    if (subject) return { kind: "quote", subject, question: trimmed };
+  }
+}
+
+/** True for explicit take-pricing commands ("bluff that", "price this", "bet on that"), not a plain "@bluff …" mention. */
+export function isExplicitPriceTrigger(text: string): boolean {
+  return triggerPhrase.test(text);
+}
+
 /**
  * Whether a message is a command on a card or a board ("call 20", "fade", "fold", "board"), so it's
  * never read as a take. "call me sam" stays in the reader's window: it tells the reader who's who.

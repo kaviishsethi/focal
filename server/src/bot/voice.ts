@@ -25,8 +25,18 @@ export function stockLine(text: string): string | undefined {
   if (/\b(?:are|r) (?:you|u) (?:a )?(?:real )?bot\b|\bis this (?:a )?bot\b/i.test(text)) {
     return "yeah. still better at this than you.";
   }
-  if (/\bwhat (?:should (?:i|we) buy|(?:do (?:i|we)|to) buy|would you buy)\b/i.test(text)) {
+  if (
+    /\bwhat (?:should (?:i|we) buy|(?:do (?:i|we)|to) buy|would you buy)\b/i.test(text)
+    || /\bshould (?:i|we) (?:buy|sell|long|short|fade|call|ape(?: into)?)\b/i.test(text)
+  ) {
     return "i don't do picks. say what you think and i'll back it.";
+  }
+  if (
+    /\b(?:bullish or bearish|bearish or bullish)\b/i.test(text)
+    || /\b(?:are|r) (?:you|u) (?:bullish|bearish|long|short)\b/i.test(text)
+    || /\bis\s+(?:the\s+)?(?:\$?[a-z][a-z0-9]{0,9}|[a-z][a-z0-9 ]{1,24})\s+(?:a\s+)?(?:buy|sell|long|short|bullish|bearish)\b/i.test(text)
+  ) {
+    return "i don't have takes. you do.";
   }
   const asset = text.match(/\b(?:what (?:do you think (?:of|about)|(?:is )?your take on)|thoughts on)\s+(.+?)[?!.\s]*$/i)?.[1];
   if (asset && (/^\$[a-z][a-z0-9]{0,9}$/i.test(asset) || /^[A-Z]{2,6}$/.test(asset)

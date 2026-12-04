@@ -12,6 +12,7 @@ import { PaperExecutor } from "./bot/executor.ts";
 import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
+import { createCatalystSearcher } from "./bot/lookup.ts";
 import { ChatMembers } from "./bot/members.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
@@ -111,12 +112,13 @@ async function run(): Promise<void> {
     if (!env.BLUFF_SHARE_SECRET?.trim()) console.warn("Board links last only until a restart: set BLUFF_SHARE_SECRET");
     const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
-    let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets">;
+    let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets" | "lookupCatalyst">;
     if (env.OPENAI_API_KEY) {
       const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
       reader = {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
+        lookupCatalyst: createCatalystSearcher({ client }),
       };
     } else {
       off("Reading the chat", "OPENAI_API_KEY");
