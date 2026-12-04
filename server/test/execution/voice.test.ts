@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { basketLines } from "../../src/bot/voice.ts";
+import { basketLines, boughtLine } from "../../src/bot/voice.ts";
+
+describe("boughtLine", () => {
+  const legs = [{ name: "short btc", spentMicros: 97_680_000n }, { name: "yes on btc dips to $47,500 by dec 31", spentMicros: 100_000_000n }];
+
+  it("names each leg at what it put in, then what's left of the amount", () => {
+    expect(boughtLine({ legs, gasMicros: 0n }, 200_000_000n))
+      .toBe("in. short btc $97.68, yes on btc dips to $47,500 by dec 31 $100. $2.32 stays in your wallet.");
+  });
+
+  it("names a first trade's gas swap with the legs, since it came out of the amount", () => {
+    expect(boughtLine({ legs: [{ name: "short btc", spentMicros: 97_100_000n }, { ...legs[1]!, spentMicros: 99_000_000n }], gasMicros: 1_100_000n }, 200_000_000n))
+      .toBe("in. short btc $97.10, yes on btc dips to $47,500 by dec 31 $99, $1.10 to sol for fees. $2.80 stays in your wallet.");
+  });
+
+  it("says nothing of a leftover under a cent, and a cent when it's one", () => {
+    expect(boughtLine({ legs: [{ name: "long nvda", spentMicros: 19_995_000n }], gasMicros: 0n }, 20_000_000n)).toBe("in. long nvda $19.99.");
+    expect(boughtLine({ legs: [{ name: "long nvda", spentMicros: 20_000_000n }], gasMicros: 0n }, 20_000_000n)).toBe("in. long nvda $20.");
+    expect(boughtLine({ legs: [{ name: "long nvda", spentMicros: 19_990_000n }], gasMicros: 0n }, 20_000_000n))
+      .toBe("in. long nvda $19.99. $0.01 stays in your wallet.");
+  });
+});
 
 const perp = "long sol $3.90";
 const event = "yes on fed cuts in december $5";

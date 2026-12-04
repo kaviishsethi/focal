@@ -44,7 +44,7 @@ import {
 } from "./commands.ts";
 import type { Call, SocialCommand } from "./commands.ts";
 import { botConfig } from "./config.ts";
-import type { CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
+import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
@@ -56,8 +56,8 @@ import type { Ask, BotStorage, Card } from "./storage.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
-  belowMinimumLine, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine,
-  stockLine, textCard,
+  belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine,
+  receiptsLine, stockLine, textCard,
 } from "./voice.ts";
 
 export interface LoopDeps {
@@ -617,23 +617,29 @@ export function createChatLoop({
     }, related);
     if (claimed === "seen") return;
     if (claimed === "already_in") return say(lines.alreadyIn);
-    await execute(event, { offerId, handle: member, amountMicros, ...claimed }, false, replyTo, say, () => {
+    await execute(event, { offerId, handle: member, amountMicros, ...claimed }, false, replyTo, say, (bought) => {
       // Someone's on the card's own side: it's a rivalry now.
       const callers = members.holders(related.filter((id) => !isFadeOffer(id))).filter((handle) => handle !== member);
       const believer = identities.member(app, offered.belief.memberId) ?? offered.belief.memberId;
       const rival = callers.includes(believer) ? believer : callers[0];
-      if (rival === undefined) return;
+      if (rival === undefined) return undefined;
       const subject = basketSubject(offered);
-      const announcement = formatRivalryAnnouncement(
-        members.name(rival, handleFallback(rival)), members.name(member, handleFallback(member)),
-        "ticker" in subject ? subject.ticker : subject.bet, stakeMicros,
-      );
-      // A wager in reply to the announcement is on this card.
-      void answer(groupId, topicId, [[announcement, { topicId }]]).then((posted) => {
-        if (posted) rivalryCards.set(`${groupId}\u0000${posted}`, card);
-      }, () => {
-        if (!pacing.stopped) logger.warn("reply failed", { groupId });
-      });
+      return {
+        card,
+        text: formatRivalryAnnouncement(
+          members.name(rival, handleFallback(rival)), members.name(member, handleFallback(member)),
+          "ticker" in subject ? subject.ticker : subject.bet, bought ? boughtSpend(bought) : stakeMicros,
+        ),
+      };
+    });
+  }
+
+  /** Posts a rivalry announcement: a wager in reply to its message is on the card it's about. */
+  function announceRivalry(groupId: string, text: string, options: SendOptions, card: Card): void {
+    void answer(groupId, options.topicId, [[text, options]]).then((posted) => {
+      if (posted) rivalryCards.set(`${groupId}\u0000${posted}`, card);
+    }, () => {
+      if (!pacing.stopped) logger.warn("reply failed", { groupId });
     });
   }
 
@@ -699,12 +705,18 @@ export function createChatLoop({
     sayer(event, event.messageId)(hintLine(amount.amountMicros));
   }
 
-  /** Carries out a confirmed call and answers it. `resumed` when finishing one a crash interrupted. */
+  /**
+   * Carries out a confirmed call and answers it: after the 👀, what it bought (boughtLine), or the executor's own
+   * lines. `resumed` when finishing one a crash interrupted. `rivalry`: a fade's announcement, given what it bought;
+   * with a bought line it's one message, the bought line then the announcement, so the amount isn't said twice.
+   */
   async function execute(
     event: InboundMessage | InboundReaction, { offerId, handle, amountMicros, confirmationId }: UnfinishedCall,
-    resumed: boolean, replyTo: string, say: (...texts: (string | undefined)[]) => void, onDone?: () => void,
+    resumed: boolean, replyTo: string, say: (...texts: (string | undefined)[]) => void,
+    rivalry?: (bought: Bought | undefined) => { text: string; card: Card } | undefined,
   ): Promise<void> {
     const { eventId } = event;
+    const topicId = event.kind === "message" ? event.topicId : undefined;
     running.add(eventId);
     const outcome = await executor.callBasket({
       groupId: event.groupId, offerId, handle, amountMicros, confirmationId, resumed,
@@ -725,8 +737,13 @@ export function createChatLoop({
     const said = outcome.lines?.length ? outcome.lines : undefined;
     if (outcome.kind === "done") {
       await transport.react(event.groupId, replyTo, "👀").catch(() => {});
-      said ? say(...said) : say();
-      onDone?.();
+      const bought = outcome.bought && boughtLine(outcome.bought, amountMicros);
+      const announcement = rivalry?.(outcome.bought);
+      if (bought && announcement) {
+        return announceRivalry(event.groupId, callText(`${bought}\n${announcement.text}`), { replyTo, topicId }, announcement.card);
+      }
+      say(...bought ? [bought] : said ?? []);
+      if (announcement) announceRivalry(event.groupId, announcement.text, { topicId }, announcement.card);
       return;
     }
     say(...said ?? [outcomeLine(outcome, amountMicros)]);

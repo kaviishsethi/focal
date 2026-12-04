@@ -558,7 +558,8 @@ describe("calls in the chat", () => {
       expect.objectContaining({ message_id: 4, reaction: [{ type: "emoji", emoji: "👀" }] }),
     ]);
     expect(testBot.sends().at(-1)).toMatchObject({
-      text: "paper mode. no real money moves.", reply_parameters: { message_id: 4, allow_sending_without_reply: true },
+      text: "in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.\npaper mode. no real money moves.",
+      reply_parameters: { message_id: 4, allow_sending_without_reply: true },
     });
 
     // Maya's 👍 gets her own link; until it's used her 👍 is not a call.

@@ -13,6 +13,7 @@ import { BotStorage } from "../../src/bot/storage.ts";
 import { ChatSendError, handleFallback } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage, InboundReaction } from "../../src/bot/transport.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
+import { decodeLegs, spendOf } from "../../src/tracking/holdings.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
@@ -28,6 +29,9 @@ const paper = "paper mode. no real money moves.";
 const minimum = "min $10";
 /** A reply about a call: the line, then the paper label. */
 const labelled = (line: string) => `${line}\n${paper}`;
+/** What a paper "call 10" and "call 20" buy on the harness's card: an equal share a leg, the perp in whole lots. */
+const bought10 = labelled("in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.");
+const bought20 = labelled("in. long nvda $9.98, yes on nvda hits $176 by dec 31 $10. $0.02 stays in your wallet.");
 
 /** A belief for every message that is the quote, so each member's take can make its own card. */
 function beliefs(window: ChatWindow): Belief[] {
@@ -308,7 +312,7 @@ describe("bare amounts", () => {
     await h.message(dev, "200", { replyTo: takeId });
     await h.message(maya, "10", { replyTo: cardId });
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.posted.slice(said).flatMap((item) => (item.kind === "send" ? [item.text] : []))).toEqual([paper]);
+    expect(h.posted.slice(said).flatMap((item) => (item.kind === "send" ? [item.text] : []))).toEqual([bought10]);
     await h.message(maya, "50");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.posted.slice(said).filter((item) => item.kind === "send")).toHaveLength(1);
@@ -410,7 +414,7 @@ describe("calls", () => {
     ]);
     expect(h.posted.slice(-2)).toEqual([
       { kind: "react", messageId: call.messageId, emoji: "👀" },
-      { kind: "send", text: "paper mode. no real money moves.", replyTo: call.messageId, link: undefined, id: expect.any(String) },
+      { kind: "send", text: bought20, replyTo: call.messageId, link: undefined, id: expect.any(String) },
     ]);
     expect(h.db.prepare("SELECT status FROM offers").get()).toEqual({ status: "called" });
     expect(h.db.prepare("SELECT kind, ref, handle FROM paper_executions").all()).toEqual([{ kind: "basket", ref: offerId, handle: sam }]);
@@ -656,7 +660,8 @@ describe("calls", () => {
     const replies = h.posted.flatMap((item) => item.kind === "send" && item.replyTo?.startsWith("msg-") && item.replyTo !== "msg-1" ? [item] : []);
     expect(replies.map(({ text }) => text.split("\n")[0])).toEqual([
       "one link, once. then it's all in here.", "say it again with the amount.", expect.stringMatching(/under the minimum/),
-      `how much? say call 20. ${minimum}.`, "didn't go through. nothing moved.", paper, "you're already in.", "you paused me. /access to turn me back on.",
+      `how much? say call 20. ${minimum}.`, "didn't go through. nothing moved.", bought10.split("\n")[0], "you're already in.",
+      "you paused me. /access to turn me back on.",
       "that one's gone.",
     ]);
     expect(replies.every(({ text }) => text.endsWith(paper))).toBe(true);
@@ -672,7 +677,7 @@ describe("calls", () => {
     const late = await h.message(maya, "call 10", { replyTo: cardId });
     await h.loop.receive(late);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().slice(-2)).toEqual([paper, labelled("that one's gone.")]);
+    expect(h.sends().slice(-2)).toEqual([bought10, labelled("that one's gone.")]);
   });
 
   it("tells a paused member how to turn Bluff back on", async () => {
@@ -788,7 +793,9 @@ describe("calls", () => {
       expect(h.db.prepare("SELECT kind, handle FROM paper_executions").all()).toEqual([{ kind: "basket", handle: maya }]);
       expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
       expect(h.sends().filter((text) => text.includes("already in"))).toEqual([]);
-      expect(h.sends().at(-1)).toBe(paper);
+      // One answer, whichever process gave it: never a second bought line.
+      expect(h.sends().filter((text) => text.startsWith("in. "))).toEqual([bought10]);
+      expect(h.sends().at(-1)).toBe(bought10);
       if (resumes === undefined) expect(resumed).not.toHaveBeenCalled();
       else expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resumed: resumes, amountMicros: 10_000_000n }));
     });
@@ -815,7 +822,7 @@ describe("calls", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offerId, resumed: true }));
     expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
-    expect(h.sends().at(-1)).toBe(paper);
+    expect(h.sends().at(-1)).toBe(bought10);
   });
 
   it("refuses events once stopped, so an inbox keeps them for the next start", async () => {
@@ -883,6 +890,83 @@ describe("calls", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.sends().at(-1)).toBe(labelled("not sure that went through. checking."));
     expect(h.db.prepare("SELECT outcome FROM chat_calls").get()).toEqual({ outcome: "ambiguous" });
+  });
+});
+
+describe("what a call bought", () => {
+  /** Each paper call's amount and the legs it recorded. */
+  const recorded = (db: DatabaseSync) => db.prepare("SELECT amount_micros, legs FROM paper_executions ORDER BY confirmation_id").all()
+    .map((row) => ({ amountMicros: BigInt(row.amount_micros as number), legs: decodeLegs(String(row.legs)) }));
+
+  it("says, after the 👀, each leg the paper call recorded at what it put in, and what's left of the amount", async () => {
+    h = harness();
+    await h.offer();
+    h.fund(maya);
+    const call = await h.message(maya, "call 20");
+    await vi.advanceTimersByTimeAsync(5_000);
+    const [paperCall] = recorded(h.db);
+    expect(paperCall!.legs).toMatchObject([
+      { kind: "perp", symbol: "NVDA", side: "long", collateral: 9_980_000n }, { kind: "event", outcome: "yes", deposit: 10_000_000n },
+    ]);
+    expect(paperCall!.amountMicros - paperCall!.legs.reduce((sum, leg) => sum + spendOf(leg), 0n)).toBe(20_000n);
+    expect(h.posted.slice(-2)).toEqual([
+      { kind: "react", messageId: call.messageId, emoji: "👀" },
+      { kind: "send", text: bought20, replyTo: call.messageId, link: undefined, id: expect.any(String) },
+    ]);
+  });
+
+  it("reads what the paper record holds, never a fresh sizing", async () => {
+    h = harness();
+    const { offerId } = await h.offer();
+    h.fund(maya);
+    const paperExecutor = new PaperExecutor(h.db);
+    const { id } = h.wallets.recordConfirmation({ handle: maya, kind: "basket", ref: offerId, amountMicros: 20_000_000n, eventId: "e", at: start });
+    const basketCall = { groupId, offerId, handle: maya, amountMicros: 20_000_000n, confirmationId: id, resumed: false };
+    expect((await paperExecutor.callBasket(basketCall)).bought?.legs.map((leg) => leg.spentMicros)).toEqual([9_980_000n, 10_000_000n]);
+    // The recorded perp differs from a sizing now: a resumed call says what was recorded.
+    h.db.prepare("UPDATE paper_executions SET legs = json_set(legs, '$[0].collateral', '9000000')").run();
+    expect(await paperExecutor.callBasket({ ...basketCall, resumed: true })).toEqual({ kind: "done", bought: {
+      legs: [{ name: "long nvda", spentMicros: 9_000_000n }, { name: "yes on nvda hits $176 by dec 31", spentMicros: 10_000_000n }], gasMicros: 0n,
+    } });
+  });
+
+  const perpOnly = labelled("in. long nvda $19.96. $0.04 stays in your wallet.");
+  it.each<[string, (cardId: string) => Promise<InboundMessage>, string]>([
+    ["call 20", () => h!.message(maya, "call 20"), bought20],
+    ["20 in reply to the card", (cardId) => h!.message(maya, "20", { replyTo: cardId }), bought20],
+    ["20 in reply to its how-much line", async (cardId) => {
+      await h!.message(maya, "call", { replyTo: cardId });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const asked = h!.posted.at(-1)!;
+      return h!.message(maya, "20", { replyTo: asked.kind === "send" ? asked.id : "" });
+    }, bought20],
+    ["call 20 perp", (cardId) => h!.message(maya, "call 20 perp", { replyTo: cardId }), perpOnly],
+    ["call 20 without event", (cardId) => h!.message(maya, "call 20 without event", { replyTo: cardId }), perpOnly],
+    // The event takes the whole $20, so nothing's left to mention.
+    ["call 20 event", (cardId) => h!.message(maya, "call 20 event", { replyTo: cardId }), labelled("in. yes on nvda hits $176 by dec 31 $20.")],
+  ])("says it for %s", async (_how, call, line) => {
+    h = harness();
+    const { cardId } = await h.offer();
+    h.fund(maya);
+    const sent = await call(cardId);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.posted.slice(-2)).toEqual([
+      { kind: "react", messageId: sent.messageId, emoji: "👀" },
+      expect.objectContaining({ kind: "send", text: line, replyTo: sent.messageId }),
+    ]);
+  });
+
+  it("never makes up what a call bought: a live call that only partly went in keeps its own lines", async () => {
+    const partial = ["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."];
+    for (const outcome of [{ kind: "done", lines: partial }, { kind: "done" }] satisfies ExecutorOutcome[]) {
+      h = harness({ executor: () => ({ callBasket: async () => outcome, payShare: vi.fn() }) });
+      await h.offer();
+      h.fund(maya);
+      const before = h.sends().length;
+      await h.message(maya, "call 20");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(h.sends().slice(before)).toEqual(outcome.lines ?? []);
+    }
   });
 });
 

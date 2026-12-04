@@ -4,7 +4,7 @@ import { cleanChatText } from "../basket/render.ts";
 import { clip, resultWords } from "../social/voice.ts";
 import type { Leg, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
-import type { ExecutorOutcome } from "./executor.ts";
+import type { Bought, ExecutorOutcome } from "./executor.ts";
 
 const dares = ["you keep saying that", "never put a dollar on it"] as const;
 /** A member's first take on this subject: nothing to keep saying yet. */
@@ -126,7 +126,7 @@ export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint): s
   return `${formatMoney(amountMicros)} is under the minimum for this one. call ${dollars} or more.`;
 }
 
-/** What Bluff says when a call or payment didn't plainly go through. "done" is a 👀 reaction instead. */
+/** What Bluff says when a call or payment didn't plainly go through. "done" is a 👀 reaction and boughtLine instead. */
 export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): string | undefined {
   switch (outcome.kind) {
     case "done": return undefined;
@@ -137,10 +137,34 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
   }
 }
 
-/** A leg as Bluff names it in a report: "long sol $3.90", "yes on fed cuts in december $5". */
-export function legName(leg: Leg): string {
-  const what = leg.kind === "perp" ? `${leg.side} ${leg.symbol.toLowerCase()}` : `${leg.outcome} on ${leg.description.toLowerCase()}`;
-  return `${what} ${formatMoney(leg.kind === "perp" ? leg.collateral : leg.deposit)}`;
+/** A leg's side and instrument as Bluff names them: "long sol", "yes on fed cuts in december". */
+export function legWhat(leg: Leg): string {
+  return leg.kind === "perp" ? `${leg.side} ${leg.symbol.toLowerCase()}` : `${leg.outcome} on ${leg.description.toLowerCase()}`;
+}
+
+/**
+ * A leg as Bluff names it in a report: "long sol $3.90", "yes on fed cuts in december $5". `spentMicros`: what its step
+ * actually put in, when there is one; otherwise the leg's own amount.
+ */
+export function legName(leg: Leg, spentMicros = leg.kind === "perp" ? leg.collateral : leg.deposit): string {
+  return `${legWhat(leg)} ${formatMoney(spentMicros)}`;
+}
+
+/** What a bought call's legs put in, together. */
+export const boughtSpend = ({ legs }: Bought) => legs.reduce((sum, leg) => sum + leg.spentMicros, 0n);
+
+/**
+ * After the 👀, what a call bought, in one line: each leg at what it actually put in, then a first trade's gas swap
+ * (it came out of the amount), then what's left of the amount when that's a cent or more.
+ * "in. short btc $97.68, yes on btc dips to $47,500 by dec 31 $100. $2.32 stays in your wallet."
+ */
+export function boughtLine(bought: Bought, amountMicros: bigint): string {
+  const spent = [
+    ...bought.legs.map(({ name, spentMicros }) => `${name} ${formatMoney(spentMicros)}`),
+    ...bought.gasMicros > 0n ? [`${formatMoney(bought.gasMicros)} to sol for fees`] : [],
+  ];
+  const leftover = amountMicros - bought.gasMicros - boughtSpend(bought);
+  return `in. ${spent.join(", ")}.${leftover >= MICRO_PER_CENT ? ` ${formatMoney(leftover)} stays in your wallet.` : ""}`;
 }
 
 /** in: it holds now. waiting: placed, the keeper hasn't filled it yet. unfilled: placed, never filled. */
@@ -150,8 +174,8 @@ const joined = (names: readonly string[]) =>
   names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /**
- * What Bluff says after a live call, one message each. Nothing when every leg went in and no gas
- * was swapped: the 👀 says it. gasMicros is the swap that landed, or 0.
+ * What Bluff says after a live call that didn't plainly go in (boughtLine says one that did), one
+ * message each. gasMicros is the swap that landed, or 0.
  */
 export function basketLines(gasMicros: bigint, legs: readonly { name: string; result: LegResult }[]): string[] {
   const named = (result: LegResult) => legs.filter((leg) => leg.result === result).map((leg) => leg.name);

@@ -26,7 +26,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { requote, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg } from "../basket/index.ts";
 import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome, SharePayment } from "../bot/executor.ts";
-import { basketLines, legName } from "../bot/voice.ts";
+import { basketLines, legName, legWhat } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
 import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount, SignError } from "../wallets/sign.ts";
@@ -223,22 +223,32 @@ export class LiveExecutor implements Executor {
     return { wallets, execution, shares, chain, jupiter, findSent, actionReceipt, now: this.now, logger: this.logger };
   }
 
-  /** What each leg came to, from its stored step, and the gas swap if it landed. */
+  /**
+   * What each leg came to, from its stored step, and the gas swap if it landed. Every leg in and filled: what the call
+   * bought, at what each landed step put in (its leg requoted right before it was built), never the plan's sizes.
+   */
   private report(confirmationId: number, planned: PlannedRun): ExecutorOutcome {
     const steps = this.deps.execution.steps(confirmationId);
-    const resultOf = (legIndex: number): LegResult => {
-      const step = steps.find((s) => s.legIndex === legIndex && (s.kind === "phoenix_open" || s.kind === "jupiter_order"));
+    const resultOf = (step: ExecutionStep | undefined): LegResult => {
       if (!step || step.landing === "not_landed") return "not_in";
       if (step.landing !== "landed") return "unsure";
       if (step.kind === "phoenix_open") return "in";
       return step.detail.fill === "filled" ? "in" : step.detail.fill === "failed" ? "unfilled" : "waiting";
     };
-    const legs = planned.legs.map((leg: Leg, index: number) => ({ name: legName(leg), result: resultOf(index) }));
+    const legs = planned.legs.map((leg: Leg, index: number) => {
+      const step = steps.find((s) => s.legIndex === index && (s.kind === "phoenix_open" || s.kind === "jupiter_order"));
+      const spent = step?.detail.position && BigInt(step.detail.position.spentMicros);
+      return { leg, spent, result: resultOf(step) };
+    });
     const held = legs.some((leg) => leg.result === "in" || leg.result === "waiting");
     const unsure = steps.some((s) => s.landing === "unknown" || s.landing === "pending") || legs.some((leg) => leg.result === "unsure");
-    // A swap that landed counts even when it left too little SOL to go on.
-    const gasLanded = steps.some((step) => step.kind === "gas" && step.landing === "landed");
-    const lines = basketLines(gasLanded ? planned.gasMicros : 0n, legs);
+    // A swap that landed counts even when it left too little SOL to go on: its reservation is exactly what it swapped.
+    const gas = steps.find((step) => step.kind === "gas" && step.landing === "landed");
+    const gasMicros = gas ? this.deps.wallets.reservation(gas.reservationId)?.amountMicros ?? planned.gasMicros : 0n;
+    if (legs.length && !unsure && legs.every(({ result, spent }) => result === "in" && spent !== undefined)) {
+      return { kind: "done", bought: { legs: legs.map(({ leg, spent }) => ({ name: legWhat(leg), spentMicros: spent! })), gasMicros } };
+    }
+    const lines = basketLines(gasMicros, legs.map(({ leg, spent, result }) => ({ name: legName(leg, spent), result })));
     if (held) return { kind: "done", lines };
     if (unsure) return { kind: "ambiguous", lines: lines.length ? lines : undefined };
     return { kind: "failed", lines: lines.length ? lines : undefined };

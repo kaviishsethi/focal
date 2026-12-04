@@ -62,7 +62,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 | --- | --- |
 | Offer | "you keep saying that" / "long nvda and a yes. card's below. call?" |
 | Offer ignored | nothing |
-| Bought | a 👀 reaction (a 👍 tapback on iMessage, which has no 👀) |
+| Bought | a 👀 reaction (a 👍 tapback on iMessage, which has no 👀), then what it actually bought: "in. short btc $97.68, yes on btc dips to $47,500 by dec 31 $100. $2.32 stays in your wallet." A first trade names its gas swap there too ("…, $1.10 to sol for fees."); a fade's rivalry line goes in the same message |
 | Update, up | "sam. nvda's up 6% since you called it. you're up $0.30" |
 | Update, down | "sam. nvda's down 8% since you called it. you're down $0.40" |
 | Update, several on one card | "nvda's up 12% since the call. sam +$0.60, maya +$1.20" |

@@ -121,7 +121,6 @@ describe("callBasket", () => {
     expect(amounts.every((r) => r.state === "sent")).toBe(true);
     expect(amounts[1]!.amount).toBe(0n);
     expect(amounts.reduce((sum, r) => sum + r.amount, 0n)).toBeLessThanOrEqual(basketCall.amountMicros);
-    expect(outcome.lines).toEqual([`about $${(Number(amounts[0]!.amount) / 1e6).toFixed(2)} of that went to sol for network fees. it stays yours.`]);
     // Two sponsored sends (swap, perp) and two signatures someone else broadcasts (onboarding, order).
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(2);
     expect(privy.signTransaction).toHaveBeenCalledTimes(2);
@@ -138,12 +137,19 @@ describe("callBasket", () => {
     const share = (basketCall.amountMicros - amounts[0]!.amount) / 2n / 10_000n * 10_000n;
     expect(positions[0]!.spentMicros).toBeLessThanOrEqual(share);
     expect(positions[1]).toMatchObject({ spentMicros: share });
+    // Every leg went in: what it bought, from the landed steps, and the swap that came out of the amount, in one line.
+    expect(outcome).toEqual({ kind: "done", bought: {
+      legs: [{ name: "long nvda", spentMicros: positions[0]!.spentMicros }, { name: "yes on nvda hits $176 by dec 31", spentMicros: share }],
+      gasMicros: amounts[0]!.amount,
+    } });
   });
 
   it("skips the swap and onboarding for a member who has traded before", async () => {
     await onboarded();
     const basketCall = call();
-    expect(await executor().callBasket(basketCall)).toEqual({ kind: "done", lines: [] });
+    expect(await executor().callBasket(basketCall)).toEqual({ kind: "done", bought: {
+      legs: [{ name: "long nvda", spentMicros: 9_980_000n }, { name: "yes on nvda hits $176 by dec 31", spentMicros: 10_000_000n }], gasMicros: 0n,
+    } });
     expect(execution.steps(basketCall.confirmationId).map((s) => s.kind)).toEqual(["phoenix_open", "jupiter_order"]);
   });
 
@@ -212,6 +218,13 @@ describe("callBasket", () => {
     const outcome = await executor().callBasket(call());
     expect(outcome.lines).toEqual(["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."]);
     expect(privy.signTransaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the usual line for an order placed but not filled yet: nothing it can't prove is said as bought", async () => {
+    await onboarded();
+    jupiter = fakeJupiter(TAKER, () => event, { "GET /orders/status": () => ({ kind: "response", status: 200, body: { status: "pending" } }) });
+    const outcome = await executor().callBasket(call());
+    expect(outcome).toEqual({ kind: "done", lines: ["yes on nvda hits $176 by dec 31 $10 is in, waiting to fill."] });
   });
 
   it("says more than they've got, and too small with the least amount that fits, before reserving anything", async () => {
@@ -428,6 +441,20 @@ describe("requoting each trade right before it's built", () => {
     expect(position).toMatchObject({ size: repriced.numBaseLots, spentMicros: repriced.collateral });
     expect(repriced.collateral).toBeLessThanOrEqual(reservation!.amount);
     expect(repriced.numBaseLots).toBeLessThan(lotsAt(perpOnly).numBaseLots);
+  });
+
+  it("says what it bought at the size that landed, never the plan's", async () => {
+    await onboarded();
+    let reads = 0;
+    const moved = { ...catalog, perps: catalog.perps.map((p) => (p.symbol === "NVDA" && p.mark ? { ...p, mark: p.mark * 103n / 100n } : p)) };
+    const quotes = { ...fakeQuotes, forTime: () => ({ ...(reads++ === 0 ? catalog : moved), asOf: now }) };
+    const basketCall = call();
+    const outcome = await executor({ basket: () => perpOnly, quotes }).callBasket(basketCall);
+    const planned = execution.run(basketCall.confirmationId)!.plan as { legs: PerpLeg[] };
+    const [position] = execution.positions(HANDLE);
+    // The plan sized the perp before the move; its open was re-sized at the moved price, and that's what landed.
+    expect(position!.spentMicros).not.toBe(planned.legs[0]!.collateral);
+    expect(outcome).toEqual({ kind: "done", bought: { legs: [{ name: "long nvda", spentMicros: position!.spentMicros }], gasMicros: 0n } });
   });
 });
 

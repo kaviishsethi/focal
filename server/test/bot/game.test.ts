@@ -221,7 +221,12 @@ describe("the game in chat", () => {
     const fade = await h.message(maya, "fade 10", { replyTo: cardId });
     expect(h.reactions).toContainEqual({ messageId: fade, emoji: "👀" });
     // $10 split across the short and the no: $4.92 of whole lots and Jupiter's $5.
-    expect(h.said(from)).toEqual([paper, "sam's in on nvda, maya faded it for $9.92. settle it."]);
+    // What the fade bought and the rivalry it starts are one message, so its amount isn't said twice in a row.
+    expect(h.said(from)).toEqual([[
+      "in. short nvda $4.92, no on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.",
+      "sam's in on nvda, maya faded it for $9.92. settle it.",
+      paper,
+    ].join("\n")]);
     // The fade is recorded at its confirmed amount, as a call is.
     expect(h.social.fadesForGroup(groupId)).toMatchObject([{ handle: maya, amountMicros: 10_000_000n }]);
 
@@ -235,6 +240,17 @@ describe("the game in chat", () => {
     const held = openHoldings(h.db, h.execution);
     expect(held.map((holding) => [holding.handle, holding.cardId, holding.legs[0]!.kind === "perp" && holding.legs[0]!.side]))
       .toEqual([[sam, cardId, "long"], [maya, cardId, "short"]]);
+  });
+
+  it("says what a fade bought on its own when nobody's on the card's side yet", async () => {
+    h = harness();
+    const { cardId } = await card(h);
+    const from = h.since();
+    const fade = await h.message(maya, "fade 20", { replyTo: cardId });
+    expect(h.reactions).toContainEqual({ messageId: fade, emoji: "👀" });
+    expect(h.posted.slice(from)).toEqual([{
+      text: `in. short nvda $9.98, no on nvda hits $176 by dec 31 $10. $0.02 stays in your wallet.\n${paper}`, replyTo: fade, id: expect.any(String),
+    }]);
   });
 
   it("asks how much on a plain fade, and fades nothing until an amount comes in reply", async () => {
@@ -382,7 +398,11 @@ describe("round 1 fixes", () => {
     await h.message(maya, "fade 12", { replyTo: cardId });
     const rivalry = h.posted.at(-1)!;
     // The announcement names what the fade actually put down: $12 is $11.87 once the short is whole lots.
-    expect(rivalry.text).toBe("sam's in on nvda, maya faded it for $11.87. settle it.");
+    expect(rivalry.text.split("\n")).toEqual([
+      "in. short nvda $5.87, no on nvda hits $176 by dec 31 $6. $0.13 stays in your wallet.",
+      "sam's in on nvda, maya faded it for $11.87. settle it.",
+      paper,
+    ]);
     const dev = "+14155550003";
     await h.message(dev, "loser buys drinks $60 friday", { replyTo: rivalry.id });
     expect(h.posted.at(-1)!.text).toMatch(/👍 to lock it\.$/);
