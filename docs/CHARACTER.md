@@ -60,7 +60,7 @@ for as long as they like. Bluff only builds the basket from what they said and t
 
 | Moment | Bluff |
 | --- | --- |
-| Offer | "you keep saying that" / "$5 long nvda. card's below. call?" |
+| Offer | "you keep saying that" / "long nvda and a yes. card's below. call?" |
 | Offer ignored | nothing |
 | Bought | a 👀 reaction (a 👍 tapback on iMessage, which has no 👀) |
 | Update, up | "sam. nvda's up 6% since you called it. you're up $0.30" |
@@ -107,12 +107,12 @@ day, and when an event market resolves. Nothing between 11pm and 9am.
 > **bluff:** never put a dollar on it
 > **bluff:** *[card: the quote · bullish NVDA · a few weeks · medium · long NVDA perp · yes · NVDA hits $176 by dec 31 · min $10 · call?]*
 > **maya:** lmao call it sam
-> **sam:** call
-> *(Bluff puts the $5 in from sam's wallet and reacts 👀)*
+> **sam:** call 20
+> *(Bluff puts $10 on each leg from sam's wallet and reacts 👀)*
 
 Later:
 
-> **bluff:** sam. nvda's up 6% since you called it. you're up $0.30
+> **bluff:** sam. nvda's up 6% since you called it. you're up $0.60
 
 ## 9. Hard rules
 

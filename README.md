@@ -3,7 +3,8 @@
 **Put your money where your mouth is.** Your group chat's takes become real positions: Bluff is a chat account you add
 to the group, iMessage first, and when someone says what they actually believe ("jensen's cooking again, i'm not
 selling"), it offers a basket that backs it: a Phoenix perp, plus a Jupiter prediction position when an event market
-matches. Anyone in the group calls it with "call" or a 👍, for their own amount from their own wallet. There is no app.
+matches. Anyone in the group calls it with "call 20", their own amount from their own wallet, split equally across
+the legs. There is no app.
 
 Then it keeps score. Every take gets a hashed receipt, money down or not; when the market answers, Bluff roasts it or
 says "fine. you called it.", and the boards rank who talks and who's right. Friends can fade each other and put a
@@ -28,7 +29,7 @@ Planning lives in Notion under **Bluff HQ**.
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. It never sizes: a call's amount is split equally across the legs | `server/src/basket/` |
-| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call", "call 20" or a 👍) from anyone in the group | `server/src/bot/` |
+| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call 20"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
 | **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
@@ -71,4 +72,4 @@ account (`server/test/fixtures/imessage/demo/` is the demo thread).
 A new friend goes from being added to the group to holding a live basket in **under sixty seconds**:
 1. someone adds Bluff to the group
 2. one setup link: phone sign-in and Apple Pay
-3. "call" in the chat
+3. "call 20" in the chat

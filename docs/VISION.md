@@ -111,7 +111,8 @@ A new friend goes from being added to the group to holding a live basket in unde
 
 - **Join:** someone adds Bluff's contact to the group. There are no setup screens for the group.
 - **Set up:** one link. The member signs in with their phone number and adds money with Apple Pay.
-- **Call:** they reply "call" (or "call 20") or 👍 the card. There are no wallet pop-ups or venue screens.
+- **Call:** they reply "call 20" with their own amount, split equally across the card's legs. A plain "call" or 👍 gets
+  "how much?". There are no wallet pop-ups or venue screens.
 - **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
 
 ## 5. Venues
