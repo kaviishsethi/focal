@@ -33,12 +33,14 @@ describe("imessage:replay", () => {
       "+2:30  …0102: lmao call it sam",
       "+2:40  sam: call 20",
       "+2:40  bluff reacts 👍 ↳ \"call 20\"",
-      "+2:41  bluff ↳ \"call 20\": paper mode. no real money moves.",
+      "+2:41  bluff ↳ \"call 20\": in. long nvda $9.98, yes on nvda hits $176 by dec 31 $10. $0.02 stays in your wallet.",
+      "             paper mode. no real money moves.",
       "+2:55  …0102: call me maya",
       "+2:55  bluff reacts 👍 ↳ \"call me maya\"",
       "+3:05  maya ↳ \"lol jensen's cooking aga…\": call 10",
       "+3:05  bluff reacts 👍 ↳ \"call 10\"",
-      "+3:06  bluff ↳ \"call 10\": paper mode. no real money moves.",
+      "+3:06  bluff ↳ \"call 10\": in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.",
+      "             paper mode. no real money moves.",
       "+3:20  …0103 reacts 👍 ↳ \"lol jensen's cooking aga…\"",
       "+3:21  bluff ↳ \"lol jensen's cooking aga…\": one link, once. then it's all in here.",
       "             paper mode. no real money moves.",
@@ -52,7 +54,8 @@ describe("imessage:replay", () => {
       "             paper mode. no real money moves.",
       "+4:30  jo ↳ \"lol jensen's cooking aga…\": call 20",
       "+4:30  bluff reacts 👍 ↳ \"call 20\"",
-      "+4:31  bluff ↳ \"call 20\": paper mode. no real money moves.",
+      "+4:31  bluff ↳ \"call 20\": in. long nvda $9.98, yes on nvda hits $176 by dec 31 $10. $0.02 stays in your wallet.",
+      "             paper mode. no real money moves.",
     ]);
   });
 });

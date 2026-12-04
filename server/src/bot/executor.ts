@@ -2,11 +2,20 @@
 // executor with real orders and transfers behind this interface.
 import type { DatabaseSync } from "node:sqlite";
 import { config as basketConfig, sizeBasket } from "../basket/index.ts";
-import type { PerpMarket } from "../basket/index.ts";
+import type { Basket, PerpMarket } from "../basket/index.ts";
 import { encodeLegs, paperLegs, spendOf } from "../tracking/holdings.ts";
 import type { HeldLeg } from "../tracking/holdings.ts";
 import { eventValue, perpValue } from "../tracking/value.ts";
 import { readBasket } from "./storage.ts";
+import { legWhat } from "./voice.ts";
+
+/** What a call that fully went in bought, from the executor's own record of it, never its plan. */
+export interface Bought {
+  /** Each leg in the card's order, as Bluff names it ("short btc"), with what it actually put in. */
+  legs: readonly { name: string; spentMicros: bigint }[];
+  /** The USDC a first trade's gas swap took out of the amount, or 0. */
+  gasMicros: bigint;
+}
 
 export type ExecutorOutcome = (
   | { kind: "done" }
@@ -21,6 +30,8 @@ export type ExecutorOutcome = (
    * for "done"): the gas swap, or which legs of a partial basket went in.
    */
   lines?: readonly string[];
+  /** A "done" call whose every leg went in: what it bought, said after the 👀 in place of `lines`. */
+  bought?: Bought;
 };
 
 export interface BasketCall {
@@ -167,13 +178,29 @@ export class PaperExecutor implements Executor {
     paperTable(db);
   }
 
-  // Records are keyed by confirmation, so a resumed call simply finishes.
+  // Records are keyed by confirmation, so a resumed call simply finishes, and says what it recorded the first time.
   async callBasket({ groupId, offerId, handle, amountMicros, confirmationId }: BasketCall): Promise<ExecutorOutcome> {
     const basket = readBasket(this.db, offerId);
     const sized = basket && sizeBasket(basket, amountMicros);
     const legs = sized?.kind === "sized" ? encodeLegs(paperLegs(sized.basket.legs)) : null;
     this.record(confirmationId, "basket", groupId, offerId, handle, amountMicros, legs);
-    return { kind: "done" };
+    const bought = basket && this.bought(confirmationId, offerId, basket);
+    return bought ? { kind: "done", bought } : { kind: "done" };
+  }
+
+  /** What a paper call bought: its recorded legs, named from the card's own, never sized again. */
+  private bought(confirmationId: number, offerId: string, basket: Basket): Bought | undefined {
+    const row = this.db.prepare("SELECT legs FROM paper_executions WHERE confirmation_id = ? AND kind = 'basket' AND ref = ?")
+      .get(confirmationId, offerId);
+    if (!row || row.legs === null) return undefined;
+    const held = decodePaperLegs(String(row.legs));
+    const legs = held.flatMap((leg, index) => {
+      const offered = basket.legs[index];
+      const same = offered?.kind === "perp" ? leg.kind === "perp" && leg.symbol === offered.symbol && leg.side === offered.side
+        : offered?.kind === "event" && leg.kind === "event" && leg.marketId === offered.marketId && leg.outcome === offered.outcome;
+      return offered && same ? [{ name: legWhat(offered), spentMicros: spendOf(leg) }] : [];
+    });
+    return legs.length && legs.length === held.length ? { legs, gasMicros: 0n } : undefined;
   }
 
   async payShare({ groupId, reference, revision, handle, amountMicros, confirmationId }: SharePayment): Promise<ExecutorOutcome> {
