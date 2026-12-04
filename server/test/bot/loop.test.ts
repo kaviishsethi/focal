@@ -51,8 +51,8 @@ function harness(options: {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
   const identities = new ChatIdentities(db);
+  const members = new ChatMembers(db, wallets, identities);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const readBeliefs = vi.fn<(window: ChatWindow, now: number) => Promise<Belief[]>>()
     .mockImplementation(async (window) => beliefs(window));
@@ -1161,8 +1161,8 @@ describe("names", () => {
     ]);
     // A later setup name wins over the chat one.
     h.wallets.setDisplayName(sam, "samuel", start);
-    const names = new ChatMembers(h.db, h.wallets);
-    expect(names.list(groupId)).toEqual([
+    const names = new ChatMembers(h.db, h.wallets, new ChatIdentities(h.db));
+    expect(names.list("imessage", groupId)).toEqual([
       { handle: sam, name: "samuel" }, { handle: maya, name: "maya" }, { handle: dev, name: "…0003" },
     ]);
   });

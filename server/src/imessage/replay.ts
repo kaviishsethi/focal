@@ -25,7 +25,6 @@ import type { Executor } from "../bot/executor.ts";
 import { createChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
 import { BotStorage } from "../bot/storage.ts";
-import { handleFallback } from "../bot/transport.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { base58 } from "../bills/pay.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
@@ -79,7 +78,8 @@ export async function replay(
   const wallets = new WalletStorage(db);
   const imessage = new IMessageStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
+  const identities = new ChatIdentities(db);
+  const members = new ChatMembers(db, wallets, identities);
   for (const member of setup.members) {
     if (!member.wallet) continue;
     wallets.saveMember({ handle: member.handle, privyUserId: `replay-${member.handle}`, walletId: `replay-${member.handle}`, address: replayAddress(member.handle) }, first);
@@ -96,7 +96,7 @@ export async function replay(
     const text = id && texts.get(id);
     return text ? ` ↳ "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : "";
   };
-  const who = (handle: string) => members.name(handle, handleFallback(handle));
+  const who = (groupId: string, handle: string) => members.names("imessage", groupId)(handle);
 
   let sent = 0;
   let outbox = 0;
@@ -142,7 +142,7 @@ export async function replay(
   else process.env.MESSAGES_DEV_API_KEY = previousKey;
   const quiet = { info: () => {}, warn: (message: string) => print(`${clock()}  (log: ${message})`) };
   const loop = createChatLoop({
-    transport: messagesDev.transport, storage, members, identities: new ChatIdentities(db), wallets,
+    transport: messagesDev.transport, storage, members, identities, wallets,
     executor: executor(db), catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [],
     setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
   });
@@ -166,10 +166,10 @@ export async function replay(
       if (event?.type === "message.received") {
         texts.set(event.messageId, event.text);
         texts.set(event.guid, event.text);
-        print(`${clock()}  ${who(event.senderHandle)}${re(event.replyToGuid)}: ${event.text}`);
+        print(`${clock()}  ${who(event.chatId, event.senderHandle)}${re(event.replyToGuid)}: ${event.text}`);
       } else if (event?.type === "reaction.added" || event?.type === "reaction.removed") {
         const emoji = tapbacks[event.reactionType as Tapback] ?? event.reactionType;
-        print(`${clock()}  ${who(event.senderHandle)} ${event.added ? "reacts" : "removes"} ${emoji}${re(event.messageId)}`);
+        print(`${clock()}  ${who(event.chatId, event.senderHandle)} ${event.added ? "reacts" : "removes"} ${emoji}${re(event.messageId)}`);
       }
       if (parsed) deliver(parsed);
     }

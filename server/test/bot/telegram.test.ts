@@ -2,14 +2,15 @@ import { DatabaseSync } from "node:sqlite";
 import type { Transformer } from "grammy";
 import type { Message, Update } from "grammy/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Belief, EventBelief, EventMarket, MarketRelation } from "../../src/basket/index.ts";
+import type { Belief, EventBelief, EventMarket, MarketRelation, OfferText } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import type { BillContext, BillHandler } from "../../src/bot/bills.ts";
-import { createTelegram } from "../../src/bot/telegram.ts";
+import { createTelegram, telegramName } from "../../src/bot/telegram.ts";
+import { offerCard } from "../../src/bot/voice.ts";
 import type { ChatWindow } from "../../src/reader/types.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
@@ -57,7 +58,7 @@ async function harness(bills?: BillHandler) {
   const telegram = createTelegram("99:offline-test-token", logger);
   const { bot, listen } = telegram;
   const loop = createChatLoop({
-    transport: telegram.transport, storage, members: new ChatMembers(db, wallets), identities, wallets,
+    transport: telegram.transport, storage, members: new ChatMembers(db, wallets, identities), identities, wallets,
     executor: new PaperExecutor(db),
     catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
     setupUrl: "https://bluff.example/setup", bills,
@@ -211,13 +212,68 @@ describe("group reading", () => {
     expect(testBot.readBeliefs.mock.calls.map(([window]) => window.groupId)).toEqual(["-123", "-456", "-123"]);
   });
 
-  it("names members by the end of their ID until they give a name, never by their Telegram profile", async () => {
+  it("names members by their Telegram first name until Bluff's record has a name, kept fresh as they speak or react", async () => {
     await testBot.message("first");
     await testBot.react(1, "❤️", maya);
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(testBot.readBeliefs.mock.calls[0]?.[0].messages).toEqual([expect.objectContaining({ memberName: "…7" })]);
+    expect(testBot.readBeliefs.mock.calls[0]?.[0].messages).toEqual([expect.objectContaining({ memberName: "sam" })]);
     expect(testBot.db.prepare("SELECT handle, fallback FROM chat_members ORDER BY handle").all())
-      .toEqual([{ handle: "7", fallback: "…7" }, { handle: "8", fallback: "…8" }]);
+      .toEqual([{ handle: "7", fallback: "sam" }, { handle: "8", fallback: "maya" }]);
+    // maya changes her profile name; an emoji-only one falls back to the digits.
+    await testBot.message("second", { from: { ...maya, first_name: "Mary Jane 🌸" } });
+    await testBot.message("third", { from: { id: 9, first_name: "🌸✨", is_bot: false } });
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(testBot.readBeliefs.mock.calls[1]?.[0].messages.map(({ memberName }) => memberName)).toEqual(["sam", "mary jane", "…9"]);
+  });
+
+  it("names a member who finished setup by their setup name, through their identity's binding", async () => {
+    // The founder's live test, 3 Dec: Telegram first name "Kaviish", set up as "kav", and Bluff still said "…6665".
+    const founder = { id: 1234566665, first_name: "Kaviish", is_bot: false };
+    const phone = "+14155550042";
+    await testBot.message("first", { from: founder });
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(testBot.readBeliefs.mock.calls[0]?.[0].messages.map(({ memberName }) => memberName)).toEqual(["kaviish"]);
+    testBot.wallets.saveMember({ handle: phone, privyUserId: "privy-kav", walletId: "wallet-kav", address: "addr" }, start);
+    testBot.wallets.setDisplayName(phone, "kav", start);
+    expect(testBot.identities.link(testBot.identities.issue("telegram", String(founder.id), Date.now(), "web"), phone, Date.now()))
+      .toBe(true);
+    await testBot.message("second", { from: founder });
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(testBot.readBeliefs.mock.calls[1]?.[0].messages.map(({ memberName }) => memberName)).toEqual(["kav", "kav"]);
+  });
+
+  it("puts \"call me\" over the first name, and the setup name over \"call me\"", async () => {
+    const names = () => new ChatMembers(testBot.db, testBot.wallets, testBot.identities).names("telegram", String(group.id));
+    await testBot.message("hi");
+    expect(names()(String(sam.id))).toBe("sam");
+    await testBot.message("call me sammy");
+    expect(names()(String(sam.id))).toBe("sammy");
+    const phone = "+14155550007";
+    testBot.wallets.saveMember({ handle: phone, privyUserId: "privy-sam", walletId: "wallet-sam", address: "addr" }, start);
+    testBot.wallets.setDisplayName(phone, "samuel", start);
+    testBot.identities.link(testBot.identities.issue("telegram", String(sam.id), Date.now(), "web"), phone, Date.now());
+    expect([names()(String(sam.id)), names()(phone)]).toEqual(["samuel", "samuel"]);
+  });
+
+  it("tells apart two members of a group with the same first name by their digits, and only in that group", async () => {
+    const sam1 = { id: 1001234, first_name: "Sam", is_bot: false };
+    const sam2 = { id: 1005678, first_name: "sam 🔥", is_bot: false };
+    await testBot.message("one", { from: sam1 });
+    await testBot.message("two", { from: sam2 });
+    await testBot.message("elsewhere", { from: sam1, chat: { ...group, id: -456 } });
+    await vi.advanceTimersByTimeAsync(45_000);
+    const windows = new Map(testBot.readBeliefs.mock.calls.map(([window]) => [window.groupId, window.messages.map(({ memberName }) => memberName)]));
+    expect(windows).toEqual(new Map([["-123", ["sam …1234", "sam …5678"]], ["-456", ["sam"]]]));
+  });
+
+  it("makes a name of a first name only by the setup page's rules", () => {
+    expect(["Kaviish", "Mary Jane 🌸", "🌸✨", "Kav (work)", "Maximilian Alexander-Smith", "Sam🇺🇸", "<b>Sam</b>", "Sam <script>"]
+      .map(telegramName)).toEqual(["kaviish", "mary jane", undefined, "kav", "maximilian", "sam", undefined, "sam"]);
+  });
+
+  it("escapes every line of the HTML card, so no name or quote in it can be markup", () => {
+    const text: OfferText = { card: { lines: ["the quote", "sam & <maya>'s \"call\""], buttonLabel: "Call" }, chatLines: [] };
+    expect(offerCard(text, ["<paper>"])).toBe("sam &amp; &lt;maya&gt;'s &quot;call&quot;\n\n<b>&lt;paper&gt;</b>");
   });
 
   it("ignores private messages, edits, bots, its own ID, and service updates, and accepts captions", async () => {

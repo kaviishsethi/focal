@@ -1,11 +1,18 @@
 // Who is in each group, what Bluff calls them, and each call's progress.
 //
-// A member's name comes from Bluff's own record, never from the model: the name from setup (on
-// their wallet record), else the one they gave with "call me sam", else the transport's fallback
-// ("…1234" on iMessage).
+// A member's name comes from Bluff's own record, never from the model. The first of:
+//   1. the name they chose at setup, on the wallet of the member their chat identity is bound to
+//   2. the name they gave with "call me sam"
+//   3. the chat app's own name for them, kept per group and refreshed whenever they speak or react:
+//      a Telegram first name (iMessage has none)
+//   4. their handle's last four digits, "…1234"
+// Two members of one group whose names read the same are told apart there by those digits: "sam …1234".
 import type { DatabaseSync } from "node:sqlite";
+import { ChatIdentities } from "../wallets/identities.ts";
+import type { ChatApp } from "../wallets/identities.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
 import type { GroupMember } from "./bills.ts";
+import { handleFallback } from "./transport.ts";
 
 /**
  * What became of a call. Only "done", "ambiguous" and a claimed call still in flight (no outcome yet)
@@ -28,13 +35,27 @@ export interface UnfinishedCall {
 
 const holding = "(outcome IN ('done', 'ambiguous') OR (outcome IS NULL AND confirmation_id IS NOT NULL))";
 
+/** One person as Bluff names them. */
+interface Person {
+  /** Who they are: their member (phone handle) once their chat identity is bound, else that chat handle. */
+  key: string;
+  member: string | undefined;
+  name: string;
+  /** Their chat handle's last four digits, "…1234". */
+  digits: string;
+}
+
 export class ChatMembers {
   private readonly db: DatabaseSync;
   private readonly wallets: Pick<WalletStorage, "member" | "setDisplayName">;
+  private readonly identities: Pick<ChatIdentities, "member" | "handleOf">;
 
-  constructor(db: DatabaseSync, wallets: Pick<WalletStorage, "member" | "setDisplayName">) {
+  constructor(
+    db: DatabaseSync, wallets: Pick<WalletStorage, "member" | "setDisplayName">, identities: Pick<ChatIdentities, "member" | "handleOf">,
+  ) {
     this.db = db;
     this.wallets = wallets;
+    this.identities = identities;
     db.exec(`
       CREATE TABLE IF NOT EXISTS chat_members (
         group_id TEXT NOT NULL, handle TEXT NOT NULL, fallback TEXT NOT NULL, seen_at INTEGER NOT NULL,
@@ -53,6 +74,7 @@ export class ChatMembers {
     if (!columns.includes("confirmation_id")) db.exec("ALTER TABLE chat_calls ADD COLUMN confirmation_id INTEGER");
   }
 
+  /** A member spoke, reacted or joined. `fallback` is the transport's fallbackName: the chat app's name for them, or their digits. */
   see(groupId: string, handle: string, fallback: string, at: number): void {
     this.db.prepare(`
       INSERT INTO chat_members (group_id, handle, fallback, seen_at) VALUES (?, ?, ?, ?)
@@ -64,23 +86,62 @@ export class ChatMembers {
     this.db.prepare("DELETE FROM chat_members WHERE group_id = ? AND handle = ?").run(groupId, handle);
   }
 
-  list(groupId: string): GroupMember[] {
-    return this.db.prepare("SELECT handle, fallback FROM chat_members WHERE group_id = ? ORDER BY handle")
-      .all(groupId).map(({ handle, fallback }) => ({ handle: String(handle), name: this.name(String(handle), String(fallback)) }));
+  /** The group's members by chat handle, each named as names() names them. */
+  list(app: ChatApp | undefined, groupId: string): GroupMember[] {
+    const nameOf = this.names(app, groupId);
+    return this.db.prepare("SELECT handle FROM chat_members WHERE group_id = ? ORDER BY handle")
+      .all(groupId).map(({ handle }) => ({ handle: String(handle), name: nameOf(String(handle)) }));
   }
 
-  name(handle: string, fallback: string): string {
-    const chosen = this.db.prepare("SELECT name FROM member_names WHERE handle = ?").get(handle);
-    return this.wallets.member(handle)?.displayName ?? (chosen ? String(chosen.name) : fallback);
+  /**
+   * What Bluff calls each member in this group, looked up by their chat handle or by their member
+   * (phone) handle. Read when called: a name given later isn't in it. `app` is the group's chat app;
+   * without it no chat identity is resolved to its member.
+   */
+  names(app: ChatApp | undefined, groupId: string): (handle: string) => string {
+    const people = new Map<string, Person>();
+    for (const row of this.db.prepare("SELECT handle, fallback FROM chat_members WHERE group_id = ? ORDER BY seen_at DESC").all(groupId)) {
+      people.set(String(row.handle), this.person(app, String(row.handle), String(row.fallback)));
+    }
+    // A member's phone handle (trades are under it) is the same person as their chat identity here.
+    for (const person of [...people.values()]) if (person.member !== undefined && !people.has(person.member)) people.set(person.member, person);
+    const keys = new Map<string, Set<string>>();
+    for (const { key, name } of people.values()) keys.set(name, (keys.get(name) ?? new Set()).add(key));
+    return (handle) => {
+      const person = people.get(handle) ?? this.outsider(app, handle);
+      const alike = [...keys.get(person.name) ?? []].some((key) => key !== person.key);
+      return alike && person.name !== person.digits ? `${person.name} ${person.digits}` : person.name;
+    };
   }
 
-  /** "call me sam": a name that already passed displayName() from the setup API. */
-  setName(handle: string, name: string, at: number): void {
+  /** "call me sam": a name that already passed displayName(). It's also the setup name of the member the identity is bound to. */
+  setName(app: ChatApp, handle: string, name: string, at: number): void {
     this.db.prepare(`
       INSERT INTO member_names (handle, name, updated_at) VALUES (?, ?, ?)
       ON CONFLICT DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
     `).run(handle, name, at);
-    if (this.wallets.member(handle)) this.wallets.setDisplayName(handle, name, at);
+    const member = this.identities.member(app, handle);
+    if (member !== undefined && this.wallets.member(member)) this.wallets.setDisplayName(member, name, at);
+  }
+
+  /** A chat identity as Bluff names it, with `fallback` from its chat_members row. */
+  private person(app: ChatApp | undefined, handle: string, fallback: string | undefined): Person {
+    const member = (app && this.identities.member(app, handle)) || (this.wallets.member(handle) ? handle : undefined);
+    const chosen = this.db.prepare("SELECT name FROM member_names WHERE handle = ?").get(handle);
+    const digits = handleFallback(handle);
+    const name = (member === undefined ? undefined : this.wallets.member(member)?.displayName)
+      ?? (chosen ? String(chosen.name) : undefined) ?? (fallback || digits);
+    return { key: member ?? handle, member, name, digits };
+  }
+
+  /**
+   * Someone with no row in the group (they left, or a trade's phone handle whose chat identity never spoke
+   * there): their bound chat identity, with the chat app's name for it from wherever it was seen last.
+   */
+  private outsider(app: ChatApp | undefined, handle: string): Person {
+    const chat = app && !ChatIdentities.isMember(app, handle) ? this.identities.handleOf(app, handle) ?? handle : handle;
+    const seen = this.db.prepare("SELECT fallback FROM chat_members WHERE handle = ? ORDER BY seen_at DESC LIMIT 1").get(chat);
+    return this.person(app, chat, seen ? String(seen.fallback) : undefined);
   }
 
   /**

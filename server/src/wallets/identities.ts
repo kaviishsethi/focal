@@ -50,6 +50,13 @@ export class ChatIdentities {
     return row ? String(row.member_handle) : undefined;
   }
 
+  /** The chat identity most recently bound to a member (their phone handle) in this app, or undefined. */
+  handleOf(app: ChatApp, memberHandle: string): string | undefined {
+    const row = this.db.prepare("SELECT handle FROM chat_identities WHERE app = ? AND member_handle = ? ORDER BY linked_at DESC LIMIT 1")
+      .get(app, memberHandle);
+    return row ? String(row.handle) : undefined;
+  }
+
   /**
    * A new one-time token for binding this identity, replacing every older one for it. An iMessage
    * phone handle is its own member and never gets one. Expired tokens are dropped here too.

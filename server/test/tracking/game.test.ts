@@ -12,6 +12,7 @@ import { horizonDeadline, SocialStorage } from "../../src/social/index.ts";
 import { createTracker } from "../../src/tracking/tracker.ts";
 import type { Poster } from "../../src/tracking/tracker.ts";
 import type { MarketState } from "../../src/tracking/value.ts";
+import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const usd = (dollars: number) => BigInt(Math.round(dollars * 1_000_000));
@@ -27,13 +28,13 @@ function harness() {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
+  const members = new ChatMembers(db, wallets, new ChatIdentities(db));
   const social = new SocialStorage(db);
   const loserPays = new LoserPaysStorage(db);
   const bills = new BillStorage(db);
   storage.recordRead(groupId, "imessage", 0);
-  members.setName(sam, "Sam", noon);
-  members.setName(maya, "maya", noon);
+  members.setName("imessage", sam, "Sam", noon);
+  members.setName("imessage", maya, "maya", noon);
   const said: { text: string; replyTo?: string; id: string }[] = [];
   const updates: { text: string; replyTo: string }[] = [];
   const poster: Poster = {

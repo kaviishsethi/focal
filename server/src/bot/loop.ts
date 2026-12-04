@@ -54,7 +54,7 @@ import { noBills } from "./bills.ts";
 import type { BillContext, BillHandler } from "./bills.ts";
 import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
 import type { Ask, BotStorage, Card } from "./storage.ts";
-import { ChatSendError, handleFallback } from "./transport.ts";
+import { ChatSendError } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
   belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, nudgeLines,
@@ -143,9 +143,10 @@ export function createChatLoop({
     // typed command ("fade 10", "board") is stored like any message but is never a take, so the reader
     // never sees it; a forwarded one is chatter like any forward.
     const { through: _through, typed, ...read } = stored;
+    const nameOf = members.names(app, groupId);
     const window: ChatWindow & { messages: typeof stored.messages } = { ...read, messages: stored.messages.flatMap((message) =>
       typed.has(message.messageId) && isTypedCommand(groupId, message) ? []
-        : [{ ...message, memberName: members.name(message.memberId, message.memberName) }]) };
+        : [{ ...message, memberName: nameOf(message.memberId) }]) };
     if (window.messages.length === 0) {
       storage.recordRead(groupId, app, stored.through);
       return;
@@ -414,7 +415,7 @@ export function createChatLoop({
   ): Promise<void> {
     try {
       if (!setupUrl || activeWallet(author.memberId) || !storage.claimNudge(groupId, author.memberId, Date.now())) return;
-      // The read already resolved the name (members.name).
+      // The read already resolved the name (members.names).
       const texts = await setupTexts(groupId, topicId, cardId, author.memberId, nudgeLines(author.memberName));
       if (texts.length) void answer(groupId, topicId, texts).catch(() => {
         if (!pacing.stopped) logger.warn("setup nudge failed", { groupId });
@@ -448,7 +449,7 @@ export function createChatLoop({
   }
 
   function billContext(event: InboundMessage | InboundReaction): BillContext {
-    const group = members.list(event.groupId);
+    const group = members.list(app, event.groupId);
     const found = new Map<string, MemberWallet>();
     for (const { handle } of group) {
       const member = identities.member(app, handle);
@@ -672,10 +673,11 @@ export function createChatLoop({
       const rival = callers.includes(believer) ? believer : callers[0];
       if (rival === undefined) return undefined;
       const subject = basketSubject(offered);
+      const nameOf = members.names(app, groupId);
       return {
         card,
         text: formatRivalryAnnouncement(
-          members.name(rival, handleFallback(rival)), members.name(member, handleFallback(member)),
+          nameOf(rival), nameOf(member),
           "ticker" in subject ? subject.ticker : subject.bet, bought ? boughtSpend(bought) : stakeMicros,
         ),
       };
@@ -879,7 +881,7 @@ export function createChatLoop({
 
   /** Bluff's record of the group's members by chat handle, as loser pays names them. */
   function memberRecords(groupId: string): Map<string, MemberRecord> {
-    return new Map(members.list(groupId).map(({ handle, name }) => [handle, { handle, name }]));
+    return new Map(members.list(app, groupId).map(({ handle, name }) => [handle, { handle, name }]));
   }
 
   /** "bags", "board", "all talk", …: answered from the group's state, every number from code. */
@@ -889,13 +891,13 @@ export function createChatLoop({
     const state = readGroupState({
       db: storage.db, groupId, members, catalog: catalog.forTime(now), now, execution, social, receipts, loserPays, identities,
     });
-    const nameOf = (handle: string) => members.name(handle, handleFallback(handle));
+    const nameOf = members.names(app, groupId);
     let text: string;
     switch (command) {
       case "bags": {
         const member = identities.member(app, event.handle) ?? event.handle;
         const mine = state.trades.filter((trade) => trade.handle === member);
-        text = callText(formatPortfolio(members.name(event.handle, event.fallbackName),
+        text = callText(formatPortfolio(nameOf(event.handle),
           mine.filter((trade) => !trade.closed), mine.filter((trade) => trade.closed)));
         break;
       }
@@ -1026,7 +1028,7 @@ export function createChatLoop({
     if (await bills.handle(billContext(event))) return;
 
     if (callMe) {
-      members.setName(handle, callMe, now);
+      members.setName(app, handle, callMe, now);
       if (fresh) await transport.react(groupId, event.messageId, "👍").catch(() => {});
       return;
     }

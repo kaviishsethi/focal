@@ -38,8 +38,8 @@ import { findDueRoasts } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
 import type { BillStorage, MemberRecord } from "../bills/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
+import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
-import { handleFallback } from "../bot/transport.ts";
 import { atomically, ExecutionStorage } from "../execution/storage.ts";
 import type { JupiterClient } from "../venues/jupiter.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -94,7 +94,7 @@ export function liveQuotes(
 
 export interface TrackerDeps {
   db: DatabaseSync;
-  members: { name(handle: string, fallback: string): string };
+  members: Pick<ChatMembers, "names" | "list">;
   quotes: TrackerQuotes;
   /** The loop posting in this app's groups, if it's on. */
   posters(app: ChatApp): Poster | undefined;
@@ -255,9 +255,10 @@ export function createTracker({
 
   /** The card's message: its resolution if one is due, else its moves. Undefined when nothing is due. */
   function message(card: readonly Valued[], at: number, perps: ReadonlyMap<string, PerpMarket>): { text: string; valued: Valued[] } | undefined {
-    const name = (holding: Holding) => members.name(holding.handle, handleFallback(holding.handle));
     // The card's own side names it: a fade's basket is the card's other side.
     const first = (card.find(({ holding }) => !isFadeOffer(holding.offerId)) ?? card[0]!).holding;
+    const nameOf = members.names(first.app, first.groupId);
+    const name = (holding: Holding) => nameOf(holding.handle);
     const resolving = card.find((valued) => valued.resolved)?.resolved;
     let text: string;
     let valued: Valued[];
@@ -293,8 +294,6 @@ export function createTracker({
     return undefined;
   }
 
-  const nameOf = (handle: string) => members.name(handle, handleFallback(handle));
-
   /**
    * Due roasts, recorded before they're posted, one a group a tick, each a reply to the take. A traded
    * one whose basket's update went out this tick (`updated`) is recorded and not posted.
@@ -307,14 +306,19 @@ export function createTracker({
     const marks = new Map(perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
     const catalog = { asOf: at, instruments: [], perps, events: [] };
     const trades = readTrades({ db, members, catalog, now: at, execution, markets });
-    const identities = [...new Set(due.map((snap) => snap.memberId))].map((handle) => ({ handle, name: nameOf(handle) }));
     // A perp beside an event leg still open: the basket's money isn't a result yet, whatever the ticker did.
     const openEventLegs = new Set(holdings.flatMap((holding) => holding.legs.some((leg) => leg.kind === "perp")
       && holding.legs.some((leg) => leg.kind === "event" && !resolved.has(leg.marketId)) ? [holding.offerId] : []));
+    // Each group's roasts with that group's names.
+    const roasts = [...groupBy(due, (snap) => snap.groupId)].flatMap(([groupId, snaps]) => {
+      const nameOf = members.names(groupApp(db, groupId), groupId);
+      const named = [...new Set(snaps.map((snap) => snap.memberId))].map((handle) => ({ handle, name: nameOf(handle) }));
+      return findDueRoasts({
+        storage: { unroastedDueSnapshots: () => snaps }, members: named, trades, marks, resolvedMarkets: resolved, now: at, openEventLegs,
+      });
+    });
     const said = new Set<string>();
-    for (const event of findDueRoasts({
-      storage: social, members: identities, trades, marks, resolvedMarkets: resolved, now: at, openEventLegs,
-    })) {
+    for (const event of roasts) {
       if (event.traded && (updated.beliefs.has(event.beliefId)
         || updated.subjects.has(subjectKey(event.groupId, event.memberId, event.symbolOrClaim)))) {
         social.recordRoast({
@@ -337,9 +341,13 @@ export function createTracker({
     }
   }
 
-  /** The wager's two parties as Bluff names them. */
+  /** The wager's group as Bluff names it, its two parties included, so two members named alike are told apart as in the chat. */
   function parties(wager: LoserPaysWager): Map<string, MemberRecord> {
-    return new Map([wager.proposerHandle, wager.opponentHandle].map((handle) => [handle, { handle, name: nameOf(handle) }]));
+    const app = wager.app as ChatApp;
+    const nameOf = members.names(app, wager.groupId);
+    const records = new Map<string, MemberRecord>(members.list(app, wager.groupId).map((member) => [member.handle, member]));
+    for (const handle of [wager.proposerHandle, wager.opponentHandle]) if (!records.has(handle)) records.set(handle, { handle, name: nameOf(handle) });
+    return records;
   }
 
   /** Decides locked wagers (recorded before anything is said), then says each and stores a settled one's bill. */
@@ -370,8 +378,9 @@ export function createTracker({
         logger.warn("wager outcome not said", { wagerId: wager.id });
         continue;
       }
-      const ask = billed ? ` ${cleanChatText(nameOf(settlement.winnerHandle))}, 👍 to send the bill.` : "";
-      const posted = await announce(poster, wager.groupId, `${wagerSettledLine(settlement, parties(wager))}${ask}`, wager.sourceMessageId)
+      const records = parties(wager);
+      const ask = billed ? ` ${cleanChatText(records.get(settlement.winnerHandle)!.name)}, 👍 to send the bill.` : "";
+      const posted = await announce(poster, wager.groupId, `${wagerSettledLine(settlement, records)}${ask}`, wager.sourceMessageId)
         .catch(() => undefined);
       if (!posted || !billed || !bills) continue;
       try {

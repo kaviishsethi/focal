@@ -144,8 +144,11 @@ export class ChatSendError extends Error {
   }
 }
 
-/** The last four digits of a phone handle ("…1234"), until the member gives a name. */
+/** The last four digits of a handle ("…1234"), until the member has a name. */
 export function handleFallback(handle: string): string {
   const digits = handle.replace(/\D/g, "");
   return digits.length >= 4 ? `…${digits.slice(-4)}` : `…${handle.split("@", 1)[0]!.slice(-4)}`;
 }
+
+/** Whether a name is only a handle's digits (handleFallback): a member's own name never starts with "…". */
+export const isHandleFallback = (name: string) => name.startsWith("…");

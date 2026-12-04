@@ -12,7 +12,7 @@
 //
 // Who's who: trades are under the member's phone handle (their wallet's key); beliefs are under the
 // chat handle that said them. On iMessage they're the same; elsewhere `identities` maps one to the
-// other when it's given.
+// other when it's given. Names come from ChatMembers, which names either handle the same way.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket, Catalog } from "../basket/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
@@ -32,8 +32,8 @@ import type { MarketState } from "../tracking/value.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { paperCloses } from "./executor.ts";
+import type { ChatMembers } from "./members.ts";
 import { isFadeOffer, parentOffer, readBasket } from "./storage.ts";
-import { handleFallback } from "./transport.ts";
 
 /** One member's held basket, valued now. */
 export interface OpenPosition {
@@ -75,7 +75,7 @@ export interface GroupState {
 
 export interface StateSources {
   db: DatabaseSync;
-  members: { name(handle: string, fallback: string): string; list?(groupId: string): readonly { handle: string; name: string }[] };
+  members: Pick<ChatMembers, "names" | "list">;
   catalog: Catalog;
   now: number;
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
@@ -92,7 +92,15 @@ export interface GroupStateInput extends StateSources {
   loserPays?: Pick<LoserPaysStorage, "byGroup">;
 }
 
-const nameOf = (members: StateSources["members"], handle: string) => members.name(handle, handleFallback(handle));
+/** A member's name in a group, each group's names read once (ChatMembers.names). */
+function namer(sources: Pick<StateSources, "db" | "members">): (groupId: string, handle: string) => string {
+  const groups = new Map<string, (handle: string) => string>();
+  return (groupId, handle) => {
+    let names = groups.get(groupId);
+    if (!names) groups.set(groupId, names = sources.members.names(groupApp(sources.db, groupId), groupId));
+    return names(handle);
+  };
+}
 
 const subjectOf = (basket: Basket) => {
   const subject = basketSubject(basket);
@@ -132,6 +140,7 @@ export function readOpenPositions(sources: StateSources, groupId?: string): Open
   const { db, execution } = sources;
   const held: Holding[] = openHoldings(db, execution ?? { openPositions: () => [], run: () => undefined, steps: () => [] });
   const markets = withResolutions(db, sources.markets);
+  const nameOf = namer(sources);
   return held.filter((holding) => groupId === undefined || holding.groupId === groupId).map((holding) => ({
     confirmationId: holding.confirmationId,
     mode: holding.mode,
@@ -139,7 +148,7 @@ export function readOpenPositions(sources: StateSources, groupId?: string): Open
     cardOfferId: parentOffer(db, holding.offerId) ?? holding.offerId,
     side: isFadeOffer(holding.offerId) ? "fade" : "call",
     handle: holding.handle,
-    name: nameOf(sources.members, holding.handle),
+    name: nameOf(holding.groupId, holding.handle),
     subject: subjectOf(holding.basket),
     basket: holding.basket,
     legs: holding.legs,
@@ -160,6 +169,7 @@ function readClosedTrades(sources: StateSources, groupId?: string): ClosedTrade[
   const offerGroup = db.prepare("SELECT groupId FROM offers WHERE id = ?");
   const paperLegs = db.prepare("SELECT legs FROM paper_executions WHERE confirmation_id = ? AND legs IS NOT NULL");
   const closed: ClosedTrade[] = [];
+  const nameOf = namer(sources);
   const add = (
     offerId: string, handle: string, spent: bigint, proceeds: bigint, at: number, paper: boolean, legs: readonly LegSpend[],
   ) => {
@@ -168,7 +178,7 @@ function readClosedTrades(sources: StateSources, groupId?: string): ClosedTrade[
     if (!group || !basket || (groupId !== undefined && String(group.groupId) !== groupId)) return;
     closed.push({
       groupId: String(group.groupId), offerId, cardOfferId: parentOffer(db, offerId) ?? offerId, handle,
-      memberName: nameOf(sources.members, handle), side: isFadeOffer(offerId) ? "fade" : "call", spentMicros: spent,
+      memberName: nameOf(String(group.groupId), handle), side: isFadeOffer(offerId) ? "fade" : "call", spentMicros: spent,
       currentOrProceedsMicros: proceeds, closed: true, subject: subjectOf(basket), at, paper, legs,
     });
   };
@@ -255,10 +265,13 @@ function withResolutions(db: DatabaseSync, markets?: ReadonlyMap<string, MarketS
 }
 
 /** The group's members by name: the chat's own list, and anyone who traded or said a belief there. */
-function groupMembers(sources: StateSources, groupId: string, handles: Iterable<string>): MemberIdentity[] {
+function groupMembers(
+  sources: StateSources, app: ChatApp | undefined, groupId: string, handles: Iterable<string>,
+): MemberIdentity[] {
   const named = new Map<string, string>();
-  for (const member of sources.members.list?.(groupId) ?? []) named.set(member.handle, member.name);
-  for (const handle of handles) if (!named.has(handle)) named.set(handle, nameOf(sources.members, handle));
+  const nameOf = sources.members.names(app, groupId);
+  for (const member of sources.members.list(app, groupId)) named.set(member.handle, member.name);
+  for (const handle of handles) if (!named.has(handle)) named.set(handle, nameOf(handle));
   return [...named].map(([handle, name]) => ({ handle, name })).sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
 }
 
@@ -269,7 +282,7 @@ export function readGroupState(input: GroupStateInput): GroupState {
   const trades = readTrades(input, groupId, positions);
   const phone = (handle: string) => (app && identities?.member(app, handle)) || handle;
   const snapshots: BeliefSnapshot[] = (social?.snapshotsForGroup(groupId) ?? []).map((snap) => ({ ...snap, memberId: phone(snap.memberId) }));
-  const members = groupMembers(input, groupId, [...trades.map((trade) => trade.handle), ...snapshots.map((snap) => snap.memberId)]);
+  const members = groupMembers(input, app, groupId, [...trades.map((trade) => trade.handle), ...snapshots.map((snap) => snap.memberId)]);
   const marks = marksOf(catalog);
   const resolvedMarkets = knownResolutions(db, input.markets);
   const score = { members, trades, snapshots, marks, resolvedMarkets, groupId, now };

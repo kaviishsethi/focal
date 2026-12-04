@@ -381,8 +381,8 @@ function createWorld(generation: number) {
 
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
   const identities = new ChatIdentities(db);
+  const members = new ChatMembers(db, wallets, identities);
   const billStorage = new BillStorage(db);
   const social = new SocialStorage(db);
   const loserPays = new LoserPaysStorage(db);
@@ -429,7 +429,7 @@ function createWorld(generation: number) {
     }, startedAt);
     wallets.setSigner(member.handle, "active", startedAt);
     members.see(demoGroupId, member.handle, member.name, startedAt);
-    members.setName(member.handle, member.name, startedAt);
+    members.setName(app, member.handle, member.name, startedAt);
   }
 
   const source: GroupSource = {

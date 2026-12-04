@@ -49,7 +49,7 @@ function harness(options: {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
+  const members = new ChatMembers(db, wallets, new ChatIdentities(db));
   const bills = new BillStorage(db);
   const logger = { warn: vi.fn(), info: vi.fn() };
   const posted: Posted[] = [];

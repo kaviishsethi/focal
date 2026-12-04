@@ -46,7 +46,7 @@ function harness({ setupUrl }: { setupUrl?: string } = {}) {
   const wallets = new WalletStorage(db);
   const imessage = new IMessageStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
+  const members = new ChatMembers(db, wallets, new ChatIdentities(db));
   for (const handle of [sam, maya]) {
     wallets.saveMember({ handle, privyUserId: `privy-${handle}`, walletId: `wallet-${handle}`, address: "11111111111111111111111111111111" }, start);
     wallets.setSigner(handle, "active", start);

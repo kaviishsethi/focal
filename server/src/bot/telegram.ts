@@ -1,9 +1,11 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
 // replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. The only
-// private message Bluff reads is "/start <token>" from its setup deep link.
+// private message Bluff reads is "/start <token>" from its setup deep link. A member's Telegram first
+// name is what the transport calls them (fallbackName) until Bluff's record has a name.
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
+import { displayName } from "../wallets/api.ts";
 import { botConfig } from "./config.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent } from "./transport.ts";
@@ -13,6 +15,21 @@ type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
 export const telegramSignal = (signal: AbortSignal) => signal as AbortSignal & TelegramSignal;
 /** A definite 4xx: Telegram refused the request, so nothing was posted. Anything else may have been. */
 const refused = (error: unknown): error is GrammyError => error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500;
+
+// Emoji, keycaps, flags, skin tones and the joiners and tags inside them.
+const emojiParts = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D\u{E0020}-\u{E007F}]/gu;
+
+/**
+ * A Telegram first name as Bluff says it, by the setup page's rules (displayName): the whole name with its emoji
+ * left out ("Mary Jane 🌸" is "mary jane"), else its first word ("Kav (work)" is "kav"), else undefined.
+ */
+export function telegramName(firstName: string): string | undefined {
+  const bare = firstName.replace(emojiParts, " ").replace(/\s+/g, " ").trim();
+  return displayName(bare) ?? displayName(bare.split(" ")[0]) ?? undefined;
+}
+
+/** What the transport calls a Telegram user until Bluff's record has a name: their first name, else their ID's digits. */
+const fallbackName = (user: { id: number; first_name: string }) => telegramName(user.first_name) ?? handleFallback(String(user.id));
 
 export function createTelegram(token: string, logger: Pick<Console, "warn">) {
   const bot = new Bot(token);
@@ -97,8 +114,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         groupId: String(chat.id),
         messageId: String(message.message_id),
         handle: String(from.id),
-        // Never the profile name: a member's name comes from Bluff's own record.
-        fallbackName: handleFallback(String(from.id)),
+        fallbackName: fallbackName(from),
         text,
         media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
         // A caption comes with media, and a forward is someone else's words.
@@ -119,7 +135,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const added = emojis(after).filter((emoji) => !had.has(emoji));
       const base = {
         kind: "reaction" as const, groupId: String(chat.id), messageId: String(messageId), handle: String(user.id),
-        fallbackName: handleFallback(String(user.id)), added: true, at: date * 1_000,
+        fallbackName: fallbackName(user), added: true, at: date * 1_000,
       };
       return added.reduce((done, emoji, index) => done.then(() => receive({
         ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,

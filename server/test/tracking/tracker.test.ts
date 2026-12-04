@@ -64,7 +64,7 @@ function harness() {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);
   const storage = new BotStorage(db);
-  const members = new ChatMembers(db, wallets);
+  const members = new ChatMembers(db, wallets, new ChatIdentities(db));
   const executor = new PaperExecutor(db);
   storage.recordRead(groupId, "imessage", 0);
   const posts: { groupId: string; replyTo: string; text: string }[] = [];
@@ -97,8 +97,8 @@ function harness() {
     }
     return { offerId, cardId: `card-${cards}` };
   };
-  members.setName(sam, "Sam", Date.now());
-  members.setName(maya, "maya", Date.now());
+  members.setName("imessage", sam, "Sam", Date.now());
+  members.setName("imessage", maya, "maya", Date.now());
   return {
     db, storage, wallets, members, posts, market, boot, card,
     setMark: (dollars: number) => { mark = usd(dollars); },
@@ -434,7 +434,7 @@ describe("messages", () => {
     } });
     execution.updateStep(1, { signature: "sig-1", landing: "landed" }, noon);
     execution.openPosition(1, "sig-1", "open", noon);
-    h.members.setName(maya, "Maya", noon);
+    h.members.setName("imessage", maya, "Maya", noon);
     h.setMark(90);
     await h.boot().tick();
     expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: "maya. nvda's down 10% since you called it. you're down $0.50" }]);

@@ -67,8 +67,8 @@ async function run(): Promise<void> {
     const wallets = new WalletStorage(db);
     const imessage = new IMessageStorage(db);
     const storage = new BotStorage(db);
-    const members = new ChatMembers(db, wallets);
     const identities = new ChatIdentities(db);
+    const members = new ChatMembers(db, wallets, identities);
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), jupiter });

@@ -19,7 +19,9 @@ import { cleanChatText } from "../basket/render.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import { groupApp, knownResolutions, readGroupState } from "../bot/group-state.ts";
 import type { GroupState, OpenPosition } from "../bot/group-state.ts";
+import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer, readBasket } from "../bot/storage.ts";
+import { isHandleFallback } from "../bot/transport.ts";
 import { renderBoardCardPng, renderReceiptCardPng, renderRivalryCardPng } from "../cards/index.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
@@ -167,7 +169,7 @@ export class DemoError extends Error {
 /** Everything a group's public pages are read from: Bluff's database, or the demo sandbox's. */
 export interface GroupSource {
   db: DatabaseSync;
-  members: { name(handle: string, fallback: string): string; list?(groupId: string): readonly { handle: string; name: string }[] };
+  members: Pick<ChatMembers, "names" | "list">;
   catalog: Pick<CatalogProvider, "forTime">;
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   social?: SocialStorage;
@@ -206,9 +208,9 @@ const receiptCardUrl = (receipt: Pick<BeliefReceipt, "commitmentHash">) => `/api
 /** "a3f9c2...81d0", as the share cards print a hash. */
 const displayHash = (hash: string) => `${hash.slice(0, 6)}...${hash.slice(-4)}`;
 
-/** A member's display name, never their handle: the chat's own name for them, else "member". */
-function publicName(source: GroupSource, handle: string): string {
-  return cleanChatText(source.members.name(handle, "")).trim() || "member";
+/** A name from ChatMembers.names as a page shows it: one that's only a handle's digits is "member". */
+function publicName(name: string): string {
+  return isHandleFallback(name) ? "member" : cleanChatText(name).trim() || "member";
 }
 
 const direction = (pnl: bigint): "up" | "down" | "flat" => {
@@ -316,7 +318,7 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
   return {
     beliefId: receipt.beliefId,
     groupId: receipt.groupId,
-    memberName: publicName(source, (state.app && source.identities?.member(state.app, receipt.memberId)) || receipt.memberId),
+    memberName: publicName(source.members.names(state.app, receipt.groupId)(receipt.memberId)),
     quote: receipt.quote,
     kind: receipt.kind,
     subject: receipt.subject,
@@ -347,7 +349,7 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string): Receipt
   const state = stateOf(source, receipt.groupId);
   const trade = beliefTrade(source, state, receipt);
   return {
-    memberName: publicName(source, (state.app && source.identities?.member(state.app, receipt.memberId)) || receipt.memberId),
+    memberName: publicName(source.members.names(state.app, receipt.groupId)(receipt.memberId)),
     quote: receipt.quote,
     timestampLabel: dateLabel(receipt.beliefAt),
     status: trade.status,
@@ -365,7 +367,8 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
   if (!knownGroup(source, groupId)) return undefined;
   const now = nowOf(source);
   const state = stateOf(source, groupId, now);
-  const name = (handle: string) => publicName(source, handle);
+  const nameOf = source.members.names(state.app, groupId);
+  const name = (handle: string) => publicName(nameOf(handle));
   const wagers = groupWagers(source, state.app, groupId);
   return {
     groupId,
@@ -421,7 +424,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
     receipts: state.receipts.map((receipt) => ({
       beliefId: receipt.beliefId,
       shortHash: shortHash(receipt),
-      memberName: name((state.app && source.identities?.member(state.app, receipt.memberId)) || receipt.memberId),
+      memberName: name(receipt.memberId),
       quote: receipt.quote,
       status: receipt.status,
       explorerUrl: receipt.explorerUrl,
