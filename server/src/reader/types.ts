@@ -17,7 +17,7 @@ export interface ChatWindow {
 }
 
 const horizons = Object.keys(config.horizons) as [Horizon, ...Horizon[]];
-const confidences = Object.keys(config.confidenceBps) as [Confidence, ...Confidence[]];
+const confidences = [...config.confidences] as [Confidence, ...Confidence[]];
 
 // What the model returns for each belief, before code validates it. One flat shape keeps the schema strict;
 // fields of the other kind are null and ignored.

@@ -2,7 +2,7 @@ import type { config } from "./config.ts";
 
 export type Direction = "up" | "down";
 export type Horizon = keyof typeof config.horizons;
-export type Confidence = keyof typeof config.confidenceBps;
+export type Confidence = (typeof config.confidences)[number];
 export type EventKind = "above" | "below" | "close_above" | "close_below" | "hit_up" | "hit_down";
 export type AssetClass = "crypto" | "equity" | "commodity" | "fx";
 export type Stance = "yes" | "no";
@@ -37,12 +37,6 @@ export interface EventBelief extends BeliefBase {
 }
 
 export type Belief = PriceBelief | EventBelief;
-
-export interface Member {
-  id: string;
-  name: string;
-  maxLossMicro?: bigint;
-}
 
 export type OfferKey =
   | { kind: "price"; symbol: string; direction: Direction }
@@ -150,9 +144,8 @@ export interface Basket {
   // The resolved Phoenix instrument for a price belief; null for an event belief.
   instrument: Instrument | null;
   offeredAt: number;
+  // A card's legs are one perp lot and the event at its minimum order; sizeBasket scales them to a called amount.
   legs: readonly Leg[];
-  budget: bigint;
-  maxLoss: bigint;
 }
 
 export interface OfferText {
@@ -169,7 +162,7 @@ export interface MarketRelation {
 }
 
 export type NoOfferReason =
-  | "unknown_subject" | "no_market" | "no_price" | "too_small" | "daily_cap" | "repeat" | "stale_prices";
+  | "unknown_subject" | "no_market" | "no_price" | "daily_cap" | "repeat" | "stale_prices";
 
 export type OfferDecision =
   | { kind: "offer"; basket: Basket; text: OfferText }
@@ -179,5 +172,5 @@ export type RequoteDecision =
   | { kind: "basket"; basket: Basket }
   | {
     kind: "none";
-    reason: "expired" | "stale_prices" | "market_closed" | "market_changed" | "price_moved" | "too_small";
+    reason: "expired" | "stale_prices" | "market_closed" | "market_changed" | "price_moved";
   };

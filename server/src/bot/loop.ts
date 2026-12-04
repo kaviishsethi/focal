@@ -16,7 +16,7 @@
 // An unthreaded call or fade after a take that got no card is answered, never put on an older card.
 import { randomUUID } from "node:crypto";
 import {
-  config, decideOffer, dropLeg, eventBlock, fadeBasket, resolveInstrument, retrieveMarkets, sizeBasket,
+  config, decideOffer, dropLeg, eventBlock, fadeBasket, minimumOf, resolveInstrument, retrieveMarkets, sizeBasket,
 } from "../basket/index.ts";
 import type { Basket, Belief, OfferDecision } from "../basket/index.ts";
 import { closeRef } from "../execution/close.ts";
@@ -53,7 +53,8 @@ import type { BotStorage, Card } from "./storage.ts";
 import { ChatSendError, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import {
-  belowMinimumLine, dareLine, foldLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
+  belowMinimumLine, dareLine, foldLine, howMuchLine, lines, noLegLine, offerCard, outcomeLine, receiptsLine, stockLine,
+  textCard,
 } from "./voice.ts";
 
 export interface LoopDeps {
@@ -164,13 +165,12 @@ export function createChatLoop({
       return source === undefined || index === undefined ? [] : [[belief.id, { index, source }] as const];
     }));
     const currentCatalog = catalog.forTime(now);
-    const member = (belief: Belief) => ({ id: belief.memberId, name: sources.get(belief.id)?.source.memberName ?? "" });
 
     const prepared = new Map<string, PreparedOffer>();
     for (const belief of newBeliefs) {
       if (!sources.has(belief.id)) continue;
       if (belief.kind === "event"
-        && eventBlock(belief, member(belief), storage.history(belief.memberId), currentCatalog, now)) continue;
+        && eventBlock(belief, storage.history(belief.memberId), currentCatalog, now)) continue;
       try {
         if (catalog.prepareBelief) {
           prepared.set(belief.id, await catalog.prepareBelief(belief, readMarkets));
@@ -178,8 +178,7 @@ export function createChatLoop({
           const markets = retrieveMarkets(belief, currentCatalog.events, now);
           if (markets.length) {
             const relations = await readMarkets(belief, markets, now);
-            prepared.set(belief.id, (member, history) =>
-              decideOffer(belief, member, history, currentCatalog, now, relations));
+            prepared.set(belief.id, (history) => decideOffer(belief, history, currentCatalog, now, relations));
           }
         }
       } catch {
@@ -199,9 +198,7 @@ export function createChatLoop({
       const history = storage.history(belief.memberId);
       // Another take from them on this same ticker or topic (this read's included): they've said it before.
       const saidBefore = storage.hasPriorTake(belief);
-      const decision = decide
-        ? decide(member(belief), history, decisionAt)
-        : decideOffer(belief, member(belief), history, currentCatalog, now);
+      const decision = decide ? decide(history, decisionAt) : decideOffer(belief, history, currentCatalog, now);
       decided.set(belief.id, decision);
       if (decision.kind !== "offer") return [];
 
@@ -497,9 +494,10 @@ export function createChatLoop({
    * A call on a card: by reply or 👍 on that card, or with no reply, the newest card posted before the
    * call by the chat's own order. Each event is handled once, and each member gets one basket per card
    * (the card itself, its fade, or one of its legs). Before anything is confirmed: a live card, not
-   * already in, a sane amount, a wallet with Bluff's signer, not paused, and enough for one lot of
-   * every leg. A redelivered event is looked up by its claim first, so a call a stop interrupted is
-   * finished under its stored confirmation and card even once the card has expired.
+   * already in, a sane amount, a wallet with Bluff's signer, not paused, an amount (a plain "call" or a
+   * 👍 is asked how much, and nothing is reserved), and at least the basket's minimum. A redelivered
+   * event is looked up by its claim first, so a call a stop interrupted is finished under its stored
+   * confirmation and card even once the card has expired.
    *
    * `keep` ("call perp", "call 20 without event") calls one leg of a two-leg card: the other is
    * dropped and what's left is kept as its own offer, so execution and tracking read it like a card.
@@ -540,7 +538,8 @@ export function createChatLoop({
       return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }
     if (wallet.paused) return refuse("paused", lines.paused);
-    const amountMicros = call.kind === "amount" ? call.amountMicros : basket.maxLoss;
+    if (call.kind === "plain") return refuse("no_amount", howMuchLine("call", minimumOf(basket), keep));
+    const { amountMicros } = call;
     const sized = sizeBasket(basket, amountMicros);
     if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
 
@@ -554,8 +553,9 @@ export function createChatLoop({
   }
 
   /**
-   * "fade" or "fade 20": the other side of a card, quoted fresh (fadeBasket), kept as its own offer
-   * and called like any card. The same checks as a call, and the same one basket per member per card.
+   * "fade 20": the other side of a card, quoted fresh (fadeBasket), kept as its own offer and called
+   * like any card. The same checks as a call ("fade" alone is asked how much), and the same one basket
+   * per member per card.
    * The fade is recorded with its confirmation, in the same write, so the board always knows it.
    */
   async function takeFade(
@@ -591,11 +591,12 @@ export function createChatLoop({
     if (wallet.paused) return refuse("paused", lines.paused);
     const faded = fadeBasket(offered, catalog.forTime(now), now);
     if (faded.kind !== "basket") return refuse("failed", lines.cantFade);
-    const amountMicros = call.kind === "amount" ? call.amountMicros : faded.basket.maxLoss;
+    if (call.kind === "plain") return refuse("no_amount", howMuchLine("fade", minimumOf(faded.basket)));
+    const { amountMicros } = call;
     const sized = sizeBasket(faded.basket, amountMicros);
     if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
     // What the fade actually commits, in whole lots: "fade 20" may put $17.94 down.
-    const stakeMicros = sized.basket.maxLoss;
+    const stakeMicros = sized.spentMicros;
 
     const offerId = variantId("fade", randomUUID());
     storage.reserveVariant(offerId, card, member, faded.basket);
@@ -915,7 +916,7 @@ export function createChatLoop({
     if (wagerReaction(event)) return;
     if (await bills.handle(billContext(event))) return;
     if (!event.added || !isThumbsUp(event.emoji)) return;
-    await takeCall(event, { kind: "card" }, () => storage.card(event.groupId, event.messageId), true);
+    await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
   }
 
   if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);

@@ -55,7 +55,7 @@ await Promise.all(Array.from({ length: concurrency }, async () => {
         note = `read failed: ${error instanceof Error ? error.message : "error"}`;
       }
     }
-    const decision = decideOffer(belief, { id: "eval", name: "eval" }, [], catalog, now, relations);
+    const decision = decideOffer(belief, [], catalog, now, relations);
     const leg = decision.kind === "offer" ? decision.basket.legs[0] : undefined;
     const picked = leg?.kind === "event" ? { marketId: leg.marketId, outcome: leg.outcome } : null;
     const exact = relations.filter(({ relation }) => relation === "yes_if_true" || relation === "no_if_true")

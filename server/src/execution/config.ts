@@ -1,6 +1,5 @@
 // Execution's fixed numbers, each from a measurement in the execution design note (2 Dec 2026), and
 // the switches a live test settles. Lamports are bigint; money is micro-USD (USDC base units).
-import { MICRO_PER_USD } from "../basket/config.ts";
 import { walletConfig } from "../wallets/config.ts";
 
 export const executionConfig = {
@@ -50,8 +49,6 @@ export const executionConfig = {
   jupiter: {
     swapBuild: "https://api.jup.ag/swap/v2/build",
     fallbackComputeUnits: 400_000,
-    /** Jupiter's minimum prediction order (prediction_open-positions.md). */
-    minimumDepositMicros: 5n * MICRO_PER_USD,
     /** How far Jupiter's quoted payout may fall short of the requoted leg's before the order stops. */
     payoutToleranceBps: 100n,
   },

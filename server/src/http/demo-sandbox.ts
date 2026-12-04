@@ -85,8 +85,7 @@ interface PerpSeed {
   words: readonly string[];
 }
 
-// Lot sizes and ticks as Phoenix lists comparable markets (test/fixtures/phoenix-markets.json), each lot
-// small enough that a hedged $2.50 take still sizes.
+// Lot sizes and ticks as Phoenix lists comparable markets (test/fixtures/phoenix-markets.json).
 const perpSeeds: readonly PerpSeed[] = [
   { symbol: "NVDA", name: "NVIDIA", assetClass: "equity", markMicros: 142_000_000n, baseLotsDecimals: 3, tickSize: 10, words: ["nvda", "nvidia", "jensen"] },
   { symbol: "BTC", name: "Bitcoin", assetClass: "crypto", markMicros: 96_500_000_000n, baseLotsDecimals: 5, tickSize: 10, words: ["btc", "bitcoin"] },
@@ -186,7 +185,7 @@ class DemoCatalog implements CatalogProvider {
     const now = Date.now();
     const retrieved = belief.kind === "event" ? retrieveMarkets(belief, this.forTime(now).events, now) : [];
     const relations = retrieved.length ? await readMarkets(belief as EventBelief, retrieved, now) : [];
-    return (member, history, at) => decideOffer(belief, member, history, this.forTime(at), at, relations);
+    return (history, at) => decideOffer(belief, history, this.forTime(at), at, relations);
   }
 
   /** Each market as Jupiter's GET /markets/{id} would read: resolved, or open with each side's bid and ask. */

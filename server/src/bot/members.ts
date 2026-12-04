@@ -13,7 +13,9 @@ import type { GroupMember } from "./bills.ts";
  */
 export type CallOutcome =
   | "done" | "ambiguous" | "insufficient_funds" | "below_minimum" | "failed"
-  | "already_in" | "expired" | "too_big" | "no_wallet" | "paused";
+  | "already_in" | "expired" | "too_big" | "no_wallet" | "paused"
+  /** A plain call, fade or 👍: Bluff asked how much. */
+  | "no_amount";
 
 /** A call claimed under a confirmation but never finished, because the process stopped in between. */
 export interface UnfinishedCall {

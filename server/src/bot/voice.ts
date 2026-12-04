@@ -102,6 +102,16 @@ export function receiptsLine(
   })].join("\n");
 }
 
+/**
+ * A plain call, fade or 👍 on a card: "how much? say call 20. min $12.12." The example is $20, or the minimum in whole
+ * dollars when that's more; `keep` names the one leg called ("call 20 perp").
+ */
+export function howMuchLine(verb: "call" | "fade", minimumMicros: bigint, keep?: "perp" | "event"): string {
+  const dollars = (minimumMicros + MICRO_PER_USD - 1n) / MICRO_PER_USD;
+  const example = dollars > 20n ? dollars : 20n;
+  return `how much? say ${verb} ${example}${keep ? ` ${keep}` : ""}. min ${formatMoney(minimumMicros)}.`;
+}
+
 /** "$3 is under the minimum for this one. call 5 or more." The minimum is rounded up to whole dollars. */
 export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint): string {
   const dollars = (minimumMicros + MICRO_PER_USD - 1n) / MICRO_PER_USD;

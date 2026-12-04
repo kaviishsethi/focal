@@ -17,7 +17,7 @@ import {
 import { buildOnboardTraderDelegatedIx, buildRegisterTraderIx } from "@ellipsis-labs/rise";
 import { AccountRole, type Instruction } from "@solana/kit";
 import { vi } from "vitest";
-import { decideOffer } from "../../src/basket/index.ts";
+import { decideOffer, dropLeg } from "../../src/basket/index.ts";
 import type { Basket, EventBelief, EventLeg, PriceBelief } from "../../src/basket/index.ts";
 import type { Chain, LandedTransaction, SignatureStatus } from "../../src/execution/chain.ts";
 import { compile } from "../../src/execution/chain.ts";
@@ -45,20 +45,20 @@ const belief: PriceBelief = {
 };
 
 export function card(override: Partial<PriceBelief> = {}): Basket {
-  const decision = decideOffer({ ...belief, ...override }, { id: "sam", name: "sam" }, [], catalog, now);
+  const decision = decideOffer({ ...belief, ...override }, [], catalog, now);
   if (decision.kind !== "offer") throw new Error(`no offer: ${decision.reason}`);
   return decision.basket;
 }
 
-/** NVDA long perp plus a YES on "NVDA hits $176 by dec 31": $4.92 + $5. */
+/** NVDA long perp plus a YES on "NVDA hits $176 by dec 31", quoted at one lot and $5. */
 export const paired = card();
-/** NVDA long perp only. */
-export const perpOnly = card({ confidence: "medium" });
+/** NVDA long perp only: the paired card with its event leg dropped. */
+export const perpOnly = dropLeg(paired, 1);
 /** The paired card's event leg on its own, as an event belief's basket. */
 export const eventOnly: Basket = (() => {
   const event = paired.legs.find((leg): leg is EventLeg => leg.kind === "event")!;
   const claim: EventBelief = { ...belief, kind: "event", claim: "nvda hits 176", stance: "yes", topics: ["nvda"] } as unknown as EventBelief;
-  return { ...paired, belief: claim, instrument: null, legs: [event], budget: event.deposit, maxLoss: event.deposit };
+  return { ...paired, belief: claim, instrument: null, legs: [event] };
 })();
 
 export const ASSET_IDS = new Map([["NVDA", 7]]);
@@ -265,6 +265,9 @@ export function fakeJupiter(member: string, leg: () => EventLeg, overrides: Part
     if (method === "POST" && path === "/orders") {
       const current = leg();
       const request = body as { depositAmount: string; isYes: boolean; marketId: string };
+      // Jupiter quotes the deposit asked for: the leg's contracts and payout at its own deposit, scaled to it.
+      const asked = BigInt(request.depositAmount);
+      const scaled = (micros: bigint) => micros * asked / current.deposit;
       const hash = changes.responseHash ?? MARKET_HASH;
       const isYes = changes.transactionIsYes ?? request.isYes;
       const accounts = await orderAccounts(member, { marketIdHash: changes.transactionHash ?? MARKET_HASH, isYes });
@@ -280,8 +283,8 @@ export function fakeJupiter(member: string, leg: () => EventLeg, overrides: Part
         order: {
           orderPubkey: changes.orderPubkey ?? accounts.order, positionPubkey: accounts.position,
           marketId: changes.marketId ?? request.marketId, marketIdHash: hash,
-          isYes: current.outcome === "yes", isBuy: true, contractsMicro: String(current.estimatedContractsMicro),
-          maxBuyPriceUsd: String(current.averagePrice), payoutUsd: String(current.estimatedPayout),
+          isYes: current.outcome === "yes", isBuy: true, contractsMicro: String(scaled(current.estimatedContractsMicro)),
+          maxBuyPriceUsd: String(current.averagePrice), payoutUsd: String(scaled(current.estimatedPayout)),
         },
       });
     }

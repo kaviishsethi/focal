@@ -28,8 +28,9 @@ import type { LoserPaysStorage, LoserPaysWager } from "../loser-pays/index.ts";
 import { canonicalJson, commitmentHash, formatMemo } from "../receipts/index.ts";
 import type { BeliefReceipt, ReceiptService } from "../receipts/index.ts";
 import { centsRounded, clip, signedMoney } from "../social/voice.ts";
-import type { SocialStorage } from "../social/index.ts";
+import type { LegSpend, SocialStorage } from "../social/index.ts";
 import type { MemberRecord } from "../bills/types.ts";
+import { legSpend } from "../tracking/holdings.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { formatMoney } from "../basket/money.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -253,14 +254,12 @@ function groupWagers(source: GroupSource, app: ChatApp | undefined, groupId: str
     .all(app, groupId).flatMap((row) => loserPays.get(String(row.id)) ?? []);
 }
 
-function legLabels(basket: Basket, spent: bigint): { label: string; amountLabel: string }[] {
-  return basket.legs.map((leg) => {
-    const cost = leg.kind === "perp" ? leg.collateral : leg.deposit;
-    const amount = basket.maxLoss > 0n ? (cost * spent) / basket.maxLoss : cost;
-    const label = leg.kind === "perp"
-      ? `${leg.side} ${leg.symbol.toLowerCase()}`
-      : `${leg.outcome} · ${clip(cleanChatText(leg.title))}`;
-    return { label, amountLabel: formatMoney(amount) };
+/** Each leg that went in, with what went into it; the card's basket names its event legs. */
+function legLabels(basket: Basket, legs: readonly LegSpend[]): { label: string; amountLabel: string }[] {
+  return legs.map(({ market, side, spentMicros }) => {
+    const event = basket.legs.find((leg) => leg.kind === "event" && leg.marketId === market);
+    const label = event?.kind === "event" ? `${side} · ${clip(cleanChatText(event.title))}` : `${side} ${market.toLowerCase()}`;
+    return { label, amountLabel: formatMoney(spentMicros) };
   });
 }
 
@@ -284,7 +283,7 @@ function beliefTrade(source: GroupSource, state: GroupState, receipt: BeliefRece
     const basket = readBasket(db, open.offerId) ?? open.basket;
     return {
       status: settled ? (pnl > 0n ? "won" : pnl < 0n ? "lost" : "closed") : "open",
-      legs: legLabels(basket, open.spentMicros), pnlLabel: pnlLabel(pnl, open.spentMicros), pnlDirection: direction(pnl),
+      legs: legLabels(basket, open.legs.map(legSpend)), pnlLabel: pnlLabel(pnl, open.spentMicros), pnlDirection: direction(pnl),
       paper: open.mode === "paper",
     };
   }
@@ -294,7 +293,7 @@ function beliefTrade(source: GroupSource, state: GroupState, receipt: BeliefRece
   const basket = readBasket(db, closed.offerId);
   return {
     status: centsRounded(pnl) > 0n ? "won" : centsRounded(pnl) < 0n ? "lost" : "closed",
-    legs: basket ? legLabels(basket, closed.spentMicros) : [], pnlLabel: pnlLabel(pnl, closed.spentMicros), pnlDirection: direction(pnl),
+    legs: basket ? legLabels(basket, closed.legs ?? []) : [], pnlLabel: pnlLabel(pnl, closed.spentMicros), pnlDirection: direction(pnl),
     paper: Boolean(source.paperOnly) || !source.execution?.closedPositions().some((position) => position.handle === author),
   };
 }

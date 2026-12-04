@@ -27,7 +27,7 @@ Planning lives in Notion under **Bluff HQ**.
 | Part | What it does | Where |
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
-| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. Size comes from confidence, capped by maximum loss | `server/src/basket/` |
+| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market when one exists. It never sizes: a call's amount is split equally across the legs | `server/src/basket/` |
 | **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, and takes calls ("call", "call 20" or a 👍) from anyone in the group | `server/src/bot/` |
 | **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
 | **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |

@@ -257,7 +257,7 @@ async function t4(): Promise<void> {
   const { member, chain, signer, reserve, land, report } = live();
   const who = member("BLUFF_TEST_HANDLE");
   const jupiter = new JupiterClient();
-  const deposit = basketConfig.event.deposit;
+  const deposit = basketConfig.event.minimumDeposit;
   const leg = { marketId, outcome, deposit } as EventLeg;
   console.log(`  POST /orders ${env.JUPITER_API_KEY ? "with" : "without"} an API key`);
   const build = await createOrder(jupiter, who.address, leg);

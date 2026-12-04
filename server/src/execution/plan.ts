@@ -2,10 +2,9 @@
 // ordered steps that carry it out. Nothing here reads the network.
 //
 // The amount is the limit, gas included. When the member's SOL is short of what this call's legs
-// need (plus a fee buffer), a USDC-to-SOL swap comes first and its USDC comes out of the amount: from the perp leg,
-// which is resized to what's left after the swap and the event deposits, or from the event legs of
-// a basket without one. A Jupiter order under $5 is refused, so an event leg that can't keep $5
-// makes the call too small; so does a perp leg that can't keep one lot.
+// need (plus a fee buffer), a USDC-to-SOL swap comes first and its USDC comes out of the amount; the
+// legs split what's left in equal weights (sizeBasket). A Jupiter order under $5 is refused, so an
+// event leg whose share is under $5 makes the call too small; so does a perp leg under one lot.
 //
 // Phoenix holds one position per isolated child. A basket in the same direction as a position the
 // member already holds on that asset adds to that child; the opposite direction always gets a fresh
@@ -127,23 +126,10 @@ function gasFor(need: bigint, facts: ChainFacts): bigint {
 
 /** The basket's legs sized to fit `amount` after `gas`, or null when one can't keep its minimum. */
 function fit(basket: Basket, amount: bigint, gas: bigint): Leg[] | null {
-  const perps = basket.legs.filter((leg): leg is PerpLeg => leg.kind === "perp");
-  if (perps.length > 1) throw new RangeError("A basket has one perp leg at most");
-  const eventOk = (leg: Leg) => leg.kind !== "event" || leg.deposit >= executionConfig.jupiter.minimumDepositMicros;
+  if (basket.legs.filter((leg) => leg.kind === "perp").length > 1) throw new RangeError("A basket has one perp leg at most");
   if (amount <= gas) return null;
-  const [perp] = perps;
-  if (!perp) {
-    const sized = sizeBasket(basket, floorCents(amount - gas));
-    return sized.kind === "sized" && sized.basket.legs.every(eventOk) ? [...sized.basket.legs] : null;
-  }
-  const whole = sizeBasket(basket, amount);
-  if (whole.kind !== "sized" || !whole.basket.legs.every(eventOk)) return null;
-  const deposits = whole.basket.legs.reduce((sum, leg) => sum + (leg.kind === "event" ? leg.deposit : 0n), 0n);
-  const share = floorCents(amount - gas - deposits);
-  if (share <= 0n) return null;
-  const resized = sizeBasket({ ...basket, legs: [perp], maxLoss: perp.collateral }, share);
-  if (resized.kind !== "sized") return null;
-  return whole.basket.legs.map((leg) => (leg.kind === "perp" ? resized.basket.legs[0]! : leg));
+  const sized = sizeBasket(basket, floorCents(amount - gas));
+  return sized.kind === "sized" ? [...sized.basket.legs] : null;
 }
 
 export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): Plan {

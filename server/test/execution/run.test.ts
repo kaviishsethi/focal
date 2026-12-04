@@ -18,7 +18,8 @@ import { EMBER_PROGRAM, PHOENIX_PROGRAM, PHUSD_MINT, USDC_MINT } from "../../src
 import { associatedTokenAccount, createSigner } from "../../src/wallets/sign.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import { fakePrivy, httpError, PAYEE } from "../wallets/helpers.ts";
-import { sizePerp } from "../../src/basket/perp.ts";
+import { quotePerp } from "../../src/basket/perp.ts";
+import { sizeBasket } from "../../src/basket/index.ts";
 import type { PerpLeg } from "../../src/basket/index.ts";
 import { reconcile } from "../../src/execution/reconcile.ts";
 import {
@@ -55,7 +56,10 @@ function executor(override: Partial<LiveDeps> = {}) {
   return new LiveExecutor(deps);
 }
 
-function call(amountMicros = paired.maxLoss, eventId = `evt-${Math.random()}`) {
+/** What these tests call a card for unless they say otherwise: $20. */
+const AMOUNT = 20_000_000n;
+
+function call(amountMicros = AMOUNT, eventId = `evt-${Math.random()}`) {
   const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref: "offer-1", amountMicros, eventId, at: clock });
   return { groupId: "g", offerId: "offer-1", handle: HANDLE, amountMicros, confirmationId: id, resumed: false };
 }
@@ -130,7 +134,10 @@ describe("callBasket", () => {
     expect(positions[0]).toMatchObject({ childIndex: 1 });
     expect(positions[0]!.spentMicros).toBeLessThanOrEqual(amounts[2]!.amount);
     expect(positions[0]!.spentMicros).toBe(emberDeposit((privy.signAndSendTransaction.mock.calls[1]![1] as { transaction: string }).transaction));
-    expect(positions[1]).toMatchObject({ spentMicros: 5_000_000n });
+    // The gas comes out first; the legs split what's left in equal whole-cent shares.
+    const share = (basketCall.amountMicros - amounts[0]!.amount) / 2n / 10_000n * 10_000n;
+    expect(positions[0]!.spentMicros).toBeLessThanOrEqual(share);
+    expect(positions[1]).toMatchObject({ spentMicros: share });
   });
 
   it("skips the swap and onboarding for a member who has traded before", async () => {
@@ -162,8 +169,8 @@ describe("callBasket", () => {
     const live = executor();
     const outcome = await live.callBasket(basketCall);
     expect(outcome).toEqual({ kind: "ambiguous", lines: [
-      "not sure about long nvda $4.92 yet. checking.",
-      "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it.",
+      "not sure about long nvda $9.98 yet. checking.",
+      "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it.",
     ] });
     expect(reserved(basketCall.confirmationId).map((r) => r.state)).toEqual(["ambiguous"]);
     expect(jupiter.calls.filter((c) => c.path === "/orders")).toHaveLength(0);
@@ -181,9 +188,9 @@ describe("callBasket", () => {
     const outcome = await executor().callBasket(basketCall);
     expect(outcome).toEqual({
       kind: "done",
-      lines: ["long nvda $4.92 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."],
+      lines: ["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."],
     });
-    // The order's $5 is back: refused before anything was signed.
+    // The order's $10 is back: refused before anything was signed.
     expect(reserved(basketCall.confirmationId).map((r) => r.state)).toEqual(["sent", "rejected"]);
     expect(privy.signTransaction).not.toHaveBeenCalled();
   });
@@ -203,7 +210,7 @@ describe("callBasket", () => {
     // Jupiter quotes half the payout the requote expects.
     jupiter = fakeJupiter(TAKER, () => ({ ...event, estimatedPayout: event.estimatedPayout / 2n }));
     const outcome = await executor().callBasket(call());
-    expect(outcome.lines).toEqual(["long nvda $4.92 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."]);
+    expect(outcome.lines).toEqual(["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."]);
     expect(privy.signTransaction).not.toHaveBeenCalled();
   });
 
@@ -323,8 +330,8 @@ describe("one run per confirmation, and one Phoenix plan per wallet", () => {
     expect(short.legs.map((leg) => leg.kind === "perp" && leg.side)).toEqual(["short"]);
     const live = executor({ basket: (offerId) => (offerId === "long" ? perpOnly : short) });
     const confirm = (ref: string, basket: typeof short) => {
-      const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: basket.maxLoss, eventId: `evt-${ref}`, at: clock });
-      return { groupId: ref, offerId: ref, handle: HANDLE, amountMicros: basket.maxLoss, confirmationId: id, resumed: false };
+      const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: AMOUNT, eventId: `evt-${ref}`, at: clock });
+      return { groupId: ref, offerId: ref, handle: HANDLE, amountMicros: AMOUNT, confirmationId: id, resumed: false };
     };
     const outcomes = await Promise.all([live.callBasket(confirm("long", perpOnly)), live.callBasket(confirm("short", short))]);
     expect(outcomes.map((o) => o.kind)).toEqual(["done", "done"]);
@@ -341,8 +348,8 @@ describe("one run per confirmation, and one Phoenix plan per wallet", () => {
     privy.signAndSendTransaction.mockRejectedValueOnce(httpError(503, "Unavailable"));
     const live = executor({ basket: () => perpOnly });
     const confirm = (ref: string) => {
-      const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: perpOnly.maxLoss, eventId: `evt-${ref}`, at: clock });
-      return { groupId: "g", offerId: ref, handle: HANDLE, amountMicros: perpOnly.maxLoss, confirmationId: id, resumed: false };
+      const { id } = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref, amountMicros: AMOUNT, eventId: `evt-${ref}`, at: clock });
+      return { groupId: "g", offerId: ref, handle: HANDLE, amountMicros: AMOUNT, confirmationId: id, resumed: false };
     };
     expect((await live.callBasket(confirm("a"))).kind).toBe("ambiguous");
     expect(execution.unresolvedChildren(HANDLE)).toEqual(new Set([1]));
@@ -376,7 +383,7 @@ describe("resuming after a stop", () => {
     chain.state.statuses.set("open-sig", LANDED);
     const outcome = await executor({ runOwner: "after", findSent }).callBasket(basketCall);
     expect(outcome).toEqual({
-      kind: "done", lines: ["long nvda $4.92 went in.", "yes on nvda hits $176 by dec 31 $5 didn't go through. nothing moved on it."],
+      kind: "done", lines: ["long nvda $9.98 went in.", "yes on nvda hits $176 by dec 31 $10 didn't go through. nothing moved on it."],
     });
     expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
     expect(privy.signTransaction).not.toHaveBeenCalled();
@@ -407,15 +414,20 @@ describe("requoting each trade right before it's built", () => {
     let reads = 0;
     const moved = { ...catalog, perps: catalog.perps.map((p) => (p.symbol === "NVDA" && p.mark ? { ...p, mark: p.mark * 103n / 100n } : p)) };
     const quotes = { ...fakeQuotes, forTime: () => ({ ...(reads++ === 0 ? catalog : moved), asOf: now }) };
-    const basketCall = call(perpOnly.maxLoss);
+    const basketCall = call();
     expect((await executor({ basket: () => perpOnly, quotes }).callBasket(basketCall)).kind).toBe("done");
     const [reservation] = reserved(basketCall.confirmationId);
     const market = moved.perps.find((p) => p.symbol === "NVDA")!;
-    const repriced = sizePerp({ ...market, mark: market.mark! }, "up", reservation!.amount)!;
+    const lotsAt = (basket: typeof perpOnly) => {
+      const sized = sizeBasket(basket, reservation!.amount);
+      if (sized.kind !== "sized") throw new Error("expected the reservation to fit a lot");
+      return perpOf(sized.basket);
+    };
+    const repriced = lotsAt({ ...perpOnly, legs: [quotePerp({ ...market, mark: market.mark! }, "up")!] });
     const [position] = execution.positions(HANDLE);
     expect(position).toMatchObject({ size: repriced.numBaseLots, spentMicros: repriced.collateral });
     expect(repriced.collateral).toBeLessThanOrEqual(reservation!.amount);
-    expect(repriced.numBaseLots).toBeLessThan(perpOf(perpOnly).numBaseLots);
+    expect(repriced.numBaseLots).toBeLessThan(lotsAt(perpOnly).numBaseLots);
   });
 });
 
@@ -440,7 +452,7 @@ describe("a landing and what it means are one write", () => {
     const openPosition = vi.spyOn(execution, "openPosition").mockImplementationOnce(() => {
       throw new Error("disk full");
     });
-    const basketCall = call(perpOnly.maxLoss);
+    const basketCall = call();
     expect((await executor({ basket: () => perpOnly }).callBasket(basketCall)).kind).toBe("ambiguous");
     const [step] = execution.steps(basketCall.confirmationId);
     expect(step).toMatchObject({ kind: "phoenix_open", landing: "unknown" });

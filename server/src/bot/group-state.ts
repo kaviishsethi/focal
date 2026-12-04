@@ -22,10 +22,10 @@ import {
   buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries,
 } from "../social/index.ts";
 import type {
-  AllTalkRow, BeliefSnapshot, CardParticipant, GroupRecap, LeaderboardRow, MemberIdentity, Rivalry, RivalryCard, SocialStorage,
-  TradeRecord,
+  AllTalkRow, BeliefSnapshot, CardParticipant, GroupRecap, LeaderboardRow, LegSpend, MemberIdentity, Rivalry, RivalryCard,
+  SocialStorage, TradeRecord,
 } from "../social/index.ts";
-import { groupBy, openHoldings } from "../tracking/holdings.ts";
+import { decodeLegs, groupBy, legSpend, openHoldings } from "../tracking/holdings.ts";
 import type { HeldLeg, Holding } from "../tracking/holdings.ts";
 import { eventValue, perpValue } from "../tracking/value.ts";
 import type { MarketState } from "../tracking/value.ts";
@@ -158,18 +158,25 @@ interface ClosedTrade extends TradeRecord {
 function readClosedTrades(sources: StateSources, groupId?: string): ClosedTrade[] {
   const { db, execution } = sources;
   const offerGroup = db.prepare("SELECT groupId FROM offers WHERE id = ?");
+  const paperLegs = db.prepare("SELECT legs FROM paper_executions WHERE confirmation_id = ? AND legs IS NOT NULL");
   const closed: ClosedTrade[] = [];
-  const add = (offerId: string, handle: string, spent: bigint, proceeds: bigint, at: number, paper: boolean) => {
+  const add = (
+    offerId: string, handle: string, spent: bigint, proceeds: bigint, at: number, paper: boolean, legs: readonly LegSpend[],
+  ) => {
     const group = offerGroup.get(offerId);
     const basket = readBasket(db, offerId);
     if (!group || !basket || (groupId !== undefined && String(group.groupId) !== groupId)) return;
     closed.push({
       groupId: String(group.groupId), offerId, cardOfferId: parentOffer(db, offerId) ?? offerId, handle,
       memberName: nameOf(sources.members, handle), side: isFadeOffer(offerId) ? "fade" : "call", spentMicros: spent,
-      currentOrProceedsMicros: proceeds, closed: true, subject: subjectOf(basket), at, paper,
+      currentOrProceedsMicros: proceeds, closed: true, subject: subjectOf(basket), at, paper, legs,
     });
   };
-  for (const close of paperCloses(db)) add(close.offerId, close.handle, close.spentMicros, close.proceedsMicros, close.closedAt, true);
+  for (const close of paperCloses(db)) {
+    const row = paperLegs.get(close.openConfirmationId);
+    const legs = row ? decodeLegs(String(row.legs)).map(legSpend) : [];
+    add(close.offerId, close.handle, close.spentMicros, close.proceedsMicros, close.closedAt, true, legs);
+  }
   // A live close is recorded per position under the close confirmation, whose ref names the opening one.
   const opening = db.prepare(`
     SELECT o.ref FROM money_confirmations c JOIN money_confirmations o ON 'close:' || o.id = c.ref WHERE c.id = ? AND o.kind = 'basket'
@@ -180,7 +187,8 @@ function readClosedTrades(sources: StateSources, groupId?: string): ClosedTrade[
     if (!row) continue;
     const spent = positions.reduce((sum, position) => sum + position.spentMicros, 0n);
     const proceeds = positions.reduce((sum, position) => sum + position.proceedsMicros, 0n);
-    add(String(row.ref), positions[0]!.handle, spent, proceeds, Math.max(...positions.map((position) => position.closedAt)), false);
+    const legs = positions.map(({ market, side, spentMicros }) => ({ market, side, spentMicros }));
+    add(String(row.ref), positions[0]!.handle, spent, proceeds, Math.max(...positions.map((position) => position.closedAt)), false, legs);
   }
   return closed.sort((a, b) => a.at - b.at);
 }
@@ -196,7 +204,7 @@ export function readTrades(
     groupId: position.basket.belief.groupId, offerId: position.offerId, cardOfferId: position.cardOfferId, handle: position.handle,
     memberName: position.name, side: position.side, spentMicros: position.spentMicros,
     currentOrProceedsMicros: position.valueMicros ?? position.spentMicros, closed: position.settled, subject: position.subject,
-    at: position.basket.offeredAt, paper: position.mode === "paper",
+    at: position.basket.offeredAt, paper: position.mode === "paper", legs: position.legs.map(legSpend),
   }));
   return [...readClosedTrades(sources, groupId), ...open];
 }

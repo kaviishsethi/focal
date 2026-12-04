@@ -66,8 +66,7 @@ function harness() {
     const offerId = `offer-${++cards}`;
     const cardId = `card-${cards}`;
     const perp = perpBasket(side, beliefId);
-    const extra = legs.reduce((sum, leg) => sum + leg.deposit, 0n);
-    const offered: Basket = { ...perp, legs: [...perp.legs, ...legs], budget: perp.budget + extra, maxLoss: perp.maxLoss + extra };
+    const offered: Basket = { ...perp, legs: [...perp.legs, ...legs] };
     storage.addBelief(offered.belief, noon);
     storage.reserveOffer(offerId, offered);
     storage.recordCard(offerId, cardId, noon);
@@ -98,7 +97,7 @@ function perpBasket(side: "long" | "short", beliefId: string): Basket {
     kind: "price", id: beliefId, groupId, memberId: sam, messageIds: [`take-${beliefId}`], quote: "nvda", subject: "NVIDIA", ticker: null,
     assetClass: "equity", direction: side === "long" ? "up" : "down", horizon: "weeks", confidence: "medium", tell: null, at: noon,
   };
-  return { belief, instrument: { symbol: "NVDA", name: "NVIDIA", assetClass: "equity" }, offeredAt: noon, legs: [leg], budget: usd(5), maxLoss: usd(5) };
+  return { belief, instrument: { symbol: "NVDA", name: "NVIDIA", assetClass: "equity" }, offeredAt: noon, legs: [leg] };
 }
 
 // Ten contracts at a 50¢ ask: $5 in.

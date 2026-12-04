@@ -65,10 +65,11 @@ tracks it in the chat.
    - **An event view** is "the Fed cuts in December" or "no way OpenAI IPOs before 2027".
 3. **Builds a basket.** It matches the belief against live markets: a perp on any Phoenix market, plus a Jupiter event
    market (YES or NO) when one matches exactly.
-   - The card suggests an amount, sized by confidence.
+   - The card names its instruments, never an amount, and the least a call on it takes.
    - Every leg shows why it's there, and the member can drop any leg.
 4. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
-   replying "call" or giving the card a 👍 for the suggested amount, or "call 20" for their own amount.
+   replying with their amount, "call 20", which Bluff splits equally across the legs; a plain "call" or a 👍 gets "how
+   much?".
    - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
    - For a 1x perp or an event deposit, it's also the most the member can lose.
    - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
@@ -147,8 +148,9 @@ and fees and confirmation are fast and cheap enough that a $5 dare taken mid-con
   receipts of beliefs, never anyone's money.
 - **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
   already stated in the chat.
-- **The amount is the limit.** There are no fixed spending limits. Bluff suggests an amount from confidence, the
-  member's call sets it (any amount down to one lot on each venue), and Bluff never spends past it.
+- **The amount is the limit.** There are no fixed spending limits. Bluff never sizes a basket: the member's call sets
+  the amount (any amount down to the card's minimum, where each leg's equal share still buys its smallest order), Bluff
+  splits it equally across the legs, and Bluff never spends past it.
 - **Rare offers.** A few a day at most, none without a real market.
 - **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 

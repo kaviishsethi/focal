@@ -321,8 +321,7 @@ export class LiveExecutor implements Executor {
 
   /** One leg requoted from fresh prices right before it's built, sized inside what's reserved for it. */
   private async refreshLeg<T extends Leg>(basket: Basket, leg: T, reservedMicros: bigint): Promise<T | null> {
-    const spend = leg.kind === "perp" ? leg.collateral : leg.deposit;
-    const alone: Basket = { ...basket, legs: [leg], budget: reservedMicros, maxLoss: spend };
+    const alone: Basket = { ...basket, legs: [leg] };
     const fresh = await this.freshCatalog(alone);
     const decision = fresh && requote(alone, fresh, this.now());
     if (!decision || decision.kind !== "basket") return null;

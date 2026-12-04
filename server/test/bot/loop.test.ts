@@ -24,6 +24,8 @@ const dev = "+14155550003";
 const quote = "lol jensen's cooking again, i'm not selling";
 const day = 24 * 3_600_000;
 const paper = "paper mode. no real money moves.";
+/** The least a call on the harness's NVDA card (a perp and an event) takes: two shares of Jupiter's $5 minimum order. */
+const minimum = "min $10";
 /** A reply about a call: the line, then the paper label. */
 const labelled = (line: string) => `${line}\n${paper}`;
 
@@ -140,9 +142,9 @@ afterEach(async () => {
 
 describe("what counts as a call", () => {
   it.each([
-    ["call", { kind: "card" }],
-    ["Call", { kind: "card" }],
-    ["  CALL ", { kind: "card" }],
+    ["call", { kind: "plain" }],
+    ["Call", { kind: "plain" }],
+    ["  CALL ", { kind: "plain" }],
     ["call 20", { kind: "amount", amountMicros: 20_000_000n }],
     ["call $20", { kind: "amount", amountMicros: 20_000_000n }],
     ["call 7.50", { kind: "amount", amountMicros: 7_500_000n }],
@@ -183,11 +185,12 @@ describe("offers", () => {
     await h.offer();
     const take = "msg-1";
     const card = h.posted.at(-1)!;
-    expect(h.sends().slice(0, 2)).toEqual([expect.any(String), expect.stringMatching(/^\$[\d.]+ long nvda\. card's below\. call\?$/)]);
+    expect(h.sends().slice(0, 2)).toEqual([expect.any(String), "long nvda and a yes. card's below. call?"]);
     expect(card).toMatchObject({ kind: "send", replyTo: take });
+    // The card names its instruments and the least a call takes, never an amount.
     expect(card.kind === "send" && card.text.split("\n")).toEqual([
-      quote, "bullish NVDA · a few weeks · medium", expect.stringMatching(/^long NVDA perp · \$[\d.]+$/),
-      expect.stringMatching(/^max loss \$[\d.]+$/), "test prices from dec 2", "paper mode. no real money moves.", "call?",
+      quote, "bullish NVDA · a few weeks · medium", "long NVDA perp", "yes · NVDA hits $176 by dec 31", minimum, "test prices from dec 2",
+      "paper mode. no real money moves.", "call?",
     ]);
     // Typing first, after the delay, and a short pause between lines.
     expect(h.typing).toEqual([47_000, 55_000, 56_000]);
@@ -215,15 +218,14 @@ describe("offers", () => {
 });
 
 describe("calls", () => {
-  it("takes a call without a reply on the newest open card, for the card's amount", async () => {
+  it("takes a call without a reply on the newest open card, for the amount called", async () => {
     h = harness();
     const { offerId, cardId } = await h.offer();
     h.fund(sam, "sam");
-    const call = await h.message(sam, "call");
+    const call = await h.message(sam, "call 20");
     await vi.advanceTimersByTimeAsync(5_000);
-    const basket = h.storage.basket(offerId)!;
     expect(h.confirmations()).toEqual([
-      { handle: sam, kind: "basket", ref: offerId, amount_micros: Number(basket.maxLoss), event_id: call.eventId },
+      { handle: sam, kind: "basket", ref: offerId, amount_micros: 20_000_000, event_id: call.eventId },
     ]);
     expect(h.posted.slice(-2)).toEqual([
       { kind: "react", messageId: call.messageId, emoji: "👀" },
@@ -234,19 +236,47 @@ describe("calls", () => {
     expect(cardId).toMatch(/^bluff-/);
   });
 
-  it("lets another member tail by reply with their own amount, and by 👍 on the card", async () => {
+  it("lets another member tail by reply with their own amount", async () => {
     h = harness();
     const { offerId, cardId } = await h.offer();
     h.fund(maya);
-    h.fund(dev);
     const tail = await h.message(maya, "call $10", { replyTo: cardId });
-    const thumbs = await h.react(dev, cardId);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.confirmations()).toEqual([
       { handle: maya, kind: "basket", ref: offerId, amount_micros: 10_000_000, event_id: tail.eventId },
-      { handle: dev, kind: "basket", ref: offerId, amount_micros: Number(h.storage.basket(offerId)!.maxLoss), event_id: thumbs.eventId },
     ]);
-    expect(h.posted).toContainEqual({ kind: "react", messageId: cardId, emoji: "👀" });
+    expect(h.posted).toContainEqual({ kind: "react", messageId: tail.messageId, emoji: "👀" });
+  });
+
+  it("asks how much on a plain call or a 👍 on a card, and buys nothing until an amount comes", async () => {
+    h = harness();
+    const { offerId, cardId } = await h.offer();
+    h.fund(sam);
+    h.fund(maya);
+    h.fund(dev);
+    const plain = await h.message(sam, "call");
+    const thumbs = await h.react(maya, cardId);
+    const perp = await h.message(dev, "call perp", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.posted.slice(-3)).toEqual([
+      expect.objectContaining({ kind: "send", text: labelled(`how much? say call 20. ${minimum}.`), replyTo: plain.messageId }),
+      expect.objectContaining({ kind: "send", text: labelled(`how much? say call 20. ${minimum}.`), replyTo: cardId }),
+      // The perp alone needs only one lot.
+      expect.objectContaining({ kind: "send", text: labelled("how much? say call 20 perp. min $0.16."), replyTo: perp.messageId }),
+    ]);
+    expect(h.posted.some((p) => p.kind === "react" && p.emoji === "👀")).toBe(false);
+    expect(h.confirmations()).toEqual([]);
+    expect(h.db.prepare("SELECT count(*) AS count FROM paper_executions").get()).toEqual({ count: 0 });
+    expect(h.db.prepare("SELECT status FROM offers").get()).toEqual({ status: "open" });
+    expect(h.db.prepare("SELECT handle, outcome FROM chat_calls ORDER BY rowid").all()).toEqual([
+      { handle: sam, outcome: "no_amount" }, { handle: maya, outcome: "no_amount" }, { handle: dev, outcome: "no_amount" },
+    ]);
+    // Asked, not refused: the same member's amount goes in.
+    const amount = await h.message(maya, "call 20", { replyTo: cardId });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.confirmations()).toEqual([
+      { handle: maya, kind: "basket", ref: offerId, amount_micros: 20_000_000, event_id: amount.eventId },
+    ]);
   });
 
   it("takes a reply on the take as a call only when the take has one card, posted before the call", async () => {
@@ -255,9 +285,9 @@ describe("calls", () => {
     h.fund(maya);
     h.fund(dev);
     // Sent before the card was posted: the member can't have meant it.
-    await h.message(dev, "call 5", { replyTo: takeId, at: postedAt - 1 });
+    await h.message(dev, "call 10", { replyTo: takeId, at: postedAt - 1 });
     expect(h.confirmations()).toEqual([]);
-    await h.message(maya, "call 5", { replyTo: takeId });
+    await h.message(maya, "call 10", { replyTo: takeId });
     expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId })]);
 
     // A second card from the same take: a reply to the take no longer says which.
@@ -265,10 +295,10 @@ describe("calls", () => {
       INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId, postedAt)
         SELECT 'second', beliefId, groupId, memberId, offeredAt, status, basket, 'bluff-second', postedAt FROM offers
     `).run();
-    await h.message(dev, "call 5", { replyTo: takeId });
+    await h.message(dev, "call 10", { replyTo: takeId });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.confirmations()).toHaveLength(1);
-    await h.message(dev, "call 5", { replyTo: "bluff-second" });
+    await h.message(dev, "call 10", { replyTo: "bluff-second" });
     expect(h.confirmations().at(-1)).toMatchObject({ handle: dev, ref: "second" });
   });
 
@@ -282,11 +312,11 @@ describe("calls", () => {
     h.fund(maya, "maya");
     const secondTake = Number(h.db.prepare("SELECT at FROM beliefs WHERE memberId = ?").get(maya)!.at);
     expect(secondTake).toBeGreaterThan(first.postedAt + 1);
-    const early = await h.message(dev, "call", { at: first.postedAt });
-    const between = await h.message(sam, "call 5", { at: first.postedAt + 1 });
+    const early = await h.message(dev, "call 10", { at: first.postedAt });
+    const between = await h.message(sam, "call 10", { at: first.postedAt + 1 });
     // Sent after maya's take but before its card, delivered after it: the group had moved on.
-    const raced = await h.message(dev, "call 5", { at: second.postedAt - 1 });
-    const late = await h.message(maya, "call 6");
+    const raced = await h.message(dev, "call 10", { at: second.postedAt - 1 });
+    const late = await h.message(maya, "call 11");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.confirmations()).toEqual([
       expect.objectContaining({ handle: sam, ref: first.offerId, event_id: between.eventId }),
@@ -298,7 +328,7 @@ describe("calls", () => {
 
     // Posted at the same moment, the one stored last wins.
     h.db.prepare("UPDATE offers SET postedAt = ?").run(first.postedAt);
-    await h.message(dev, "call 7");
+    await h.message(dev, "call 12");
     expect(h.confirmations().at(-1)).toMatchObject({ handle: dev, ref: second.offerId });
   });
 
@@ -307,12 +337,13 @@ describe("calls", () => {
     const { cardId } = await h.offer();
     h.fund(maya);
     await h.message(dev, "something else", { messageId: "other" });
-    await h.message(maya, "call", { replyTo: "other" });
+    await h.message(maya, "call 10", { replyTo: "other" });
     await h.react(maya, "other");
     await h.react(maya, cardId, "👍", { added: false });
     await h.react(maya, cardId, "❤️");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.confirmations()).toEqual([]);
+    expect(h.sends().some((text) => text.startsWith("how much"))).toBe(false);
   });
 
   it("says a replied card is gone once it expires, and ignores an unreplied call when no card is open", async () => {
@@ -325,7 +356,7 @@ describe("calls", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.posted.length).toBe(before);
     await h.react(maya, cardId);
-    await h.message(maya, "call 5", { replyTo: cardId });
+    await h.message(maya, "call 10", { replyTo: cardId });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.sends().slice(-2)).toEqual([labelled("that one's gone."), labelled("that one's gone.")]);
     expect(h.confirmations()).toEqual([]);
@@ -352,7 +383,7 @@ describe("calls", () => {
     h = harness();
     const { offerId } = await h.offer();
     const email = "maya.lee@example.com";
-    const first = await h.message(email, "call 5");
+    const first = await h.message(email, "call 10");
     await vi.advanceTimersByTimeAsync(5_000);
     // The group hears that the link went privately, and never sees it.
     expect(h.posted.at(-1)).toMatchObject({ kind: "send", text: labelled("sent you the link."), replyTo: first.messageId });
@@ -362,10 +393,10 @@ describe("calls", () => {
     const token = new URL(h.directs[0]!.text).searchParams.get("t")!;
     expect(h.identities.link(token, maya, Date.now())).toBe(true);
     h.fund(maya);
-    const second = await h.message(email, "call 5");
+    const second = await h.message(email, "call 10");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.confirmations()).toEqual([
-      { handle: maya, kind: "basket", ref: offerId, amount_micros: 5_000_000, event_id: second.eventId },
+      { handle: maya, kind: "basket", ref: offerId, amount_micros: 10_000_000, event_id: second.eventId },
     ]);
     expect(h.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: maya }]);
   });
@@ -432,9 +463,10 @@ describe("calls", () => {
     await h.message(maya, "call 99999");
     await h.message(maya, "call 0.01");
     await h.message(maya, "call");
+    await h.message(maya, "call 10");
     outcome.current = { kind: "done" };
-    await h.message(maya, "call");
-    await h.message(maya, "call");
+    await h.message(maya, "call 10");
+    await h.message(maya, "call 10");
     h.wallets.setPaused(dev, true, start);
     await h.message(dev, "call");
     vi.setSystemTime(Date.now() + day);
@@ -443,7 +475,7 @@ describe("calls", () => {
     const replies = h.posted.flatMap((item) => item.kind === "send" && item.replyTo?.startsWith("msg-") && item.replyTo !== "msg-1" ? [item] : []);
     expect(replies.map(({ text }) => text.split("\n")[0])).toEqual([
       "one link, once. then it's all in here.", "say it again with the amount.", expect.stringMatching(/under the minimum/),
-      "didn't go through. nothing moved.", paper, "you're already in.", "you paused me. /access to turn me back on.",
+      `how much? say call 20. ${minimum}.`, "didn't go through. nothing moved.", paper, "you're already in.", "you paused me. /access to turn me back on.",
       "that one's gone.",
     ]);
     expect(replies.every(({ text }) => text.endsWith(paper))).toBe(true);
@@ -454,9 +486,9 @@ describe("calls", () => {
     h = harness();
     const { cardId } = await h.offer();
     h.fund(maya);
-    await h.message(maya, "call", { replyTo: cardId });
+    await h.message(maya, "call 10", { replyTo: cardId });
     vi.setSystemTime(Date.now() + day);
-    const late = await h.message(maya, "call", { replyTo: cardId });
+    const late = await h.message(maya, "call 10", { replyTo: cardId });
     await h.loop.receive(late);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.sends().slice(-2)).toEqual([paper, labelled("that one's gone.")]);
@@ -510,17 +542,17 @@ describe("calls", () => {
   it.each<[string, ExecutorOutcome, boolean]>([
     ["that's more than you've got. add money or call less.", { kind: "insufficient_funds" }, true],
     ["didn't go through. nothing moved.", { kind: "failed" }, true],
-    ["$3 is under the minimum for this one. call 5 or more.", { kind: "below_minimum", minimumMicros: 4_200_000n }, true],
+    ["$13 is under the minimum for this one. call 15 or more.", { kind: "below_minimum", minimumMicros: 14_200_000n }, true],
     ["not sure that went through. checking.", { kind: "ambiguous" }, false],
   ])("answers %j, and lets the member go again only when nothing moved", async (line, outcome, again) => {
     const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => outcome);
     h = harness({ executor: () => ({ label: paper, callBasket, payShare: vi.fn() }) });
     await h.offer();
     h.fund(maya);
-    await h.message(maya, "call 3");
+    await h.message(maya, "call 13");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.sends().at(-1)).toBe(labelled(line));
-    await h.message(maya, "call 3");
+    await h.message(maya, "call 13");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(callBasket).toHaveBeenCalledTimes(again ? 2 : 1);
     if (!again) expect(h.sends().at(-1)).toBe(labelled("you're already in."));
@@ -532,10 +564,10 @@ describe("calls", () => {
     h.fund(maya);
     const stored = String(h.db.prepare("SELECT basket FROM offers").get()!.basket);
     h.db.prepare("UPDATE offers SET basket = json_set(basket, '$.legs', json('[]'))").run();
-    await expect(h.message(maya, "call")).rejects.toThrow();
+    await expect(h.message(maya, "call 10")).rejects.toThrow();
     expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
     h.db.prepare("UPDATE offers SET basket = ?").run(stored);
-    await h.message(maya, "call");
+    await h.message(maya, "call 10");
     expect(h.confirmations()).toEqual([expect.objectContaining({ handle: maya, ref: offerId })]);
   });
 
@@ -560,7 +592,7 @@ describe("calls", () => {
       if (crashing) await h.restart(crashing);
       const call: InboundMessage = {
         kind: "message", eventId: "event-the-call", groupId, messageId: "the-call", handle: maya, fallbackName: "…0002",
-        text: "call 5", media: [], original: true, at: Date.now(), directed: false, directedText: "call 5",
+        text: "call 10", media: [], original: true, at: Date.now(), directed: false, directedText: "call 10",
       };
       // The first delivery fails or never finishes: the process dies with it.
       void h.loop.receive(call).catch(() => {});
@@ -577,7 +609,7 @@ describe("calls", () => {
       expect(h.sends().filter((text) => text.includes("already in"))).toEqual([]);
       expect(h.sends().at(-1)).toBe(paper);
       if (resumes === undefined) expect(resumed).not.toHaveBeenCalled();
-      else expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resumed: resumes, amountMicros: 5_000_000n }));
+      else expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resumed: resumes, amountMicros: 10_000_000n }));
     });
   });
 
@@ -588,7 +620,7 @@ describe("calls", () => {
     await h.restart({ label: paper, payShare: vi.fn(), callBasket: () => new Promise<never>(() => {}) });
     const call: InboundMessage = {
       kind: "message", eventId: "event-late-call", groupId, messageId: "late-call", handle: maya, fallbackName: "…0002",
-      text: "call", media: [], original: true, at: Date.now(), directed: false, directedText: "call",
+      text: "call 10", media: [], original: true, at: Date.now(), directed: false, directedText: "call 10",
     };
     void h.loop.receive(call);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -614,7 +646,7 @@ describe("calls", () => {
   it("says a live call's own lines: after the 👀 when it went in, in place of the usual line when it didn't", async () => {
     const gas = "about $1.48 of that went to sol for network fees. it stays yours.";
     const outcomes: ExecutorOutcome[] = [
-      { kind: "done", lines: ["long nvda $4.92 went in.", "yes on nvda hits $176 $5 didn't go through. nothing moved on it.", gas] },
+      { kind: "done", lines: ["long nvda $9.98 went in.", "yes on nvda hits $176 $10 didn't go through. nothing moved on it.", gas] },
       { kind: "failed", lines: ["didn't go through.", gas, "nothing else moved."] },
     ];
     for (const outcome of outcomes) {
@@ -622,7 +654,7 @@ describe("calls", () => {
       h = harness({ executor: () => ({ callBasket, payShare: vi.fn() }) });
       await h.offer();
       h.fund(maya);
-      await h.message(maya, "call");
+      await h.message(maya, "call 20");
       await vi.advanceTimersByTimeAsync(10_000);
       expect(h.sends().slice(-outcome.lines!.length)).toEqual(outcome.lines);
       expect(h.posted.some((p) => p.kind === "react" && p.emoji === "👀")).toBe(outcome.kind === "done");
@@ -636,7 +668,7 @@ describe("calls", () => {
     h.fund(maya);
     const call: InboundMessage = {
       kind: "message", eventId: "event-call", groupId, messageId: "call", handle: maya, fallbackName: handleFallback(maya),
-      text: "call", media: [], original: true, at: Date.now(), directed: false, directedText: "call", replyTo: cardId,
+      text: "call 10", media: [], original: true, at: Date.now(), directed: false, directedText: "call 10", replyTo: cardId,
     };
     void h.loop.receive(call);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -666,7 +698,7 @@ describe("calls", () => {
     h = harness({ executor: () => ({ label: paper, callBasket: async () => { throw new Error("boom"); }, payShare: vi.fn() }) });
     await h.offer();
     h.fund(maya);
-    await h.message(maya, "call");
+    await h.message(maya, "call 10");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.sends().at(-1)).toBe(labelled("not sure that went through. checking."));
     expect(h.db.prepare("SELECT outcome FROM chat_calls").get()).toEqual({ outcome: "ambiguous" });

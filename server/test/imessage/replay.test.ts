@@ -12,7 +12,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("imessage:replay", () => {
-  it("rehearses the demo on messages.dev payloads: a take, a card, and calls by text, reply and 👍", async () => {
+  it("rehearses the demo on messages.dev payloads: a take, a card, calls by text and reply, and a 👍 asked how much", async () => {
     const printed: string[] = [];
     await replay(demo, async (at) => {
       if (at > Date.now()) await vi.advanceTimersByTimeAsync(at - Date.now());
@@ -21,18 +21,19 @@ describe("imessage:replay", () => {
       "+0:00  sam: lol jensen's cooking again, i'm not selling",
       "+0:20  …0102: he says that every quarter",
       "+1:30  bluff: back it then",
-      "+1:31  bluff: $4.92 long nvda. card's below. call?",
+      "+1:31  bluff: long nvda and a yes. card's below. call?",
       "+1:32  bluff ↳ \"lol jensen's cooking aga…\": lol jensen's cooking again, i'm not selling",
       "             bullish NVDA · a few weeks · medium",
-      "             long NVDA perp · $4.92",
-      "             max loss $4.92",
+      "             long NVDA perp",
+      "             yes · NVDA hits $176 by dec 31",
+      "             min $10",
       "             test prices from dec 2",
       "             paper mode. no real money moves.",
       "             call?",
       "+2:30  …0102: lmao call it sam",
-      "+2:40  sam: call",
-      "+2:40  bluff reacts 👍 ↳ \"call\"",
-      "+2:41  bluff ↳ \"call\": paper mode. no real money moves.",
+      "+2:40  sam: call 20",
+      "+2:40  bluff reacts 👍 ↳ \"call 20\"",
+      "+2:41  bluff ↳ \"call 20\": paper mode. no real money moves.",
       "+2:55  …0102: call me maya",
       "+2:55  bluff reacts 👍 ↳ \"call me maya\"",
       "+3:05  maya ↳ \"lol jensen's cooking aga…\": call 10",
@@ -47,8 +48,11 @@ describe("imessage:replay", () => {
       "+4:10  …0104: call me jo",
       "+4:10  bluff reacts 👍 ↳ \"call me jo\"",
       "+4:20  jo reacts 👍 ↳ \"lol jensen's cooking aga…\"",
-      "+4:20  bluff reacts 👍 ↳ \"lol jensen's cooking aga…\"",
-      "+4:21  bluff ↳ \"lol jensen's cooking aga…\": paper mode. no real money moves.",
+      "+4:21  bluff ↳ \"lol jensen's cooking aga…\": how much? say call 20. min $10.",
+      "             paper mode. no real money moves.",
+      "+4:30  jo ↳ \"lol jensen's cooking aga…\": call 20",
+      "+4:30  bluff reacts 👍 ↳ \"call 20\"",
+      "+4:31  bluff ↳ \"call 20\": paper mode. no real money moves.",
     ]);
   });
 });

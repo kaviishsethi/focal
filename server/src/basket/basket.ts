@@ -1,23 +1,13 @@
-import { BPS, config, MICRO_PER_CENT } from "./config.ts";
+import { config } from "./config.ts";
 import { claimWindow, matchClaim } from "./claims.ts";
 import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent, rulesHash } from "./event.ts";
 import { resolveInstrument } from "./instruments.ts";
-import { isEligiblePerp, sizePerp } from "./perp.ts";
-import { cleanChatText, renderOffer } from "./render.ts";
+import { isEligiblePerp, quotePerp } from "./perp.ts";
+import { renderOffer } from "./render.ts";
 import type {
-  Basket, Belief, Catalog, EventBelief, EventLeg, Leg, MarketRelation, Member, NoOfferReason, OfferDecision,
-  OfferKey, PastOffer, PriceBelief, RequoteDecision,
+  Basket, Belief, Catalog, EventBelief, EventLeg, Leg, MarketRelation, NoOfferReason, OfferDecision, OfferKey, PastOffer,
+  PriceBelief, RequoteDecision,
 } from "./types.ts";
-
-function maxLossOf(legs: readonly Leg[]): bigint {
-  return legs.reduce((total, leg) => total + (leg.kind === "perp" ? leg.collateral : leg.deposit), 0n);
-}
-
-export function budgetOf(belief: Belief, member: Member): bigint {
-  const maxLoss = member.maxLossMicro ?? config.defaultMaxLossMicro;
-  const tellBps = cleanChatText(belief.tell ?? "") ? config.tellBps : BPS;
-  return maxLoss * config.confidenceBps[belief.confidence] * tellBps / (BPS * BPS * MICRO_PER_CENT) * MICRO_PER_CENT;
-}
 
 function none(reason: NoOfferReason): OfferDecision {
   return { kind: "none", reason };
@@ -57,19 +47,17 @@ function isEventRepeat(leg: EventLeg, history: readonly PastOffer[], now: number
  * decideOffer applies the same checks.
  */
 export function eventBlock(
-  belief: EventBelief, member: Member, history: readonly PastOffer[], catalog: Catalog, now: number,
+  belief: EventBelief, history: readonly PastOffer[], catalog: Catalog, now: number,
 ): NoOfferReason | null {
   if (history.filter((offer) => offer.offeredAt > now - config.dailyWindowMs).length >= config.dailyCap) {
     return "daily_cap";
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return "stale_prices";
-  if (budgetOf(belief, member) < config.event.deposit) return "too_small";
   return null;
 }
 
-function decidePrice(
-  belief: PriceBelief, member: Member, history: readonly PastOffer[], catalog: Catalog, now: number,
-): OfferDecision {
+// The eligible perp, if any, and the matched event leg, if any and not a repeat. Money never decides the legs.
+function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog: Catalog, now: number): OfferDecision {
   const instrument = resolveInstrument(belief, catalog.instruments);
   if (!instrument) return none("unknown_subject");
   const { symbol } = instrument;
@@ -83,65 +71,50 @@ function decidePrice(
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return none("stale_prices");
 
-  const budget = budgetOf(belief, member);
   const perpMarket = catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
+  const perp = perpMarket && isEligiblePerp(perpMarket) ? quotePerp(perpMarket, belief.direction) : null;
   // A market the member was already offered, by either kind of basket, gets no second leg.
   const mark = catalog.perps.find((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n)?.mark;
   const matched = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now, { mark, quote: belief.quote });
   const event = matched && !isEventRepeat(matched, history, now) ? matched : null;
-  const legs: Leg[] = [];
-  if (perpMarket && isEligiblePerp(perpMarket)) {
-    const pairedPerp = event && sizePerp(perpMarket, belief.direction, budget - event.deposit);
-    if (pairedPerp && event) {
-      legs.push(pairedPerp, event);
-    } else {
-      const perp = sizePerp(perpMarket, belief.direction, budget);
-      if (perp) legs.push(perp);
-    }
-  }
-  if (legs.length === 0 && event && budget >= event.deposit) legs.push(event);
+  const legs: Leg[] = [...perp ? [perp] : [], ...event ? [event] : []];
   if (legs.length === 0) {
-    if (perpMarket || event) return none("too_small");
     if (matched) return none("repeat");
-    const priced = catalog.perps.some((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n);
-    return none(priced ? "no_market" : "no_price");
+    return none(mark === undefined ? "no_price" : "no_market");
   }
 
-  const basket = { belief, instrument, offeredAt: now, legs, budget, maxLoss: maxLossOf(legs) };
+  const basket = { belief, instrument, offeredAt: now, legs };
   return { kind: "offer", basket, text: renderOffer(basket) };
 }
 
 function decideEvent(
-  belief: EventBelief, member: Member, history: readonly PastOffer[], catalog: Catalog, now: number,
-  relations: readonly MarketRelation[],
+  belief: EventBelief, history: readonly PastOffer[], catalog: Catalog, now: number, relations: readonly MarketRelation[],
 ): OfferDecision {
-  const blocked = eventBlock(belief, member, history, catalog, now);
+  const blocked = eventBlock(belief, history, catalog, now);
   if (blocked) return none(blocked);
   const leg = matchClaim(belief, catalog.events, relations, now);
   if (!leg) return none("no_market");
   if (isEventRepeat(leg, history, now)) return none("repeat");
-  const basket = { belief, instrument: null, offeredAt: now, legs: [leg], budget: budgetOf(belief, member), maxLoss: leg.deposit };
+  const basket = { belief, instrument: null, offeredAt: now, legs: [leg] };
   return { kind: "offer", basket, text: renderOffer(basket) };
 }
 
 // relations is the model's reading of an event belief's candidate markets; price beliefs ignore it.
 export function decideOffer(
-  belief: Belief, member: Member, history: readonly PastOffer[], catalog: Catalog, now: number,
-  relations: readonly MarketRelation[] = [],
+  belief: Belief, history: readonly PastOffer[], catalog: Catalog, now: number, relations: readonly MarketRelation[] = [],
 ): OfferDecision {
   return belief.kind === "price"
-    ? decidePrice(belief, member, history, catalog, now)
-    : decideEvent(belief, member, history, catalog, now, relations);
+    ? decidePrice(belief, history, catalog, now)
+    : decideEvent(belief, history, catalog, now, relations);
 }
 
+/** The card's basket quoted fresh, each leg at the size a card offers it, for sizeBasket to size at the called amount. */
 export function requote(basket: Basket, freshCatalog: Catalog, now: number): RequoteDecision {
   if (offerExpired(basket.offeredAt, now)) return { kind: "none", reason: "expired" };
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
 
   const { belief, instrument } = basket;
   const window = belief.kind === "price" ? config.horizons[belief.horizon] : claimWindow(belief);
-  const event = basket.legs.find((leg) => leg.kind === "event");
-  const perpBudget = basket.budget - (event?.deposit ?? 0n);
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
     if (leg.kind === "perp") {
@@ -149,8 +122,8 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       if (!market || !isEligiblePerp(market) || belief.kind !== "price") {
         return { kind: "none", reason: "market_closed" };
       }
-      const repriced = sizePerp(market, belief.direction, perpBudget);
-      if (!repriced) return { kind: "none", reason: "too_small" };
+      const repriced = quotePerp(market, belief.direction);
+      if (!repriced) return { kind: "none", reason: "market_closed" };
       legs.push(repriced);
     } else {
       // Storage expires legacy open offers without fingerprints during migration. Reject any that still reach requote.
@@ -173,7 +146,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       legs.push(repriced);
     }
   }
-  return { kind: "basket", basket: { ...basket, legs, maxLoss: maxLossOf(legs) } };
+  return { kind: "basket", basket: { ...basket, legs } };
 }
 
 export function dropLeg(basket: Basket, index: number): Basket {
@@ -181,8 +154,5 @@ export function dropLeg(basket: Basket, index: number): Basket {
   if (!dropped) throw new RangeError("Invalid leg index");
   if (basket.legs.length === 1) throw new RangeError("Cannot drop the last leg");
 
-  const legs = basket.legs.filter((_, legIndex) => legIndex !== index);
-  const maxLoss = maxLossOf(legs);
-  const budget = dropped.kind === "event" ? basket.budget - dropped.deposit : maxLoss;
-  return { ...basket, legs, budget, maxLoss };
+  return { ...basket, legs: basket.legs.filter((_, legIndex) => legIndex !== index) };
 }

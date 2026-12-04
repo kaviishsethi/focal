@@ -37,16 +37,16 @@ const paper = "paper mode. no real money moves.";
 
 describe("commands", () => {
   it("reads one-leg calls, and leaves plain calls to parseCall", () => {
-    expect(parseCallOption("call perp")).toEqual({ call: { kind: "card" }, keep: "perp" });
+    expect(parseCallOption("call perp")).toEqual({ call: { kind: "plain" }, keep: "perp" });
     expect(parseCallOption("Call 20 event")).toEqual({ call: { kind: "amount", amountMicros: 20_000_000n }, keep: "event" });
-    expect(parseCallOption("call without event")).toEqual({ call: { kind: "card" }, keep: "perp" });
+    expect(parseCallOption("call without event")).toEqual({ call: { kind: "plain" }, keep: "perp" });
     expect(parseCallOption("call $7.50 without perp")).toEqual({ call: { kind: "amount", amountMicros: 7_500_000n }, keep: "event" });
     for (const text of ["call", "call 20", "call it", "call perp\n", "call 20%perp"]) expect(parseCallOption(text)).toBeUndefined();
     expect(parseCall("call 20")).toEqual({ kind: "amount", amountMicros: 20_000_000n });
   });
 
   it("reads fades by parseCall's rules", () => {
-    expect(parseFade("fade")).toEqual({ kind: "card" });
+    expect(parseFade("fade")).toEqual({ kind: "plain" });
     expect(parseFade("fade $20")).toEqual({ kind: "amount", amountMicros: 20_000_000n });
     expect(parseFade("FADE 7.50")).toEqual({ kind: "amount", amountMicros: 7_500_000n });
     expect(parseFade("fade 999999")).toEqual({ kind: "too_big" });
@@ -82,7 +82,7 @@ describe("fadeBasket", () => {
   };
 
   it("flips a perp and its belief, sized inside the card's perp", () => {
-    const offered = decideOffer(priceBelief, { id: sam, name: "sam" }, [], catalog, start);
+    const offered = decideOffer(priceBelief, [], catalog, start);
     if (offered.kind !== "offer") throw new Error("NVDA has a card");
     const faded = fadeBasket(offered.basket, catalog, start);
     if (faded.kind !== "basket") throw new Error(faded.reason);
@@ -104,7 +104,7 @@ describe("fadeBasket", () => {
       topics: ["it"], horizon: "weeks", confidence: "medium", tell: null, at: start,
     };
     const leg = quoteClaim(market, "yes")!;
-    const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg], budget: leg.deposit, maxLoss: leg.deposit };
+    const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg] };
     const faded = fadeBasket(basket, catalog, start);
     if (faded.kind !== "basket") throw new Error(faded.reason);
     expect(faded.basket.legs[0]).toMatchObject({ kind: "event", marketId: market.marketId, outcome: "no", rulesHash: leg.rulesHash });
@@ -215,18 +215,20 @@ describe("the game in chat", () => {
   it("fades a called card, says the rivalry, and holds one side per member", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
     expect(h.social.snapshotsForGroup(groupId)[0]?.called).toBe(true);
     const from = h.since();
-    const fade = await h.message(maya, "fade", { replyTo: cardId });
+    const fade = await h.message(maya, "fade 10", { replyTo: cardId });
     expect(h.reactions).toContainEqual({ messageId: fade, emoji: "👀" });
-    expect(h.said(from)).toEqual([paper, "sam's in on nvda, maya faded it for $4.92. settle it."]);
-    expect(h.social.fadesForGroup(groupId)).toMatchObject([{ handle: maya, amountMicros: 4_920_000n }]);
+    // $10 split across the short and the no: $4.92 of whole lots and Jupiter's $5.
+    expect(h.said(from)).toEqual([paper, "sam's in on nvda, maya faded it for $9.92. settle it."]);
+    // The fade is recorded at its confirmed amount, as a call is.
+    expect(h.social.fadesForGroup(groupId)).toMatchObject([{ handle: maya, amountMicros: 10_000_000n }]);
 
     const again = h.since();
-    await h.message(maya, "fade", { replyTo: cardId });
-    await h.message(maya, "call", { replyTo: cardId });
-    await h.message(sam, "fade", { replyTo: cardId });
+    await h.message(maya, "fade 10", { replyTo: cardId });
+    await h.message(maya, "call 10", { replyTo: cardId });
+    await h.message(sam, "fade 10", { replyTo: cardId });
     expect(h.said(again)).toEqual([`you're already in.\n${paper}`, `you're already in.\n${paper}`, `you're already in.\n${paper}`]);
 
     // The fade is tracked on the card: same message, the other side.
@@ -235,11 +237,25 @@ describe("the game in chat", () => {
       .toEqual([[sam, cardId, "long"], [maya, cardId, "short"]]);
   });
 
+  it("asks how much on a plain fade, and fades nothing until an amount comes", async () => {
+    h = harness();
+    const { cardId } = await card(h);
+    await h.message(sam, "call 10", { replyTo: cardId });
+    const from = h.since();
+    const plain = await h.message(maya, "fade", { replyTo: cardId });
+    expect(h.said(from)).toEqual([`how much? say fade 20. min $10.\n${paper}`]);
+    expect(h.reactions).not.toContainEqual({ messageId: plain, emoji: "👀" });
+    expect(h.social.fadesForGroup(groupId)).toEqual([]);
+    expect(openHoldings(h.db, h.execution).map((holding) => holding.handle)).toEqual([sam]);
+    await h.message(maya, "fade 10", { replyTo: cardId });
+    expect(h.social.fadesForGroup(groupId)).toMatchObject([{ handle: maya, amountMicros: 10_000_000n }]);
+  });
+
   it("answers the boards from one group state", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
-    await h.message(maya, "fade 3", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
+    await h.message(maya, "fade 12", { replyTo: cardId });
     const from = h.since();
     await h.message(maya, "bags");
     await h.message(sam, "board");
@@ -248,37 +264,38 @@ describe("the game in chat", () => {
     await h.message(sam, "receipts");
     await h.message(sam, "bets");
     const [bags, board, rivalries, recap, receiptLines, bets] = h.said(from);
-    // $3 of the short is whole lots: $2.86.
-    expect(bags).toBe(`maya. 1 open, 0 closed. $2.86 in, flat.\nnvda $0 (open)\n${paper}`);
-    expect(board).toBe("leaderboard\nsam $0\nmaya $0\nhttps://bluff.example/g/group-1");
-    expect(rivalries).toMatch(/^rivalries\nnvda: sam vs maya\. callers \$0, faders \$0\. tied\.$/);
-    expect(recap).toMatch(/^recap\n2 baskets live, \$7\.78 in, flat/);
+    // $12 is $6 a leg: $5.87 of the short in whole lots, and the $6 no, valued at the book under what it cost.
+    expect(bags).toBe(`maya. 1 open, 0 closed. $11.87 in, down $0.51.\nnvda -$0.51 (open)\n${paper}`);
+    expect(board).toBe("leaderboard\nmaya -$0.51\nsam -$0.55\nhttps://bluff.example/g/group-1");
+    expect(rivalries).toMatch(/^rivalries\nnvda: sam vs maya\. callers -\$0\.55, faders -\$0\.51\. faders lead\.$/);
+    expect(recap).toMatch(/^recap\n2 baskets live, \$21\.79 in, down \$1\.05/);
     expect(receiptLines).toMatch(/^receipts\nsam: "lol jensen's cooking again, i'm not" kept here\. https:\/\/bluff\.example\/r\/[0-9a-f]{12}$/);
     expect(bets).toBe("no active bets.");
     // Commands never reach the reader.
     const read = h.readBeliefs.mock.calls.flatMap(([window]) => window.messages.map((m) => m.text));
     expect(read).not.toContain("board");
-    expect(read).not.toContain("fade 3");
+    expect(read).not.toContain("fade 12");
 
     const state = readGroupState({
       db: h.db, groupId, members: h.members, catalog: h.catalog.forTime(Date.now()), now: Date.now(), execution: h.execution, social: h.social,
     });
-    expect(state.trades.map((trade) => [trade.memberName, trade.side, trade.spentMicros])).toEqual([["sam", "call", 4_920_000n], ["maya", "fade", 2_860_000n]]);
+    expect(state.trades.map((trade) => [trade.memberName, trade.side, trade.spentMicros])).toEqual([["sam", "call", 9_920_000n], ["maya", "fade", 11_870_000n]]);
   });
 
   it("folds a member's newest basket at the mark, and then it's closed", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
     const from = h.since();
     const fold = await h.message(sam, "fold nvda");
     expect(h.reactions).toContainEqual({ messageId: fold, emoji: "👀" });
-    expect(h.said(from)).toEqual([`folded nvda. you're flat.\n${paper}`]);
+    // The yes leg sells at the bid, under what it cost.
+    expect(h.said(from)).toEqual([`folded nvda. you're down $0.90.\n${paper}`]);
     expect(openHoldings(h.db, h.execution)).toEqual([]);
     const after = h.since();
     await h.message(sam, "fold");
     await h.message(sam, "bags");
-    expect(h.said(after)).toEqual([`nothing open to fold.\n${paper}`, `sam. 0 open, 1 closed. $4.92 in, flat.\nnvda $0 (closed)\n${paper}`]);
+    expect(h.said(after)).toEqual([`nothing open to fold.\n${paper}`, `sam. 0 open, 1 closed. $9.92 in, down $0.90.\nnvda -$0.90 (closed)\n${paper}`]);
   });
 
   it("reads a loser-pays wager back and locks it on both parties' 👍", async () => {
@@ -299,22 +316,22 @@ describe("round 1 fixes", () => {
   it("keeps commands out of every later read, and answers commands addressed to bluff", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
-    await h.message(maya, "fade 3", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
+    await h.message(maya, "fade 12", { replyTo: cardId });
     const from = h.since();
     await h.message(sam, "bluff board", { directed: true });
     await h.message(maya, "@bluff bags", { directed: true });
     await h.message(maya, "Bluff, recap", { directed: true });
     const [board, bags, recap] = h.said(from);
-    expect(board).toBe("leaderboard\nsam $0\nmaya $0\nhttps://bluff.example/g/group-1");
-    expect(bags).toBe(`maya. 1 open, 0 closed. $2.86 in, flat.\nnvda $0 (open)\n${paper}`);
-    expect(recap).toMatch(/^recap\n2 baskets live, \$7\.78 in, flat\n/);
+    expect(board).toBe("leaderboard\nmaya -$0.51\nsam -$0.55\nhttps://bluff.example/g/group-1");
+    expect(bags).toBe(`maya. 1 open, 0 closed. $11.87 in, down $0.51.\nnvda -$0.51 (open)\n${paper}`);
+    expect(recap).toMatch(/^recap\n2 baskets live, \$21\.79 in, down \$1\.05\n/);
     // A later message's read sees the take and the chat, never the commands.
     await h.message(maya, "he says that every quarter");
     await vi.advanceTimersByTimeAsync(60_000);
     const read = h.readBeliefs.mock.calls.flatMap(([window]) => window.messages.map((m) => m.text));
     expect(read).toContain("he says that every quarter");
-    for (const command of ["call", "fade 3", "bluff board", "@bluff bags", "Bluff, recap"]) expect(read).not.toContain(command);
+    for (const command of ["call 10", "fade 12", "bluff board", "@bluff bags", "Bluff, recap"]) expect(read).not.toContain(command);
     expect(parseSocialCommand("bluff board")).toBeUndefined();
     expect(["bluff board", "@BluffBot bags", "bluff: fade 3", "Bluff, call 20"].map(isCommand)).toEqual([true, true, true, true]);
     expect(["bluff", "bluffing board", "call me sam", "bluff nvda rips"].map(isCommand)).toEqual([false, false, false, false]);
@@ -336,7 +353,7 @@ describe("round 1 fixes", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.storage.offerStatus(offerId)).toBe("ignored");
     const from = h.since();
-    await h.message(maya, "call", { replyTo: cardId });
+    await h.message(maya, "call 10", { replyTo: cardId });
     expect(h.said(from)).toEqual([`that one's gone.\n${paper}`]);
     expect(openHoldings(h.db, h.execution)).toEqual([]);
   });
@@ -357,11 +374,11 @@ describe("round 1 fixes", () => {
     await h.message(maya, "loser pays dinner $40 friday", { replyTo: take });
     expect(h.posted.at(-1)!.text).toMatch(/👍 to lock it\.$/);
 
-    await h.message(sam, "call", { replyTo: cardId });
-    await h.message(maya, "fade 3", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
+    await h.message(maya, "fade 12", { replyTo: cardId });
     const rivalry = h.posted.at(-1)!;
-    // The announcement names what the fade actually put down: $3 is $2.86 in whole lots.
-    expect(rivalry.text).toBe("sam's in on nvda, maya faded it for $2.86. settle it.");
+    // The announcement names what the fade actually put down: $12 is $11.87 once the short is whole lots.
+    expect(rivalry.text).toBe("sam's in on nvda, maya faded it for $11.87. settle it.");
     const dev = "+14155550003";
     await h.message(dev, "loser buys drinks $60 friday", { replyTo: rivalry.id });
     expect(h.posted.at(-1)!.text).toMatch(/👍 to lock it\.$/);
@@ -371,12 +388,12 @@ describe("round 1 fixes", () => {
   it("counts only live baskets as what's in, and says what closed ones made apart", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
-    await h.message(maya, "fade 3", { replyTo: cardId });
+    await h.message(sam, "call 10", { replyTo: cardId });
+    await h.message(maya, "fade 12", { replyTo: cardId });
     await h.message(sam, "fold");
     const from = h.since();
     await h.message(sam, "recap");
-    expect(h.said(from)[0]).toMatch(/^recap\n1 basket live, \$2\.86 in, flat\n1 closed, flat\n/);
+    expect(h.said(from)[0]).toMatch(/^recap\n1 basket live, \$11\.87 in, down \$0\.51\n1 closed, down \$0\.90\n/);
   });
 
   it("dares a first take without saying they keep saying it", async () => {
@@ -477,7 +494,7 @@ describe("round 2 fixes", () => {
     h = harness();
     const { cardId } = await card(h);
     await h.message(sam, "lol");
-    await h.message(maya, "call");
+    await h.message(maya, "call 10");
     expect(openHoldings(h.db, h.execution).map((holding) => [holding.handle, holding.cardId])).toEqual([[maya, cardId]]);
   });
 
@@ -493,7 +510,7 @@ describe("round 2 fixes", () => {
   it("still takes an unthreaded call on the newest card when no take came after it", async () => {
     h = harness();
     const { cardId } = await card(h);
-    await h.message(maya, "call");
+    await h.message(maya, "call 10");
     expect(openHoldings(h.db, h.execution).map((holding) => [holding.handle, holding.cardId])).toEqual([[maya, cardId]]);
   });
 
@@ -527,7 +544,7 @@ describe("round 2 fixes", () => {
     const catalog: CatalogProvider = {
       forTime: recorded.forTime,
       prepareBelief: async (belief) => () => {
-        const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg], budget: leg.deposit, maxLoss: leg.deposit };
+        const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg] };
         // The card's words as an event take's: only the stored basket matters here.
         const claim: EventBelief = {
           ...belief, kind: "event", claim: belief.quote, stance: "yes", topics: ["btc"],
@@ -608,15 +625,15 @@ describe("round 4 fixes", () => {
     const catalog: CatalogProvider = {
       forTime: recorded.forTime,
       prepareBelief: async (belief) => () => {
-        const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg], budget: leg.deposit, maxLoss: leg.deposit };
+        const basket: Basket = { belief, instrument: null, offeredAt: start, legs: [leg] };
         const claim = { ...belief, kind: "event", claim: belief.quote, stance: "yes", topics: ["nvda"] } as unknown as EventBelief;
         return { kind: "offer", basket: { ...basket, instrument }, text: renderOffer({ ...basket, belief: claim }) };
       },
     };
     h = harness(catalog);
     const { cardId } = await card(h);
-    await h.message(sam, "call", { replyTo: cardId });
-    await h.message(maya, "fade", { replyTo: cardId });
+    await h.message(sam, "call 5", { replyTo: cardId });
+    await h.message(maya, "fade 5", { replyTo: cardId });
     const opened = h.db.prepare("SELECT confirmation_id, handle, amount_micros FROM paper_executions WHERE kind = 'basket' ORDER BY confirmation_id")
       .all().map((row) => ({ id: Number(row.confirmation_id), handle: String(row.handle), spent: BigInt(row.amount_micros as number) }));
     expect(opened.map((row) => row.handle)).toEqual([sam, maya]);
@@ -713,7 +730,7 @@ describe("round 5 fixes", () => {
   it("never withdraws a called card", async () => {
     h = harness();
     const { offerId, cardId } = await card(h);
-    await h.message(maya, "call", { replyTo: cardId });
+    await h.message(maya, "call 10", { replyTo: cardId });
     await h.message(sam, "nvm take that off", { replyTo: cardId });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.storage.offerStatus(offerId)).toBe("called");

@@ -60,7 +60,7 @@ const prepareSmoke = async () => {
   const start = performance.now();
   const decide = await provider.prepareBelief(belief, async () => []);
   const elapsed = Math.round(performance.now() - start);
-  const decision = decide({ id: "smoke", name: "Smoke" }, [], Date.now());
+  const decision = decide([], Date.now());
   const result = decision.kind === "offer" ? decision.basket.legs.map(({ kind }) => kind).join(" + ") : decision.reason;
   console.log(`prepareBelief (BTC up, a few weeks): ${elapsed} ms (${result})`);
 };

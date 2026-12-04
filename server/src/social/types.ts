@@ -38,6 +38,13 @@ export interface BeliefSnapshot {
  * One member's basket on one card. A call backs the card's belief; a fade is the other side of it.
  * `currentOrProceedsMicros` is what it is worth now while open, and what it paid once closed.
  */
+/** What one leg of a basket put in: a perp's symbol and side, or an event's market and outcome. */
+export interface LegSpend {
+  market: string;
+  side: "long" | "short" | "yes" | "no";
+  spentMicros: bigint;
+}
+
 export interface TradeRecord {
   groupId: string;
   offerId: string;
@@ -52,6 +59,8 @@ export interface TradeRecord {
   at: number;
   /** A paper basket never moved real money. */
   paper?: boolean;
+  /** What went into each leg that went in, when it's known. */
+  legs?: readonly LegSpend[];
 }
 
 /** One member on one card's side, for a head-to-head. */

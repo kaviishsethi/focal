@@ -157,7 +157,7 @@ describe("iMessage through messages.dev", () => {
     expect(requests.find(({ path }) => path === "/typing")!.body).toEqual({ from: line, to: chatId, state: "on" });
   });
 
-  it("calls on a 👍 on the card: the card's send resolves through message.sent, and the reaction's message_id matches it", async () => {
+  it("answers a 👍 on the card: the card's send resolves through message.sent, and the reaction's message_id matches it", async () => {
     const h = harness();
     hold = isCard;
     await h.say("msg_take", sam, quote);
@@ -174,11 +174,12 @@ describe("iMessage through messages.dev", () => {
 
     await h.receive("reaction.added", { id: "rxn_maya1", message_id: sentId(3), type: "like", sender: maya, sent_at: Date.now() });
     await vi.advanceTimersByTimeAsync(10_000);
-    // 👀 on the card goes out as a 👍 tapback; the paper line answers on the card.
-    expect(requests.filter(({ path }) => path === "/reactions").map(({ body }) => body))
-      .toEqual([{ from: line, to: chatId, message_id: sentId(3), type: "like" }]);
-    expect(messageSends().at(-1)!.body).toMatchObject({ to: chatId, reply_to: sentId(3), text: "paper mode. no real money moves." });
-    expect(db.prepare("SELECT handle, outcome FROM chat_calls").all()).toEqual([{ handle: maya, outcome: "done" }]);
+    // The 👍 lands on the card: Bluff asks how much there, and buys nothing.
+    expect(requests.filter(({ path }) => path === "/reactions")).toEqual([]);
+    expect(messageSends().at(-1)!.body).toMatchObject({
+      to: chatId, reply_to: sentId(3), text: "how much? say call 20. min $10.\npaper mode. no real money moves.",
+    });
+    expect(db.prepare("SELECT handle, outcome FROM chat_calls").all()).toEqual([{ handle: maya, outcome: "no_amount" }]);
   });
 
   it("resolves a reply to the card by its GUID to the same card", async () => {
@@ -191,6 +192,9 @@ describe("iMessage through messages.dev", () => {
     await h.loop.receive(reply!);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(db.prepare("SELECT handle, outcome FROM chat_calls").all()).toEqual([{ handle: maya, outcome: "done" }]);
+    // 👀 on the call goes out as a 👍 tapback; the paper line answers it.
+    expect(requests.filter(({ path }) => path === "/reactions").map(({ body }) => body))
+      .toEqual([{ from: line, to: chatId, message_id: "msg_tail", type: "like" }]);
     expect(messageSends().at(-1)!.body).toMatchObject({ reply_to: "msg_tail", text: "paper mode. no real money moves." });
     // A reply to a message the line never saw keeps its GUID and matches no card.
     expect(await h.inbound("message.received", { id: "msg_old", guid: "GUID-old", sender: maya, text: "call", reply_to_guid: "UNSEEN", sent_at: Date.now() }))

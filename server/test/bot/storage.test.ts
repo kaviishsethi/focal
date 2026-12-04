@@ -26,7 +26,7 @@ it("purges expired messages and marks only expired open offers ignored, keeping 
     };
     expect(storage.addBelief(belief, now)).toBe(true);
     expect(storage.addBelief(belief, now)).toBe(false);
-    const decision = decideOffer(belief, { id: "7", name: "Sam" }, [], recordedCatalog().forTime(now), now);
+    const decision = decideOffer(belief, [], recordedCatalog().forTime(now), now);
     if (decision.kind !== "offer") throw new Error(decision.reason);
     expect(decision.basket.legs.map(({ kind }) => kind)).toEqual(["perp", "event"]);
     const basket = { ...decision.basket, offeredAt: now - offerLifetimeMs - 1 };
@@ -102,14 +102,14 @@ it("keeps an event belief and its NO basket losslessly, keyed on event and outco
     // A complete reading: the 4.2% market is exact and every other candidate is partial.
     const relations = retrieveMarkets(belief, catalog.events, now).map(({ marketId }) =>
       ({ marketId, relation: marketId === "POLY-6937485" ? "yes_if_true" as const : "partial" as const }));
-    const decision = decideOffer(belief, { id: "7", name: "Sam" }, [], catalog, now, relations);
+    const decision = decideOffer(belief, [], catalog, now, relations);
     if (decision.kind !== "offer") throw new Error(decision.reason);
     storage.reserveOffer("offer", decision.basket);
     expect(storage.basket("offer")).toEqual(decision.basket);
     expect(storage.history("7")).toEqual([
       { keys: [{ kind: "event", eventId: "POLY-1357780", outcome: "no" }], status: "open", offeredAt: now },
     ]);
-    const again = decideOffer(belief, { id: "7", name: "Sam" }, storage.history("7"), catalog, now, relations);
+    const again = decideOffer(belief, storage.history("7"), catalog, now, relations);
     expect(again).toEqual({ kind: "none", reason: "repeat" });
     // Releasing an undelivered offer releases its positions too.
     storage.releaseOffer("offer");
@@ -164,7 +164,7 @@ it.each([0, 1])("migrates the 15d6651 layout at user_version %i", (version) => {
     insert.run("2-event", "event", "event", "POLY-1357780", "no", now, "open", '{"legs":[{"kind":"event"}]}');
 
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
     expect(db.prepare("SELECT DISTINCT messageId FROM offers").all()).toEqual([{ messageId: "123" }]);
     const history = storage.history("7");
     expect(history).toEqual([
@@ -185,17 +185,17 @@ it.each([0, 1])("migrates the 15d6651 layout at user_version %i", (version) => {
     const catalog = recordedCatalog().forTime(now);
     const relations = retrieveMarkets(event, catalog.events, now).map(({ marketId }) =>
       ({ marketId, relation: marketId === "POLY-6937485" ? "yes_if_true" as const : "partial" as const }));
-    expect(decideOffer(price, member, history, catalog, now)).toEqual({ kind: "none", reason: "repeat" });
-    expect(decideOffer(event, member, history, catalog, now, relations)).toEqual({ kind: "none", reason: "repeat" });
+    expect(decideOffer(price, history, catalog, now)).toEqual({ kind: "none", reason: "repeat" });
+    expect(decideOffer(event, history, catalog, now, relations)).toEqual({ kind: "none", reason: "repeat" });
 
-    const decision = decideOffer(price, member, [], catalog, now);
+    const decision = decideOffer(price, [], catalog, now);
     if (decision.kind !== "offer") throw new Error(decision.reason);
     storage.reserveOffer("3-new", decision.basket);
     const reopened = new BotStorage(db);
     const updatedHistory = reopened.history("7");
     expect(updatedHistory.slice(0, 2)).toEqual(history);
     expect(updatedHistory[2]?.status).toBe("open");
-    expect(decideOffer(event, member, updatedHistory, catalog, now, relations))
+    expect(decideOffer(event, updatedHistory, catalog, now, relations))
       .toEqual({ kind: "none", reason: "daily_cap" });
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {
@@ -217,20 +217,20 @@ it("refuses the older symbol/direction schema without changing it", () => {
   }
 });
 
-it("starts a fresh database at v5 and rejects a future version", () => {
+it("starts a fresh database at v6 and rejects a future version", () => {
   const db = new DatabaseSync(":memory:");
   try {
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
-    db.exec("PRAGMA user_version = 6");
-    expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+    db.exec("PRAGMA user_version = 7");
+    expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 7 });
   } finally {
     db.close();
   }
 });
 
-it("migrates v4 to v5, taking a message stored before as not the member's own words", () => {
+it("migrates v4 to v6, taking a message stored before as not the member's own words", () => {
   const db = new DatabaseSync(":memory:");
   try {
     new BotStorage(db);
@@ -238,7 +238,7 @@ it("migrates v4 to v5, taking a message stored before as not the member's own wo
     db.prepare("INSERT INTO messages (groupId, messageId, memberId, memberName, text, at) VALUES ('-1', '1', '7', 'Sam', 'hi', ?)")
       .run(now);
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
     const window = storage.window("-1", now);
     expect(window.messages.map(({ text }) => text)).toEqual(["hi"]);
     expect([...window.typed]).toEqual([]);
@@ -248,7 +248,7 @@ it("migrates v4 to v5, taking a message stored before as not the member's own wo
 });
 
 
-it("migrates v2 to v5 with no posted time for earlier cards, which only a direct reply reaches", () => {
+it("migrates v2 to v6 with no posted time for earlier cards, which only a direct reply reaches", () => {
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(legacySchema);
@@ -260,14 +260,38 @@ it("migrates v2 to v5 with no posted time for earlier cards, which only a direct
       INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId)
       VALUES ('o', 'b', '-1', '7', ${now}, 'open', '{"legs":[{"kind":"perp"}]}', '123');`);
     const storage = new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
     expect(db.prepare("SELECT postedAt FROM offers").all()).toEqual([{ postedAt: null }]);
     const call = { messageId: "200", at: now + 1 };
     expect(storage.newestCard("telegram", "-1", call)).toBeUndefined();
     expect(storage.cardForReply("telegram", "-1", "1", call)).toBeUndefined();
     expect(storage.cardForReply("telegram", "-1", "123", call)).toMatchObject({ offerId: "o" });
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+  } finally {
+    db.close();
+  }
+});
+
+it("migrates v5 to v6, expiring an open card offered with amounts and leaving the rest", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    new BotStorage(db);
+    db.exec(`INSERT INTO beliefs (id, groupId, memberId, messageIds, quote, kind, horizon, confidence, at, createdAt)
+      VALUES ('b', '-1', '7', '["1"]', 'nvda is going higher', 'price', 'weeks', 'high', 0, 0)`);
+    const insert = db.prepare(`INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId, postedAt)
+      VALUES (?, 'b', '-1', '7', ?, ?, ?, ?, ?)`);
+    // A v5 card's basket carried the budget and maximum loss it was offered at.
+    const sized = '{"legs":[{"kind":"perp"}],"budget":"5000000","maxLoss":"5000000"}';
+    insert.run("open-sized", now, "open", sized, "1", now);
+    insert.run("called-sized", now, "called", sized, "2", now);
+    insert.run("open-named", now, "open", '{"legs":[{"kind":"perp"}]}', "3", now);
+    db.exec("PRAGMA user_version = 5");
+    new BotStorage(db);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+    expect(db.prepare("SELECT id, status FROM offers ORDER BY id").all()).toEqual([
+      { id: "called-sized", status: "called" }, { id: "open-named", status: "open" }, { id: "open-sized", status: "ignored" },
+    ]);
   } finally {
     db.close();
   }
@@ -281,7 +305,7 @@ it("migrates and reopens a live catalog database while rejecting an unknown cach
       INSERT INTO jupiter_catalog_v1 VALUES ('crypto', X'01');`);
     new BotStorage(db);
     new BotStorage(db);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
     expect(db.prepare("SELECT hex(payload) AS payload FROM jupiter_catalog_v1").get()).toEqual({ payload: "01" });
     db.exec("ALTER TABLE jupiter_catalog_v1 ADD COLUMN unknown TEXT");
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);

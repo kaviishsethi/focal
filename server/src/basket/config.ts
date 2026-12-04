@@ -6,12 +6,13 @@ export const MICRO_PER_CENT = 10_000n;
 export const BPS = 10_000n;
 
 export const config = {
-  defaultMaxLossMicro: 10n * MICRO_PER_USD,
-  confidenceBps: { high: BPS, medium: 5_000n, low: 2_500n },
-  tellBps: 5_000n,
+  // How sure the take sounds. The card shows it; it never sizes anything.
+  confidences: ["high", "medium", "low"],
   perp: { limitBps: 100n, feeReserveMultiplier: 2n, leverage: 1 },
   event: {
-    deposit: 5n * MICRO_PER_USD,
+    // Jupiter's minimum prediction order (prediction_open-positions.md): an event leg is quoted at it, and no call
+    // puts less on one.
+    minimumDeposit: 5n * MICRO_PER_USD,
     feeBps: 700n,
     feeRounding: MICRO_PER_CENT,
     minPrice: 15n * MICRO_PER_CENT,

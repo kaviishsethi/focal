@@ -47,7 +47,7 @@ Calling a basket built from someone else's belief, for your own amount from your
 _Avoid_: copy, follow
 
 **Maximum loss**:
-The most one basket can lose: its amount, because every leg is a 1x perp or an event deposit.
+The most one basket can lose: the amount it was called for, because every leg is a 1x perp or an event deposit.
 _Avoid_: budget, stake
 
 **Setup**:
@@ -56,8 +56,8 @@ Bluff to act for them on their calls, and add money.
 _Avoid_: onboarding, signup, app
 
 **Amount**:
-The dollars a member puts on a basket when they call it: the suggested amount, sized by confidence, or their own
-("call 20"). Bluff never spends more than that on the basket. There are no fixed spending limits.
+The dollars a member puts on a basket when they call it ("call 20"), split equally across its legs; a plain "call" or
+a 👍 gets "how much?". Bluff never spends more than that on the basket. There are no fixed spending limits.
 _Avoid_: limit, allowance, budget
 
 **Confirm**:

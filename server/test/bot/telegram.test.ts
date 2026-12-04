@@ -264,7 +264,7 @@ describe("offers", () => {
       .toEqual({ quote: demoQuote, createdAt: start + 45_000 });
     expect(testBot.sends()).toEqual([
       expect.objectContaining({ text: "never put a dollar on it" }),
-      expect.objectContaining({ text: expect.stringMatching(/^\$[\d.]+ long nvda\. card's below\. call\?$/) }),
+      expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
       {
         chat_id: String(group.id),
         text: expect.stringMatching(/^<blockquote>lol jensen's cooking again, i'm not selling<\/blockquote>\n[\s\S]+\n\n<b>test prices from dec 2<\/b>\n<b>paper mode\. no real money moves\.<\/b>$/),
@@ -285,12 +285,12 @@ describe("offers", () => {
     expect(testBot.db.prepare("SELECT COUNT(*) AS count FROM beliefs").get()).toEqual({ count: 2 });
     expect(testBot.db.prepare("SELECT kind, key, side FROM offer_keys WHERE kind = 'price'").all()).toEqual([{ kind: "price", key: "NVDA", side: "up" }]);
     // Their first nvda take: a sol take before it is a different subject, so nothing to keep saying.
-    expect(testBot.sends().slice(0, 3)).toEqual([
+    // A tell never changes the card, so it says nothing about one.
+    expect(testBot.sends().slice(0, 2)).toEqual([
       expect.objectContaining({ text: "back it then" }),
-      expect.objectContaining({ text: "'lowkey' is a tell. half size." }),
-      expect.objectContaining({ text: expect.stringContaining("call?") }),
+      expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
     ]);
-    expect(testBot.sends()[3]).toMatchObject({
+    expect(testBot.sends()[2]).toMatchObject({
       text: expect.stringContaining("<blockquote>lowkey nvda &gt; 160 &amp; &lt; 200 &quot;easy&quot;</blockquote>"),
       reply_parameters: { message_id: 2, allow_sending_without_reply: true },
     });
@@ -378,10 +378,10 @@ describe("event offers", () => {
     expect(row).toMatchObject({ kind: "event", key: "POLY-1357780", side: "no" });
     expect(testBot.sends()).toEqual([
       expect.objectContaining({ text: "never put a dollar on it" }),
-      expect.objectContaining({ text: "$5 on no. card's below. call?" }),
+      expect.objectContaining({ text: "no on this one. card's below. call?" }),
       expect.objectContaining({
         text: `<blockquote>${quote}</blockquote>\nsays it won't · this week · high\n`
-          + "no · November Unemployment Rate — 4.2% · $5\nmax loss $5\n\n<b>test prices from dec 2</b>\n"
+          + "no · November Unemployment Rate — 4.2%\nmin $5\n\n<b>test prices from dec 2</b>\n"
           + "<b>paper mode. no real money moves.</b>",
       }),
     ]);
@@ -516,7 +516,7 @@ describe("calls in the chat", () => {
     expect(testBot.identities.link(samToken, phone, Date.now())).toBe(true);
     fund();
 
-    await testBot.message("call", { reply_to_message: cardMessage });
+    await testBot.message("call 10", { reply_to_message: cardMessage });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(confirmations()).toEqual([{ handle: phone, ref: card.id, kind: "basket", event_id: "telegram:-123:4" }]);
     expect(testBot.db.prepare("SELECT handle FROM paper_executions").all()).toEqual([{ handle: phone }]);

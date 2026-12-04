@@ -88,7 +88,7 @@ export class LiveCatalogProvider implements CatalogProvider {
     const candidates = ranked.slice(0, maxMarketRefreshes);
     const quotes = await this.refreshMarkets(candidates.map(({ marketId }) => marketId), candidates);
 
-    return (member, history, at) => {
+    return (history, at) => {
       const phoenix = this.phoenix.forTime(at, instrument?.symbol);
       let asOf = phoenix.asOf;
       // Keep the retrieval universe stable for the basket's complete-reading check. Only fresh
@@ -99,7 +99,7 @@ export class LiveCatalogProvider implements CatalogProvider {
         asOf = Math.min(asOf, quote.asOf);
         return quote.market;
       });
-      return decideOffer(belief, member, history, { ...phoenix, asOf, events: quoted }, at, relations);
+      return decideOffer(belief, history, { ...phoenix, asOf, events: quoted }, at, relations);
     };
   }
 

@@ -1,13 +1,12 @@
-import { config, decideOffer } from "./src/basket/index.ts";
-import type { Member, PriceBelief } from "./src/basket/index.ts";
+import { decideOffer } from "./src/basket/index.ts";
+import type { PriceBelief } from "./src/basket/index.ts";
 import { loadCatalog, now } from "./test/fixtures/load.ts";
 
-const member: Member = { id: "sam", name: "Sam", maxLossMicro: config.defaultMaxLossMicro };
 const thread: PriceBelief = {
   kind: "price",
   id: "character-thread",
   groupId: "demo",
-  memberId: member.id,
+  memberId: "sam",
   messageIds: ["sam-1", "maya-1"],
   quote: "lol jensen's cooking again, i'm not selling",
   subject: "NVIDIA",
@@ -35,7 +34,7 @@ const examples: [label: string, belief: Partial<PriceBelief>][] = [
 const catalog = loadCatalog("explicit");
 console.log("Fixture demo at 2026-12-02T01:00:00Z (includes constructed Jupiter depth)");
 for (const [label, override] of examples) {
-  const decision = decideOffer({ ...thread, ...override, id: label }, member, [], catalog, now);
+  const decision = decideOffer({ ...thread, ...override, id: label }, [], catalog, now);
   console.log(`\n${label} — ${decision.kind === "offer" ? "offer" : `none (${decision.reason})`}`);
   if (decision.kind === "offer") {
     console.log(decision.text.chatLines.join("\n"));

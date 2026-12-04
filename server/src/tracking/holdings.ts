@@ -6,6 +6,7 @@ import type { Basket, Leg } from "../basket/index.ts";
 import { paperClosedIds } from "../bot/executor.ts";
 import { readBasket } from "../bot/storage.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
+import type { LegSpend } from "../social/types.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 
 export interface HeldPerp {
@@ -55,6 +56,10 @@ export function groupBy<T, K>(items: Iterable<T>, key: (item: T) => K): Map<K, T
 
 export const spendOf = (leg: HeldLeg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
 
+export const legSpend = (leg: HeldLeg): LegSpend => (leg.kind === "perp"
+  ? { market: leg.symbol, side: leg.side, spentMicros: leg.collateral }
+  : { market: leg.marketId, side: leg.outcome, spentMicros: leg.deposit });
+
 /** The sized basket's legs as paper holds them: perps at the card's mark, events at its quoted ask. */
 export function paperLegs(legs: readonly Leg[]): HeldLeg[] {
   return legs.map((leg) => leg.kind === "perp"
@@ -65,7 +70,7 @@ export function paperLegs(legs: readonly Leg[]): HeldLeg[] {
 const bigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit"]);
 export const encodeLegs = (legs: readonly HeldLeg[]) =>
   JSON.stringify(legs, (_key, value) => (typeof value === "bigint" ? String(value) : value));
-const decodeLegs = (text: string): HeldLeg[] =>
+export const decodeLegs = (text: string): HeldLeg[] =>
   JSON.parse(text, (key, value) => (bigints.has(key) ? BigInt(value) : value));
 
 type Row = Record<string, unknown>;

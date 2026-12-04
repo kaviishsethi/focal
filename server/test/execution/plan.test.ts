@@ -28,6 +28,8 @@ function facts(override: Partial<ChainFacts> = {}): ChainFacts {
     ...override,
   };
 }
+/** What these tests call each card for: $20. */
+const AMOUNT = 20_000_000n;
 const fresh = (override: Partial<ChainFacts> = {}) => facts({ lamports: 0n, phoenixCross: false, phusdAccount: false, ...override });
 
 function planned(basket: Basket, amount: bigint, chain: ChainFacts) {
@@ -38,16 +40,16 @@ function planned(basket: Basket, amount: bigint, chain: ChainFacts) {
 
 describe("plan", () => {
   it("runs the card as sized, with no gas, when the member's SOL already covers it", () => {
-    const result = planned(paired, paired.maxLoss, facts());
+    const result = planned(paired, AMOUNT, facts());
     expect(result.gasMicros).toBe(0n);
     expect(result.steps.map((s) => s.kind)).toEqual(["phoenix_open", "jupiter_order"]);
-    const sized = sizeBasket(paired, paired.maxLoss);
+    const sized = sizeBasket(paired, AMOUNT);
     if (sized.kind !== "sized") throw new Error("expected a sized card");
     expect(result.legs.map(spend)).toEqual(sized.basket.legs.map(spend));
   });
 
-  it("puts a first call's gas swap inside the called amount, and takes it from the perp leg", () => {
-    const amount = paired.maxLoss;
+  it("puts a first call's gas swap inside the called amount, and splits what's left equally across the legs", () => {
+    const amount = AMOUNT;
     const result = planned(paired, amount, fresh());
     expect(result.steps.map((s) => s.kind)).toEqual(["gas", "phoenix_onboard", "phoenix_open", "jupiter_order"]);
     expect(result.gasMicros).toBeGreaterThan(1_000_000n);
@@ -55,11 +57,12 @@ describe("plan", () => {
     // Everything, gas included, stays inside the amount.
     expect(result.gasMicros + result.legs.reduce((sum, leg) => sum + spend(leg), 0n)).toBeLessThanOrEqual(amount);
     expect(result.steps.reduce((sum, step) => sum + step.usdcMicros, 0n)).toBeLessThanOrEqual(amount);
-    // The event leg keeps its $5; the perp leg is resized to what's left.
-    expect(eventOf(result.legs).deposit).toBe(5_000_000n);
+    // Each leg gets an equal whole-cent share of what the gas leaves; the perp spends what whole lots of it buy.
+    const share = (amount - result.gasMicros) / 2n / 10_000n * 10_000n;
+    expect(eventOf(result.legs).deposit).toBe(share);
     const perp = perpOf(result.legs);
-    expect(perp.collateral).toBeLessThanOrEqual(amount - result.gasMicros - 5_000_000n);
-    expect(perp.numBaseLots).toBeLessThan(perpOf(paired.legs).numBaseLots);
+    expect(perp.collateral).toBeLessThanOrEqual(share);
+    expect(perp.collateral + perpOf(paired.legs).collateral).toBeGreaterThan(share);
     expect(perp.priceLimit).toBe(perpOf(paired.legs).priceLimit);
     // Onboarding moves no USDC.
     expect(result.steps.find((s) => s.kind === "phoenix_onboard")?.usdcMicros).toBe(0n);
@@ -69,7 +72,7 @@ describe("plan", () => {
     const chain = fresh();
     const need = L.floor + L.eventNewPosition + L.phoenixOnboarding + L.phoenixChild + L.tokenAccount;
     expect(lamportsNeeded(paired, chain)).toBe(need);
-    const result = planned(paired, paired.maxLoss, chain);
+    const result = planned(paired, AMOUNT, chain);
     expect(result.needLamports).toBe(need);
     expect(executionConfig.feeBufferBps).toBe(1_000n);
     const exact = Number(need) * 1.1 / 13_757_844 * 1.01;
@@ -80,16 +83,16 @@ describe("plan", () => {
 
   it("swaps only the shortfall when the member already holds some SOL", () => {
     const need = lamportsNeeded(paired, fresh());
-    const some = planned(paired, paired.maxLoss, fresh({ lamports: need / 2n }));
-    const none = planned(paired, paired.maxLoss, fresh());
+    const some = planned(paired, AMOUNT, fresh({ lamports: need / 2n }));
+    const none = planned(paired, AMOUNT, fresh());
     expect(some.gasMicros).toBeLessThan(none.gasMicros);
     expect(some.gasMicros).toBeGreaterThan(0n);
   });
 
   it("skips the swap once the member's SOL covers this call, and tops up only when it doesn't", () => {
     const need = lamportsNeeded(paired, facts({ lamports: 0n }));
-    expect(planned(paired, paired.maxLoss, facts({ lamports: need })).gasMicros).toBe(0n);
-    expect(planned(paired, paired.maxLoss, facts({ lamports: need - 1n })).gasMicros).toBeGreaterThan(0n);
+    expect(planned(paired, AMOUNT, facts({ lamports: need })).gasMicros).toBe(0n);
+    expect(planned(paired, AMOUNT, facts({ lamports: need - 1n })).gasMicros).toBeGreaterThan(0n);
   });
 
   it("counts an event leg on a held position as cheaper", () => {
@@ -128,7 +131,7 @@ describe("plan", () => {
   });
 
   it("refuses a perp market it has no Phoenix asset ID for", () => {
-    expect(plan(paired, paired.maxLoss, facts({ assetIds: new Map() }))).toEqual({ kind: "unknown_market" });
+    expect(plan(paired, AMOUNT, facts({ assetIds: new Map() }))).toEqual({ kind: "unknown_market" });
   });
 });
 
@@ -139,7 +142,7 @@ describe("chooseChild", () => {
   it("adds a same-direction basket to the child already holding that asset", () => {
     const children = slots([child(1, [{ assetId: 3, baseLots: 10n }]), child(2, []), child(3, [{ assetId: nvda, baseLots: 40n }])]);
     expect(chooseChild(children, nvda, "long")).toEqual({ index: 3, register: false, merge: true });
-    const result = planned(paired, paired.maxLoss, facts({ children }));
+    const result = planned(paired, AMOUNT, facts({ children }));
     expect(result.steps.find((s) => s.kind === "phoenix_open")).toMatchObject({ child: { index: 3, merge: true, register: false } });
   });
 
@@ -164,6 +167,6 @@ describe("chooseChild", () => {
   it("has nowhere to go when every slot holds something else", () => {
     const full = Array.from({ length: 100 }, (_, i) => child(i + 1, [{ assetId: 1, baseLots: 1n }]));
     expect(chooseChild(full, nvda, "long")).toBeNull();
-    expect(plan(paired, paired.maxLoss, facts({ children: full }))).toEqual({ kind: "no_child" });
+    expect(plan(paired, AMOUNT, facts({ children: full }))).toEqual({ kind: "no_child" });
   });
 });

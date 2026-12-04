@@ -27,7 +27,6 @@ const base = {
   id: "belief", memberId: "1", groupId: "group", messageIds: ["1"], quote: "quote",
   at: now, confidence: "high", horizon: "week", tell: null,
 } as const;
-const member = { id: "1", name: "Sam" };
 const page = (data: readonly unknown[], hasNext = false) => Response.json({ data, pagination: { hasNext } });
 
 beforeEach(() => vi.stubEnv("JUPITER_API_KEY", ""));
@@ -273,15 +272,15 @@ it("preserves fixture offers while refreshing only the exact event market and th
     const decideEvent = await provider.prepareBelief(eventBelief, read);
     expect(read).toHaveBeenCalledWith(eventBelief, retrieved, expect.any(Number));
     expect(calls).toEqual(roundTrips(["POLY-6937481"]));
-    expect(decideEvent(member, [], clock.now())).toMatchObject({
+    expect(decideEvent([], clock.now())).toMatchObject({
       kind: "offer", basket: { legs: [{ kind: "event", marketId: "POLY-6937481", outcome: "yes" }] },
     });
-    expect(decideEvent(member, [], clock.now() + config.maxCatalogAgeMs + 1)).toEqual({ kind: "none", reason: "no_market" });
+    expect(decideEvent([], clock.now() + config.maxCatalogAgeMs + 1)).toEqual({ kind: "none", reason: "no_market" });
 
     calls.length = 0;
     const decidePrice = await provider.prepareBelief(priceBelief, read);
     expect(calls).toEqual(roundTrips(["POLY-7425153", "POLY-7425151", "POLY-7425155"]));
-    expect(decidePrice(member, [], clock.now())).toMatchObject({
+    expect(decidePrice([], clock.now())).toMatchObject({
       kind: "offer", basket: { legs: [{ kind: "perp", symbol: "BTC" }] },
     });
     expect(read).toHaveBeenCalledTimes(1);
@@ -331,14 +330,14 @@ it("caps a complete event reading at four markets and skips conflicting events",
         }));
       });
       expect(calls).toEqual(["first", "second", "third", "fourth"]);
-      expect(decide(member, [], clock.now())).toMatchObject({
+      expect(decide([], clock.now())).toMatchObject({
         kind: "offer", basket: { legs: [{ marketId: "first", outcome: "no" }] },
       });
 
       calls.length = 0;
       const incomplete = await live.prepareBelief(belief, async () => [{ marketId: "first", relation: "no_if_true" }]);
       expect(calls).toEqual([]);
-      expect(incomplete(member, [], clock.now())).toEqual({ kind: "none", reason: "no_market" });
+      expect(incomplete([], clock.now())).toEqual({ kind: "none", reason: "no_market" });
     } finally {
       await live.stop();
     }
@@ -396,7 +395,7 @@ it("orders price refreshes by cached price, close, volume and market ID", async 
       expect(matchEvent(fillable, instrument, belief.direction, belief.horizon, clock.now())?.marketId).toBe(marketId);
       fillable = fillable.filter((market) => market.marketId !== marketId);
     }
-    expect(decide({ ...member, maxLossMicro: 20_000_000n }, [], clock.now())).toMatchObject({
+    expect(decide([], clock.now())).toMatchObject({
       kind: "offer", basket: { legs: [{ kind: "perp" }, { marketId: "closest" }] },
     });
   } finally {
@@ -434,7 +433,7 @@ it("hydrates only relevant sports events and makes their markets eligible for qu
     const belief: Belief = { ...base, messageIds: ["1"], kind: "event", claim: "Celtics win", topics: ["celtics"], stance: "yes" };
     const decide = await provider.prepareBelief(belief, async (_belief, [{ marketId } = { marketId: "" }]) =>
       [{ marketId, relation: "yes_if_true" }]);
-    expect(decide(member, [], clock.now()).kind).toBe("offer");
+    expect(decide([], clock.now()).kind).toBe("offer");
     expect(calls).toEqual(["/events/sport-1", "/markets/winner-1", "/orderbook/winner-1"]);
     await provider.stop();
   } finally {

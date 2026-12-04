@@ -1,52 +1,49 @@
 import { config, MICRO_PER_CENT } from "./config.ts";
 import { abs, divideUp, formatMoney } from "./money.ts";
+import { minimumOf } from "./size.ts";
 import type { Basket, EventKind, OfferText } from "./types.ts";
 
 export function cleanChatText(value: string): string {
   return value.toLowerCase().replace(/[!\p{Extended_Pictographic}\p{Regional_Indicator}️‍⃣]/gu, "").trim();
 }
 
+// The card names instruments, never dollars: the member names the amount when they call, and the card says the least
+// a call takes.
 export function renderOffer(basket: Basket): OfferText {
-  const { belief, instrument, legs, maxLoss } = basket;
+  const { belief, instrument, legs } = basket;
   const perp = legs.find((leg) => leg.kind === "perp");
   const event = legs.find((leg) => leg.kind === "event");
-  const tell = cleanChatText(belief.tell ?? "");
-  const chatLines = tell ? [`'${tell}' is a tell. half size.`] : [];
   let line: string;
   let view: string;
   if (belief.kind === "event") {
     if (!event || perp) throw new RangeError("An event belief's offer has one event leg");
     const claim = event.condition === null ? claimStatement(event.eventTitle, event.title) : null;
-    line = `${formatMoney(event.deposit)} on ${event.outcome}${claim ? `: ${claim}` : ""}`;
+    line = `${event.outcome} on ${claim ?? "this one"}`;
     view = belief.stance === "yes" ? "says it happens" : "says it won't";
   } else {
     if (!instrument) throw new RangeError("A price belief's offer needs its instrument");
     const ticker = instrument.symbol.toLowerCase();
     if (perp) {
-      line = `${formatMoney(perp.collateral)} ${perp.side} ${ticker}`;
-      if (event) line += ` and ${formatMoney(event.deposit)} on yes`;
+      line = `${perp.side} ${ticker}${event ? " and a yes" : ""}`;
     } else if (event) {
       // "yes on btc" reads bullish, so a downside bet says what it pays on.
-      line = belief.direction === "down"
-        ? `${formatMoney(event.deposit)} on ${event.description.toLowerCase()}`
-        : `${formatMoney(event.deposit)} yes on ${ticker}`;
+      line = belief.direction === "down" ? `yes on ${event.description.toLowerCase()}` : `yes on ${ticker}`;
     } else {
       throw new RangeError("An offer needs a leg");
     }
     view = `${belief.direction === "up" ? "bullish" : "bearish"} ${instrument.symbol}`;
   }
-  chatLines.push(`${line}. card's below. call?`);
 
   const horizon = event && belief.kind === "event" && event.closesAt - basket.offeredAt > longDatedMs
     ? `by ${renderMonthYear(event.closesAt)}`
     : config.horizons[belief.horizon].label;
   const summary = [view, horizon, belief.confidence].filter(Boolean).join(" · ");
   const legLines = legs.map((leg) => leg.kind === "perp"
-    ? `${leg.side} ${leg.symbol} perp · ${formatMoney(leg.collateral)}`
-    : `${leg.outcome} · ${leg.description} · ${formatMoney(leg.deposit)}`);
+    ? `${leg.side} ${leg.symbol} perp`
+    : `${leg.outcome} · ${leg.description}`);
   return {
-    chatLines,
-    card: { lines: [belief.quote, summary, ...legLines, `max loss ${formatMoney(maxLoss)}`], buttonLabel: "Call" },
+    chatLines: [`${line}. card's below. call?`],
+    card: { lines: [belief.quote, summary, ...legLines, `min ${formatMoney(minimumOf(basket))}`], buttonLabel: "Call" },
   };
 }
 

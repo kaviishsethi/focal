@@ -455,8 +455,8 @@ function ChatMessage(props: {
           )}
           {message.isCard && (
             <div className="card-actions">
-              <button type="button" className="quick quick-primary" disabled={busy} onClick={() => props.onAction("call")}>
-                👍 call
+              <button type="button" className="quick quick-primary" disabled={busy} onClick={() => props.onAction("call 20")}>
+                call $20
               </button>
               <button type="button" className="quick" disabled={busy} onClick={() => props.onAction("fade 20")}>
                 fade $20

@@ -93,11 +93,11 @@ function fillFee(price: bigint, contractsMicro: bigint): bigint {
   return divideUp(exact, BPS * contractScale * MICRO_PER_USD * feeRounding) * feeRounding;
 }
 
-// Band, spread and fill checks on one outcome's quotes and asks, then the estimated fill for the deposit.
+// Band, spread and fill checks on one outcome's quotes and asks, then the estimated fill for Jupiter's minimum order.
 // Each consumed ask level is its own fill: its cost plus its own rounded-up fee must fit what's left of the deposit.
 function fill(market: EventMarket, outcome: Outcome) {
   const {
-    deposit, minPrice, maxPrice, maxSpread, maxSlippage, contractScale, contractIncrementMicro: increment,
+    minimumDeposit: deposit, minPrice, maxPrice, maxSpread, maxSlippage, contractScale, contractIncrementMicro: increment,
     payoutPerContract,
   } = config.event;
   const buy = sidePrice(market, outcome);

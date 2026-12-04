@@ -68,10 +68,10 @@ describe("instrument resolution", () => {
   it("says no_price for a resolved instrument without a recorded mark", () => {
     const reads: Parameters<typeof belief>[] = [["Palantir", "PLTR", "equity"], ["Bonk", "BONK", "crypto"]];
     for (const read of reads) {
-      expect(decideOffer(belief(...read), { id: "m", name: "m" }, [], catalog, now))
+      expect(decideOffer(belief(...read), [], catalog, now))
         .toEqual({ kind: "none", reason: "no_price" });
     }
-    expect(decideOffer(belief("BP", "BP", "equity"), { id: "m", name: "m" }, [], catalog, now))
+    expect(decideOffer(belief("BP", "BP", "equity"), [], catalog, now))
       .toEqual({ kind: "none", reason: "unknown_subject" });
   });
 });
@@ -141,7 +141,7 @@ describe("generalised price templates", () => {
       yesAsks: [{ price: 480_000n, contractsMicro: 100_000_000n }],
     };
     const decision = decideOffer(
-      { ...belief("Palantir", "PLTR", "equity"), horizon: "today" }, { id: "m", name: "m" }, [],
+      { ...belief("Palantir", "PLTR", "equity"), horizon: "today" }, [],
       { ...catalog, events: [book] }, now,
     );
     if (decision.kind !== "offer") throw new Error(decision.reason);
@@ -149,7 +149,7 @@ describe("generalised price templates", () => {
       kind: "event", outcome: "yes", marketId: "POLY-7500987", condition: "close_above",
       description: "PLTR closes above $740 on dec 2",
     }]);
-    expect(decision.text.chatLines).toEqual(["$5 yes on pltr. card's below. call?"]);
-    expect(decision.text.card.lines.slice(1, 3)).toEqual(["bullish PLTR · today · high", "yes · PLTR closes above $740 on dec 2 · $5"]);
+    expect(decision.text.chatLines).toEqual(["yes on pltr. card's below. call?"]);
+    expect(decision.text.card.lines.slice(1)).toEqual(["bullish PLTR · today · high", "yes · PLTR closes above $740 on dec 2", "min $5"]);
   });
 });

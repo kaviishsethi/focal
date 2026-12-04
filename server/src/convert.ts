@@ -1,12 +1,11 @@
 // Turns chat text into beliefs, instruments and the offer Bluff would post, against the recorded catalog.
 // Usage: npm run convert -w server -- "<text>"   (several messages: one "name: text" per line)
-import { decideOffer, formatMoney, renderDate, resolveInstrument, retrieveMarkets } from "./basket/index.ts";
+import { decideOffer, formatMoney, minimumOf, renderDate, resolveInstrument, retrieveMarkets } from "./basket/index.ts";
 import type { Catalog, EventBelief, Leg, MarketRelation, PriceBelief } from "./basket/index.ts";
 import { claimWindow } from "./basket/claims.ts";
 import { config } from "./basket/config.ts";
-import { budgetOf } from "./basket/basket.ts";
 import { inWindow, matchEvent, quoteClaim, sidePrice } from "./basket/event.ts";
-import { isEligiblePerp, sizePerp } from "./basket/perp.ts";
+import { isEligiblePerp, quotePerp } from "./basket/perp.ts";
 import { recordedCatalog } from "./bot/catalog.ts";
 import { dareLine, offerCard } from "./bot/voice.ts";
 import { usdOf } from "./reader/cost.ts";
@@ -70,13 +69,11 @@ function explainPrice(belief: PriceBelief): void {
   const perpState = !perp ? "no usable perp spec" : perp.mark === null ? "unpriced (no recorded mark)"
     : `${perp.marketStatus}, mark ${price(perp.mark)}`;
   console.log(`  resolution: ${instrument.symbol} (${instrument.name ?? "no name"}, ${instrument.assetClass}); perp ${perpState}`);
-  const budget = budgetOf(belief, { id: belief.memberId, name: "" });
   const event = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now);
-  const sized = perp && isEligiblePerp(perp) ? sizePerp(perp, belief.direction, budget) : null;
-  console.log(`  budget ${formatMoney(budget)}; perp alone at this budget: ${sized ? `${sized.numBaseLots} lots, `
-    + `${formatMoney(sized.collateral)}` : perp && isEligiblePerp(perp) ? "under one lot" : "none"}`);
+  const lot = perp && isEligiblePerp(perp) ? quotePerp(perp, belief.direction) : null;
+  console.log(`  perp: ${lot ? `one lot costs ${formatMoney(lot.collateral)}` : "none"}`);
   console.log(`  price template: ${event ? `yes on ${event.marketId} "${event.description}", average fill `
-    + `${formatMoney(event.averagePrice)}, passed window, band, spread and fill; needs ${formatMoney(event.deposit)}`
+    + `${formatMoney(event.averagePrice)}, passed window, band, spread and fill at ${formatMoney(event.deposit)}`
     : "no market passed"}`);
 }
 
@@ -122,14 +119,13 @@ for (const belief of reading.beliefs) {
   if (belief.kind === "price") explainPrice(belief);
   else relations = await explainEvent(belief);
 
-  const member = { id: belief.memberId, name: source?.memberName ?? "" };
-  const decision = decideOffer(belief, member, [], catalog, now, relations);
+  const decision = decideOffer(belief, [], catalog, now, relations);
   if (decision.kind === "none") {
     console.log(`  decision: no offer (${decision.reason})`);
     continue;
   }
   const { basket, text: offer } = decision;
-  console.log(`  decision: offer, budget ${formatMoney(basket.budget)}, max loss ${formatMoney(basket.maxLoss)}`);
+  console.log(`  decision: offer, min ${formatMoney(minimumOf(basket))}`);
   for (const leg of basket.legs) console.log(`    ${describeLeg(leg)}`);
   console.log("  chat:");
   for (const line of [dareLine(belief.messageIds[0] ?? "1"), ...offer.chatLines]) console.log(`    ${line}`);

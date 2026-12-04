@@ -44,7 +44,7 @@ export const isFadeOffer = (offerId: string) => offerId.startsWith("fade:");
 const cardOnly = "instr(id, ':') = 0";
 
 const basketBigints = new Set([
-  "budget", "maxLoss", "numBaseLots", "priceLimit", "mark", "notional", "feeReserve", "collateral",
+  "numBaseLots", "priceLimit", "mark", "notional", "feeReserve", "collateral",
   "deposit", "averagePrice", "estimatedContractsMicro", "estimatedPayout",
 ]);
 
@@ -98,7 +98,7 @@ export class UnknownBotSchemaError extends Error {
   }
 }
 
-function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 {
+function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
   const objects = db.prepare("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'").all();
   const tables = new Set<string>();
   const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid");
@@ -113,12 +113,13 @@ function schemaVersion(db: DatabaseSync, version: unknown): 0 | 1 | 2 | 3 | 4 | 
   if (version === 0 && tables.size === 0) return 0;
   const matches = (table: keyof typeof botColumns, expected = botColumns[table]) =>
     columnNames(table) === expected;
-  if (matches("messages", version === 5 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
+  if (matches("messages", version === 5 || version === 6 ? botColumns.messages : v4MessageColumns) && matches("beliefs")) {
     if ((version === 0 || version === 1) && tables.size === 3 && matches("offers", legacyOfferColumns)) return 1;
     if ((version === 0 || version === 2) && tables.size === 4 && matches("offers", v2OfferColumns) && matches("offer_keys")) return 2;
     if (version === 3 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads", v3ReadColumns)) return 3;
     if (version === 4 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 4;
     if (version === 5 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 5;
+    if (version === 6 && tables.size === 5 && matches("offers") && matches("offer_keys") && matches("reads")) return 6;
   }
   throw new UnknownBotSchemaError();
 }
@@ -209,6 +210,13 @@ function initializeSchema(db: DatabaseSync): void {
       if (schema < 5) db.exec(`
         ALTER TABLE messages ADD COLUMN original INTEGER NOT NULL DEFAULT 0;
         PRAGMA user_version = 5;
+      `);
+      // v6: a card names its instruments and a call sizes them, so an open card offered with amounts
+      // (its basket has a budget) is expired.
+      if (schema < 6) db.exec(`
+        UPDATE offers SET status = 'ignored' WHERE status = 'open'
+          AND CASE WHEN json_valid(basket) THEN json_type(basket, '$.budget') IS NOT NULL ELSE 1 END;
+        PRAGMA user_version = 6;
       `);
       if (schema === 1 && (db.prepare("PRAGMA foreign_key_check(offers)").get()
         || db.prepare("PRAGMA foreign_key_check(offer_keys)").get())) {

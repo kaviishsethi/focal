@@ -56,8 +56,8 @@ function basket(kind: "price" | "event", at: number): Basket {
     ? { ...base, kind, id: `belief-${at}`, at, subject: "NVIDIA", ticker: null, assetClass: "equity", direction: "up" }
     : { ...base, kind, id: `belief-${at}`, at, claim: "the fed cuts", stance: "yes", topics: ["fed"] };
   return kind === "price"
-    ? { belief, instrument: { symbol: "NVDA", name: "NVIDIA", assetClass: "equity" }, offeredAt: at, legs: [perpLeg], budget: usd(5), maxLoss: usd(5) }
-    : { belief, instrument: null, offeredAt: at, legs: [eventLeg], budget: usd(5), maxLoss: usd(5) };
+    ? { belief, instrument: { symbol: "NVDA", name: "NVIDIA", assetClass: "equity" }, offeredAt: at, legs: [perpLeg] }
+    : { belief, instrument: null, offeredAt: at, legs: [eventLeg] };
 }
 
 function harness() {
@@ -202,14 +202,14 @@ describe("paper holdings", () => {
   it("are recorded at call time: the card's legs sized for the called amount, at the card's prices", async () => {
     const h = harness();
     await h.card("price", [[sam, 10]]);
-    await h.card("event", [[maya, 2.5]]);
+    await h.card("event", [[maya, 7.5]]);
     const holdings = openHoldings(h.db, new ExecutionStorage(h.db));
     expect(holdings.map(({ mode, handle, amountMicros, legs }) => ({ mode, handle, amountMicros, legs }))).toEqual([
       { mode: "paper", handle: sam, amountMicros: usd(10), legs: [
         { kind: "perp", symbol: "NVDA", side: "long", numBaseLots: 100n, entry: usd(100), collateral: usd(10) },
       ] },
-      { mode: "paper", handle: maya, amountMicros: usd(2.5), legs: [
-        { kind: "event", marketId: "POLY-1", outcome: "yes", contractsMicro: 5_000_000n, deposit: usd(2.5) },
+      { mode: "paper", handle: maya, amountMicros: usd(7.5), legs: [
+        { kind: "event", marketId: "POLY-1", outcome: "yes", contractsMicro: 15_000_000n, deposit: usd(7.5) },
       ] },
     ]);
   });
@@ -396,10 +396,10 @@ describe("messages", () => {
 
   it("lists each member's result when a resolution has tailers", async () => {
     const h = harness();
-    await h.card("event", [[sam, 5], [maya, 2.5]]);
+    await h.card("event", [[sam, 5], [maya, 7.5]]);
     h.setMarket("POLY-1", { kind: "resolved", result: "no" });
     await h.boot().tick();
-    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam -$5, maya -$2.50\n${paper}`]);
+    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam -$5, maya -$7.50\n${paper}`]);
   });
 
   it("names the outcome the market names, else says how it resolved", () => {

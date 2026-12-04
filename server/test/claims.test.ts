@@ -4,7 +4,7 @@ import {
   config, decideOffer, dropLeg, offerKeys, parseJupiterMarkets, renderOffer, requote, retrieveMarkets,
 } from "../src/basket/index.ts";
 import type {
-  Ask, Catalog, EventBelief, EventMarket, MarketRelation, Member, OfferDecision, Outcome, PastOffer,
+  Ask, Catalog, EventBelief, EventMarket, MarketRelation, OfferDecision, Outcome, PastOffer,
 } from "../src/basket/index.ts";
 import { words } from "../src/basket/claims.ts";
 import { quoteClaim } from "../src/basket/event.ts";
@@ -13,7 +13,6 @@ import { loadCatalog, now } from "./fixtures/load.ts";
 const hour = 3_600_000;
 const day = 24 * hour;
 const recorded = loadCatalog("recorded");
-const member: Member = { id: "sam", name: "Sam" };
 const hashRules = (primary: string | null, secondary: string | null) =>
   createHash("sha256").update(JSON.stringify([primary, secondary])).digest("hex");
 const depth = (price: bigint): Ask[] => [{ price, contractsMicro: 100_000_000n }];
@@ -32,7 +31,7 @@ const withBook = (marketId: string): EventMarket => {
 const unemployment = ["POLY-6937481", "POLY-6937485", "POLY-6937478", "POLY-6937474"].map(withBook);
 const catalog: Catalog = { ...recorded, events: unemployment };
 const claim: EventBelief = {
-  kind: "event", id: "claim", groupId: "g", memberId: member.id, messageIds: ["1"],
+  kind: "event", id: "claim", groupId: "g", memberId: "sam", messageIds: ["1"],
   quote: "unemployment is not hitting 4.2% on friday", claim: "The November unemployment rate comes in at 4.2%",
   stance: "no", topics: ["unemployment", "November", "4.2%"], horizon: "week", confidence: "high", tell: null, at: now,
 };
@@ -47,7 +46,7 @@ function decide(
   const given = new Set(relations.map(({ marketId }) => marketId));
   const rest = retrieveMarkets(belief, prices.events, now).filter(({ marketId }) => !given.has(marketId))
     .map(({ marketId }) => exact(marketId, "partial"));
-  return decideOffer(belief, member, history, prices, now, [...relations, ...rest]);
+  return decideOffer(belief, history, prices, now, [...relations, ...rest]);
 }
 
 // An independent re-walk of the book: the leg's contracts taken cheapest first, each level one fill whose fee is
@@ -108,16 +107,16 @@ describe("retrieval", () => {
 describe("deciding an event leg", () => {
   it("buys NO for a won't-happen stance on a YES-if-true market, priced and filled from NO asks", () => {
     const { basket, text } = offered(decide());
-    expect(basket).toMatchObject({ instrument: null, budget: 10_000_000n, maxLoss: 5_000_000n });
+    expect(basket).toMatchObject({ instrument: null });
     expect(basket.legs).toMatchObject([{
       kind: "event", condition: null, strike: null, marketId: "POLY-6937485", outcome: "no", deposit: 5_000_000n,
       averagePrice: 740_000n, estimatedContractsMicro: 6_630_000n, estimatedPayout: 6_630_000n,
       description: "November Unemployment Rate — 4.2%", reason: "pays about $6.63 if no by dec 4",
     }]);
     expect(text).toEqual({
-      chatLines: ["$5 on no. card's below. call?"],
+      chatLines: ["no on this one. card's below. call?"],
       card: {
-        lines: [claim.quote, "says it won't · this week · high", "no · November Unemployment Rate — 4.2% · $5", "max loss $5"],
+        lines: [claim.quote, "says it won't · this week · high", "no · November Unemployment Rate — 4.2%", "min $5"],
         buttonLabel: "Call",
       },
     });
@@ -141,7 +140,7 @@ describe("deciding an event leg", () => {
   });
 
   it("fails closed on an incomplete reading or an exact sibling read twice", () => {
-    const read = (relations: MarketRelation[]) => decideOffer(claim, member, [], catalog, now, relations);
+    const read = (relations: MarketRelation[]) => decideOffer(claim, [], catalog, now, relations);
     const partials = unemployment.slice(2).map(({ marketId }) => exact(marketId, "partial"));
     expect(read([exact("POLY-6937485"), exact("POLY-6937481", "partial"), ...partials]).kind).toBe("offer");
     // An omitted sibling.
@@ -236,23 +235,26 @@ describe("deciding an event leg", () => {
 });
 
 describe("event baskets", () => {
-  it("are one $5 leg when the budget allows it, and too_small otherwise", () => {
-    expect(offered(decide({ confidence: "medium" })).basket).toMatchObject({ budget: 5_000_000n, maxLoss: 5_000_000n });
-    expect(decide({ confidence: "low" })).toEqual({ kind: "none", reason: "too_small" });
-    expect(decide({ confidence: "medium", tell: "idk" })).toEqual({ kind: "none", reason: "too_small" });
+  it("are one leg at Jupiter's minimum order whatever the confidence or tell, with a $5 minimum", () => {
+    const { legs } = offered(decide()).basket;
+    expect(legs).toMatchObject([{ kind: "event", outcome: "no", deposit: config.event.minimumDeposit }]);
+    for (const read of [{ confidence: "medium" }, { confidence: "low" }, { confidence: "low", tell: "idk" }] as const) {
+      const { basket, text } = offered(decide(read));
+      expect(basket.legs).toEqual(legs);
+      expect(text.card.lines.at(-1)).toBe("min $5");
+    }
     const hedged = offered(decide({ tell: "NFA!" }));
-    expect(hedged.basket.budget).toBe(5_000_000n);
-    expect(hedged.text.chatLines).toEqual(["'nfa' is a tell. half size.", "$5 on no. card's below. call?"]);
+    expect(hedged.text.chatLines).toEqual(["no on this one. card's below. call?"]);
     expect(offered(decide({ horizon: "unspecified" })).text.card.lines[1]).toBe("says it won't · high");
   });
 
   it("drops the market title from the card only when it is exactly the event title", () => {
     const card = (title: string, eventTitle = unemployment[1]!.eventTitle) =>
       offered(decide({}, undefined, { ...catalog, events: [{ ...unemployment[1]!, title, eventTitle }] })).text.card.lines[2];
-    expect(card(" November Unemployment Rate ")).toBe("no · November Unemployment Rate · $5");
-    expect(card("november unemployment rate?")).toBe("no · November Unemployment Rate — november unemployment rate? · $5");
+    expect(card(" November Unemployment Rate ")).toBe("no · November Unemployment Rate");
+    expect(card("november unemployment rate?")).toBe("no · November Unemployment Rate — november unemployment rate?");
     expect(card("November unemployment 4.2‰", "November unemployment 4.2%"))
-      .toBe("no · November unemployment 4.2% — November unemployment 4.2‰ · $5");
+      .toBe("no · November unemployment 4.2% — November unemployment 4.2‰");
   });
 
   it("apply the daily cap, stale prices and repeats keyed on member, event and leg outcome", () => {
@@ -302,8 +304,7 @@ describe("event baskets", () => {
     const repriced = moved({ buyNoPriceUsd: 760_000n, noAsks: depth(760_000n) });
     if (repriced.kind !== "basket") throw new Error(repriced.reason);
     expect(repriced.basket.legs).toMatchObject([{ outcome: "no", averagePrice: 760_000n }]);
-    expect(repriced.basket.maxLoss).toBeLessThanOrEqual(repriced.basket.budget);
-    expect(renderOffer(repriced.basket).chatLines).toEqual(["$5 on no. card's below. call?"]);
+    expect(renderOffer(repriced.basket).chatLines).toEqual(["no on this one. card's below. call?"]);
     expect(moved({ buyNoPriceUsd: 860_000n })).toEqual({ kind: "none", reason: "price_moved" });
     expect(moved({ noAsks: [] })).toEqual({ kind: "none", reason: "price_moved" });
     expect(moved({ status: "closed" })).toEqual({ kind: "none", reason: "market_closed" });
@@ -325,9 +326,9 @@ describe("event baskets", () => {
     if (!leg) throw new Error("Expected a NO leg");
     expect(leg.estimatedContractsMicro % config.event.contractIncrementMicro).toBe(0n);
     expect(leg.estimatedPayout).toBe(leg.estimatedContractsMicro);
-    expect(costWithFees(noAsks, leg.estimatedContractsMicro)).toBeLessThanOrEqual(config.event.deposit);
+    expect(costWithFees(noAsks, leg.estimatedContractsMicro)).toBeLessThanOrEqual(config.event.minimumDeposit);
     // One more increment would not fit.
-    expect(costWithFees(noAsks, leg.estimatedContractsMicro + 10_000n)).toBeGreaterThan(config.event.deposit);
+    expect(costWithFees(noAsks, leg.estimatedContractsMicro + 10_000n)).toBeGreaterThan(config.event.minimumDeposit);
   });
 
   it("never estimate more contracts than the deposit buys, over seeded books and sides", () => {
@@ -351,43 +352,38 @@ describe("event baskets", () => {
       expect(leg.outcome).toBe(outcome);
       expect(leg.estimatedContractsMicro % config.event.contractIncrementMicro).toBe(0n);
       expect(leg.estimatedPayout).toBe(leg.estimatedContractsMicro);
-      expect(costWithFees(asks, leg.estimatedContractsMicro)).toBeLessThanOrEqual(config.event.deposit);
+      expect(costWithFees(asks, leg.estimatedContractsMicro)).toBeLessThanOrEqual(config.event.minimumDeposit);
     }
     expect(legs).toBeGreaterThan(200);
   });
 
-  it("keep the max-loss invariant across seeded NO quotes, depth and budgets", () => {
+  it("offer the same one leg across seeded NO quotes, depth, confidences and tells", () => {
     let state = 7;
     const random = () => (state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0);
     let offers = 0;
     for (let trial = 0; trial < 600; trial++) {
       const ask = 100_000n + BigInt(random() % 800_000);
       const contractsMicro = BigInt(random() % 30_000_000);
-      const maxLossMicro = BigInt(random() % 30_000_000);
       const confidence = (["high", "medium", "low"] as const)[random() % 3]!;
       const tell = (random() >>> 16) % 2 ? "idk" : null;
       const quoted = {
         ...unemployment[1]!, buyNoPriceUsd: ask, sellNoPriceUsd: ask - BigInt(random() % 120_000),
         noAsks: [{ price: ask, contractsMicro }, { price: ask + BigInt(random() % 80_000), contractsMicro: 50_000_000n }],
       };
-      const result = decideOffer(
-        { ...claim, confidence, tell }, { ...member, maxLossMicro }, [], { ...catalog, events: [quoted] }, now,
-        [exact(quoted.marketId)],
-      );
-      const factor = confidence === "high" ? 1n : confidence === "medium" ? 2n : 4n;
-      const budget = maxLossMicro / (factor * (tell === null ? 1n : 2n)) / 10_000n * 10_000n;
+      const prices = { ...catalog, events: [quoted] };
+      const result = decideOffer({ ...claim, confidence, tell }, [], prices, now, [exact(quoted.marketId)]);
+      // Confidence and tells never decide it: a high-confidence, untold read of the same quote gets the same answer.
+      const baseline = decideOffer(claim, [], prices, now, [exact(quoted.marketId)]);
       if (result.kind === "none") {
-        expect(result.reason === "too_small" ? budget < config.event.deposit : result.reason === "no_market").toBe(true);
+        expect(result).toEqual({ kind: "none", reason: "no_market" });
+        expect(baseline).toEqual(result);
         continue;
       }
+      expect(baseline.kind === "offer" && baseline.basket.legs).toEqual(result.basket.legs);
       offers += 1;
-      const { basket } = result;
-      expect(basket.budget).toBe(budget);
-      expect(basket.budget).toBeLessThanOrEqual(maxLossMicro);
-      expect(basket.legs).toHaveLength(1);
-      expect(basket.legs[0]).toMatchObject({ kind: "event", outcome: "no", deposit: config.event.deposit });
-      expect(basket.maxLoss).toBe(config.event.deposit);
-      expect(basket.maxLoss).toBeLessThanOrEqual(basket.budget);
+      expect(result.basket.legs).toHaveLength(1);
+      expect(result.basket.legs[0]).toMatchObject({ kind: "event", outcome: "no", deposit: config.event.minimumDeposit });
+      expect(result.text.card.lines.at(-1)).toBe("min $5");
     }
     expect(offers).toBeGreaterThan(20);
   });
@@ -451,13 +447,11 @@ describe("round-three re-check", () => {
   it("never offers a market twice, whether a price basket or an event basket offered it first", () => {
     const btcYes = withBook("POLY-7425153");
     const prices: Catalog = { ...catalog, events: [btcYes] };
-    // A budget big enough for BTC's coarse lots beside the $5 YES leg.
-    const whale: Member = { ...member, maxLossMicro: 500_000_000n };
     const btc = decideOffer({
-      kind: "price", id: "btc", groupId: "g", memberId: member.id, messageIds: ["1"], quote: "btc over 60k by friday",
+      kind: "price", id: "btc", groupId: "g", memberId: "sam", messageIds: ["1"], quote: "btc over 60k by friday",
       subject: "Bitcoin", ticker: "BTC", assetClass: "crypto", direction: "up", horizon: "week", confidence: "high",
       tell: null, at: now,
-    }, whale, [], prices, now);
+    }, [], prices, now);
     const btcBasket = offered(btc).basket;
     expect(btcBasket.legs.find((leg) => leg.kind === "event")).toMatchObject({ marketId: "POLY-7425153", outcome: "yes" });
     expect(offerKeys(btcBasket)).toContainEqual({ kind: "event", eventId: btcYes.eventId, outcome: "yes" });
@@ -473,9 +467,9 @@ describe("round-three re-check", () => {
 
     // The other way round: an earlier event offer on the market leaves a price basket without that leg.
     const eventFirst = { keys: offerKeys(offered(yes([])).basket), status: "ignored", offeredAt: now - 30 * day } as const;
-    const perpOnly = offered(decideOffer({ ...btcBasket.belief, id: "btc-again" }, whale, [eventFirst], prices, now));
+    const perpOnly = offered(decideOffer({ ...btcBasket.belief, id: "btc-again" }, [eventFirst], prices, now));
     expect(perpOnly.basket.legs.map(({ kind }) => kind)).toEqual(["perp"]);
-    expect(decideOffer({ ...btcBasket.belief, id: "btc-again" }, whale, [eventFirst], { ...prices, perps: [] }, now))
+    expect(decideOffer({ ...btcBasket.belief, id: "btc-again" }, [eventFirst], { ...prices, perps: [] }, now))
       .toEqual({ kind: "none", reason: "repeat" });
   });
 
@@ -498,7 +492,7 @@ describe("round-three re-check", () => {
       expect(quoteClaim(book(level), outcome)).toMatchObject({
         outcome, averagePrice: 500_000n, estimatedContractsMicro: 9_660_000n, estimatedPayout: 9_660_000n,
       });
-      expect(costWithFees(level, 9_660_000n)).toBe(config.event.deposit);
+      expect(costWithFees(level, 9_660_000n)).toBe(config.event.minimumDeposit);
       // 9.65 contracts leave half a cent unspent, and the book has nothing more, so there is no leg.
       expect(quoteClaim(book([{ price: 500_000n, contractsMicro: 9_650_000n }]), outcome)).toBeNull();
     }

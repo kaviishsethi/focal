@@ -3,8 +3,8 @@ import { displayName } from "../wallets/api.ts";
 import { botConfig } from "./config.ts";
 
 export type Call =
-  /** "call": the card's amount. */
-  | { kind: "card" }
+  /** "call", "fade" or a 👍 with no amount: Bluff asks how much and buys nothing. */
+  | { kind: "plain" }
   | { kind: "amount"; amountMicros: bigint }
   /** Over the typo guard. Not a spending limit. */
   | { kind: "too_big" };
@@ -21,7 +21,7 @@ export function parseCall(text: string): Call | undefined {
   const match = /^call(?:[\p{Zs}\t]+\$?(\d{1,12})(?:\.(\d{1,2}))?)?$/iu.exec(text.trim());
   if (!match) return;
   const [, whole, cents = ""] = match;
-  if (whole === undefined) return { kind: "card" };
+  if (whole === undefined) return { kind: "plain" };
   const amountMicros = BigInt(whole) * 1_000_000n + BigInt(cents.padEnd(2, "0")) * 10_000n;
   if (amountMicros <= 0n) return;
   return amountMicros > botConfig.call.typoGuardMicros ? { kind: "too_big" } : { kind: "amount", amountMicros };
@@ -41,7 +41,7 @@ export function isThumbsUp(emoji: string): boolean {
 
 /** "20", "$20" or "7.50" as a Call, the same typo guard as parseCall. */
 function amountCall(whole: string | undefined, cents = ""): Call | undefined {
-  if (whole === undefined) return { kind: "card" };
+  if (whole === undefined) return { kind: "plain" };
   const amountMicros = BigInt(whole) * 1_000_000n + BigInt(cents.padEnd(2, "0")) * 10_000n;
   if (amountMicros <= 0n) return;
   return amountMicros > botConfig.call.typoGuardMicros ? { kind: "too_big" } : { kind: "amount", amountMicros };
