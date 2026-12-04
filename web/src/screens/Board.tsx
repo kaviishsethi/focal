@@ -162,7 +162,7 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
           <h2 className="panel-title" id="rivalries-title">
             head-to-head <span className="panel-aside">call vs fade</span>
           </h2>
-          <span className="panel-count">{board.rivalries.length} live</span>
+          <span className="panel-count">{board.rivalries.filter((rivalry) => !rivalry.settled).length} active</span>
         </div>
         {board.rivalries.length === 0 ? (
           <p className="panel-empty">no callers against faders yet. give it a day.</p>
@@ -196,12 +196,12 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
       <section className="panel" aria-labelledby="receipts-title">
         <div className="panel-head">
           <h2 className="panel-title" id="receipts-title">
-            stamped receipts
+            belief receipts
           </h2>
-          <span className="panel-count">{board.receipts.length} on solana</span>
+          <span className="panel-count">{board.receipts.filter((receipt) => receipt.status === "stamped").length} on solana</span>
         </div>
         {board.receipts.length === 0 ? (
-          <p className="panel-empty">no beliefs stamped yet. say something worth backing.</p>
+          <p className="panel-empty">no belief receipts yet. say something worth backing.</p>
         ) : (
           <ul className="receipt-feed">
             {board.receipts.map((receipt) => (

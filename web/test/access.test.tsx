@@ -9,7 +9,7 @@ describe("/access", () => {
     renderApp("/access", "returning");
     await screen.findByRole("group", { name: "bluff" });
     expect(card().getByText("on")).toBeTruthy();
-    expect(screen.getByText("bluff moves money only on your “call” or “pay”, and never past the amount you say.")).toBeTruthy();
+    expect(screen.getByText("bluff acts on your confirmed calls, fades, and folds. it never spends past the amount you confirm.")).toBeTruthy();
     expect(screen.queryByText(/limit/i)).toBeNull();
   });
 

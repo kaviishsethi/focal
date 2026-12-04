@@ -70,7 +70,7 @@ export function Landing() {
     <div className="lp brand">
       <BrandHeader dark />
       <main>
-        <Stage />
+        <Stage onQuickTake={back} />
         <Group board={board} />
         <Arena arena={arena} />
         <Studio arena={arena} seed={seed} skipQuote={(board.data.rivalries.find((r) => !r.settled) ?? board.data.rivalries[0])?.quote}>
@@ -101,12 +101,9 @@ const THREAD: readonly Line[] = [
   { from: "sam", text: "lol jensen's cooking again, i'm not selling", step: 0 },
   { from: "maya", text: "he says that every quarter", step: 0 },
   { from: "bluff", text: "you keep saying that", step: 1 },
-  { from: "bluff", text: "never put a dollar on it", step: 1 },
   { from: "bluff", text: "long nvda and a yes. call?", step: 1 },
-  { from: "maya", text: "lmao call it sam", step: 2 },
   { from: "sam", text: "call 20", step: 2, reaction: "👀" },
   { from: "maya", text: "fade 20", step: 2 },
-  { from: "bluff", text: "in. long nvda $15, yes on nvda hits $176 by dec 31 $5.", step: 2 },
   { from: "bluff", text: "sam's long, maya's short. settle it.", step: 2 },
 ];
 
@@ -126,97 +123,141 @@ const OPENING_GAP_MS = 260;
 const STEP_GAP_MS = 480;
 
 /**
- * It opens on the call and the fade, so the first frame is the whole game: the dare on the left, both sides of the
- * money on the right. `from` is the step shown before, so only the lines a step adds animate, in order.
+ * It opens on the call and the fade inside a crisp obsidian showcase frame, so the first viewport shows the entire
+ * loop — Sam's opening take, Bluff's dare, both sides of the card — without clipping, plus a quick-take bar to jump
+ * straight into the Take Studio.
  */
-function Stage() {
+function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
   const [view, setView] = useState<{ step: Step; from: Step | -1 }>({ step: 2, from: 1 });
+  const [quick, setQuick] = useState("");
   const { step } = view;
   const go = (next: Step) => setView((v) => ({ step: next, from: v.step }));
   const lines = THREAD.filter((l) => l.step <= step);
   const arriving = lines.filter((l) => l.step > view.from);
+
+  function submitQuick(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = quick.trim();
+    if (!trimmed) return;
+    onQuickTake(trimmed);
+    setQuick("");
+  }
 
   return (
     <section className="lp-stage brand-dark" aria-labelledby="lp-title">
       <div className="lp-wrap lp-stage-head">
         <h1 id="lp-title" className="lp-h1">put your money where your mouth is.</h1>
         <p className="lp-lede">back a friend's take in your group chat. fade them if they're wrong.</p>
-        <a className="btn btn-call lp-hero-cta" href="/demo">
-          try the live demo
-        </a>
+        <div className="lp-hero-actions">
+          <a className="btn btn-call lp-hero-cta" href="/demo">
+            try the live demo
+          </a>
+          <a className="btn lp-hero-ghost" href="#lp-studio">
+            price a take
+          </a>
+        </div>
       </div>
 
       <div className="lp-wrap lp-stage-show">
-        <Segmented label="walk through the chat" options={STEPS} value={step} onChange={(v) => go(v as Step)} className="lp-steps" />
-        <div className="lp-stage-grid">
-          <div className="lp-thread" aria-label="sample group chat" role="log">
-            <div className="lp-thread-scroll" style={{ ["--gap" as string]: `${step === 2 && view.from === 1 ? OPENING_GAP_MS : STEP_GAP_MS}ms` }}>
-              {lines.map((l, i) => {
-                // A run of messages from one sender: the name once on top, the avatar once at the bottom.
-                const first = lines[i - 1]?.from !== l.from;
-                const last = lines[i + 1]?.from !== l.from && !(step === 0 && l.from === "bluff");
-                const arriveIdx = arriving.indexOf(l);
-                return (
-                <div key={i} className={`lp-msg lp-msg-${l.from}${first ? "" : " lp-msg-cont"}${arriveIdx < 0 ? " lp-msg-settled" : ""}`} style={{ ["--i" as string]: Math.max(0, arriveIdx) }}>
-                  {!last ? (
-                    <span className="lp-msg-avatar lp-msg-spacer" aria-hidden="true" />
-                  ) : l.from === "bluff" ? (
+        <div className="lp-stage-frame">
+          <div className="lp-frame-bar">
+            <div className="lp-frame-group">
+              <img className="lp-frame-avatar" src={avatar} alt="" width={24} height={24} />
+              <span className="lp-frame-name">harbor crew</span>
+              <span className="lp-frame-meta">imessage · 4 members</span>
+            </div>
+            <Segmented label="walk through the chat" options={STEPS} value={step} onChange={(v) => go(v as Step)} className="lp-steps" />
+            <a className="lp-frame-link" href="/demo">
+              open playground ↗
+            </a>
+          </div>
+
+          <div className="lp-stage-grid">
+            <div className="lp-thread" aria-label="sample group chat" role="log">
+              <div className="lp-thread-scroll" style={{ ["--gap" as string]: `${step === 2 && view.from === 1 ? OPENING_GAP_MS : STEP_GAP_MS}ms` }}>
+                {lines.map((l, i) => {
+                  const first = lines[i - 1]?.from !== l.from;
+                  const last = lines[i + 1]?.from !== l.from && !(step === 0 && l.from === "bluff");
+                  const arriveIdx = arriving.indexOf(l);
+                  return (
+                  <div key={i} className={`lp-msg lp-msg-${l.from}${first ? "" : " lp-msg-cont"}${arriveIdx < 0 ? " lp-msg-settled" : ""}`} style={{ ["--i" as string]: Math.max(0, arriveIdx) }}>
+                    {!last ? (
+                      <span className="lp-msg-avatar lp-msg-spacer" aria-hidden="true" />
+                    ) : l.from === "bluff" ? (
+                      <img className="lp-msg-avatar" src={avatar} alt="" width={28} height={28} />
+                    ) : (
+                      <span className="lp-msg-avatar lp-msg-initial" aria-hidden="true">{l.from[0]}</span>
+                    )}
+                    <div className="lp-msg-body">
+                      {first && <span className="lp-msg-name">{l.from}</span>}
+                      <p className="lp-bubble">
+                        {l.text}
+                        {l.reaction && step === 2 && <span className="lp-reaction" aria-label="bluff reacted">{l.reaction}</span>}
+                      </p>
+                    </div>
+                  </div>
+                  );
+                })}
+                {step === 0 && (
+                  <div className="lp-msg lp-msg-bluff lp-typing" style={{ ["--i" as string]: 2 }}>
                     <img className="lp-msg-avatar" src={avatar} alt="" width={28} height={28} />
-                  ) : (
-                    <span className="lp-msg-avatar lp-msg-initial" aria-hidden="true">{l.from[0]}</span>
-                  )}
-                  <div className="lp-msg-body">
-                    {first && <span className="lp-msg-name">{l.from}</span>}
-                    <p className="lp-bubble">
-                      {l.text}
-                      {l.reaction && step === 2 && <span className="lp-reaction" aria-label="bluff reacted">{l.reaction}</span>}
+                    <p className="lp-bubble" aria-label="bluff is typing">
+                      <span />
+                      <span />
+                      <span />
                     </p>
                   </div>
-                </div>
-                );
-              })}
-              {step === 0 && (
-                <div className="lp-msg lp-msg-bluff lp-typing" style={{ ["--i" as string]: 2 }}>
-                  <img className="lp-msg-avatar" src={avatar} alt="" width={28} height={28} />
-                  <p className="lp-bubble" aria-label="bluff is typing">
-                    <span />
-                    <span />
-                    <span />
-                  </p>
-                </div>
-              )}
+                )}
+              </div>
+            </div>
+
+            <div className="lp-stage-card">
+              <ConvictionTicket
+                author="sam"
+                meta="imessage · sample"
+                quote="lol jensen's cooking again, i'm not selling"
+                read={step === 0 ? "bluff is reading it" : "bullish nvda · a few weeks · medium"}
+                legs={HERO_LEGS}
+                legsHidden={step === 0}
+                stub={
+                  step === 0 ? (
+                    <p className="ticket-line">no money on it yet.</p>
+                  ) : step === 1 ? (
+                    <>
+                      <div className="ticket-actions">
+                        <button type="button" className="btn btn-call" onClick={() => go(2)}>
+                          call $20
+                        </button>
+                        <button type="button" className="btn btn-fade" onClick={() => go(2)}>
+                          fade $20
+                        </button>
+                      </div>
+                      <p className="ticket-note num">max loss $20 · sample card</p>
+                    </>
+                  ) : (
+                    <ConvictionSplit callers={1} faders={1} callLabel="sam called $20" fadeLabel="maya faded $20" />
+                  )
+                }
+              />
             </div>
           </div>
 
-          <div className="lp-stage-card">
-            <ConvictionTicket
-              author="sam"
-              meta="imessage · sample"
-              quote="lol jensen's cooking again, i'm not selling"
-              read={step === 0 ? "bluff is reading it" : "bullish nvda · a few weeks · medium"}
-              legs={HERO_LEGS}
-              legsHidden={step === 0}
-              stub={
-                step === 0 ? (
-                  <p className="ticket-line">no money on it yet.</p>
-                ) : step === 1 ? (
-                  <>
-                    <div className="ticket-actions">
-                      <button type="button" className="btn btn-call" onClick={() => go(2)}>
-                        call $20
-                      </button>
-                      <button type="button" className="btn btn-fade" onClick={() => go(2)}>
-                        fade $20
-                      </button>
-                    </div>
-                    <p className="ticket-note num">max loss $20 · sample card</p>
-                  </>
-                ) : (
-                  <ConvictionSplit callers={1} faders={1} callLabel="sam called $20" fadeLabel="maya faded $20" />
-                )
-              }
+          <form className="lp-frame-input" onSubmit={submitQuick}>
+            <label htmlFor="lp-hero-take" className="lp-visually-hidden">
+              try a take in the studio
+            </label>
+            <input
+              id="lp-hero-take"
+              className="lp-frame-field"
+              value={quick}
+              onChange={(e) => setQuick(e.target.value)}
+              placeholder="drop a take to price it live (e.g. sol breaks 250 this month)…"
+              maxLength={280}
             />
-          </div>
+            <button type="submit" className="lp-frame-submit" disabled={!quick.trim()}>
+              price it ↗
+            </button>
+          </form>
         </div>
       </div>
     </section>
@@ -469,28 +510,42 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
           {markets.source === "live" ? "live solana prices" : "demo prices"}
         </p>
       </div>
-      {perps.length > 0 && (
-        <ul className="lp-tickers" aria-label="back a market in the studio">
-          {perps.map((p) => (
-            <li key={p.symbol}>
-              <button type="button" className="lp-ticker" onClick={() => onBack(`${p.symbol} keeps climbing this month`)}>
-                <span className="lp-ticker-sym">{p.symbol}</span>
-                <span className="lp-ticker-mark num">{markLabel(p.markUsd, p.tickSize)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {events.length > 0 && (
-        <ul className="lp-events">
-          {events.map((e) => (
-            <li key={e.marketId} className="lp-event">
-              <span className="lp-event-title">{e.title === e.eventTitle || !e.eventTitle ? e.title : `${e.eventTitle}: ${e.title}`}</span>
-              <span className="lp-event-yes num">yes {e.yesCents}¢</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="lp-venues-grid">
+        {perps.length > 0 && (
+          <div className="lp-venue-card">
+            <div className="lp-venue-head">
+              <span className="lp-venue-name">phoenix perps</span>
+              <span className="lp-venue-tag">1x isolated · tap to price</span>
+            </div>
+            <ul className="lp-tickers" aria-label="back a market in the studio">
+              {perps.map((p) => (
+                <li key={p.symbol}>
+                  <button type="button" className="lp-ticker" onClick={() => onBack(`${p.symbol} keeps climbing this month`)}>
+                    <span className="lp-ticker-sym">{p.symbol}</span>
+                    <span className="lp-ticker-mark num">{markLabel(p.markUsd, p.tickSize)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {events.length > 0 && (
+          <div className="lp-venue-card">
+            <div className="lp-venue-head">
+              <span className="lp-venue-name">jupiter prediction</span>
+              <span className="lp-venue-tag">yes / no event legs</span>
+            </div>
+            <ul className="lp-events">
+              {events.map((e) => (
+                <li key={e.marketId} className="lp-event">
+                  <span className="lp-event-title">{e.title === e.eventTitle || !e.eventTitle ? e.title : `${e.eventTitle}: ${e.title}`}</span>
+                  <span className="lp-event-yes num">yes {e.yesCents}¢</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

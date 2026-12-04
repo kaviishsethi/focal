@@ -101,7 +101,7 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   if (link.status === "confirm") {
     const { app, label } = link.preview;
     return (
-      <Hero title={`link ${app}`} sub={`${label} on ${app} will call and pay from this wallet.`}>
+      <Hero title={`link ${app}`} sub={`${label} on ${app} will call and fade from this wallet.`}>
         <ActionBar label="link it" onPress={() => chat.confirm(link.preview)} error={null}>
           <button type="button" className="text-link" onClick={chat.decline}>
             not me
@@ -125,7 +125,7 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
     <div className="alert-backdrop">
       <div className="alert" role="alertdialog" aria-modal="true" aria-labelledby="linked-title">
         <h2 id="linked-title">{link.preview.app} linked</h2>
-        <p>{`${link.preview.label} can call and pay from this wallet now.`}</p>
+        <p>{`${link.preview.label} can call and fade from this wallet now.`}</p>
         <button type="button" className="alert-ok" onClick={chat.dismiss} autoFocus>
           ok
         </button>
@@ -192,7 +192,7 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
   return (
     <Hero title="bluff moves money only when you say so" sub="you call it in the chat. bluff does the rest.">
       <ul className="promises">
-        <Row icon={<path d="M5 6.5h14v9H10l-4 3v-3H5z" />}>only on your “call” or “pay” in the chat</Row>
+        <Row icon={<path d="M5 6.5h14v9H10l-4 3v-3H5z" />}>only on your “call” or “fade” in the chat</Row>
         <Row icon={<path d="M12 4v16M8 8.5c0-1.7 1.8-2.5 4-2.5s4 .8 4 2.5-1.8 2.3-4 2.9-4 1.3-4 3.1 1.8 2.5 4 2.5 4-.8 4-2.5" />}>
           never more than the amount you say
         </Row>

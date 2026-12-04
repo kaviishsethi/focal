@@ -4,6 +4,7 @@
 // (their Privy access token); signed out, the demo account, which is the same sandbox /demo plays in (one cookie), so a
 // "call 20" typed there is a row here. BRAND_KIT.md §7 and §8.
 import { useContext, useEffect, useId, useState } from "react";
+import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
 import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
 import { WalletConnect } from "../components/WalletConnect.tsx";
@@ -101,62 +102,73 @@ export function Dashboard() {
   }
 
   return (
-    <div className="db brand brand-auto">
-      {/* One nav action: the playground. Sign-in is the demo bar's inline link; access and funds sit in the strip. */}
-      <BrandHeader auto links={[]} action={{ label: "demo", href: "/demo" }} />
-      {account === "demo" && (
-        <p className="db-demo-bar">
-          demo account. no real money.
-          {!signedIn && (
-            <>
-              {" "}
-              <a href="/setup">sign in</a> to see yours.
-            </>
-          )}
-        </p>
-      )}
-      <main className="db-main">
-        <h1 className="db-hidden">{data ? `${data.member.displayName}'s baskets and fades` : "baskets and fades"}</h1>
-        {signedIn && (
-          <Segmented
-            className="db-account"
-            label="account"
-            options={[
-              { value: "mine", label: "my account" },
-              { value: "demo", label: "demo account" },
-            ]}
-            value={account}
-            onChange={switchAccount}
-          />
-        )}
+    <div className="db brand">
+      <BrandHeader dark links={[]} action={{ label: "demo", href: "/demo" }} />
+      <main className="db-page">
+        <div className="db-overview brand-dark">
+          <div className="db-wrap">
+            {account === "demo" && (
+              <p className="db-demo-pill">
+                demo account. no real money.
+                {!signedIn && (
+                  <>
+                    {" "}
+                    <a href="/setup">sign in</a> to see yours.
+                  </>
+                )}
+              </p>
+            )}
+            <div className="db-overview-head">
+              <div>
+                <h1 className="db-title">baskets &amp; fades</h1>
+                <p className="db-member-sub">{data ? data.member.displayName : "loading account"}</p>
+              </div>
+              {signedIn && (
+                <Segmented
+                  className="db-account"
+                  label="account"
+                  options={[
+                    { value: "mine", label: "my account" },
+                    { value: "demo", label: "demo account" },
+                  ]}
+                  value={account}
+                  onChange={switchAccount}
+                />
+              )}
+            </div>
 
-        {failure && !data && (
-          <div className="db-empty">
-            <p className="db-line">{failure}</p>
-            <button type="button" className="btn btn-fade" onClick={() => setLoads((n) => n + 1)}>
-              try again
-            </button>
+            {failure && !data && (
+              <div className="db-empty">
+                <p className="db-line">{failure}</p>
+                <button type="button" className="btn btn-fade" onClick={() => setLoads((n) => n + 1)}>
+                  try again
+                </button>
+              </div>
+            )}
+            {!data && !failure && <Skeleton />}
+            {data && <EquityStrip data={data} account={account} wallet={wallet} />}
           </div>
-        )}
-        {!data && !failure && <Skeleton />}
+        </div>
 
         {data && (
-          <>
-            <EquityStrip data={data} account={account} wallet={wallet} />
-            <Workspace
-              data={data}
-              account={account}
-              token={token}
-              section={section}
-              setSection={setSection}
-              source={source}
-              setSource={setSource}
-              notice={notice}
-              landed={landed}
-            />
-          </>
+          <div className="db-sheet">
+            <div className="db-wrap">
+              <Workspace
+                data={data}
+                account={account}
+                token={token}
+                section={section}
+                setSection={setSection}
+                source={source}
+                setSource={setSource}
+                notice={notice}
+                landed={landed}
+              />
+            </div>
+          </div>
         )}
       </main>
+      <BrandFooter />
     </div>
   );
 }
@@ -169,47 +181,49 @@ function EquityStrip({ data, account, wallet }: { data: DashboardSummaryResponse
   const net = signedUsd(metrics.netPnlUsd);
   return (
     <section className="db-strip" aria-label="your numbers">
+      <div className="db-signer-bar">
+        <p className="db-signer">
+          <span className={`db-dot db-dot-${signerTone(member, account)}`} aria-hidden="true" />
+          <span>{signerLine(member, account)}</span>
+          {account === "mine" && member.walletAddress && (
+            <span className="db-wallet addr">
+              {shortAddress(member.walletAddress)}
+              {member.balanceUsd !== null && ` · ${usd(member.balanceUsd, true)} usdc`}
+            </span>
+          )}
+        </p>
+        <div className="db-quick">
+          <WalletConnect wallet={wallet} />
+          <a className="db-pill-link" href="/setup">add funds</a>
+          <a className="db-pill-link" href="/access">access</a>
+          <a className="db-pill-link" href="/demo">chat playground</a>
+          <a className="db-pill-link" href={`/g/${demoGroupId}`}>group board</a>
+        </div>
+      </div>
+      {wallet.address && <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} />}
       <div className="db-figures">
-        <div className="db-equity">
+        <div className="db-stat db-equity">
+          <p className="db-label">net equity</p>
           <p className="db-equity-figure num">
             {dollars}
             <span className="db-cents">{cents}</span>
           </p>
-          <p className="db-label">net equity</p>
         </div>
-        <div className="db-fact">
-          <p className={`db-fact-figure num tone-${net.tone}`}>{net.text}</p>
+        <div className="db-stat db-fact">
           <p className="db-label">net p&amp;l · {usd(metrics.realizedPnlUsd, true)} banked</p>
+          <p className={`db-fact-figure num tone-${net.tone}`}>{net.text}</p>
         </div>
-        <div className="db-fact">
-          <p className="db-fact-figure num">{usd(metrics.totalDeployedUsd, true)}</p>
+        <div className="db-stat db-fact">
           <p className="db-label">in play · {metrics.openCount} open</p>
+          <p className="db-fact-figure num">{usd(metrics.totalDeployedUsd, true)}</p>
         </div>
-        <div className="db-fact">
-          <p className="db-fact-figure num">{metrics.hitRatePct === null ? "none yet" : `${metrics.hitRatePct}%`}</p>
+        <div className="db-stat db-fact">
           <p className="db-label">
             hit rate · {metrics.beliefsLogged} {metrics.beliefsLogged === 1 ? "take" : "takes"} logged
           </p>
+          <p className="db-fact-figure num">{metrics.hitRatePct === null ? "none yet" : `${metrics.hitRatePct}%`}</p>
         </div>
       </div>
-      <p className="db-signer">
-        <span className={`db-dot db-dot-${signerTone(member, account)}`} aria-hidden="true" />
-        <span>{signerLine(member, account)}</span>
-        {account === "mine" && member.walletAddress && (
-          <span className="db-wallet addr">
-            {shortAddress(member.walletAddress)}
-            {member.balanceUsd !== null && ` · ${usd(member.balanceUsd, true)} usdc`}
-          </span>
-        )}
-        <span className="db-quick">
-          <WalletConnect wallet={wallet} />
-          <a className="b-link" href="/setup">add funds</a>
-          <a className="b-link" href="/access">access</a>
-          <a className="b-link" href="/demo">chat playground</a>
-          <a className="b-link" href={`/g/${demoGroupId}`}>group board</a>
-        </span>
-      </p>
-      {wallet.address && <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} />}
     </section>
   );
 }
@@ -414,7 +428,8 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
         <button type="button" className="db-row-main" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
           <span className="db-row-what">
             <span className="db-row-quote">
-              <span className="db-side">{pos.side}</span> “{pos.quote}”
+              <span className={`db-side db-side-${pos.side}`}>{pos.side}</span>{" "}
+              <span className="db-row-quote-text">“{pos.quote}”</span>
             </span>
             <span className="db-row-meta">
               {pos.source} · {pos.groupLabel} · {pos.legs.map((l) => l.label).join(" · ")}

@@ -68,7 +68,7 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
           )}
         </div>
       </div>
-      <p className="card-note">bluff moves money only on your “call” or “pay”, and never past the amount you say.</p>
+      <p className="card-note">bluff acts on your confirmed calls, fades, and folds. it never spends past the amount you confirm.</p>
 
       {state.signer === "none" ? (
         <a className="text-link" href="/setup">

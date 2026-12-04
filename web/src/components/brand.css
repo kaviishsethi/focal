@@ -456,25 +456,64 @@
   .payoff-axis-zero { display: none; }
 }
 
-/* Footer */
+/* Footer: structured columns anchored by a monumental Archivo wordmark on obsidian. */
 
-.bf { background: var(--obsidian); border-top: 1px solid var(--line); }
-
-.bf-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 24px 32px;
-  max-width: 1248px;
-  margin: 0 auto;
-  padding: 48px 24px;
+.bf {
+  background: var(--obsidian);
+  border-top: 1px solid var(--line);
+  overflow: hidden;
 }
 
-.bf-lockup img { display: block; height: 32px; width: auto; }
-.bf-links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.bf-inner {
+  display: grid;
+  gap: 48px;
+  max-width: 1248px;
+  margin: 0 auto;
+  padding: 56px 24px 0;
+}
+
+.bf-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 32px 48px;
+}
+
+.bf-brand {
+  display: grid;
+  gap: 12px;
+  max-width: 280px;
+}
+
+.bf-lockup { display: flex; flex: none; width: fit-content; border-radius: 6px; }
+.bf-lockup img { display: block; height: 28px; width: auto; }
+
+.bf-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px 64px;
+}
+
+.bf-col {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.bf-col-title {
+  color: var(--ink-3);
+  font: 600 12px/16px var(--font-ui);
+  letter-spacing: 0.04em;
+}
+
+.bf-links {
+  display: grid;
+  gap: 4px;
+}
 
 .bf-links a {
-  padding: 8px 0;
+  padding: 4px 0;
   color: var(--ink-2);
   font: 500 14px/20px var(--font-ui);
   text-decoration: none;
@@ -482,11 +521,22 @@
 }
 
 .bf-links a:hover { color: var(--ink); }
-.bf-line { margin: 0 0 0 auto; color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
+.bf-line { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
+
+.bf-monument {
+  margin: 0 -0.04em -0.18em;
+  color: rgba(243, 240, 234, 0.08);
+  font: 800 clamp(5.5rem, 23vw, 20rem) / 0.8 var(--font-display);
+  font-stretch: 125%;
+  letter-spacing: -0.04em;
+  text-align: center;
+  user-select: none;
+  pointer-events: none;
+}
 
 @media (max-width: 640px) {
-  .bf-inner { padding: 40px 16px; }
-  .bf-line { margin: 0; }
+  .bf-inner { gap: 36px; padding: 40px 16px 0; }
+  .bf-nav { gap: 24px 48px; }
 }
 
 /* A surface that follows the visitor's scheme (the dashboard and its nav): light by default, §4's dark values when

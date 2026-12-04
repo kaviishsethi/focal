@@ -29,7 +29,7 @@ describe("/setup", () => {
     expect(requests.find((r) => r.path === "/api/setup/name")).toMatchObject({ method: "POST", body: { name: "sam" } });
 
     await heading("bluff moves money only when you say so");
-    for (const row of ["only on your “call” or “pay” in the chat", "never more than the amount you say", "pause or remove bluff anytime"]) {
+    for (const row of ["only on your “call” or “fade” in the chat", "never more than the amount you say", "pause or remove bluff anytime"]) {
       expect(screen.getByText(row)).toBeTruthy();
     }
     expect(screen.queryByText(/limit/i)).toBeNull();
@@ -57,7 +57,7 @@ describe("/setup", () => {
     const { user, requests } = renderApp(`/setup?t=${token}`);
     await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
     await heading("link telegram");
-    expect(screen.getByText("…1234 on telegram will call and pay from this wallet.")).toBeTruthy();
+    expect(screen.getByText("…1234 on telegram will call and fade from this wallet.")).toBeTruthy();
     // Asked, not linked.
     expect(requests.filter((r) => r.path.startsWith("/api/setup/link"))).toEqual([
       { method: "POST", path: "/api/setup/link/preview", authorization: "Bearer mock-access-token", body: { token } },
@@ -68,7 +68,7 @@ describe("/setup", () => {
       { method: "POST", path: "/api/setup/link", authorization: "Bearer mock-access-token", body: { token } },
     ]);
     const done = await screen.findByRole("alertdialog", { name: "telegram linked" });
-    expect(done.textContent).toContain("…1234 can call and pay from this wallet now.");
+    expect(done.textContent).toContain("…1234 can call and fade from this wallet now.");
     expect(window.location.search).toBe("");
     await user.click(screen.getByRole("button", { name: "ok" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
