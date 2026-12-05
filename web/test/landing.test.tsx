@@ -20,9 +20,10 @@ function renderLanding() {
 }
 
 const STAGE = "bluff keeps the receipts.";
+const TRUST = "your money stays in your wallet. bluff only spends what you call.";
 
 describe("landing page", () => {
-  it("leads with the receipts, then the verdicts, the receipt, the studio, the arena and safety", () => {
+  it("leads with the receipts, then the verdicts, the receipt, the studio and the arena", () => {
     offline();
     renderLanding();
     expect(screen.getByRole("heading", { level: 1, name: STAGE })).toBeTruthy();
@@ -41,9 +42,54 @@ describe("landing page", () => {
       ["lp-receipt", "every take leaves a receipt."],
       ["lp-studio", "your turn."],
       ["", "call it or fade it."],
-      ["how-it-works", "bluff never holds your money."],
     ]);
-    expect(screen.getByRole("link", { name: "open dashboard" }).getAttribute("href")).toBe("/dashboard");
+  });
+
+  it("has no safety section, even when the server sends its signing policy", async () => {
+    liveServer({ arena: [], submitted: sampleTake({ text: "x", author: "anon", source: "web", now: 0 }) });
+    renderLanding();
+    // The markets answer carries the policy; the strip is all the page shows of it.
+    expect(await screen.findByRole("region", { name: "live solana prices" })).toBeTruthy();
+    expect(document.getElementById("how-it-works")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/never holds your money|try the guard|transfer rules|max leverage|bluff can sign for/);
+    // The arena ends the page, and the footer follows it.
+    const arena = screen.getByRole("region", { name: "call it or fade it." });
+    expect(arena.nextElementSibling).toBeNull();
+    expect(arena.parentElement!.nextElementSibling!.tagName).toBe("FOOTER");
+  });
+
+  it("keeps the header to the live demo and the dashboard, with no how it works link", () => {
+    offline();
+    renderLanding();
+    const nav = screen.getByRole("navigation", { name: "main" });
+    expect(within(nav).getAllByRole("link").map((a) => `${a.textContent || a.getAttribute("aria-label")} → ${a.getAttribute("href")}`)).toEqual([
+      "bluff home → /",
+      "live demo → /demo",
+      "open dashboard → /dashboard",
+    ]);
+    expect(document.querySelector('a[href*="how-it-works"]')).toBeNull();
+  });
+
+  it("says where the money stays right under the studio's call and fade buttons, and not on a card with no basket", async () => {
+    offline();
+    const user = renderLanding();
+    const studio = screen.getByRole("region", { name: "your turn." });
+    const call = within(studio).getByRole("button", { name: "call $20" });
+    const trust = within(studio).getByText(TRUST);
+    // Directly under the buttons, with the status note under it. The arena's cards have no buttons, so it shows once.
+    expect(call.parentElement!.nextElementSibling).toBe(trust);
+    expect(trust.nextElementSibling!.textContent).toMatch(/^min \$7 · sample prices\./);
+    expect(screen.getAllByText(TRUST)).toHaveLength(1);
+    // A refused call replaces the status note, still under the line.
+    await user.click(call);
+    expect(trust.nextElementSibling).toBe(within(studio).getByRole("alert"));
+
+    // A take with no basket has nothing to call: no buttons, so no line.
+    await user.type(screen.getByLabelText("your take"), "the knicks win it all");
+    await user.click(screen.getByRole("button", { name: "back it" }));
+    expect(await within(studio).findByText("nothing to back this one with yet.")).toBeTruthy();
+    expect(within(studio).queryByRole("button", { name: /^(call|fade) / })).toBeNull();
+    expect(within(studio).queryByText(TRUST)).toBeNull();
   });
 
   it("opens the stage on the verdict, all talk included, and steps back to the take", async () => {
@@ -143,18 +189,6 @@ describe("landing page", () => {
     expect(slider.getAttribute("aria-valuetext")).toMatch(/^if btc rises 22%: (▲ \+|▼ −)\$/);
   });
 
-  it("shows the guard's verdict for each transaction", async () => {
-    offline();
-    const user = renderLanding();
-    const guard = screen.getByRole("group", { name: "try the guard" });
-    expect(within(guard).getByText("allowed")).toBeTruthy();
-    await user.click(within(guard).getByRole("radio", { name: "spend $20.01" }));
-    expect(within(guard).getByText("refused")).toBeTruthy();
-    expect(within(guard).getByText(/"over_amount"/)).toBeTruthy();
-    await user.click(within(guard).getByRole("radio", { name: "send $1 USDC to bluff" }));
-    expect(within(guard).getByText(/"token_instruction"/)).toBeTruthy();
-  });
-
   it("uses the server's take and arena when the API answers", async () => {
     // The studio opens on the curated card, so the arena shows the other one.
     const curated: Take = { ...sampleTake({ text: "btc hits 100k this month, easy", author: "@satsstacker", source: "x", now: Date.now(), id: "c1" }), demo: true };
@@ -250,7 +284,7 @@ describe("landing page", () => {
     const seen = liveServer({ arena: [], submitted: nvda });
     const user = renderLanding();
     const strip = await screen.findByRole("region", { name: "live solana prices" });
-    // Each venue is named once, on its own card with its count; the safety beat and the event rows say the rest.
+    // Each venue is named once, on its own card with its count; the event rows say the rest.
     expect(within(strip).getByText("214 phoenix perps")).toBeTruthy();
     expect(within(strip).getByText("38 jupiter markets")).toBeTruthy();
     expect(within(strip).getAllByText(/phoenix|jupiter/)).toHaveLength(2);
@@ -325,20 +359,6 @@ describe("landing page", () => {
     renderLanding();
     expect(await within(screen.getByRole("region", { name: "your turn." })).findByText("“sol mooning to 300”")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "call it or fade it." })).toBeNull();
-  });
-
-  it("binds the safety beat to the server's signing policy without repeating itself", async () => {
-    liveServer({ arena: [], submitted: sampleTake({ text: "x", author: "anon", source: "web", now: 0 }) });
-    renderLanding();
-    const safety = screen.getByRole("region", { name: "bluff never holds your money." });
-    expect((await within(safety).findByText("transfer rules")).textContent).toBe("0 transfer rules");
-    expect(within(safety).getByText("max leverage").textContent).toBe("1x max leverage");
-    // The list names the programs, so there's no count of them.
-    expect(within(safety).queryByText(/allowed programs/)).toBeNull();
-    expect(within(safety).getByText("bluff can sign for phoenix, ember, jupiter prediction. nothing else.")).toBeTruthy();
-    // One line under the heading, and the guard: the studio's payoff and the guard's scenarios show the rest.
-    expect(within(safety).getByText("the model reads your take. code picks the market and splits your amount.")).toBeTruthy();
-    expect(within(safety).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["try the guard"]);
   });
 
   it("keeps em dashes out of the page's copy", () => {

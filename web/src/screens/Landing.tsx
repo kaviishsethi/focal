@@ -2,8 +2,8 @@
 // Solana and scored against the market, and money is the dare. So the page leads with the scoreboard: the demo crew's
 // chat from a take to its verdict, beside their live board (who's up, and who's all talk). Then the verdicts Bluff
 // posts when the market answers, the receipt that keeps everyone honest, a studio to back your own take (with the
-// live markets under it), public takes to call or fade, and why the money is safe.
-// Surfaces alternate: obsidian stage, bone verdicts, obsidian receipt, bone studio, felt arena, bone safety. The
+// live markets under it), and public takes to call or fade.
+// Surfaces alternate: obsidian stage, bone verdicts, obsidian receipt, bone studio, felt arena, obsidian footer. The
 // studio opens on a take the server already priced (one of the arena's, which the arena then leaves out), so the
 // first card a visitor prices is live without the page writing a take on every view.
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -18,7 +18,7 @@ import { Segmented } from "../components/Segmented.tsx";
 import { ago, describeFor, legDetail, NO_OFFER, readOf } from "../lib/cards.ts";
 import { curveAt, legShares, usd } from "../lib/payoff.ts";
 import { actOnTake, listTakes, sampleArena, sampleTake, submitTake, type Loaded, type Take } from "../lib/takes-client.ts";
-import { demoGroupId, fetchBoard, fetchLiveMarkets, type LiveMarketsResponse, type PolicySummary, type PublicBoardResponse } from "../public-api.ts";
+import { demoGroupId, fetchBoard, fetchLiveMarkets, type LiveMarketsResponse, type PublicBoardResponse } from "../public-api.ts";
 import "../landing.css";
 
 type ArenaState = Loaded<Take[]> & { updatedAt: number };
@@ -46,7 +46,7 @@ export function Landing() {
       () => undefined,
     );
     fetchLiveMarkets().then(
-      (live) => alive && Array.isArray(live.featuredPerps) && Array.isArray(live.featuredEvents) && live.policySummary && setMarkets(live),
+      (live) => alive && Array.isArray(live.featuredPerps) && Array.isArray(live.featuredEvents) && setMarkets(live),
       () => undefined,
     );
     fetchBoard(demoGroupId, null).then(
@@ -77,7 +77,6 @@ export function Landing() {
           {markets && <Markets markets={markets} onBack={back} />}
         </Studio>
         <Arena arena={arena} skip={opening?.id} />
-        <Safety policy={markets?.policySummary ?? null} />
       </main>
       <BrandFooter />
     </div>
@@ -502,7 +501,8 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
 
 // ---------------------------------------------------------------------------------------------------------------
 // Beat 4: the take studio. Type a take the way you'd text the group, or tap a ticker in the markets strip under it,
-// and get a card and its payoff at any amount.
+// and get a card and its payoff at any amount. Under the call and fade buttons, the page says once where the money
+// stays.
 
 /** The take the studio shows as a sample until the server's opener or the visitor's own take arrives. */
 const STUDIO_SAMPLE = "btc rips to 110k by new year";
@@ -650,6 +650,7 @@ function Studio({ opening, seed, children }: { opening?: Take; seed: Seed | null
                       fade {usd(amount)}
                     </button>
                   </div>
+                  <p className="ticket-note lp-trust">your money stays in your wallet. bluff only spends what you call.</p>
                   {acted ? (
                     <p className="ticket-note" role="status">
                       {acted}{" "}
@@ -750,121 +751,6 @@ function Arena({ arena, skip }: { arena: ArenaState; skip?: string }) {
             </li>
           ))}
         </ul>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Beat 6: safety. What the model does and what code does, the signing policy from the server, and a guard you can
-// poke, each verdict quoting the code that makes it.
-
-type ScenarioId = "call" | "over" | "send" | "revoked";
-
-interface Scenario {
-  label: string;
-  rows: { what: string; amount: string }[];
-  total: string;
-  allowed: boolean;
-  why: string;
-  cite: string;
-}
-
-const SCENARIOS: Record<ScenarioId, Scenario> = {
-  call: {
-    label: "call $20 nvda",
-    rows: [
-      { what: "phoenix · market order, long nvda", amount: "$15.00" },
-      { what: "jupiter prediction · buy yes, nvda hits $176", amount: "$5.00" },
-    ],
-    total: "$20.00 out of $20.00 called",
-    allowed: true,
-    why: "both programs are allowed, and the USDC is within what sam called.",
-    cite: "wallets/policy.ts PROGRAMS · wallets/sign.ts refusal() returns null",
-  },
-  over: {
-    label: "spend $20.01",
-    rows: [
-      { what: "phoenix · market order, long nvda", amount: "$15.01" },
-      { what: "jupiter prediction · buy yes, nvda hits $176", amount: "$5.00" },
-    ],
-    total: "$20.01 out of $20.00 called",
-    allowed: false,
-    why: "one cent past the call. refused before privy sees it.",
-    cite: "wallets/sign.ts refusal() returns \"over_amount\"",
-  },
-  send: {
-    label: "send $1 USDC to bluff",
-    rows: [{ what: "spl token · transfer to bluff's wallet", amount: "$1.00" }],
-    total: "not a trade",
-    allowed: false,
-    why: "no transfer rule exists. token transfers are refused.",
-    cite: "wallets/policy.ts no Transfer rule · wallets/sign.ts returns \"token_instruction\"",
-  },
-  revoked: {
-    label: "sign after revoke",
-    rows: [{ what: "phoenix · market order, long nvda", amount: "$10.00" }],
-    total: "signer removed on /access",
-    allowed: false,
-    why: "signer removed. nothing to sign with, and your positions stay in your wallet.",
-    cite: "/access removes the signer · wallets/policy.ts",
-  },
-};
-
-function Safety({ policy }: { policy: PolicySummary | null }) {
-  const [scenario, setScenario] = useState<ScenarioId>("call");
-  const s = SCENARIOS[scenario];
-  return (
-    <section id="how-it-works" className="lp-safety" aria-labelledby="lp-safety-title">
-      <div className="lp-wrap lp-safety-grid">
-        <div className="lp-safety-copy">
-          <h2 id="lp-safety-title" className="lp-h2">bluff never holds your money.</h2>
-          <p className="lp-body lp-body-l">the model reads your take. code picks the market and splits your amount.</p>
-          {policy && (
-            <div className="lp-policy">
-              <p className="lp-policy-facts num">
-                <span>
-                  <strong>{policy.transferRulesCount}</strong> transfer rules
-                </span>
-                <span>
-                  <strong>{policy.maxLeverage}x</strong> max leverage
-                </span>
-              </p>
-              <p className="lp-policy-programs">bluff can sign for {policy.allowedPrograms.map((p) => p.name).join(", ")}. nothing else.</p>
-            </div>
-          )}
-        </div>
-
-        <div className="lp-guard" role="group" aria-labelledby="lp-guard-title">
-          <h3 id="lp-guard-title" className="lp-h3">try the guard</h3>
-          <Segmented
-            label="transaction to test"
-            options={(Object.keys(SCENARIOS) as ScenarioId[]).map((id) => ({ value: id, label: SCENARIOS[id].label }))}
-            value={scenario}
-            onChange={setScenario}
-            className="lp-guard-seg"
-          />
-          <div className="lp-guard-tx" aria-live="polite">
-            <p className="lp-guard-caption">what bluff asks to sign</p>
-            <ul className="lp-guard-rows">
-              {s.rows.map((r) => (
-                <li key={r.what}>
-                  <span>{r.what}</span>
-                  <span className="num">{r.amount}</span>
-                </li>
-              ))}
-              <li className="lp-guard-total">
-                <span>{s.total}</span>
-              </li>
-            </ul>
-            <p className={`lp-verdict ${s.allowed ? "lp-verdict-allow" : "lp-verdict-refuse"}`}>
-              <span className="lp-verdict-mark" aria-hidden="true">{s.allowed ? "✓" : "✕"}</span>
-              {s.allowed ? "allowed" : "refused"}
-            </p>
-            <p className="lp-body lp-guard-why">{s.why}</p>
-            <p className="lp-guard-cite">{s.cite}</p>
-          </div>
-        </div>
       </div>
     </section>
   );
