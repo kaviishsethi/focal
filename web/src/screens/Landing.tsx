@@ -504,7 +504,8 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
 // Beat 4: the take studio. Type a take the way you'd text the group, or tap a ticker in the markets strip under it,
 // and get a card and its payoff at any amount.
 
-const PRESETS = ["btc rips to 110k by new year", "sol is cooked", "tsla misses delivery numbers"] as const;
+/** The take the studio shows as a sample until the server's opener or the visitor's own take arrives. */
+const STUDIO_SAMPLE = "btc rips to 110k by new year";
 const AMOUNTS = [10, 20, 50, 100] as const;
 
 /** The default amount: $20 when the card takes it, else the least preset it does. */
@@ -520,7 +521,7 @@ function opener(takes: readonly Take[]): Take | undefined {
 }
 
 function Studio({ opening, seed, children }: { opening?: Take; seed: Seed | null; children?: ReactNode }) {
-  const initial = useMemo(() => sampleTake({ text: PRESETS[0], author: "you", source: "web", now: Date.now() }), []);
+  const initial = useMemo(() => sampleTake({ text: STUDIO_SAMPLE, author: "you", source: "web", now: Date.now() }), []);
   const [text, setText] = useState("");
   // `fresh`: the visitor priced this one themselves (typed, or a ticker).
   const [result, setResult] = useState<Loaded<Take> & { fresh: boolean }>({ data: initial, live: false, fresh: false });
