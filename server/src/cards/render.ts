@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { Resvg } from "@resvg/resvg-js";
 
-import type { BoardCardData, ReceiptCardData, RivalryCardData, TakeCardData } from "./types.ts";
+import type { BoardCardData, CardStanding, CardVerdict, ReceiptCardData, RivalryCardData, TakeCardData } from "./types.ts";
 
 // The Tell's palette (docs/brand/BRAND_KIT.md §4): bone card stock, a white card raised on it, ink for words, and
 // colour only where it means something: crimson is money at stake, emerald and the gain green are up, felt is the
@@ -20,9 +20,20 @@ const GAIN = "#0C6E4D";
 const EMERALD = "#0F7B57";
 const FELT = "#0E3B2E";
 const SLATE = "#6E6A63";
+// The dark side (BRAND_KIT.md §4 dark values): the receipt and the board are shared into dark chats and read at a
+// glance, so they're obsidian with bone words. Lines are flattened onto the card so resvg draws them the same.
+const OBSIDIAN = "#0B0C0E";
+const NIGHT_CARD = "#151619";
+const NIGHT_SUNK = "#1E2024";
+const NIGHT_LINE = "#2B2C2E";
+const NIGHT_SUNK_LINE = "#35373A";
+const NIGHT_INK = "#F3F0EA";
+const NIGHT_INK_2 = "#A7A49D";
+const NIGHT_INK_3 = "#8C8981";
+const NIGHT_GAIN = "#34C98E";
+const NIGHT_LOSS = "#FF5A6E";
 // The names the layout code below was written against.
 const CREAM = CARD;
-const CREAM_PANEL = SUNK;
 const CREAM_LINE = LINE;
 const RED = CRIMSON;
 
@@ -33,10 +44,13 @@ const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 630;
 
 export type ChipExpression = "poker-face" | "smirk" | "nod";
+/** The chip's expressions are for bone and white; on obsidian it's the dark mark (BRAND_KIT.md: pick by background). */
+type ChipArt = ChipExpression | "mark-dark";
 
 // Master art lives outside the server package so the avatar and the cards never drift.
 const BRAND_DIR = new URL("../../../docs/brand/", import.meta.url);
-const CHIP_FILES: Record<ChipExpression, string> = {
+const CHIP_FILES: Record<ChipArt, string> = {
+  "mark-dark": "bluff-mark-dark.svg",
   "poker-face": "bluff-poker-face.svg",
   smirk: "bluff-smirk.svg",
   nod: "bluff-nod.svg",
@@ -153,7 +167,6 @@ function pillEnd(
 }
 
 const INK_PILL: PillStyle = { fill: INK, stroke: INK, color: CREAM };
-const SETTLED_PILL: PillStyle = { fill: "none", stroke: INK, color: INK };
 const QUIET_PILL: PillStyle = { fill: "none", stroke: SLATE, color: SLATE };
 
 const STATUS_LABEL: Record<ReceiptCardData["status"], string> = {
@@ -164,32 +177,6 @@ const STATUS_LABEL: Record<ReceiptCardData["status"], string> = {
   all_talk: "ALL TALK",
 };
 
-function statusStyle(status: ReceiptCardData["status"]): PillStyle {
-  switch (status) {
-    case "open":
-      return INK_PILL;
-    case "won":
-      return { fill: EMERALD, stroke: EMERALD, color: CREAM };
-    case "lost":
-      return { fill: RED, stroke: RED, color: CREAM };
-    case "closed":
-      return SETTLED_PILL;
-    case "all_talk":
-      return QUIET_PILL;
-  }
-}
-
-function pnlColor(direction: ReceiptCardData["pnlDirection"]): string {
-  switch (direction) {
-    case "up":
-      return GAIN;
-    case "down":
-      return LOSS;
-    case "flat":
-      return SLATE;
-  }
-}
-
 function labelColor(label: string): string {
   const trimmed = label.trim();
   if (trimmed.startsWith("-")) return LOSS;
@@ -197,16 +184,21 @@ function labelColor(label: string): string {
   return SLATE;
 }
 
-const chipCache = new Map<ChipExpression, string>();
+const chipCache = new Map<ChipArt, string>();
 
 /** The Tell drawn from its geometry (BRAND_KIT.md §3), for when the master file can't be read. */
-function fallbackChip(expression: ChipExpression): string {
+function fallbackChip(expression: ChipArt): string {
+  if (expression === "mark-dark") {
+    return `<rect x="16" y="16" width="480" height="480" rx="120" fill="${CRIMSON}"/>` +
+      `<path fill="${BONE}" d="M76 208H436A200.64 200.64 0 0 1 76 208Z"/>` +
+      `<path fill="${INK}" d="M270.42 208L373.58 208A54 54 0 1 1 270.42 208Z"/>`;
+  }
   const plaque = `<path fill="${INK}" d="M256 0A256 256 0 0 1 512 224V224A32 32 0 0 0 512 288A256 256 0 0 1 0 288A32 32 0 0 0 0 224A256 256 0 0 1 256 0Z"/>`;
   const pupil = expression === "nod" ? "" : `<path fill="${CRIMSON}" d="M270.42 208L373.58 208A54 54 0 1 1 270.42 208Z"/>`;
   return `${plaque}<path fill="${BONE}" d="M76 208H436A200.64 200.64 0 0 1 76 208Z"/>${pupil}`;
 }
 
-function readChip(expression: ChipExpression): string {
+function readChip(expression: ChipArt): string {
   const cached = chipCache.get(expression);
   if (cached) return cached;
   let inner: string;
@@ -226,7 +218,7 @@ function readChip(expression: ChipExpression): string {
 }
 
 /** Inlines a master chip and namespaces its clip paths so several can share one card. */
-function chip(expression: ChipExpression, x: number, y: number, size: number, prefix: string): string {
+function chip(expression: ChipArt, x: number, y: number, size: number, prefix: string): string {
   let inner = readChip(expression);
   const ids = [...inner.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1] ?? "");
   for (const id of [...new Set(ids)].sort((a, b) => b.length - a.length)) {
@@ -246,17 +238,18 @@ function chip(expression: ChipExpression, x: number, y: number, size: number, pr
  * The card: a white card raised on bone. `tearY` puts the tear-ticket's notch pair on that line (BRAND_KIT.md: only
  * on a take's conviction card and a receipt), the hairline between them plain, never dashed.
  */
-function cardShell(title: string, body: string, tearY?: number): string {
+function cardShell(title: string, body: string, tearY?: number, night = false): string {
+  const page = night ? OBSIDIAN : BONE;
   const tear = tearY === undefined ? "" :
-    hairline(26, 1174, tearY, LINE) +
-    `<circle cx="26" cy="${n(tearY)}" r="${NOTCH}" fill="${BONE}"/>` +
-    `<circle cx="1174" cy="${n(tearY)}" r="${NOTCH}" fill="${BONE}"/>`;
+    hairline(26, 1174, tearY, night ? NIGHT_LINE : LINE) +
+    `<circle cx="26" cy="${n(tearY)}" r="${NOTCH}" fill="${page}"/>` +
+    `<circle cx="1174" cy="${n(tearY)}" r="${NOTCH}" fill="${page}"/>`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" ` +
     `viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" role="img">` +
     `<title>${escapeXml(title)}</title>` +
-    `<rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${BONE}"/>` +
-    `<rect x="26" y="26" width="1148" height="578" rx="18" fill="${CARD}"/>` +
+    `<rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${page}"/>` +
+    `<rect x="26" y="26" width="1148" height="578" rx="18" fill="${night ? NIGHT_CARD : CARD}"/>` +
     body +
     tear +
     `</svg>`
@@ -266,12 +259,12 @@ function cardShell(title: string, body: string, tearY?: number): string {
 /** The notch radius: 8px where a 1200px card is shown at about half size, as chat previews show it. */
 const NOTCH = 16;
 
-function cardHeader(expression: ChipExpression, pill: string): string {
+function cardHeader(expression: ChipExpression, pill: string, night = false): string {
   return (
-    chip(expression, 72, 66, 74, "head") +
-    `<text x="162" y="125" font-family="${SANS}" font-size="42" font-weight="700" fill="${INK}" letter-spacing="-1">bluff</text>` +
+    chip(night ? "mark-dark" : expression, 72, 66, 74, "head") +
+    `<text x="162" y="125" font-family="${SANS}" font-size="42" font-weight="700" fill="${night ? NIGHT_INK : INK}" letter-spacing="-1">bluff</text>` +
     pill +
-    `<line x1="72" y1="164" x2="1128" y2="164" stroke="${CREAM_LINE}" stroke-width="1.5"/>`
+    `<line x1="72" y1="164" x2="1128" y2="164" stroke="${night ? NIGHT_LINE : CREAM_LINE}" stroke-width="1.5"/>`
   );
 }
 
@@ -306,30 +299,47 @@ function receiptFooter(receiptHash: string | null, signature: string | null, pap
   return stamp + hashLine + signatureLine + paper + badge.svg;
 }
 
-/** Every resolved belief becomes one of these: the quote, the legs, the receipt. */
-export function renderReceiptCardSvg(data: ReceiptCardData): string {
-  const expression: ChipExpression =
-    data.pnlDirection === "up" ? "nod" : data.pnlDirection === "down" || data.status === "all_talk" ? "smirk" : "poker-face";
+/** A night pill: ink-on-bone for a fact, outlined for a quiet one. */
+const NIGHT_PILL: PillStyle = { fill: NIGHT_INK, stroke: NIGHT_INK, color: NIGHT_CARD };
+const NIGHT_QUIET_PILL: PillStyle = { fill: "none", stroke: NIGHT_INK_3, color: NIGHT_INK_2 };
 
-  const statusPill = pillEnd(STATUS_LABEL[data.status], 1128, 104, statusStyle(data.status), 14, 2.5).svg;
+function nightStatusStyle(status: ReceiptCardData["status"]): PillStyle {
+  switch (status) {
+    case "won":
+      return { fill: NIGHT_GAIN, stroke: NIGHT_GAIN, color: OBSIDIAN };
+    case "lost":
+      return { fill: NIGHT_LOSS, stroke: NIGHT_LOSS, color: OBSIDIAN };
+    case "open":
+      return NIGHT_PILL;
+    case "closed":
+    case "all_talk":
+      return NIGHT_QUIET_PILL;
+  }
+}
 
-  const quoteSource = data.quote.replace(/\s+/g, " ").trim();
-  const quoteLines = wrapText(quoteSource ? `“${quoteSource}”` : "…", 30, 4);
-  const quoteRuleBottom = 300 + (quoteLines.length - 1) * 54 + 14;
-  const quote =
-    `<rect x="72" y="272" width="4" height="${n(quoteRuleBottom - 272)}" fill="${RED}"/>` +
-    textLines(quoteLines, 100, 300, 54, `font-family="${SANS}" font-size="42" font-weight="500" fill="${INK}"`);
+function nightPnlColor(direction: ReceiptCardData["pnlDirection"]): string {
+  return direction === "up" ? NIGHT_GAIN : direction === "down" ? NIGHT_LOSS : NIGHT_INK_2;
+}
 
-  const eyebrow = `FROM THE CHAT${data.timestampLabel ? ` · ${data.timestampLabel.toUpperCase()}` : ""}`;
-  const member =
-    `<rect x="72" y="236" width="10" height="10" fill="${RED}"/>` +
-    `<text x="94" y="246" font-family="${SANS}" font-size="22" font-weight="600" fill="${INK}">${escapeXml(truncate(data.memberName, 28))}</text>`;
+function nightLabelColor(label: string): string {
+  const trimmed = label.trim();
+  if (trimmed.startsWith("-") || trimmed.startsWith("−")) return NIGHT_LOSS;
+  if (trimmed.startsWith("+")) return NIGHT_GAIN;
+  return NIGHT_INK_2;
+}
 
+/** "DEC 31, 2026" in UTC, so a card reads the same wherever it's drawn. */
+function cardDate(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).toUpperCase();
+}
+
+/** The position, beside the words and under the verdict in weight: its legs and its P&L, never more than it says. */
+function positionRail(data: ReceiptCardData, withStatus: boolean): string {
   const legs = data.legs.length > 4 ? data.legs.slice(0, 3) : data.legs;
   const extraLegs = data.legs.length - legs.length;
   let legRows = "";
   if (legs.length === 0) {
-    legRows += `<text x="820" y="270" font-family="${SANS}" font-size="16" font-style="italic" fill="${SLATE}">no legs · all talk</text>`;
+    legRows += `<text x="820" y="270" font-family="${SANS}" font-size="16" font-style="italic" fill="${NIGHT_INK_2}">no legs · all talk</text>`;
   }
   legs.forEach((leg, index) => {
     const y = 260 + index * 36;
@@ -337,37 +347,82 @@ export function renderReceiptCardSvg(data: ReceiptCardData): string {
     // Keep the label clear of the right-aligned amount at the widest possible font size.
     const labelMax = Math.max(8, Math.floor((284 - amount.length * 9.3 - 12) / 8));
     legRows +=
-      `<text x="820" y="${n(y)}" font-family="${SANS}" font-size="16" fill="${INK}">${escapeXml(truncate(leg.label, labelMax))}</text>` +
-      `<text x="1104" y="${n(y)}" font-family="${MONO}" font-size="15" fill="${INK}" text-anchor="end">${escapeXml(amount)}</text>`;
-    if (index < legs.length - 1) legRows += hairline(820, 1104, y + 13);
+      `<text x="820" y="${n(y)}" font-family="${SANS}" font-size="16" fill="${NIGHT_INK}">${escapeXml(truncate(leg.label, labelMax))}</text>` +
+      `<text x="1104" y="${n(y)}" font-family="${MONO}" font-size="15" fill="${NIGHT_INK}" text-anchor="end">${escapeXml(amount)}</text>`;
+    if (index < legs.length - 1) legRows += hairline(820, 1104, y + 13, NIGHT_SUNK_LINE);
   });
   if (extraLegs > 0) {
     legRows +=
-      `<text x="820" y="${n(260 + legs.length * 36)}" font-family="${MONO}" font-size="12" letter-spacing="1" fill="${SLATE}">` +
+      `<text x="820" y="${n(260 + legs.length * 36)}" font-family="${MONO}" font-size="12" letter-spacing="1" fill="${NIGHT_INK_2}">` +
       `+${extraLegs} MORE</text>`;
   }
-
   // Scale to the panel rather than clip a number: a cut-off P&L reads as a different one.
   const pnlText = truncate(data.pnlLabel?.trim() || "—", 32);
   const pnlSize = Math.min(40, Math.max(14, Math.floor(284 / (0.62 * pnlText.length))));
-  const pnlFill = data.pnlLabel ? pnlColor(data.pnlDirection) : SLATE;
-  const rail =
-    `<rect x="796" y="196" width="332" height="304" rx="16" fill="${CREAM_PANEL}"/>` +
-    `<text x="820" y="228" font-family="${MONO}" font-size="12" letter-spacing="3" fill="${SLATE}">THE POSITION</text>` +
+  const pnlFill = data.pnlLabel ? nightPnlColor(data.pnlDirection) : NIGHT_INK_2;
+  const heading = withStatus ? `THE POSITION · ${STATUS_LABEL[data.status]}` : "THE POSITION";
+  return (
+    `<rect x="796" y="196" width="332" height="304" rx="16" fill="${NIGHT_SUNK}"/>` +
+    `<text x="820" y="228" font-family="${MONO}" font-size="12" letter-spacing="2.5" fill="${NIGHT_INK_2}">${escapeXml(heading)}</text>` +
     legRows +
-    hairline(820, 1104, 390, "#D9D4CB") +
-    `<text x="820" y="416" font-family="${MONO}" font-size="12" letter-spacing="2.5" fill="${SLATE}">P&amp;L SINCE THE CALL</text>` +
-    `<text x="1104" y="468" font-family="${MONO}" font-size="${pnlSize}" font-weight="700" fill="${pnlFill}" text-anchor="end">${escapeXml(pnlText)}</text>`;
+    hairline(820, 1104, 390, NIGHT_SUNK_LINE) +
+    `<text x="820" y="416" font-family="${MONO}" font-size="12" letter-spacing="2.5" fill="${NIGHT_INK_2}">P&amp;L SINCE THE CALL</text>` +
+    `<text x="1104" y="468" font-family="${MONO}" font-size="${pnlSize}" font-weight="700" fill="${pnlFill}" text-anchor="end">${escapeXml(pnlText)}</text>`
+  );
+}
+
+const VERDICT_WORD: Record<CardVerdict["status"], string> = { right: "RIGHT", wrong: "WRONG", pending: "PENDING" };
+
+/**
+ * Every belief becomes one of these. With a verdict it leads: right, wrong or pending, the market that decides it and
+ * when, then the words as said. The position sits to the side. The stamp below the tear says only what's true.
+ */
+export function renderReceiptCardSvg(data: ReceiptCardData): string {
+  const verdict = data.verdict;
+  const quoteSource = data.quote.replace(/\s+/g, " ").trim();
+  const member = truncate(data.memberName, 28);
+  let left: string;
+  let pill: string;
+
+  if (verdict) {
+    pill = data.timestampLabel
+      ? pillEnd(truncate(data.timestampLabel.toUpperCase(), 24), 1128, 104, NIGHT_QUIET_PILL, 13, 2).svg
+      : "";
+    const word = VERDICT_WORD[verdict.status];
+    const wordFill = verdict.status === "right" ? NIGHT_GAIN : verdict.status === "wrong" ? NIGHT_LOSS : NIGHT_INK;
+    const callLines = wrapText(`${member} said ${verdict.side} on “${verdict.title.replace(/\s+/g, " ").trim()}”`, 50, 2);
+    const callBottom = 336 + (callLines.length - 1) * 30;
+    const outcome = verdict.status === "pending"
+      ? `GRADES AFTER ${cardDate(verdict.cutoffAt)}`
+      : `${verdict.result ? `RESOLVED ${verdict.result.toUpperCase()}` : "GRADED"}${verdict.gradedAt ? ` · ${cardDate(verdict.gradedAt)}` : ""}`;
+    const quoteLines = wrapText(quoteSource ? `“${quoteSource}”` : "…", 46, 2);
+    const quoteTop = callBottom + 70;
+    left =
+      `<text x="72" y="204" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK_2}">THE VERDICT · RULE V${verdict.ruleVersion}</text>` +
+      `<text x="68" y="290" font-family="${SANS}" font-size="88" font-weight="800" letter-spacing="-2" fill="${wordFill}">${word}</text>` +
+      textLines(callLines, 72, 336, 30, `font-family="${SANS}" font-size="22" font-weight="600" fill="${NIGHT_INK}"`) +
+      `<text x="72" y="${n(callBottom + 28)}" font-family="${MONO}" font-size="12" letter-spacing="2" fill="${NIGHT_INK_2}">${escapeXml(truncate(outcome, 60))}</text>` +
+      `<rect x="72" y="${n(quoteTop - 22)}" width="4" height="${n((quoteLines.length - 1) * 32 + 30)}" fill="${RED}"/>` +
+      textLines(quoteLines, 92, quoteTop, 32, `font-family="${SANS}" font-size="24" font-weight="500" fill="${NIGHT_INK_2}"`);
+  } else {
+    pill = pillEnd(STATUS_LABEL[data.status], 1128, 104, nightStatusStyle(data.status), 14, 2.5).svg;
+    const quoteLines = wrapText(quoteSource ? `“${quoteSource}”` : "…", 30, 4);
+    const quoteRuleBottom = 300 + (quoteLines.length - 1) * 54 + 14;
+    const eyebrow = `FROM THE CHAT${data.timestampLabel ? ` · ${data.timestampLabel.toUpperCase()}` : ""}`;
+    left =
+      `<text x="72" y="204" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK_2}">${escapeXml(truncate(eyebrow, 62))}</text>` +
+      `<rect x="72" y="236" width="10" height="10" fill="${RED}"/>` +
+      `<text x="94" y="246" font-family="${SANS}" font-size="22" font-weight="600" fill="${NIGHT_INK}">${escapeXml(member)}</text>` +
+      `<rect x="72" y="272" width="4" height="${n(quoteRuleBottom - 272)}" fill="${RED}"/>` +
+      textLines(quoteLines, 100, 300, 54, `font-family="${SANS}" font-size="42" font-weight="500" fill="${NIGHT_INK}"`);
+  }
 
   const body =
-    cardHeader(expression, statusPill) +
-    `<text x="72" y="204" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${SLATE}">${escapeXml(truncate(eyebrow, 62))}</text>` +
-    member +
-    quote +
-    rail +
+    cardHeader("poker-face", pill, true) +
+    left +
+    positionRail(data, verdict !== undefined) +
     receiptFooter(data.receiptHash, data.onChainSignature, data.paperMode === true);
-
-  return cardShell(`Bluff receipt · ${data.memberName}`, body, RECEIPT_TEAR);
+  return cardShell(`Bluff receipt · ${data.memberName}`, body, RECEIPT_TEAR, true);
 }
 
 /** You're long, he's short. The card puts both sides on the table. */
@@ -454,51 +509,117 @@ function stakesRows(
   return svg;
 }
 
-/** The group's two boards: skin in the game, and all talk. */
+/**
+ * The group's board. With standings, the record leads (right or wrong, no money) and money down sits beside it;
+ * without, the two older boards: skin in the game, and all talk.
+ */
 export function renderBoardCardSvg(data: BoardCardData): string {
-  const expression: ChipExpression = data.topCallers.length > 0 ? "nod" : "poker-face";
-  const groupPill = pillEnd(truncate(data.groupLabel.toUpperCase(), 26), 1128, 104, INK_PILL, 13, 2).svg;
-
-  const headings =
-    `<text x="72" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${INK}">SKIN IN THE GAME</text>` +
-    `<rect x="72" y="220" width="44" height="4" fill="${RED}"/>` +
-    `<text x="636" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${INK}">ALL TALK</text>` +
-    `<text x="748" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${LOSS}">($0 DOWN)</text>` +
-    `<rect x="1084" y="220" width="44" height="4" fill="${RED}"/>` +
-    hairline(72, 1128, 240) +
-    `<line x1="598" y1="258" x2="598" y2="500" stroke="${CREAM_LINE}" stroke-width="1.5"/>`;
+  const groupPill = pillEnd(truncate(data.groupLabel.toUpperCase(), 26), 1128, 104, NIGHT_PILL, 13, 2).svg;
+  const recordLed = data.standings !== undefined;
+  const headings = recordLed
+    ? `<text x="72" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK}">THE RECORD</text>` +
+      `<rect x="72" y="220" width="44" height="4" fill="${RED}"/>` +
+      `<text x="460" y="210" font-family="${MONO}" font-size="11" letter-spacing="2" fill="${NIGHT_INK_2}" text-anchor="end">W–L</text>` +
+      `<text x="560" y="210" font-family="${MONO}" font-size="11" letter-spacing="2" fill="${NIGHT_INK_2}" text-anchor="end">STREAK</text>` +
+      `<text x="680" y="210" font-family="${MONO}" font-size="11" letter-spacing="2" fill="${NIGHT_INK_2}" text-anchor="end">RIGHT</text>` +
+      `<text x="768" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK}">MONEY DOWN</text>` +
+      hairline(72, 1128, 240, NIGHT_LINE) +
+      `<line x1="728" y1="258" x2="728" y2="500" stroke="${NIGHT_LINE}" stroke-width="1.5"/>`
+    : `<text x="72" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK}">SKIN IN THE GAME</text>` +
+      `<rect x="72" y="220" width="44" height="4" fill="${RED}"/>` +
+      `<text x="636" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_INK}">ALL TALK</text>` +
+      `<text x="748" y="210" font-family="${MONO}" font-size="13" letter-spacing="3" fill="${NIGHT_LOSS}">($0 DOWN)</text>` +
+      `<rect x="1084" y="220" width="44" height="4" fill="${RED}"/>` +
+      hairline(72, 1128, 240, NIGHT_LINE) +
+      `<line x1="598" y1="258" x2="598" y2="500" stroke="${NIGHT_LINE}" stroke-width="1.5"/>`;
+  const columns = data.standings !== undefined
+    ? recordBoard(data.standings) + moneyBoard(data.topCallers, 768)
+    : callerBoard(data.topCallers) + allTalkBoard(data.allTalk);
 
   return cardShell(
     `Bluff board · ${data.groupLabel}`,
-    cardHeader(expression, groupPill) +
+    cardHeader("poker-face", groupPill, true) +
       headings +
-      callerBoard(data.topCallers) +
-      allTalkBoard(data.allTalk) +
-      hairline(72, 1128, 522) +
-      `<text x="72" y="562" font-family="${MONO}" font-size="12" letter-spacing="1.5" fill="${SLATE}">BOARD · ${escapeXml(data.dateLabel.toUpperCase())}</text>` +
-      `<text x="1128" y="562" font-family="${SANS}" font-size="15" font-style="italic" fill="${SLATE}" text-anchor="end">talk is free. positions aren&apos;t.</text>`,
+      columns +
+      hairline(72, 1128, 522, NIGHT_LINE) +
+      `<text x="72" y="562" font-family="${MONO}" font-size="12" letter-spacing="1.5" fill="${NIGHT_INK_2}">BOARD · ${escapeXml(data.dateLabel.toUpperCase())}</text>` +
+      `<text x="1128" y="562" font-family="${SANS}" font-size="15" font-style="italic" fill="${NIGHT_INK_2}" text-anchor="end">talk is free. positions aren&apos;t.</text>`,
+    undefined,
+    true,
   );
+}
+
+/** Up to five standings; past five, four and a count. Signs and arrows carry the streak, not colour alone. */
+function recordBoard(rows: readonly CardStanding[]): string {
+  if (rows.length === 0) {
+    return `<text x="72" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${NIGHT_INK_2}">no graded calls yet</text>`;
+  }
+  const shown = rows.length > 5 ? rows.slice(0, 4) : rows;
+  let svg = "";
+  shown.forEach((row, index) => {
+    const top = 256 + index * 48;
+    const streak = row.streak > 0 ? `▲ +${row.streak}` : row.streak < 0 ? `▼ −${-row.streak}` : "0";
+    const streakFill = row.streak > 0 ? NIGHT_GAIN : row.streak < 0 ? NIGHT_LOSS : NIGHT_INK_2;
+    const accuracy = row.accuracyPct === null ? "—" : `${Math.round(row.accuracyPct)}%`;
+    svg +=
+      `<text x="72" y="${n(top + 26)}" font-family="${MONO}" font-size="14" fill="${index === 0 ? NIGHT_INK : NIGHT_INK_3}">${String(index + 1).padStart(2, "0")}</text>` +
+      `<text x="116" y="${n(top + 26)}" font-family="${SANS}" font-size="20" font-weight="600" fill="${NIGHT_INK}">${escapeXml(truncate(row.name, 16))}</text>` +
+      `<text x="460" y="${n(top + 26)}" font-family="${MONO}" font-size="17" fill="${NIGHT_INK}" text-anchor="end">${escapeXml(`${row.wins}–${row.losses}`)}</text>` +
+      `<text x="560" y="${n(top + 26)}" font-family="${MONO}" font-size="16" font-weight="700" fill="${streakFill}" text-anchor="end">${escapeXml(streak)}</text>` +
+      `<text x="680" y="${n(top + 27)}" font-family="${MONO}" font-size="22" font-weight="700" fill="${NIGHT_INK}" text-anchor="end">${escapeXml(accuracy)}</text>`;
+    if (index < shown.length - 1) svg += hairline(72, 680, top + 40, NIGHT_LINE);
+  });
+  const extra = rows.length - shown.length;
+  if (extra > 0) {
+    svg +=
+      `<text x="72" y="${n(256 + shown.length * 48 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${NIGHT_INK_2}">` +
+      `+${extra} MORE</text>`;
+  }
+  return svg;
+}
+
+/** Money down beside the record: names and P&L, at most four. */
+function moneyBoard(rows: BoardCardData["topCallers"], x: number): string {
+  if (rows.length === 0) {
+    return `<text x="${x}" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${NIGHT_INK_2}">nobody has money down yet</text>`;
+  }
+  const shown = rows.length > 4 ? rows.slice(0, 3) : rows;
+  let svg = "";
+  shown.forEach((row, index) => {
+    const top = 256 + index * 48;
+    svg +=
+      `<text x="${x}" y="${n(top + 26)}" font-family="${SANS}" font-size="18" font-weight="600" fill="${NIGHT_INK}">${escapeXml(truncate(row.name, 14))}</text>` +
+      `<text x="1128" y="${n(top + 26)}" font-family="${MONO}" font-size="17" font-weight="700" fill="${nightLabelColor(row.pnlLabel)}" text-anchor="end">${escapeXml(truncate(row.pnlLabel, 14))}</text>`;
+    if (index < shown.length - 1) svg += hairline(x, 1128, top + 40, NIGHT_LINE);
+  });
+  const extra = rows.length - shown.length;
+  if (extra > 0) {
+    svg +=
+      `<text x="${x}" y="${n(256 + shown.length * 48 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${NIGHT_INK_2}">` +
+      `+${extra} MORE</text>`;
+  }
+  return svg;
 }
 
 function callerBoard(rows: BoardCardData["topCallers"]): string {
   const shown = rows.length > 4 ? rows.slice(0, 3) : rows;
   if (shown.length === 0) {
-    return `<text x="72" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${SLATE}">nobody has money down yet</text>`;
+    return `<text x="72" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${NIGHT_INK_2}">nobody has money down yet</text>`;
   }
   let svg = "";
   shown.forEach((row, index) => {
     const top = 268 + index * 58;
     svg +=
-      `<text x="72" y="${n(top + 22)}" font-family="${MONO}" font-size="14" fill="${SLATE}">${escapeXml(truncate(String(row.rank).padStart(2, "0"), 3))}</text>` +
-      `<text x="116" y="${n(top + 22)}" font-family="${SANS}" font-size="20" font-weight="600" fill="${INK}">${escapeXml(truncate(row.name, 18))}</text>` +
-      `<text x="116" y="${n(top + 42)}" font-family="${MONO}" font-size="12" fill="${SLATE}">${escapeXml(truncate(row.hitRateLabel, 20))}</text>` +
-      `<text x="560" y="${n(top + 26)}" font-family="${MONO}" font-size="19" font-weight="700" fill="${labelColor(row.pnlLabel)}" text-anchor="end">${escapeXml(truncate(row.pnlLabel, 16))}</text>`;
-    if (index < shown.length - 1) svg += hairline(72, 560, top + 50);
+      `<text x="72" y="${n(top + 22)}" font-family="${MONO}" font-size="14" fill="${NIGHT_INK_3}">${escapeXml(truncate(String(row.rank).padStart(2, "0"), 3))}</text>` +
+      `<text x="116" y="${n(top + 22)}" font-family="${SANS}" font-size="20" font-weight="600" fill="${NIGHT_INK}">${escapeXml(truncate(row.name, 18))}</text>` +
+      `<text x="116" y="${n(top + 42)}" font-family="${MONO}" font-size="12" fill="${NIGHT_INK_2}">${escapeXml(truncate(row.hitRateLabel, 20))}</text>` +
+      `<text x="560" y="${n(top + 26)}" font-family="${MONO}" font-size="19" font-weight="700" fill="${nightLabelColor(row.pnlLabel)}" text-anchor="end">${escapeXml(truncate(row.pnlLabel, 16))}</text>`;
+    if (index < shown.length - 1) svg += hairline(72, 560, top + 50, NIGHT_LINE);
   });
   const extra = rows.length - shown.length;
   if (extra > 0) {
     svg +=
-      `<text x="72" y="${n(268 + shown.length * 58 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${SLATE}">` +
+      `<text x="72" y="${n(268 + shown.length * 58 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${NIGHT_INK_2}">` +
       `+${extra} MORE CALLERS</text>`;
   }
   return svg;
@@ -507,21 +628,21 @@ function callerBoard(rows: BoardCardData["topCallers"]): string {
 function allTalkBoard(rows: BoardCardData["allTalk"]): string {
   const shown = rows.length > 4 ? rows.slice(0, 3) : rows;
   if (shown.length === 0) {
-    return `<text x="636" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${SLATE}">no takes yet</text>`;
+    return `<text x="636" y="300" font-family="${SANS}" font-size="16" font-style="italic" fill="${NIGHT_INK_2}">no takes yet</text>`;
   }
   let svg = "";
   shown.forEach((row, index) => {
     const top = 268 + index * 58;
     svg +=
-      `<text x="636" y="${n(top + 22)}" font-family="${SANS}" font-size="20" font-weight="600" fill="${INK}">${escapeXml(truncate(row.name, 18))}</text>` +
-      `<text x="636" y="${n(top + 42)}" font-family="${MONO}" font-size="12" fill="${SLATE}">${escapeXml(truncate(`${row.takesCount} takes`, 20))}</text>` +
-      `<text x="1128" y="${n(top + 26)}" font-family="${MONO}" font-size="17" font-weight="700" fill="${SLATE}" text-anchor="end">${escapeXml(truncate(row.hitRateLabel, 16))}</text>`;
-    if (index < shown.length - 1) svg += hairline(636, 1128, top + 50);
+      `<text x="636" y="${n(top + 22)}" font-family="${SANS}" font-size="20" font-weight="600" fill="${NIGHT_INK}">${escapeXml(truncate(row.name, 18))}</text>` +
+      `<text x="636" y="${n(top + 42)}" font-family="${MONO}" font-size="12" fill="${NIGHT_INK_2}">${escapeXml(truncate(`${row.takesCount} takes`, 20))}</text>` +
+      `<text x="1128" y="${n(top + 26)}" font-family="${MONO}" font-size="17" font-weight="700" fill="${NIGHT_INK_2}" text-anchor="end">${escapeXml(truncate(row.hitRateLabel, 16))}</text>`;
+    if (index < shown.length - 1) svg += hairline(636, 1128, top + 50, NIGHT_LINE);
   });
   const extra = rows.length - shown.length;
   if (extra > 0) {
     svg +=
-      `<text x="1128" y="${n(268 + shown.length * 58 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${SLATE}" text-anchor="end">` +
+      `<text x="1128" y="${n(268 + shown.length * 58 + 18)}" font-family="${MONO}" font-size="11" letter-spacing="1" fill="${NIGHT_INK_2}" text-anchor="end">` +
       `+${extra} MORE</text>`;
   }
   return svg;

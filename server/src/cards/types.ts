@@ -1,3 +1,27 @@
+/** How a call grades against its market: pending until the cutoff, then right or wrong by how it resolved. */
+export type CardVerdict = {
+  status: "pending" | "right" | "wrong";
+  marketId: string;
+  /** The market's question, as the venue words it. */
+  title: string;
+  /** The side the member's words took. */
+  side: "yes" | "no";
+  cutoffAt: number;
+  ruleVersion: 1;
+  result?: "yes" | "no";
+  gradedAt?: number;
+};
+
+/** One member's record on a board, in rank order. */
+export type CardStanding = {
+  name: string;
+  wins: number;
+  losses: number;
+  accuracyPct: number | null;
+  /** Calls in a row: positive right, negative wrong. */
+  streak: number;
+};
+
 /** One resolved belief, rendered as a shareable receipt that quotes the chat. */
 export type ReceiptCardData = {
   /** The member who called it, in the chat's own casing. */
@@ -18,6 +42,8 @@ export type ReceiptCardData = {
   onChainSignature: string | null;
   /** A paper-mode basket never moved real money. */
   paperMode?: boolean;
+  /** The call's grade, which leads the card when it has one. */
+  verdict?: CardVerdict;
 };
 
 /** One side of a rivalry: the members who called a take and the ones who faded it. */
@@ -41,6 +67,8 @@ export type BoardCardData = {
   dateLabel: string;
   topCallers: readonly { rank: number; name: string; pnlLabel: string; hitRateLabel: string }[];
   allTalk: readonly { name: string; takesCount: number; hitRateLabel: string }[];
+  /** Every member's record in rank order; with one, the card leads with it and puts money beside it. */
+  standings?: readonly CardStanding[];
 };
 
 /** A public take as a conviction card (/t/:id): the quote, its basket, what a preview amount does, the stub. */

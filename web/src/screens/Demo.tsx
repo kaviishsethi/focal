@@ -16,6 +16,7 @@ import {
   type DemoStateResponse,
   type PublicBoardResponse,
 } from "../public-api.ts";
+import { accuracyLabel, profileHref, recordLabel, streakView } from "../lib/record.ts";
 import "../demo.css";
 
 type Pane = "chat" | "side";
@@ -510,6 +511,34 @@ function LiveBoard({ data, busy, onMove }: { data: DemoStateResponse; busy: bool
 
   return (
     <div className="dm-side-body">
+      {board.standings && board.standings.length > 0 && (
+        <section className="dm-block" aria-labelledby="dm-record-title">
+          <div className="dm-block-head">
+            <h2 id="dm-record-title" className="dm-h2">the record</h2>
+            <span className="dm-count num">right or wrong · no money</span>
+          </div>
+          <ol className="dm-standings">
+            {board.standings.map((row, i) => {
+              const streak = streakView(row.streak);
+              return (
+                <li key={row.memberId} className="dm-stand-row">
+                  <span className="dm-stand-rank num">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="dm-stand-who">
+                    <a className="dm-stand-name dm-record-link" href={profileHref(data.groupId, row.memberId, null)}>
+                      {row.name}
+                    </a>
+                    <span className="dm-stand-sub num">
+                      {recordLabel(row)} · <span className={`tone-${streak.tone}`} aria-label={streak.spoken}>{streak.text}</span>
+                    </span>
+                  </span>
+                  <span className="dm-stand-pnl num">{accuracyLabel(row.accuracyPct)} right</span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
       <section className="dm-block" aria-labelledby="dm-stand-title">
         <div className="dm-block-head">
           <h2 id="dm-stand-title" className="dm-h2">scoreboard</h2>

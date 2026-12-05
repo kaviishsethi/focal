@@ -881,3 +881,7 @@
   .dm-card-spacer { display: none; }
   .dm-msg-card { max-width: 100%; }
 }
+
+/* The record's names open that member's profile. */
+.dm-record-link { color: var(--ink); text-decoration: none; }
+.dm-record-link:hover { text-decoration: underline; text-underline-offset: 3px; }

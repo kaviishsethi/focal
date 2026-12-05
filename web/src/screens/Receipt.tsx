@@ -1,12 +1,11 @@
-// /r/:id: one belief as the group saw it, the card it became, and the proof it was stamped.
-// Nothing here signs in: the link is the receipt.
-import { useCallback, useEffect, useRef, useState } from "react";
-import chip from "../../../docs/brand/bluff-poker-face.svg";
-import nod from "../../../docs/brand/bluff-nod.svg";
-import smirk from "../../../docs/brand/bluff-smirk.svg";
+// /r/:id: one call as the group saw it. The verdict comes first when the call has one (right, wrong or pending, and
+// the market that decides it), then the words and when they were said, then the position, the card and the proof it
+// was stamped. Nothing here signs in: the link is the receipt. Nothing is claimed that the server didn't send.
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api.ts";
-import { BrandHeader } from "../components/BrandHeader.tsx";
-import { demoGroupId, fetchReceipt, type PublicReceiptResponse } from "../public-api.ts";
+import { CallToAction, Loading, NightPage, Problem } from "../components/Record.tsx";
+import { profileHref, verdictView, whenFull } from "../lib/record.ts";
+import { demoGroupId, fetchReceipt, type Grading, type PublicReceiptResponse } from "../public-api.ts";
 
 export function Receipt({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<PublicReceiptResponse | null>(null);
@@ -30,26 +29,14 @@ export function Receipt({ id }: { id: string }) {
     };
   }, [id, loads]);
 
+  // Only the demo group's board opens without a share key, so only it is linked from here.
+  const demo = receipt?.groupId === demoGroupId;
   return (
-    <main className="wide-page narrow-page receipt-page with-bh">
-      <BrandHeader
-        links={[...(receipt?.groupId === demoGroupId ? [{ label: "group board", href: `/g/${demoGroupId}` }] : []), { label: "demo", href: "/demo" }]}
-      />
-
-      {!receipt && !error && <p className="page-note" aria-busy="true">loading the receipt…</p>}
-
-      {error && (
-        <div className="empty-state">
-          <p className="empty-title">no receipt here</p>
-          <p className="empty-sub">{error}</p>
-          <button className="button-ghost" type="button" onClick={() => setLoads((n) => n + 1)}>
-            try again
-          </button>
-        </div>
-      )}
-
+    <NightPage label="receipt" links={[...(demo ? [{ label: "group board", href: `/g/${demoGroupId}` }] : []), { label: "demo", href: "/demo" }]}>
+      {!receipt && !error && <Loading what="the receipt" />}
+      {error && !receipt && <Problem title="no receipt here" line={error} onRetry={() => setLoads((n) => n + 1)} />}
       {receipt && <ReceiptBody receipt={receipt} />}
-    </main>
+    </NightPage>
   );
 }
 
@@ -59,8 +46,10 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const kindLabel = receipt.kind === "price" ? "price belief" : "event belief";
+  const kindLabel = receipt.kind === "price" ? "price call" : "event call";
   const trade = receipt.trade;
+  const verdict = receipt.verdict;
+  const demo = receipt.groupId === demoGroupId;
   // The felt stub says what the stamp is, and "verified" only when both checks hold. Never a fake check.
   const stamp =
     receipt.status === "stamped"
@@ -71,7 +60,14 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
         ? "the stamp didn't land"
         : "not stamped yet";
   const [sigCopied, setSigCopied] = useState(false);
-  const face = trade?.status === "won" ? nod : trade?.status === "lost" ? smirk : chip;
+  const who =
+    demo && receipt.memberId ? (
+      <a className="b-link" href={profileHref(receipt.groupId, receipt.memberId, null)}>
+        {receipt.memberName}
+      </a>
+    ) : (
+      receipt.memberName
+    );
 
   async function copyLink() {
     try {
@@ -85,61 +81,67 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
   }
 
   return (
-    <article className="receipt-grid">
-      <div className="receipt-main">
-        <header className="receipt-head">
-          <div>
-            <blockquote className="receipt-quote">“{receipt.quote}”</blockquote>
-            <p className="receipt-by">
-              {receipt.memberName} · {when(receipt.beliefAt)} · {kindLabel}
-            </p>
-          </div>
-          <img className="receipt-face" src={face} alt="" width={56} height={56} />
-        </header>
+    <article className="rc-receipt-page">
+      {verdict ? <Verdict grading={verdict} name={receipt.memberName} /> : <h1 className="rc-sr">{receipt.memberName}'s receipt</h1>}
 
-        <ul className="belief-facts">
-          <li className="fact">{beliefLine(receipt)}</li>
-          <li className="fact">{receipt.horizon}</li>
-          <li className="fact">{receipt.confidence} confidence</li>
+      <section className="rc-said" aria-label="what was said">
+        <blockquote className="rc-said-quote">“{receipt.quote}”</blockquote>
+        <p className="rc-said-by num">
+          {who} · <time dateTime={new Date(receipt.beliefAt).toISOString()}>{whenFull(receipt.beliefAt)}</time> · {kindLabel}
+        </p>
+        <ul className="rc-facts">
+          <li>{beliefLine(receipt)}</li>
+          <li>{receipt.horizon}</li>
+          <li>{receipt.confidence} confidence</li>
         </ul>
+      </section>
 
-        {trade && (
-          <section className="trade-summary" aria-label="the basket">
-            <div className="trade-head">
-              <span className="trade-status">{tradeLabel(trade.status)}</span>
-              {trade.pnlLabel && <span className={`trade-pnl delta-${trade.pnlDirection}`}>{trade.pnlLabel}</span>}
-            </div>
-            {trade.legs.length > 0 ? (
-              <ul className="legs">
-                {trade.legs.map((leg) => (
-                  <li className="leg" key={`${leg.label}-${leg.amountLabel}`}>
-                    <span className="leg-label">{leg.label}</span>
-                    <span className="leg-amount">{leg.amountLabel}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="leg-empty">no basket. no money down.</p>
-            )}
-          </section>
-        )}
+      {verdict && <Evidence grading={verdict} />}
 
-        <figure className="receipt-card-frame">
-          <img src={receipt.cardPngUrl} alt={`the bluff card quoting ${receipt.memberName}: “${receipt.quote}”`} />
-          <figcaption className="fineprint">this card is the receipt. the quote is verbatim from the chat.</figcaption>
-        </figure>
+      {trade && (
+        <section className="rc-section rc-position" aria-labelledby="position-title">
+          <div className="rc-section-head">
+            <h2 className="rc-h2" id="position-title">
+              the position
+            </h2>
+            {trade.paper && <span className="rc-pill rc-pill-paper">paper · no real money</span>}
+          </div>
+          <div className="rc-position-head">
+            <span className="rc-meta">{tradeLabel(trade.status)}</span>
+            {trade.pnlLabel && <span className={`rc-pnl num tone-${toneOf(trade.pnlDirection)}`}>{trade.pnlLabel}</span>}
+          </div>
+          {trade.legs.length > 0 ? (
+            <ul className="rc-legs">
+              {trade.legs.map((leg) => (
+                <li key={`${leg.label}-${leg.amountLabel}`}>
+                  <span>{leg.label}</span>
+                  <span className="num">{leg.amountLabel}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rc-empty">no basket. no money down.</p>
+          )}
+        </section>
+      )}
 
-        <div className="receipt-actions">
-          <a className="button-primary" href={receipt.cardPngUrl} download={`bluff-${receipt.beliefId.slice(0, 8) || "receipt"}.png`}>
-            download the card
-          </a>
-          <button className="button-ghost" type="button" onClick={copyLink}>
-            {copied ? "link copied" : "copy link"}
-          </button>
-        </div>
+      <figure className="rc-card-frame">
+        <img src={receipt.cardPngUrl} alt={`the bluff card quoting ${receipt.memberName}: “${receipt.quote}”`} />
+        <figcaption className="rc-meta">this card is the receipt. the quote is verbatim from the chat.</figcaption>
+      </figure>
+
+      <div className="rc-actions">
+        <a className="btn btn-ink" href={receipt.cardPngUrl} download={`bluff-${receipt.beliefId.slice(0, 8) || "receipt"}.png`}>
+          download the card
+        </a>
+        <button className="btn btn-fade" type="button" onClick={copyLink}>
+          {copied ? "link copied" : "copy link"}
+        </button>
       </div>
 
-      <aside className="receipt-side">
+      <CallToAction telegramUrl={receipt.telegramUrl} demo={demo} />
+
+      <div className="rc-proof">
         {/* One tear line (BRAND_KIT.md §3): the checks above it, the felt stamp below it as the stub you keep. */}
         <section className="ticket brand receipt-ticket" aria-labelledby="verify-title">
           <div className="ticket-body">
@@ -193,7 +195,7 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
               {receipt.stampedAt && (
                 <div className="verify-row">
                   <dt className="verify-label">stamped</dt>
-                  <dd className="verify-value">{when(receipt.stampedAt)}</dd>
+                  <dd className="verify-value">{whenFull(receipt.stampedAt)}</dd>
                 </div>
               )}
             </dl>
@@ -241,9 +243,61 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
           </div>
         </section>
 
-        <p className="fineprint side-note">bluff never holds a position. the basket is {receipt.memberName}'s, in their own wallet.</p>
-      </aside>
+      </div>
     </article>
+  );
+}
+
+function Verdict({ grading, name }: { grading: Grading; name: string }) {
+  const view = verdictView(grading);
+  return (
+    <section className={`rc-verdict rc-verdict-${view.word}`} aria-labelledby="verdict-word">
+      <p className="rc-eyebrow">the verdict</p>
+      <h1 className={`rc-verdict-word tone-${view.tone}`} id="verdict-word">
+        {view.word}
+      </h1>
+      <p className="rc-verdict-line">
+        {name} {view.call}. {view.outcome}.
+      </p>
+    </section>
+  );
+}
+
+/** The market behind the verdict, in full: what it asked, which side, when it cuts off and how it resolved. */
+function Evidence({ grading }: { grading: Grading }) {
+  return (
+    <section className="rc-section" aria-labelledby="evidence-title">
+      <div className="rc-section-head">
+        <h2 className="rc-h2" id="evidence-title">
+          the market
+        </h2>
+        <span className="rc-count">rule v{grading.ruleVersion}</span>
+      </div>
+      <dl className="rc-evidence">
+        <div>
+          <dt>question</dt>
+          <dd>{grading.title}</dd>
+        </div>
+        <div>
+          <dt>their side</dt>
+          <dd>{grading.side}</dd>
+        </div>
+        <div>
+          <dt>cutoff</dt>
+          <dd className="num">{whenFull(grading.cutoffAt)}</dd>
+        </div>
+        <div>
+          <dt>resolved</dt>
+          <dd className="num">
+            {grading.result ? `${grading.result}${grading.gradedAt ? ` · graded ${whenFull(grading.gradedAt)}` : ""}` : "not yet"}
+          </dd>
+        </div>
+        <div>
+          <dt>market id</dt>
+          <dd className="mono addr">{grading.marketId}</dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -302,6 +356,10 @@ function beliefLine(receipt: PublicReceiptResponse): string {
   return [direction, receipt.subject].filter(Boolean).join(" ") || "price";
 }
 
+function toneOf(direction: "up" | "down" | "flat"): "gain" | "loss" | "flat" {
+  return direction === "up" ? "gain" : direction === "down" ? "loss" : "flat";
+}
+
 function tradeLabel(status: NonNullable<PublicReceiptResponse["trade"]>["status"]): string {
   if (status === "all_talk") return "all talk · $0 down";
   return `basket ${status}`;
@@ -320,11 +378,4 @@ function middle(signature: string): string {
 
 function short(address: string): string {
   return address.length <= 12 ? address : `${address.slice(0, 4)}…${address.slice(-4)}`;
-}
-
-/** A lowercase, local date: "dec 2, 2026, 4:05 pm". */
-function when(ms: number): string {
-  return new Date(ms)
-    .toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-    .toLowerCase();
 }

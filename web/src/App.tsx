@@ -1,11 +1,13 @@
 // Bluff posts one link: /setup. /access is where a member pauses or removes Bluff afterwards.
-// /r, /g, /t and /demo are the public side: a receipt, a group's board, a take's card and the live playground.
+// /r, /g, /t and /demo are the public side: a receipt, a group's board (and a member's profile on it), a take's card
+// and the live playground. A board link and its profiles carry the group's share key as ?k=.
 // /dashboard is a member's baskets and fades (the demo account's without signing in). / is the landing page.
 import { Access } from "./screens/Access.tsx";
 import { Board } from "./screens/Board.tsx";
 import { Dashboard } from "./screens/Dashboard.tsx";
 import { Demo } from "./screens/Demo.tsx";
 import { Landing } from "./screens/Landing.tsx";
+import { Member } from "./screens/Member.tsx";
 import { Receipt } from "./screens/Receipt.tsx";
 import { Setup } from "./screens/Setup.tsx";
 import { Take } from "./screens/Take.tsx";
@@ -22,8 +24,11 @@ export function App({ path = window.location.pathname + window.location.search }
   if (takeId) return <Take id={decode(takeId)} />;
   const receiptId = /^\/r\/([^/]+)$/.exec(route)?.[1];
   if (receiptId) return <Receipt id={decode(receiptId)} />;
+  const shareKey = url.searchParams.get("k");
+  const profile = /^\/g\/([^/]+)\/member\/([^/]+)$/.exec(route);
+  if (profile) return <Member groupId={decode(profile[1]!)} memberId={decode(profile[2]!)} shareKey={shareKey} />;
   const groupId = /^\/g\/([^/]+)$/.exec(route)?.[1];
-  if (groupId) return <Board groupId={decode(groupId)} />;
+  if (groupId) return <Board groupId={decode(groupId)} shareKey={shareKey} />;
   return <Landing />;
 }
 

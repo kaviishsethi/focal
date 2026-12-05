@@ -6,6 +6,32 @@
 // wallet-read.ts): change both together.
 import { ApiError } from "./api.ts";
 
+/** How a call is scored against its market: pending until the cutoff, then right or wrong by how it resolved. */
+export interface Grading {
+  status: "pending" | "right" | "wrong";
+  marketId: string;
+  /** The market's question, as the venue words it. */
+  title: string;
+  /** The side the member's words took. */
+  side: "yes" | "no";
+  cutoffAt: number;
+  ruleVersion: 1;
+  /** How the market resolved, once it has. */
+  result?: "yes" | "no";
+  gradedAt?: number;
+}
+
+/** One member's record on a board, in rank order. `memberId` is opaque: the only way a profile finds its member. */
+export interface BoardStanding {
+  memberId: string;
+  name: string;
+  wins: number;
+  losses: number;
+  accuracyPct: number | null;
+  /** Calls in a row: positive right, negative wrong, 0 none. */
+  streak: number;
+}
+
 export interface PublicReceiptResponse {
   beliefId: string;
   groupId: string;
@@ -31,7 +57,14 @@ export interface PublicReceiptResponse {
   /** The exact bytes the commitment hashes, for a v2 receipt; null for an older (v1) one. */
   canonicalPayloadJson: string | null;
   cardPngUrl: string;
+  /** How the call graded; absent on a receipt with no market to score it against, and on older servers. */
+  verdict?: Grading;
+  memberId?: string;
+  /** The group's Telegram chat, when it has one to send people to. */
+  telegramUrl?: string;
   trade?: {
+    /** A paper basket never moved real money. */
+    paper?: boolean;
     status: "open" | "won" | "lost" | "closed" | "all_talk";
     legs: { label: string; amountLabel: string }[];
     pnlLabel: string | null;
@@ -44,6 +77,10 @@ export interface PublicBoardResponse {
   groupLabel: string;
   updatedAt: number;
   cardPngUrl: string;
+  /** Every member's record, in rank order. Absent on older servers. */
+  standings?: BoardStanding[];
+  /** The group's Telegram chat, when it has one to send people to. */
+  telegramUrl?: string;
   leaderboard: {
     name: string;
     pnlLabel: string;
@@ -80,6 +117,8 @@ export interface PublicBoardResponse {
     explorerUrl: string | null;
     beliefAt: number;
     url: string;
+    memberId?: string;
+    verdict?: Grading;
   }[];
 }
 
