@@ -98,6 +98,8 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
 
       {verdict && <Evidence grading={verdict} />}
 
+      <CallToAction telegramUrl={receipt.telegramUrl} demo={demo} />
+
       {trade && (
         <section className="rc-section rc-position" aria-labelledby="position-title">
           <div className="rc-section-head">
@@ -138,8 +140,6 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
           {copied ? "link copied" : "copy link"}
         </button>
       </div>
-
-      <CallToAction telegramUrl={receipt.telegramUrl} demo={demo} />
 
       <div className="rc-proof">
         {/* One tear line (BRAND_KIT.md §3): the checks above it, the felt stamp below it as the stub you keep. */}

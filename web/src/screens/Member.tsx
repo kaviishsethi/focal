@@ -73,6 +73,8 @@ function Profile({ board, memberId, back }: { board: PublicBoardResponse; member
         <p className="rc-empty">no graded calls yet. a record starts when the first one settles.</p>
       )}
 
+      <CallToAction telegramUrl={board.telegramUrl} demo={board.groupId === demoGroupId} />
+
       <section className="rc-section" aria-labelledby="member-receipts-title">
         <div className="rc-section-head">
           <h2 className="rc-h2" id="member-receipts-title">
@@ -86,8 +88,6 @@ function Profile({ board, memberId, back }: { board: PublicBoardResponse; member
           <ReceiptRows receipts={receipts} showName={false} />
         )}
       </section>
-
-      <CallToAction telegramUrl={board.telegramUrl} demo={board.groupId === demoGroupId} />
     </>
   );
 }

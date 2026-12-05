@@ -12,6 +12,15 @@ import { Receipt } from "./screens/Receipt.tsx";
 import { Setup } from "./screens/Setup.tsx";
 import { Take } from "./screens/Take.tsx";
 
+const receiptRoute = /^\/r\/([^/]+)$/;
+const memberRoute = /^\/g\/([^/]+)\/member\/([^/]+)$/;
+const boardRoute = /^\/g\/([^/]+)$/;
+
+export function isPublicRecordPath(path: string): boolean {
+  const route = path.replace(/\/+$/, "");
+  return route === "/demo" || receiptRoute.test(route) || memberRoute.test(route) || boardRoute.test(route);
+}
+
 export function App({ path = window.location.pathname + window.location.search }: { path?: string }) {
   const url = new URL(path, "https://bluff.invalid");
   const route = url.pathname.replace(/\/+$/, "");
@@ -22,12 +31,12 @@ export function App({ path = window.location.pathname + window.location.search }
   if (route === "/dashboard") return <Dashboard />;
   const takeId = /^\/t\/([^/]+)$/.exec(route)?.[1];
   if (takeId) return <Take id={decode(takeId)} />;
-  const receiptId = /^\/r\/([^/]+)$/.exec(route)?.[1];
+  const receiptId = receiptRoute.exec(route)?.[1];
   if (receiptId) return <Receipt id={decode(receiptId)} />;
   const shareKey = url.searchParams.get("k");
-  const profile = /^\/g\/([^/]+)\/member\/([^/]+)$/.exec(route);
+  const profile = memberRoute.exec(route);
   if (profile) return <Member groupId={decode(profile[1]!)} memberId={decode(profile[2]!)} shareKey={shareKey} />;
-  const groupId = /^\/g\/([^/]+)$/.exec(route)?.[1];
+  const groupId = boardRoute.exec(route)?.[1];
   if (groupId) return <Board groupId={decode(groupId)} shareKey={shareKey} />;
   return <Landing />;
 }

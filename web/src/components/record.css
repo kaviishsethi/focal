@@ -147,11 +147,11 @@ a.rc-stand:hover { background: var(--card); }
   .rc-stand .rc-sub { display: none; }
 }
 
-/* Money down: rank, who, signed p&l with its arrow. */
+/* A member's basket activity and signed P&L. */
 
 .rc-money-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   min-height: 60px;

@@ -74,6 +74,14 @@ describe("pages", () => {
     expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/api/groups/demo-harbor-crew/card.png");
   });
 
+  it("serves the app for a direct profile link with generic preview metadata", async () => {
+    const profile = await get("GET", "/g/g1/member/opaque-id?k=abc");
+    expect(profile.status).toBe(200);
+    expect(profile.text).toContain('<div id="root"></div>');
+    expect(tag(profile.text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(profile.text).not.toContain("k=abc");
+  });
+
   it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
     for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
     const home = (await get("GET", "/")).text;

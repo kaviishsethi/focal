@@ -100,9 +100,12 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   }
   if (link.status === "confirm") {
     const { app, label } = link.preview;
+    const help = app === "telegram"
+      ? `Connect ${label} to this wallet. You’ll confirm call and fade amounts in your Telegram group.`
+      : `${label} on ${app} will call and fade from this wallet.`;
     return (
-      <Hero title={`link ${app}`} sub={`${label} on ${app} will call and fade from this wallet.`}>
-        <ActionBar label="link it" onPress={() => chat.confirm(link.preview)} error={null}>
+      <Hero title={`link ${app}`} sub={help}>
+        <ActionBar label={app === "telegram" ? "link telegram" : "link it"} onPress={() => chat.confirm(link.preview)} error={null}>
           <button type="button" className="text-link" onClick={chat.decline}>
             not me
           </button>

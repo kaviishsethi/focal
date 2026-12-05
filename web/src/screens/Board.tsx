@@ -43,6 +43,7 @@ export function Board({ groupId, shareKey = null }: { groupId: string; shareKey?
 
 function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: string | null }) {
   const standings = board.standings;
+  const baskets = [...board.leaderboard].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
       <header className="rc-head">
@@ -75,37 +76,6 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
         </section>
       )}
 
-      <section className="rc-section" aria-labelledby="money-title">
-        <div className="rc-section-head">
-          <h2 className="rc-h2" id="money-title">
-            money down
-          </h2>
-          <span className="rc-count num">{board.leaderboard.length} with baskets</span>
-        </div>
-        <p className="rc-provenance">p&amp;l on baskets members called through bluff, ranked by p&amp;l. talk alone counts $0 here.</p>
-        {board.leaderboard.length === 0 ? (
-          <p className="rc-empty">no money down yet. someone has to go first.</p>
-        ) : (
-          <ol className="rc-money">
-            {board.leaderboard.map((row, index) => {
-              const pnl = signedView(row.pnlLabel);
-              return (
-                <li className="rc-money-row" key={index}>
-                  <span className="rc-rank num">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="rc-who">
-                    <span className="rc-name">{row.name}</span>
-                    <span className="rc-sub num">
-                      {row.volumeLabel} in · {row.openCount} open · {row.closedCount} closed
-                    </span>
-                  </span>
-                  <span className={`rc-pnl num tone-${pnl.tone}`}>{pnl.text}</span>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
-
       <section className="rc-section" aria-labelledby="receipts-title">
         <div className="rc-section-head">
           <h2 className="rc-h2" id="receipts-title">
@@ -117,6 +87,36 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
           <p className="rc-empty">no receipts yet. say something worth backing.</p>
         ) : (
           <ReceiptRows receipts={board.receipts} />
+        )}
+      </section>
+
+      <section className="rc-section" aria-labelledby="money-title">
+        <div className="rc-section-head">
+          <h2 className="rc-h2" id="money-title">
+            money down
+          </h2>
+          <span className="rc-count num">{baskets.length} with baskets</span>
+        </div>
+        <p className="rc-provenance">p&amp;l on baskets members called through bluff.</p>
+        {baskets.length === 0 ? (
+          <p className="rc-empty">no money down yet. someone has to go first.</p>
+        ) : (
+          <ul className="rc-money">
+            {baskets.map((row, index) => {
+              const pnl = signedView(row.pnlLabel);
+              return (
+                <li className="rc-money-row" key={index}>
+                  <span className="rc-who">
+                    <span className="rc-name">{row.name}</span>
+                    <span className="rc-sub num">
+                      {row.volumeLabel} in · {row.openCount} open · {row.closedCount} closed
+                    </span>
+                  </span>
+                  <span className={`rc-pnl num tone-${pnl.tone}`}>{pnl.text}</span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
