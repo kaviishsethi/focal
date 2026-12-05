@@ -41,6 +41,7 @@ import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
+import type { ForecastStore } from "./tracking/standings.ts";
 import { createTracker, liveQuotes } from "./tracking/tracker.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
@@ -124,10 +125,11 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
-    const loopDeps = (transport: LoopDeps["transport"]): LoopDeps => ({
+    const loopDeps = (transport: LoopDeps["transport"], forecastScope?: LoopDeps["forecastScope"]): LoopDeps => ({
       transport, storage, members, identities, wallets, executor, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, execution, publicUrl,
       shareToken,
+      ...forecastScope ? { forecastScope, forecasts: social as unknown as ForecastStore } : {},
     });
 
     // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
@@ -213,7 +215,7 @@ async function run(): Promise<void> {
     const token = env.TELEGRAM_BOT_TOKEN?.trim();
     if (token) {
       const { bot, transport, listen } = createTelegram(token, console);
-      const loop = createChatLoop(loopDeps(transport));
+      const loop = createChatLoop(loopDeps(transport, "telegram"));
       listen((event) => loop.receive(event));
       loops.set("telegram", loop);
       const startup = new AbortController();
@@ -230,7 +232,7 @@ async function run(): Promise<void> {
 
     const tracker = createTracker({
       db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console,
-      social,
+      social, forecastScope: "telegram", forecasts: social as unknown as ForecastStore,
     });
     catalog.start();
     inbox?.start();

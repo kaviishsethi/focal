@@ -37,6 +37,7 @@ import { readMarkets as modelReadMarkets } from "../reader/markets.ts";
 import { readBeliefs as modelReadBeliefs, toBeliefs } from "../reader/reader.ts";
 import type { ChatWindow, ModelBelief } from "../reader/types.ts";
 import { SocialStorage } from "../social/index.ts";
+import type { ForecastStore } from "../tracking/standings.ts";
 import { createTracker } from "../tracking/tracker.ts";
 import type { Tracker, TrackerQuotes } from "../tracking/tracker.ts";
 import { decodeLegs, spendOf } from "../tracking/holdings.ts";
@@ -513,13 +514,16 @@ function createWorld(generation: number) {
   }
 
   const transport = new DemoTransport(log, () => nextId("b"));
+  // The demo is its own explicit forecast scope: its fake iMessage IDs never stand in for a real iMessage chat.
+  const forecasts = social as unknown as ForecastStore;
   const loop: ChatLoop = createChatLoop({
     transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets, logger: quiet,
     random: () => 0, receipts, social, execution, publicUrl: "", instant: true,
+    forecastScope: "demo", forecasts,
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, ignoreQuietHours: true, now: demoNow,
+    social, ignoreQuietHours: true, now: demoNow, forecastScope: "demo", forecasts,
   });
 
   for (const member of demoMembers) {

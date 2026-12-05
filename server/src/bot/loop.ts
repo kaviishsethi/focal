@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import {
   config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket,
 } from "../basket/index.ts";
-import type { Belief, OfferDecision, OfferText } from "../basket/index.ts";
+import type { Basket, Belief, EventLeg, OfferDecision, OfferText } from "../basket/index.ts";
 import { closeRef } from "../execution/close.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { ReceiptService } from "../receipts/index.ts";
@@ -32,6 +32,10 @@ import {
   formatAllTalk, formatLeaderboard, formatPortfolio, formatRivalries, formatRivalryAnnouncement, horizonDeadline,
 } from "../social/index.ts";
 import type { SocialStorage } from "../social/index.ts";
+import {
+  computeStandings, formatStandingsBoard, formatStandingsRecap, forecastStore, oneStoredLoss,
+} from "../tracking/standings.ts";
+import type { ForecastStore, FrozenForecast, StandingsRow } from "../tracking/standings.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
@@ -82,10 +86,20 @@ export interface LoopDeps {
   setupUrl?: string;
   logger: Pick<Console, "info" | "warn">;
   random?: () => number;
-  /** Stamps each new belief's receipt: committed here at once, on Solana when receipts are live. */
-  receipts?: Pick<ReceiptService, "stamp" | "byGroup">;
+  /**
+   * Stamps each new belief's receipt: committed here at once, on Solana when receipts are live. A frozen
+   * Telegram (or dedicated demo) call is stamped after its social lock, with the frozen record.
+   */
+  receipts?: Pick<ReceiptService, "byGroup"> & { stamp(belief: Belief, frozen?: FrozenForecast): Promise<unknown> };
   /** The social game's tables: logged beliefs, fades and roasts. Without it there's no fade. */
   social?: SocialStorage;
+  /** The frozen-call tables; read from `social` when not given. */
+  forecasts?: ForecastStore;
+  /**
+   * Which conversations freeze a matched event call for grading: Telegram, or the demo's own (simulated)
+   * chat. Undefined leaves beliefs as receipts only, as iMessage has always been.
+   */
+  forecastScope?: "telegram" | "demo";
   /** Live positions, for the boards and folds; paper ones are read from the database. */
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   /** BLUFF_PUBLIC_URL, for the board's and the receipts' links. */
@@ -100,11 +114,13 @@ export interface LoopDeps {
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
-  setupUrl, logger, random = Math.random, receipts, social, execution, publicUrl, shareToken, lookupCatalyst,
-  instant = false,
+  setupUrl, logger, random = Math.random, receipts, social, forecasts, forecastScope, execution, publicUrl, shareToken,
+  lookupCatalyst, instant = false,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
+  const frozen = forecastScope === undefined ? undefined : forecastStore(forecasts ?? social);
+  const freezesHere = frozen !== undefined && (forecastScope === "demo" || transport.app === "telegram");
   const boardLink = (url: string, groupId: string) =>
     `${url}/g/${encodeURIComponent(groupId)}${shareToken ? `?k=${encodeURIComponent(shareToken(groupId))}` : ""}`;
   const pendingStock = new Set<string>();
@@ -115,6 +131,68 @@ export function createChatLoop({
   const labels = [...catalog.prepareBelief ? [] : [botConfig.recordedPricesLabel], ...executor.label ? [executor.label] : []];
   const send = (groupId: string, text: string, options: SendOptions = {}): Line =>
     (signal) => transport.send(groupId, text, options, signal);
+
+  /**
+   * The member's own stored message a belief came from, when it is theirs and original. A forward, a
+   * caption or an imported take has no attributable source, so it can't be frozen or answered in place.
+   */
+  function sourceOf(belief: Belief): { messageId: string; topicId?: number } | undefined {
+    const messageId = belief.messageIds[0];
+    if (!messageId) return undefined;
+    const row = storage.db.prepare(`
+      SELECT messageId, memberId, topicId, original FROM messages WHERE groupId = ? AND messageId = ?
+    `).get(belief.groupId, messageId);
+    if (!row || Number(row.original) !== 1 || String(row.memberId) !== belief.memberId) return undefined;
+    return { messageId: String(row.messageId), ...row.topicId === null ? {} : { topicId: Number(row.topicId) } };
+  }
+
+  /**
+   * The event leg a belief's frozen call names, when the card has exactly one for it. An event take
+   * names its own leg; a price take can freeze only when its whole basket is an event target. Anything
+   * with a perp, no event, or more than one possible event leg fails closed and stays an ungraded receipt.
+   */
+  function frozenLeg(belief: Belief, basket: Basket | undefined) {
+    if (!basket) return undefined;
+    if (belief.kind === "price" && !basket.legs.every((leg) => leg.kind === "event")) return undefined;
+    const events = basket.legs.filter((leg): leg is EventLeg => leg.kind === "event");
+    if (!events.length) return undefined;
+    const tagged = events.filter((leg) => leg.beliefId === belief.id);
+    if (tagged.length === 1) return tagged[0];
+    if (tagged.length > 1) return undefined;
+    if (basket.belief.id !== belief.id) return undefined;
+    const untagged = events.filter((leg) => leg.beliefId === undefined);
+    return untagged.length === 1 ? untagged[0] : undefined;
+  }
+
+  /** Locks one newly logged belief when it names a real event market and its source is before cutoff. */
+  function freeze(belief: Belief, basket: Basket | undefined, now: number): FrozenForecast | undefined {
+    if (!freezesHere || !frozen) return undefined;
+    const leg = frozenLeg(belief, basket);
+    if (!leg || leg.marketId.trim() === "" || leg.closesAt <= now) return undefined;
+    const source = sourceOf(belief);
+    if (!source) return undefined;
+    const call: FrozenForecast = {
+      beliefId: belief.id, groupId: belief.groupId, memberId: belief.memberId,
+      marketId: leg.marketId, marketTitle: leg.title.trim() || leg.eventTitle.trim() || leg.description.trim(),
+      side: leg.outcome, cutoffAt: leg.closesAt, ruleVersion: 1, lockedAt: now, ...source,
+    };
+    try {
+      return frozen.lockForecast(call) ? call : undefined;
+    } catch {
+      logger.warn("frozen call lock failed", { groupId: belief.groupId, beliefId: belief.id });
+      return undefined;
+    }
+  }
+
+  /** A newly logged belief's receipt: frozen ones after their lock, everything else as before. */
+  function stampBeliefs(beliefs: readonly Belief[], locked: ReadonlyMap<string, FrozenForecast>): void {
+    if (!receipts) return;
+    for (const belief of beliefs) {
+      const frozenCall = locked.get(belief.id);
+      const stamped = frozenCall ? receipts.stamp(belief, frozenCall) : receipts.stamp(belief);
+      void stamped.catch(() => logger.warn("belief receipt failed", { groupId: belief.groupId, beliefId: belief.id }));
+    }
+  }
 
   /** Posts lines answering a member, promptly, and resolves to the last posted ID. */
   function answer(groupId: string, topicId: number | undefined, texts: readonly (readonly [string, SendOptions])[]): Promise<string> {
@@ -169,10 +247,6 @@ export function createChatLoop({
     const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
     const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
     if (pacing.stopped || newBeliefs.length === 0) return;
-    // Each belief's receipt, whether or not it gets a card. Never awaited: a stamp can take a while.
-    for (const belief of newBeliefs) {
-      void receipts?.stamp(belief).catch(() => logger.warn("belief receipt failed", { groupId, beliefId: belief.id }));
-    }
     const positions = new Map(window.messages.map((message, index) => [message.messageId, index]));
     const sources = new Map(newBeliefs.flatMap((belief) => {
       const index = positions.get(belief.messageIds[0] ?? "");
@@ -199,7 +273,8 @@ export function createChatLoop({
       return [{ ...source, offer, card, saidBefore }];
     });
     candidates.sort((a, b) => b.index - a.index);
-    logBeliefs(newBeliefs, decided, catalog.forTime(now));
+    const locked = logBeliefs(newBeliefs, decided, catalog.forTime(now));
+    stampBeliefs(newBeliefs, locked);
 
     const chosen = candidates[0];
     if (chosen) postOffer(groupId, chosen.source, chosen.offer, chosen.card, chosen.saidBefore, false);
@@ -284,14 +359,12 @@ export function createChatLoop({
     if (!beliefs.length) return reply(lines.noTake);
     // A belief an earlier read stored already keeps its receipt; repeats are the decision's to refuse.
     const fresh = beliefs.filter((belief) => storage.addBelief(belief, now));
-    for (const belief of fresh) {
-      void receipts?.stamp(belief).catch(() => logger.warn("belief receipt failed", { groupId, beliefId: belief.id }));
-    }
     const prepared = await prepareOffers(beliefs, offerDeps, now);
     if (pacing.stopped) return;
     // No awaits from here to the reservation.
     const { decided, offers } = decideTakes(beliefs, prepared, offerDeps, catalog.prepareBelief ? Date.now() : now);
-    logBeliefs(fresh, decided, catalog.forTime(now));
+    const locked = logBeliefs(fresh, decided, catalog.forTime(now));
+    stampBeliefs(fresh, locked);
     const [offer] = offers;
     if (!offer) {
       const first = beliefs.map((belief) => decided.get(belief.id)).find((decision) => decision !== undefined);
@@ -349,7 +422,14 @@ export function createChatLoop({
     const offers = new Map(storage.offersForGroup(groupId).map((offer) => [offer.id, offer]));
     const withdraw = (offerId: string, beliefId: string) => {
       if (!storage.withdrawOffer(offerId)) return;
-      social?.removeSnapshot(beliefId);
+      // A frozen call keeps its grade: its retraction can withdraw the card, never the lock or verdict.
+      let frozenCall = false;
+      try {
+        frozenCall = frozen !== undefined && (frozen.forecast(beliefId) !== undefined || frozen.verdict(beliefId) !== undefined);
+      } catch {
+        frozenCall = false;
+      }
+      if (!frozenCall) social?.removeSnapshot(beliefId);
       logger.info("card withdrawn: take walked back", { offerId });
     };
 
@@ -387,39 +467,48 @@ export function createChatLoop({
    * A price belief whose card is only event legs ("btc dips to $58k") is logged as that bet, so only
    * its market's result scores it, never a spot move.
    */
-  function logBeliefs(beliefs: readonly Belief[], decided: ReadonlyMap<string, OfferDecision>, at: ReturnType<CatalogProvider["forTime"]>): void {
-    if (!social) return;
+  function logBeliefs(
+    beliefs: readonly Belief[], decided: ReadonlyMap<string, OfferDecision>, at: ReturnType<CatalogProvider["forTime"]>,
+  ): Map<string, FrozenForecast> {
+    const locked = new Map<string, FrozenForecast>();
+    if (!social) return locked;
+    const now = Date.now();
     for (const belief of beliefs) {
       const decision = decided.get(belief.id);
       const basket = decision?.kind === "offer" ? decision.basket : undefined;
       const instrument = belief.kind === "price" ? basket?.instrument ?? resolveInstrument(belief, at.instruments) : undefined;
       const mark = instrument ? at.perps.find((market) => market.symbol === instrument.symbol)?.mark ?? null : null;
-      const event = basket?.legs.find((leg) => leg.kind === "event");
+      const event = basket?.legs.find((leg): leg is EventLeg => leg.kind === "event");
       const subject = basket && event && basket.legs.every((leg) => leg.kind === "event") ? basketSubject(basket) : undefined;
       const bet = subject && "bet" in subject ? subject.bet : undefined;
+      let recorded = false;
       try {
         if (belief.kind === "price" && event && bet !== undefined) {
-          social.recordSnapshot({
+          recorded = social.recordSnapshot({
             beliefId: belief.id, groupId: belief.groupId, memberId: belief.memberId, kind: "event", quote: belief.quote,
             symbol: null, direction: null, claim: bet, stance: event.outcome, marketId: event.marketId, entryMarkMicros: null,
             horizon: belief.horizon, at: belief.at, deadlineAt: horizonDeadline(belief.at, belief.horizon), called: false,
           });
-          continue;
+        } else {
+          recorded = social.recordSnapshot({
+            beliefId: belief.id, groupId: belief.groupId, memberId: belief.memberId, kind: belief.kind, quote: belief.quote,
+            symbol: instrument?.symbol ?? null, direction: belief.kind === "price" ? belief.direction : null,
+            claim: belief.kind === "event" ? belief.claim : null,
+            // The side its card took on the market (a claim can be the market's NO), so its market's result scores it.
+            stance: belief.kind === "event" ? event?.outcome ?? belief.stance : null,
+            marketId: belief.kind === "event" ? event?.marketId ?? null : null,
+            entryMarkMicros: mark !== null && mark > 0n ? mark : null, horizon: belief.horizon, at: belief.at,
+            deadlineAt: horizonDeadline(belief.at, belief.horizon), called: false,
+          });
         }
-        social.recordSnapshot({
-          beliefId: belief.id, groupId: belief.groupId, memberId: belief.memberId, kind: belief.kind, quote: belief.quote,
-          symbol: instrument?.symbol ?? null, direction: belief.kind === "price" ? belief.direction : null,
-          claim: belief.kind === "event" ? belief.claim : null,
-          // The side its card took on the market (a claim can be the market's NO), so its market's result scores it.
-          stance: belief.kind === "event" ? event?.outcome ?? belief.stance : null,
-          marketId: belief.kind === "event" ? event?.marketId ?? null : null,
-          entryMarkMicros: mark !== null && mark > 0n ? mark : null, horizon: belief.horizon, at: belief.at,
-          deadlineAt: horizonDeadline(belief.at, belief.horizon), called: false,
-        });
       } catch {
         logger.warn("belief log failed", { beliefId: belief.id });
       }
+      if (!recorded) continue;
+      const frozenCall = freeze(belief, basket, now);
+      if (frozenCall) locked.set(belief.id, frozenCall);
     }
+    return locked;
   }
 
   /**
@@ -911,6 +1000,12 @@ export function createChatLoop({
       db: storage.db, groupId, members, catalog: catalog.forTime(now), now, execution, social, receipts, identities,
     });
     const nameOf = members.names(app, groupId);
+    // Telegram's receipts board, and the demo's simulated one, read the same graded calls everywhere.
+    const receiptsBoard = freezesHere && frozen !== undefined;
+    const verdicts = receiptsBoard ? frozen.verdictsForGroup(groupId) : [];
+    const stored = (state as typeof state & { standings?: readonly StandingsRow[] }).standings;
+    const standings = receiptsBoard ? stored ?? computeStandings(verdicts, state.members) : [];
+    const boardUrl = publicUrl ? boardLink(publicUrl, groupId) : undefined;
     let text: string;
     switch (command) {
       case "bags": {
@@ -921,11 +1016,17 @@ export function createChatLoop({
         break;
       }
       case "board":
-        text = [formatLeaderboard(state.leaderboard), ...publicUrl ? [boardLink(publicUrl, groupId)] : []].join("\n");
+        text = receiptsBoard
+          ? formatStandingsBoard(standings, { boardUrl })
+          : [formatLeaderboard(state.leaderboard), ...publicUrl ? [boardLink(publicUrl, groupId)] : []].join("\n");
         break;
       case "all_talk": text = formatAllTalk(state.allTalk); break;
       case "rivalries": text = formatRivalries(state.rivalries); break;
-      case "recap": text = state.recap.text; break;
+      case "recap":
+        text = receiptsBoard
+          ? formatStandingsRecap(standings, { boardUrl, loss: oneStoredLoss(verdicts, nameOf) })
+          : state.recap.text;
+        break;
       case "receipts": text = receiptsLine(state.receipts, nameOf, publicUrl); break;
     }
     post(groupId, [[text, { replyTo: event.messageId, topicId }]]);
@@ -1061,6 +1162,21 @@ export function createChatLoop({
         await transport.send(groupId, text, { replyTo }, signal);
         posted = true;
       }], () => {});
+      return posted;
+    },
+
+    /**
+     * Posts a line the tracker's outbox owns, preserving the source's thread. Unlike `announce`, a
+     * failure throws its typed ChatSendError, so the outbox can retry only a send proved not to post.
+     */
+    async deliver(groupId: string, text: string, options: { replyTo?: string; topicId?: number } = {}): Promise<string> {
+      let posted: string | undefined;
+      let failure: unknown;
+      await pacing.enqueue(groupId, options.topicId, [async (signal) => {
+        posted = await transport.send(groupId, text, options, signal);
+      }], (error) => { failure = error; });
+      if (failure !== undefined) throw failure;
+      if (posted === undefined) throw new ChatSendError(false);
       return posted;
     },
 
