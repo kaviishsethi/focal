@@ -18,11 +18,11 @@ import type { Basket, Catalog } from "../basket/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { BeliefReceipt } from "../receipts/storage.ts";
 import {
-  buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries,
+  buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries, computeStandings,
 } from "../social/index.ts";
 import type {
-  AllTalkRow, BeliefSnapshot, CardParticipant, GroupRecap, LeaderboardRow, LegSpend, MemberIdentity, Rivalry, RivalryCard,
-  SocialStorage, TradeRecord,
+  AllTalkRow, BeliefSnapshot, CardParticipant, ForecastVerdict, FrozenForecast, GroupRecap, LeaderboardRow, LegSpend,
+  MemberIdentity, Rivalry, RivalryCard, SocialStorage, StandingRow, TradeRecord,
 } from "../social/index.ts";
 import { decodeLegs, groupBy, legSpend, openHoldings } from "../tracking/holdings.ts";
 import type { HeldLeg, Holding } from "../tracking/holdings.ts";
@@ -64,6 +64,8 @@ export interface GroupState {
   /** Every basket in the group, open (valued now) and closed (what it paid). */
   trades: TradeRecord[];
   leaderboard: LeaderboardRow[];
+  /** Walletless forecast accuracy standings from immutable frozen forecasts and verdicts. */
+  standings: StandingRow[];
   allTalk: AllTalkRow[];
   rivalries: Rivalry[];
   recap: GroupRecap;
@@ -84,7 +86,7 @@ export interface StateSources {
 
 export interface GroupStateInput extends StateSources {
   groupId: string;
-  social?: Pick<SocialStorage, "snapshotsForGroup">;
+  social?: Pick<SocialStorage, "snapshotsForGroup"> & Partial<Pick<SocialStorage, "forecastsForGroup" | "verdictsForGroup">>;
   receipts?: { byGroup(groupId: string, limit?: number): BeliefReceipt[] };
 }
 
@@ -278,7 +280,18 @@ export function readGroupState(input: GroupStateInput): GroupState {
   const trades = readTrades(input, groupId, positions);
   const phone = (handle: string) => (app && identities?.member(app, handle)) || handle;
   const snapshots: BeliefSnapshot[] = (social?.snapshotsForGroup(groupId) ?? []).map((snap) => ({ ...snap, memberId: phone(snap.memberId) }));
-  const members = groupMembers(input, app, groupId, [...trades.map((trade) => trade.handle), ...snapshots.map((snap) => snap.memberId)]);
+  const forecasts: FrozenForecast[] = (social?.forecastsForGroup?.(groupId) ?? []).map((forecast) => ({
+    ...forecast, memberId: phone(forecast.memberId),
+  }));
+  const verdicts: ForecastVerdict[] = (social?.verdictsForGroup?.(groupId) ?? []).map((verdict) => ({
+    ...verdict, memberId: phone(verdict.memberId),
+  }));
+  const members = groupMembers(input, app, groupId, [
+    ...trades.map((trade) => trade.handle),
+    ...snapshots.map((snap) => snap.memberId),
+    ...forecasts.map((forecast) => forecast.memberId),
+    ...verdicts.map((verdict) => verdict.memberId),
+  ]);
   const marks = marksOf(catalog);
   const resolvedMarkets = knownResolutions(db, input.markets);
   const score = { members, trades, snapshots, marks, resolvedMarkets, groupId, now };
@@ -303,6 +316,7 @@ export function readGroupState(input: GroupStateInput): GroupState {
     openHoldings: positions,
     trades: trades.map(({ cardOfferId: _card, ...trade }) => trade),
     leaderboard: computeLeaderboard(score),
+    standings: computeStandings({ members, verdicts, forecasts, groupId }),
     allTalk: computeAllTalkBoard(score),
     rivalries: computeRivalries({ cards, participants }),
     recap: buildGroupRecap({ ...score, cards, participants }),

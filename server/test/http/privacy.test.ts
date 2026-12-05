@@ -173,4 +173,67 @@ describe("an old (v1) receipt", () => {
     expect(title((await get("GET", `/r/${shortHash(v2)}`)).text)).toBe("sam 2 said “sol mooning to 300”");
     expect(await world.receipts.verify(v1)).toMatchObject({ found: true, commitment: true, receipt: { payload: { version: 1 } } });
   });
+
+  it("serves v3 forecast receipts publicly with anchored terms and no raw handle, digits, or message ID, while keeping v1 blocked", async () => {
+    const world = stack();
+    const { card, other, beliefOf } = await twoSams(world);
+    const v1Belief = beliefOf(card);
+    const v1Payload = canonicalPayload(v1Belief, null);
+    const v1Hash = commitmentHash(v1Payload);
+    world.receipts.storage.record({
+      belief: v1Belief, payload: v1Payload, salt: null, commitmentHash: v1Hash, memoText: formatMemo(v1Payload, v1Hash), at: Date.now(),
+    });
+
+    const v3Belief = beliefOf(other);
+    const cutoffAt = v3Belief.at + 86_400_000;
+    const forecast = {
+      beliefId: v3Belief.id,
+      groupId: v3Belief.groupId,
+      memberId: v3Belief.memberId,
+      marketId: "jup-sol-300",
+      marketTitle: "Solana hits $300 in December",
+      side: "yes" as const,
+      cutoffAt,
+      ruleVersion: 1 as const,
+      lockedAt: v3Belief.at,
+      messageId: "998877",
+      topicId: 33,
+    };
+    expect(world.social.lockForecast(forecast)).toBe(true);
+    const v3 = await world.receipts.stamp(v3Belief, forecast);
+    expect(v3.payload.version).toBe(3);
+
+    const get = await open(world);
+    // v1 stays 404 everywhere.
+    expect((await get("GET", `/api/receipts/${v1Hash.slice(0, 12)}`)).status).toBe(404);
+    expect((await get("GET", `/api/receipts/${v1Hash.slice(0, 12)}/card.png`)).status).toBe(404);
+
+    // v3 is served on receipt, card.png, and board, with non-null canonicalPayloadJson and no leaks.
+    const page = await get("GET", `/api/receipts/${shortHash(v3)}`);
+    expect(page.status).toBe(200);
+    expect(page.body.memberName).toBe("sam 2");
+    expect(page.body.hashValid).toBe(true);
+    expect(page.body.canonicalPayloadJson).not.toBeNull();
+    expect(page.body.verdict).toEqual({
+      status: "pending",
+      marketId: "jup-sol-300",
+      title: "Solana hits $300 in December",
+      side: "yes",
+      cutoffAt,
+      ruleVersion: 1,
+    });
+    expect(page.body.canonicalPayloadJson).not.toContain("998877");
+    expect(page.body.canonicalPayloadJson).not.toContain("topicId");
+    expect(page.body.telegramUrl).toBeUndefined();
+    expect((await get("GET", `/api/receipts/${shortHash(v3)}/card.png`)).status).toBe(200);
+
+    const board = await get("GET", `/api/groups/g1/board?k=${boardKey}`);
+    expect(board.status).toBe(200);
+    expect(board.body.receipts.map((r: { shortHash: string }) => r.shortHash)).toEqual([shortHash(v3)]);
+    expect(board.body.standings).toHaveLength(1);
+    expect(board.body.standings[0].memberId).toBe(board.body.receipts[0].memberId);
+    expect(board.body.standings[0].memberId).toBe(page.body.memberId);
+    expectNoHandle(page.text);
+    expectNoHandle(board.text);
+  });
 });

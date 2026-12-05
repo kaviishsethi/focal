@@ -3,8 +3,8 @@
 // and the trades, and gets messages with every number already decided.
 export type * from "./types.ts";
 export { horizonDeadline, SocialStorage } from "./storage.ts";
-export { computeLeaderboard, evaluateBeliefOutcome, hitRatePct, inGroup, scoring, tally, tradePnl } from "./scores.ts";
-export type { BeliefOutcome, ScoreInput } from "./scores.ts";
+export { computeLeaderboard, computeStandings, evaluateBeliefOutcome, hitRatePct, inGroup, scoring, tally, tradePnl } from "./scores.ts";
+export type { BeliefOutcome, ScoreInput, StandingsInput } from "./scores.ts";
 export { computeAllTalkBoard } from "./alltalk.ts";
 export { computeRivalries } from "./rivalries.ts";
 export type { RivalryInput } from "./rivalries.ts";
