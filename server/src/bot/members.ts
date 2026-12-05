@@ -6,7 +6,8 @@
 //   3. the chat app's own name for them, kept per group and refreshed whenever they speak or react:
 //      a Telegram first name (iMessage has none)
 //   4. their handle's last four digits, "…1234"
-// Two members of one group whose names read the same are told apart there by those digits: "sam …1234".
+// Two members of one group whose names read the same are told apart in its chat by those digits, "sam …1234", which
+// the group already sees. Public pages number them instead, from roster() (publicNames in http/public-api.ts).
 import type { DatabaseSync } from "node:sqlite";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -37,6 +38,13 @@ const holding = "(outcome IN ('done', 'ambiguous') OR (outcome IS NULL AND confi
 /** A member of one group, named from Bluff's own record, never from the model. */
 export interface GroupMember {
   handle: string;
+  name: string;
+}
+
+/** A person in a group, named as Bluff names them before any two alike are told apart. */
+export interface RosterPerson {
+  /** Who they are (Person.key): a handle, so it's only ever a key, never shown. */
+  key: string;
   name: string;
 }
 
@@ -104,12 +112,7 @@ export class ChatMembers {
    * without it no chat identity is resolved to its member.
    */
   names(app: ChatApp | undefined, groupId: string): (handle: string) => string {
-    const people = new Map<string, Person>();
-    for (const row of this.db.prepare("SELECT handle, fallback FROM chat_members WHERE group_id = ? ORDER BY seen_at DESC").all(groupId)) {
-      people.set(String(row.handle), this.person(app, String(row.handle), String(row.fallback)));
-    }
-    // A member's phone handle (trades are under it) is the same person as their chat identity here.
-    for (const person of [...people.values()]) if (person.member !== undefined && !people.has(person.member)) people.set(person.member, person);
+    const people = this.group(app, groupId);
     const keys = new Map<string, Set<string>>();
     for (const { key, name } of people.values()) keys.set(name, (keys.get(name) ?? new Set()).add(key));
     return (handle) => {
@@ -117,6 +120,26 @@ export class ChatMembers {
       const alike = [...keys.get(person.name) ?? []].some((key) => key !== person.key);
       return alike && person.name !== person.digits ? `${person.name} ${person.digits}` : person.name;
     };
+  }
+
+  /**
+   * The group's people, each once, named as names() names them but with no two alike told apart: whoever `first` lists
+   * (handles, in that order), then the group's other members in the order Bluff first saw them there. `of` finds
+   * anyone, in the group or not, by either of their handles, as names() does.
+   */
+  roster(app: ChatApp | undefined, groupId: string, first: Iterable<string>): { people: RosterPerson[]; of(handle: string): RosterPerson } {
+    const group = this.group(app, groupId);
+    const of = (handle: string): RosterPerson => {
+      const { key, name } = group.get(handle) ?? this.outsider(app, handle);
+      return { key, name };
+    };
+    const joined = this.db.prepare("SELECT handle FROM chat_members WHERE group_id = ? ORDER BY rowid").all(groupId);
+    const people = new Map<string, RosterPerson>();
+    for (const handle of [...first, ...joined.map((row) => String(row.handle))]) {
+      const person = of(handle);
+      if (!people.has(person.key)) people.set(person.key, person);
+    }
+    return { people: [...people.values()], of };
   }
 
   /** "call me sam": a name that already passed displayName(). It's also the setup name of the member the identity is bound to. */
@@ -127,6 +150,17 @@ export class ChatMembers {
     `).run(handle, name, at);
     const member = this.identities.member(app, handle);
     if (member !== undefined && this.wallets.member(member)) this.wallets.setDisplayName(member, name, at);
+  }
+
+  /** The group's members by chat handle, and by member (phone) handle too once their chat identity is bound. */
+  private group(app: ChatApp | undefined, groupId: string): Map<string, Person> {
+    const people = new Map<string, Person>();
+    for (const row of this.db.prepare("SELECT handle, fallback FROM chat_members WHERE group_id = ? ORDER BY seen_at DESC").all(groupId)) {
+      people.set(String(row.handle), this.person(app, String(row.handle), String(row.fallback)));
+    }
+    // A member's phone handle (trades are under it) is the same person as their chat identity here.
+    for (const person of [...people.values()]) if (person.member !== undefined && !people.has(person.member)) people.set(person.member, person);
+    return people;
   }
 
   /** A chat identity as Bluff names it, with `fallback` from its chat_members row. */

@@ -1,8 +1,10 @@
 // The public pages' API: a stamped belief receipt (/r/:id), a group's board (/g/:groupId), their
 // share cards as PNGs, and the /demo sandbox. Anyone with a link can read these, so nothing here
 // ever carries a phone number, a raw member ID or a hash anyone could rebuild from one: members
-// appear by display name only. A receipt's payload is shown only for a v2 receipt, whose group and
-// member hashes are salted with a salt that never leaves Bluff.
+// appear by display name only, two alike told apart by number and never by digits (publicNames).
+// Only a v2 receipt is ever served, its group and member hashes salted with a salt that never leaves
+// Bluff. A v1 receipt is missing on every route: its fields and its commitment would let a sweep of
+// phone numbers find who said it.
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
 // BLUFF_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
@@ -163,7 +165,7 @@ export class DemoError extends Error {
 /** Everything a group's public pages are read from: Bluff's database, or the demo sandbox's. */
 export interface GroupSource {
   db: DatabaseSync;
-  members: Pick<ChatMembers, "names" | "list">;
+  members: Pick<ChatMembers, "names" | "list" | "roster">;
   catalog: Pick<CatalogProvider, "forTime">;
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   social?: SocialStorage;
@@ -196,10 +198,70 @@ const receiptCardUrl = (receipt: Pick<BeliefReceipt, "commitmentHash">) => `/api
 /** "a3f9c2...81d0", as the share cards print a hash. */
 const displayHash = (hash: string) => `${hash.slice(0, 6)}...${hash.slice(-4)}`;
 
-/** A name from ChatMembers.names as a page shows it: one that's only a handle's digits is "member". */
-export function publicName(name: string): string {
-  return isHandleFallback(name) ? "member" : cleanChatText(name).trim() || "member";
+/**
+ * Everyone on a group's record, by handle, in the order they got there: each one's first take in the group (its
+ * belief) or first call or fade on one of its cards, whichever came first, by Bluff's clock, then by which was stored
+ * first. Neither is ever deleted, so a place, once taken, holds.
+ */
+function recordOrder(db: DatabaseSync, groupId: string): string[] {
+  return db.prepare(`
+    SELECT handle FROM (
+      SELECT memberId AS handle, MIN(createdAt) AS at, 0 AS kind, MIN(rowid) AS n FROM beliefs WHERE groupId = ? GROUP BY memberId
+      UNION ALL
+      SELECT c.handle, MIN(c.at), 1, MIN(c.rowid) FROM chat_calls c JOIN offers o ON o.id = c.offer_id WHERE o.groupId = ?
+      GROUP BY c.handle
+    ) ORDER BY at, kind, n
+  `).all(groupId, groupId).map((row) => String(row.handle));
 }
+
+/**
+ * What the public pages call each member of a group, by either of their handles: the name the group knows them by,
+ * never a handle or its digits ("member" when the digits are all the name there is). Members whose names read the
+ * same are "sam", "sam 2", "sam 3", numbered in the order they went on the group's record (recordOrder; anyone not on
+ * it comes after, in the order Bluff first saw them there), skipping a number another member's name already has, so
+ * each keeps their label on every page, card and refresh. Every member's name on a page or card comes from here.
+ */
+export function publicNames(
+  source: Pick<GroupSource, "db" | "members">, group: Pick<GroupState, "app" | "groupId">,
+): (handle: string) => string {
+  const { people, of } = source.members.roster(group.app, group.groupId, recordOrder(source.db, group.groupId));
+  const shown = (name: string) => (isHandleFallback(name) ? "member" : cleanChatText(name).trim() || "member");
+  // Every member's name is taken, and each number once it's given, so no label is ever two people's.
+  const taken = new Set(people.map(({ name }) => shown(name)));
+  const next = new Map<string, number>();
+  /** The next number free after a name: "sam 2", or "sam 3" when someone is called "sam 2". */
+  const numbered = (name: string) => {
+    let n = next.get(name) ?? 2;
+    while (taken.has(`${name} ${n}`)) n++;
+    return { n, label: `${name} ${n}` };
+  };
+  const labels = new Map<string, string>();
+  for (const person of people) {
+    const name = shown(person.name);
+    if (!next.has(name)) {
+      next.set(name, 2);
+      labels.set(person.key, name);
+      continue;
+    }
+    const { n, label } = numbered(name);
+    next.set(name, n + 1);
+    taken.add(label);
+    labels.set(person.key, label);
+  }
+  return (handle) => {
+    const person = of(handle);
+    const name = shown(person.name);
+    // Anyone outside the group and off its record (no page has cause to name them) gets the next number free, unkept.
+    return labels.get(person.key) ?? (taken.has(name) ? numbered(name).label : name);
+  };
+}
+
+/**
+ * Whether a receipt can be served at all: only a v2 one. A v1 receipt's member hash has only a fixed prefix, so its
+ * other fields and its commitment would let a sweep of phone numbers find who said it; every public route treats it as
+ * missing.
+ */
+const isPublicReceipt = (receipt: BeliefReceipt | undefined): receipt is BeliefReceipt => receipt?.payload.version === 2;
 
 const direction = (pnl: bigint): "up" | "down" | "flat" => {
   const shown = centsRounded(pnl);
@@ -279,10 +341,10 @@ function beliefTrade(source: GroupSource, state: GroupState, receipt: BeliefRece
   };
 }
 
-/** The receipt as /r/:id shows it. Undefined when there's no such receipt. */
+/** The receipt as /r/:id shows it. Undefined when there's no such receipt, or it's a v1 one. */
 export async function buildReceipt(source: GroupSource, idOrHash: string): Promise<PublicReceiptResponse | undefined> {
   const receipt = source.receipts.get(idOrHash);
-  if (!receipt) return undefined;
+  if (!isPublicReceipt(receipt)) return undefined;
   const state = stateOf(source, receipt.groupId);
   const hash = commitmentHash(receipt.payload);
   const hashValid = hash === receipt.commitmentHash && formatMemo(receipt.payload, hash) === receipt.memoText;
@@ -297,7 +359,7 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
   return {
     beliefId: receipt.beliefId,
     groupId: receipt.groupId,
-    memberName: publicName(source.members.names(state.app, receipt.groupId)(receipt.memberId)),
+    memberName: publicNames(source, state)(receipt.memberId),
     quote: receipt.quote,
     kind: receipt.kind,
     subject: receipt.subject,
@@ -324,11 +386,11 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
 
 export function buildReceiptCard(source: GroupSource, idOrHash: string): ReceiptCardData | undefined {
   const receipt = source.receipts.get(idOrHash);
-  if (!receipt) return undefined;
+  if (!isPublicReceipt(receipt)) return undefined;
   const state = stateOf(source, receipt.groupId);
   const trade = beliefTrade(source, state, receipt);
   return {
-    memberName: publicName(source.members.names(state.app, receipt.groupId)(receipt.memberId)),
+    memberName: publicNames(source, state)(receipt.memberId),
     quote: receipt.quote,
     timestampLabel: dateLabel(receipt.beliefAt),
     status: trade.status,
@@ -341,7 +403,7 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string): Receipt
   };
 }
 
-/** A rivalry as a page shows it, each side named by `name` (publicName). */
+/** A rivalry as a page shows it, each side named by `name` (publicNames). */
 export function publicRivalry(rivalry: Rivalry, name: (handle: string) => string): PublicBoardResponse["rivalries"][number] {
   const side = (participants: typeof rivalry.callers) => participants.map((participant) => ({
     name: name(participant.handle),
@@ -365,8 +427,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
   if (!knownGroup(source, groupId)) return undefined;
   const now = nowOf(source);
   const state = stateOf(source, groupId, now);
-  const nameOf = source.members.names(state.app, groupId);
-  const name = (handle: string) => publicName(nameOf(handle));
+  const name = publicNames(source, state);
   return {
     groupId,
     groupLabel: source.groupLabel?.(groupId) ?? "group chat",
@@ -390,7 +451,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
       latestAt: row.latestAt,
     })),
     rivalries: state.rivalries.map((rivalry) => publicRivalry(rivalry, name)),
-    receipts: state.receipts.map((receipt) => ({
+    receipts: state.receipts.filter(isPublicReceipt).map((receipt) => ({
       beliefId: receipt.beliefId,
       shortHash: shortHash(receipt),
       memberName: name(receipt.memberId),
@@ -435,7 +496,8 @@ export function buildRivalryCard(source: GroupSource, offerId: string): RivalryC
   const rivalry = board?.rivalries.find((candidate) => candidate.offerId === offerId);
   if (!rivalry) return undefined;
   const belief = source.db.prepare("SELECT beliefId FROM offers WHERE id = ?").get(offerId);
-  const receipt = belief ? source.receipts.get(String(belief.beliefId)) : undefined;
+  const found = belief ? source.receipts.get(String(belief.beliefId)) : undefined;
+  const receipt = isPublicReceipt(found) ? found : undefined;
   const lead = rivalry.leader === "tied" ? "dead even" : rivalry.settled ? `${rivalry.leader} won` : `${rivalry.leader} ahead`;
   return {
     quote: rivalry.quote,

@@ -18,7 +18,7 @@ import type { HeldLeg } from "../tracking/holdings.ts";
 import type { MarketState } from "../tracking/value.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import type { SignerState } from "../wallets/storage.ts";
-import { publicName, publicRivalry, shortHash } from "./public-api.ts";
+import { publicNames, publicRivalry, shortHash } from "./public-api.ts";
 import type { GroupSource, PublicBoardResponse } from "./public-api.ts";
 
 // The JSON contract, copied verbatim into web/src/public-api.ts: change both together.
@@ -301,8 +301,7 @@ export function buildDashboard(
   for (const state of states) {
     const groupLabel = label(state);
     const sourceKind = sourceOf(db, state.groupId);
-    const nameOf = source.members.names(state.app, state.groupId);
-    const name = (handle: string) => publicName(nameOf(handle));
+    const name = publicNames(source, state);
     const settledOffers = new Set(state.openHoldings.filter((position) => position.settled).map((position) => position.offerId));
 
     for (const position of state.openHoldings) {
