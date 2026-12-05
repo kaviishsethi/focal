@@ -704,8 +704,9 @@ function Studio({ opening, seed, children }: { opening?: Take; seed: Seed | null
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 5: the arena. Public takes from the web and X, never a private group's messages. Three cards, one desktop row,
-// leaving out `skip`, the take the studio opened on.
+// Beat 5: the arena. Public takes from the web and X, never a private group's messages. Up to three cards with a
+// basket to call, one desktop row, leaving out `skip` (the take the studio opened on) and the stage's take, which the
+// stage and the receipt already show.
 
 function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -718,6 +719,8 @@ function useNow(everyMs: number): number {
 
 function Arena({ arena, skip }: { arena: ArenaState; skip?: string }) {
   const now = useNow(30_000);
+  const takes = arena.data.filter((take) => take.legs.length > 0 && take.id !== skip && take.quote !== THREAD[0]!.text).slice(0, 3);
+  if (takes.length === 0) return null;
   return (
     <section className="lp-arena brand-dark" aria-labelledby="lp-arena-title">
       <div className="lp-wrap">
@@ -726,7 +729,7 @@ function Arena({ arena, skip }: { arena: ArenaState; skip?: string }) {
         </div>
         <p className="lp-body lp-body-l">public takes only. private group chats stay private.</p>
         <ul className="lp-rail">
-          {arena.data.filter((take) => take.id !== skip).slice(0, 3).map((take) => (
+          {takes.map((take) => (
             <li key={take.id} className="lp-rail-item">
               <ConvictionTicket
                 author={take.authorName}
