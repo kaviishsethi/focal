@@ -26,7 +26,7 @@ body:has(.lp) { background: #0b0c0e; }
   white-space: nowrap;
 }
 
-/* Type. Display: the hero, section titles, the take input, the verdict. Body: 18, 16, 14. */
+/* Type. Display: the hero, section titles, the take input, Bluff's verdicts. Body: 18, 16, 14. */
 
 .lp-h1 {
   margin: 0 auto;
@@ -46,7 +46,6 @@ body:has(.lp) { background: #0b0c0e; }
   text-wrap: balance;
 }
 
-.lp-h3 { margin: 0; font: 600 18px/28px var(--font-ui); }
 .lp-body { margin: 0; color: var(--ink-2); font: 400 16px/24px var(--font-ui); text-wrap: pretty; }
 .lp-body-l { font-size: 18px; line-height: 28px; }
 
@@ -94,12 +93,12 @@ body:has(.lp) { background: #0b0c0e; }
   margin-top: 44px;
 }
 
-/* Framed obsidian showcase holding the chat thread and the crew's scoreboard. */
+/* Framed obsidian showcase: the steps over the chat thread, beside the crew's scoreboard. */
 .lp-stage-frame {
   position: relative;
   display: grid;
   gap: 28px;
-  padding: 20px 28px 24px;
+  padding: 28px 28px 24px;
   border-radius: 26px;
   background:
     radial-gradient(60% 100% at 18% 0%, rgba(215, 38, 61, 0.14), transparent 60%),
@@ -108,41 +107,7 @@ body:has(.lp) { background: #0b0c0e; }
   border: 1px solid var(--line-strong);
 }
 
-.lp-frame-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--line);
-}
-
-.lp-frame-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.lp-frame-avatar {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px var(--line-strong);
-}
-
-.lp-frame-name {
-  color: var(--ink);
-  font: 600 14px/20px var(--font-ui);
-}
-
-.lp-frame-meta {
-  color: var(--ink-3);
-  font: 400 13px/18px var(--font-ui);
-}
-
-.lp-steps { justify-self: center; }
+.lp-steps { justify-self: start; }
 
 .lp-stage-grid {
   display: grid;
@@ -490,6 +455,8 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-amount { display: flex; align-items: center; gap: 12px; }
 .lp-amount-label { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
 .lp-act-error { color: var(--loss); }
+/* The trust line under call and fade: balanced, so a wrap never leaves one word on its own line. */
+.lp-trust { text-wrap: balance; }
 
 /* Beat 5: the arena, on felt */
 
@@ -517,88 +484,6 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-rail-item { display: flex; min-width: 0; }
 .lp-rail-item .ticket { flex: 1 1 auto; }
 .lp-rail-link { display: inline-block; margin-top: 12px; font-size: 14px; }
-
-/* Beat 6: safety */
-
-.lp-safety { padding: 120px 0; background: var(--bone); }
-
-.lp-safety-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 72px;
-  align-items: start;
-}
-
-.lp-safety-copy { display: grid; gap: 24px; }
-
-.lp-guard {
-  display: grid;
-  gap: 24px;
-  padding: 32px;
-  border-radius: 20px;
-  background: var(--card);
-  min-width: 0;
-}
-
-.lp-guard-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.lp-guard-seg .seg-option { padding: 0 8px; white-space: normal; line-height: 18px; min-height: 48px; }
-
-.lp-guard-tx { display: grid; gap: 16px; }
-.lp-guard-caption { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
-
-.lp-guard-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-
-.lp-guard-rows li {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-  font: 400 16px/24px var(--font-ui);
-}
-
-.lp-guard-rows li span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.lp-guard-rows .num { flex: none; font-weight: 600; }
-.lp-guard-total { color: var(--ink-2); }
-.lp-guard-total span { font-size: 14px; }
-
-.lp-verdict {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 8px 0 0;
-  font: 800 28px/32px var(--font-display);
-  font-stretch: 112%;
-  letter-spacing: -0.015em;
-}
-
-.lp-verdict-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  font: 700 16px/1 var(--font-ui);
-}
-
-.lp-verdict-allow .lp-verdict-mark { background: var(--ink); color: var(--card); }
-.lp-verdict-refuse .lp-verdict-mark { background: var(--crimson); color: var(--on-crimson); }
-.lp-guard-why { color: var(--ink); }
-.lp-guard-cite { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); overflow-wrap: anywhere; }
-
-.lp-policy { display: grid; gap: 8px; max-width: 48em; }
-
-.lp-policy-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 24px;
-  margin: 0;
-  color: var(--ink-2);
-  font: 400 16px/24px var(--font-ui);
-}
-
-.lp-policy-facts strong { color: var(--ink); font-weight: 600; }
-.lp-policy-programs { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); text-wrap: pretty; }
 
 /* Beat 3: the receipt */
 
@@ -645,10 +530,11 @@ body:has(.lp) { background: #0b0c0e; }
 @media (max-width: 1023px) {
   .lp-stage-grid,
   .lp-studio-result,
-  .lp-safety-grid,
   .lp-receipt-grid,
   .lp-venues-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  .lp-stage-grid { max-width: 560px; margin: 0 auto; }
+  /* One column: the steps span the chat column they drive. */
+  .lp-stage-grid,
+  .lp-steps { width: 100%; max-width: 560px; margin: 0 auto; }
   .lp-studio-result { max-width: 640px; }
   /* The arena's three cards: one column here, so no row is left with an orphan. */
   .lp-rail { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
@@ -661,8 +547,6 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-stage { padding: calc(64px + 36px) 0 88px; }
   .lp-stage-show { margin-top: 32px; }
   .lp-stage-frame { padding: 16px; border-radius: 20px; gap: 20px; }
-  .lp-frame-bar { padding-bottom: 14px; }
-  .lp-steps { width: 100%; }
   .lp-steps .seg-option { padding: 0 8px; }
   .lp-thread { min-height: 0; }
   .lp-bubble { max-width: 100%; }
@@ -673,7 +557,6 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-group,
   .lp-studio,
   .lp-arena,
-  .lp-safety,
   .lp-receipt { padding: 72px 0; }
   .lp-take-form { flex-direction: column; align-items: stretch; padding: 8px; }
   .lp-take-input { height: 52px; padding: 0 12px; font-size: 22px; }
@@ -689,8 +572,6 @@ body:has(.lp) { background: #0b0c0e; }
   }
   .lp-rail::-webkit-scrollbar { display: none; }
   .lp-rail-item { flex: 0 0 86%; scroll-snap-align: start; }
-  .lp-guard { padding: 24px 16px; }
-  .lp-guard-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-receipt-rows div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .lp-markets { margin-top: 48px; }
   .lp-venue-card { padding: 18px 16px; }
@@ -703,10 +584,9 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-group-actions { margin-top: 24px; }
 }
 
-/* Narrowest phones: the frame bar's group line and step tabs fit inside the frame instead of crossing it. */
+/* Narrowest phones: the step tabs fit inside the frame instead of crossing it. */
 @media (max-width: 359px) {
   .lp-stage-frame { padding: 16px 12px; }
-  .lp-frame-meta { display: none; }
   .lp-steps .seg-option { padding: 0 2px; font-size: 13px; }
 }
 
