@@ -33,7 +33,7 @@ export function WalletConnect({ wallet, label = "connect wallet" }: { wallet: Wa
               </a>
             </span>
           ))}
-          , or keep going in the demo.
+          .
         </span>
       ) : (
         wallet.problem && (

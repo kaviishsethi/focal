@@ -2,7 +2,7 @@
 // the same share key and finds the member by their opaque ID only, never by name: two members can be called "sam".
 import { Avatar, CallToAction, Loading, NightPage, Problem, ReceiptRows } from "../components/Record.tsx";
 import { accuracyLabel, boardHref, receiptsOf, recordLabel, streakView } from "../lib/record.ts";
-import { demoGroupId, type PublicBoardResponse } from "../public-api.ts";
+import { type PublicBoardResponse } from "../public-api.ts";
 import { useBoard } from "./Board.tsx";
 
 export function Member({ groupId, memberId, shareKey = null }: { groupId: string; memberId: string; shareKey?: string | null }) {
@@ -75,7 +75,7 @@ function Profile({ board, memberId, back }: { board: PublicBoardResponse; member
         <p className="rc-empty">no graded calls yet. a record starts when the first one settles.</p>
       )}
 
-      <CallToAction telegramUrl={board.telegramUrl} demo={board.groupId === demoGroupId} />
+      <CallToAction telegramUrl={board.telegramUrl} />
 
       <section className="rc-section" aria-labelledby="member-receipts-title">
         <div className="rc-section-head">

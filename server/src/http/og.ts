@@ -3,7 +3,7 @@
 // real group's board says nothing about the group: its image carries the link's own key (?k=), which the card route
 // checks, so a link without the key unfurls as the cover.
 import { clip } from "../social/voice.ts";
-import { buildReceiptCard, demoGroupId } from "./public-api.ts";
+import { buildReceiptCard } from "./public-api.ts";
 import type { GroupSource } from "./public-api.ts";
 import { noOfferLine } from "./takes.ts";
 import type { TakeStudio } from "./takes.ts";
@@ -73,9 +73,6 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
     } catch {
       id = undefined;
     }
-    if (route === "/demo") {
-      return { ...home, title: "bluff · live demo", description: "a group chat wired to bluff. say a take, call it, fade it, watch the board move.", path: route };
-    }
     if (route === "/dashboard") {
       return { ...home, title: "bluff · your baskets", description: "every call, fade and receipt you've got, live.", path: route };
     }
@@ -102,12 +99,6 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
       }
     }
     if (area === "g" && id !== undefined) {
-      if (id === demoGroupId) {
-        return {
-          title: "harbor crew's board · bluff", description: "who has skin in the game, and who's all talk.",
-          image: `/api/groups/${demoGroupId}/card.png`, path: route,
-        };
-      }
       const key = query.get("k");
       return {
         title: "a group's board · bluff", description: "who has skin in the game, and who's all talk.",

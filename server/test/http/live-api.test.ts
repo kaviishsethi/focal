@@ -38,20 +38,22 @@ const oembed = {
     + "<a href=\"https://twitter.com/jensenmaxi/status/123?ref_src=twsrc\">December 3, 2026</a></blockquote>",
 };
 
-async function open({ postFetch, rpcFetch = fakeRpc(0, []) }: { postFetch?: typeof fetch; rpcFetch?: typeof fetch } = {}) {
+async function open({
+  postFetch, rpcFetch = fakeRpc(0, []), seeded = false, marketsAvailable = true,
+}: { postFetch?: typeof fetch; rpcFetch?: typeof fetch; seeded?: boolean; marketsAvailable?: boolean } = {}) {
   const world = stack();
   const db = new DatabaseSync(":memory:");
   cleanups.push(async () => db.close());
   const catalog = new DemoCatalog(Date.now());
   const takes = createTakeStudio({
-    db, catalog: () => catalog, readBeliefs: (window) => demoReader.readBeliefs(window),
+    db, includeSeeded: seeded, catalog: () => catalog, readBeliefs: (window) => demoReader.readBeliefs(window),
     readMarkets: (belief, candidates) => demoReader.readMarkets(belief, candidates), receipts: world.receipts, members: world.members,
     fetch: postFetch ?? (async () => { throw new Error("no network in tests"); }),
   });
   const server = await serve({
     publicApi: createPublicApi({
       ...world.source, takes, shareSecret: "s", rpcUrl, rpcFetch,
-      liveMarkets: () => ({ catalog: catalog.forTime(Date.now()), source: "demo" }),
+      liveMarkets: () => marketsAvailable ? { catalog: catalog.forTime(Date.now()), source: "live" } : undefined,
     }),
   });
   cleanups.push(server.close);
@@ -65,7 +67,7 @@ describe("GET /api/markets/live", () => {
     expect(reply.status).toBe(200);
     expect(reply.headers.get("access-control-allow-origin")).toBe("*");
     const markets = reply.body;
-    expect(markets).toMatchObject({ source: "demo", perpCount: 6, eventCount: 8, asOf: expect.any(Number) });
+    expect(markets).toMatchObject({ source: "live", perpCount: 6, eventCount: 8, asOf: expect.any(Number) });
     expect(markets.featuredPerps.map(({ symbol }: { symbol: string }) => symbol)).toEqual(["NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU"]);
     expect(markets.featuredPerps[0]).toEqual({ symbol: "NVDA", name: "NVIDIA", assetClass: "equity", markUsd: 142, tickSize: 10, isolatedOnly: true });
     expect(markets.featuredEvents).toHaveLength(6);
@@ -77,6 +79,24 @@ describe("GET /api/markets/live", () => {
     expect(markets.policySummary.allowedPrograms).toContainEqual({ name: "phoenix", programId: PHOENIX_PROGRAM });
     expect((await client("GET", "/api/markets/nope")).status).toBe(404);
   });
+});
+
+it("reports unavailable prices without substituting quotes", async () => {
+  const client = await open({ marketsAvailable: false });
+  const reply = await client("GET", "/api/markets/live");
+  expect(reply.status).toBe(503);
+  expect(reply.body).toEqual({ error: "market prices are unavailable right now." });
+});
+
+it("serves only submitted takes and disables sandbox routes without a sandbox", async () => {
+  const client = await open();
+  expect((await client("GET", "/api/takes")).body).toEqual({ takes: [] });
+  const posted = await client("POST", "/api/takes", { text: "sol mooning to 300" });
+  expect(posted.status).toBe(201);
+  expect((await client("GET", "/api/takes")).body.takes).toEqual([posted.body]);
+  expect((await client("POST", `/api/takes/${posted.body.id}/act`, { side: "call", amountUsd: 20 })).status).toBe(404);
+  expect((await client("GET", "/api/demo/state")).status).toBe(404);
+  expect((await client("GET", "/api/groups/demo-harbor-crew/board")).status).toBe(404);
 });
 
 describe("CORS", () => {
@@ -230,7 +250,7 @@ describe("POST /api/takes/:id/verify", () => {
 
 describe("the arena's curated takes", () => {
   it("open with seeded call and fade counts, marked demo; a submitted take starts at zero", async () => {
-    const client = await open();
+    const client = await open({ seeded: true });
     const mine = (await client("POST", "/api/takes", { text: "sol mooning to 300" })).body;
     expect([mine.callersCount, mine.fadersCount, mine.demo]).toEqual([0, 0, undefined]);
     const curated = (await client("GET", "/api/takes")).body.takes.filter(({ id }: { id: string }) => id !== mine.id);

@@ -223,7 +223,6 @@ a.rc-receipt:hover { background: var(--card); }
 
 .rc-cta-line { margin: 0; font: 600 16px/22px var(--font-ui); }
 .rc-cta-btn { flex: none; }
-.rc-demo-tag { margin-right: 6px; padding: 2px 8px; border-radius: 999px; background: var(--sunk); color: var(--ink); font: 700 11px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 2px; }
 
 @media (max-width: 480px) {
   .rc-cta-btn { width: 100%; }

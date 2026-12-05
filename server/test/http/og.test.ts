@@ -71,7 +71,7 @@ describe("pages", () => {
   it("gives a real board's card only with the link's key, and the cover otherwise", async () => {
     expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://bluff.example/api/groups/g1/card.png?k=abc");
     expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
-    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/api/groups/demo-harbor-crew/card.png");
+    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
   });
 
   it("serves the app for a direct profile link with generic preview metadata", async () => {
@@ -82,12 +82,12 @@ describe("pages", () => {
     expect(profile.text).not.toContain("k=abc");
   });
 
-  it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
+  it("falls back to the home tags for an unknown take or receipt, and names the dashboard", async () => {
     for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
     const home = (await get("GET", "/")).text;
     expect(home).toContain("<title>bluff · your group chat&#39;s receipts</title>");
     expect(tag(home, "og:description")).toBe("every take in your group chat, stamped on solana and scored against the market. when you&#39;re sure, back it in one reply.");
-    expect((await get("GET", "/demo")).text).toContain("<title>bluff · live demo</title>");
+    expect((await get("GET", "/demo")).status).toBe(404);
     expect((await get("GET", "/dashboard")).text).toContain("<title>bluff · your baskets</title>");
   });
 

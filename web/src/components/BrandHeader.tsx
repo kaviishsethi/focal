@@ -11,7 +11,7 @@ export interface NavLink {
   href: string;
 }
 
-const DEFAULT_LINKS: readonly NavLink[] = [{ label: "live demo", href: "/demo" }];
+const DEFAULT_LINKS: readonly NavLink[] = [];
 
 /**
  * `auto` follows the visitor's light or dark scheme (the dashboard); `dark` sits over an obsidian stage until scrolled;

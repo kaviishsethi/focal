@@ -1,10 +1,10 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { App, isPublicRecordPath } from "./App.tsx";
+import { App, isPublicPath } from "./App.tsx";
 import "./styles.css";
 
 async function withSession(app: ReactNode): Promise<ReactNode> {
-  if (!import.meta.env.DEV && isPublicRecordPath(window.location.pathname)) return app;
+  if (!import.meta.env.DEV && isPublicPath(window.location.pathname)) return app;
   const appId = import.meta.env.VITE_PRIVY_APP_ID;
   if (appId) {
     const { PrivySession } = await import("./privy.tsx");

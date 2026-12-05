@@ -1,4 +1,4 @@
-// The popup: which Bluff server the extension talks to, whether it's up, and a way into its dashboard and demo.
+// The popup: which Bluff server the extension talks to, whether it's up, and a way into its dashboard.
 
 const DEFAULT_ORIGIN = "http://127.0.0.1:3000";
 const $ = (id) => document.getElementById(id);

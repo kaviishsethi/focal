@@ -765,7 +765,7 @@ export interface PublicApiDeps extends GroupSource {
   /** The key behind real groups' board links (groupShareToken). */
   shareSecret: string;
   /** What /api/markets/live lists: the live venues while fresh, else the demo's; without it that route is 404. */
-  liveMarkets?: () => { catalog: Catalog; source: LiveMarketsResponse["source"] };
+  liveMarkets?: () => { catalog: Catalog; source: LiveMarketsResponse["source"] } | undefined;
   /** The Solana RPC wallet reads go through (SOLANA_RPC_URL); public mainnet without one. */
   rpcUrl?: string | null;
   /** The RPC's fetch; a test's stand-in. */
@@ -887,12 +887,11 @@ export function createPublicApi({
         throw error;
       }
     }
-    if (rest[1] !== "act" || request.method !== "POST") return fail(response, 404);
+    if (!demo || rest[1] !== "act" || request.method !== "POST") return fail(response, 404);
     const input = actBody.safeParse(await readJson(request));
     const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
     if (!input.success || amount === undefined) return fail(response, 400, "say an amount, like 20.");
     if (bearerOf(request)) return fail(response, 409, "call it from your group chat: that's where your money moves.");
-    if (!demo) return fail(response, 404);
     const { sessionId, sandbox, created } = await demo.acquire(sessionOf(request));
     if (created) keepSession(response, sessionId);
     const offerId = await sandbox.importTake({ id: take.id, quote: take.quote, authorName: take.authorName });
@@ -934,8 +933,13 @@ export function createPublicApi({
         if (request.method !== "GET" || parts.length !== 2) return fail(response, 404);
         if (area === "wallet") return rawId === "balance" ? await walletRoute(request, response) : fail(response, 404);
         if (rawId !== "live" || !liveMarkets) return fail(response, 404);
-        const { catalog, source: venues } = liveMarkets();
-        return json(response, 200, buildLiveMarkets(catalog, venues, Date.now()));
+        const venues = liveMarkets();
+        if (!venues) return fail(response, 503, "market prices are unavailable right now.");
+        const markets = buildLiveMarkets(venues.catalog, venues.source, Date.now());
+        if (markets.featuredPerps.length === 0 && markets.featuredEvents.length === 0) {
+          return fail(response, 503, "market prices are unavailable right now.");
+        }
+        return json(response, 200, markets);
       }
       if (area === "demo") {
         if (parts.length !== 2) return fail(response, 404);

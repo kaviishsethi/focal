@@ -5,7 +5,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.tsx";
-import type { DemoStateResponse, Grading, PublicBoardResponse, PublicReceiptResponse } from "../src/public-api.ts";
+import type { Grading, PublicBoardResponse, PublicReceiptResponse } from "../src/public-api.ts";
 
 const now = Date.UTC(2026, 11, 5, 15);
 const grading = (status: Grading["status"], extra: Partial<Grading> = {}): Grading => ({
@@ -119,15 +119,6 @@ describe("the board", () => {
     expect(screen.queryByRole("link", { name: "open the demo" })).toBeNull();
   });
 
-  it("sends the demo group's visitors to /demo, saying it's a demo", async () => {
-    serve({ "/api/groups/demo-harbor-crew/board": { ...board, groupId: "demo-harbor-crew" } });
-    render(<App path="/g/demo-harbor-crew" />);
-    const cta = await screen.findByRole("region", { name: "try the demo" });
-    expect(within(cta).getByText(/a sample group with fake money/)).toBeTruthy();
-    expect(within(cta).getByRole("link", { name: "open the demo" }).getAttribute("href")).toBe("/demo");
-    expect(screen.queryByRole("link", { name: "Open Telegram" })).toBeNull();
-  });
-
   it("still shows an older server's board without the record", async () => {
     serve({ "/api/groups/g1/board?k=key1": legacyBoard });
     render(<App path="/g/g1?k=key1" />);
@@ -234,38 +225,5 @@ describe("a receipt", () => {
     serve({ "/api/receipts/aaa111": { ...receipt, telegramUrl: "https://t.me/+abc" } });
     render(<App path="/r/aaa111" />);
     expect((await screen.findByRole("link", { name: "Open Telegram" })).getAttribute("href")).toBe("https://t.me/+abc");
-  });
-
-  it("links the demo group's member to their profile", async () => {
-    serve({ "/api/receipts/aaa111": { ...receipt, groupId: "demo-harbor-crew", memberId: "m-sam" } });
-    render(<App path="/r/aaa111" />);
-    expect((await screen.findByRole("link", { name: "sam" })).getAttribute("href")).toBe("/g/demo-harbor-crew/member/m-sam");
-    expect(screen.getByRole("link", { name: "open the demo" }).getAttribute("href")).toBe("/demo");
-  });
-});
-
-describe("the demo's live board", () => {
-  const state = (standings?: PublicBoardResponse["standings"]): DemoStateResponse => ({
-    groupId: "demo-harbor-crew",
-    members: [{ id: "u1", name: "ava", balanceUsd: "100.00" }],
-    messages: [],
-    markets: { perps: [{ symbol: "NVDA", markUsd: "140.00", changePct: 0 }], events: [] },
-    board: { ...legacyBoard, groupId: "demo-harbor-crew", ...(standings ? { standings } : {}) },
-  });
-
-  it("shows the seeded record with profile links, and keeps the market nudges", async () => {
-    serve({ "/api/demo/state": state(board.standings) });
-    render(<App path="/demo" />);
-    const record = await screen.findByRole("region", { name: "the record" });
-    expect(within(record).getByRole("link", { name: "sam 2" }).getAttribute("href")).toBe("/g/demo-harbor-crew/member/m-sam2");
-    expect(within(record).getByText("70% right")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "move NVDA up 15%" })).toBeTruthy();
-  });
-
-  it("leaves the record out when the sandbox has none", async () => {
-    serve({ "/api/demo/state": state() });
-    render(<App path="/demo" />);
-    expect(await screen.findByRole("region", { name: "scoreboard" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "the record" })).toBeNull();
   });
 });

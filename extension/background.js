@@ -1,6 +1,5 @@
 // Bluff's extension service worker: the one place that talks to the Bluff server. Requests go from here rather than
-// from x.com's page, so X's content security policy never sees them, and they carry the browser's Bluff cookie, so a
-// call lands on the same demo dashboard the user opens at /dashboard.
+// from x.com's page, so X's content security policy never sees them.
 
 const DEFAULT_ORIGIN = "http://127.0.0.1:3000";
 
@@ -41,7 +40,6 @@ async function call(method, path, body, timeoutMs) {
   try {
     response = await fetch(`${origin}${path}`, {
       method,
-      credentials: "include",
       headers: body === undefined ? {} : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
@@ -72,8 +70,6 @@ const handlers = {
   health,
   /** Reads and prices a take: Bluff reads the words with a model, so this can take several seconds. */
   submit: ({ take }) => call("POST", "/api/takes", take, 45_000),
-  /** Calls or fades a take in this browser's demo session. */
-  act: ({ id, side, amountUsd }) => call("POST", `/api/takes/${encodeURIComponent(id)}/act`, { side, amountUsd }, 30_000),
   /** Opens a Bluff page (a path on the configured server) in a new tab. */
   open: async ({ path }) => {
     if (typeof path !== "string" || !path.startsWith("/")) return { ok: false };

@@ -3,7 +3,7 @@
 // floor is the max loss: the amount called, never more.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { breakeven, breakevenLabelLeft, pnlAt, signedUsd, usd } from "../lib/payoff.ts";
-import type { TakeCurve } from "../lib/takes-client.ts";
+import type { PayoffView } from "../public-api.ts";
 import "./brand.css";
 
 const MIN = -40;
@@ -18,7 +18,7 @@ function signedPct(movePct: number): string {
 }
 
 export function PayoffScrubber(props: {
-  curve: TakeCurve;
+  curve: PayoffView["curve"];
   maxLossUsd: number;
   /** Words for a point on the axis: "if nvda rises 20%". */
   describe: (movePct: number) => string;

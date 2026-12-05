@@ -1,7 +1,7 @@
 # Bluff brand kit and consumer UI system
 
 Written 4 Dec 2026 for the Phase 3 frontend build. This is the single source for Bluff's logo, colour, type, motion
-and the consumer website (`/`, `/dashboard`, `/t/:id`, `/demo`, `/g/:groupId`, `/r/:id`, `/setup`, `/access`).
+and the consumer website (`/`, `/dashboard`, `/t/:id`, `/g/:groupId`, `/r/:id`, `/setup`, `/access`).
 Who Bluff is and how it talks stays in [CHARACTER.md](../CHARACTER.md); what it does stays in
 [VISION.md](../VISION.md). Where this file and those disagree on behaviour, those win.
 
@@ -310,7 +310,7 @@ Two Google Fonts, no third:
 - a pulsing "LIVE" dot. Freshness is a real timestamp ("updated 12s ago"), shown only when the data is a live feed
 - a row of more than two buttons. One primary and at most one secondary per view
 - emoji as icons, gradients on text, glassmorphism, 3D chips, confetti
-- sample data that isn't labelled. Every demo figure sits under a visible "demo" label (see `/demo`)
+- seeded figures on public pages
 
 **Icons:** one 1.75 px-stroke, 24 px grid set (Lucide at `stroke-width=1.75`), ink-coloured, only where a word
 would be slower.
@@ -387,69 +387,17 @@ started and then left (a fill completed while you were on another tab). They use
 ## 8. Pages
 
 Every page shares one nav: a single line, no border, transparent at the top of the page and `--card` with a hairline
-once scrolled. Left: the lockup at 28 px. Right: the page's text links (`live demo` unless it names its own) and one
+once scrolled. Left: the lockup at 28 px. Right: the page's text links and one
 action button (`open dashboard` unless it names its own), and nothing else.
 
 ### `/` Landing
 
-The judge's and the curious friend's page. Scoreboard first, money as the dare (founder, 4 Dec 2026): show that Bluff
-keeps the group chat's receipts and scores every take, make backing a take the escalation, and get them into `/demo` or
-a group. Each fact has one home (founder, 4 Dec 2026: "kinda verbose"): the lede previews the sections, and no section
-repeats a line, a figure or a link that another already shows.
-
-```
-┌─────────────────────────────────────────────────────────────────┐ obsidian, bleeds to y=0
-│ (lockup)                         live demo   [ open dashboard ] │ nav over the stage
-│  bluff keeps the receipts.                                      │
-│  every take in your group chat gets stamped on solana and       │
-│  scored against the market. when you're sure, back it in one    │
-│  reply.                                                         │
-│  [ try the live demo ]  see the receipts                        │
-│ ┌ 1. the take  2. the dare  3. the verdict ───────────────────┐ │
-│ │ dev: fed cuts rates in december…    ┌ scoreboard ··· demo ┐ │ │
-│ │ bluff: back it then                 │ 1  sam    ▲ +$16.45 │ │ │
-│ │ sam: call 10   maya: fade 10        │ 2  maya     ▼ −$10  │ │ │
-│ │ bluff: 25 bps decrease. sam +$5.58… │ 3  jo     ▼ −$10.64 │ │ │
-│ │ bluff: dev. … you were right, still ├ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┤ │ │
-│ │        $0 down. all talk.           │ all talk  dev $0 dn │ │ │
-│ └─────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────┘
-  the market settles it (verdicts)     bone
-  every take leaves a receipt          obsidian
-  your turn (studio)                   bone
-  call it or fade it (public takes)    felt
-  footer
-```
-
-1. **Stage** (obsidian). The headline, the lede, one primary button and one text link, then a framed showcase of the
-   demo crew, headed only by its three steps: the take, the dare and the verdict. The chat plays the fed take from
-   CHARACTER.md §8 through them and opens with the verdict arriving. Beside it, the crew's scoreboard is a tear ticket:
-   members with money down ranked above the tear by signed P&L, the all-talk leader below it with "$0 down". It's
-   labelled "demo", or "sample" when the server can't be reached. On phones the scoreboard sits under the chat.
-2. **The verdicts** (bone). Bluff's verdicts as they land in the chat (the roast, "fine. you called it."), from the
-   demo board, and one link to the full board.
-3. **The receipt** (obsidian). A labelled sample receipt for the stage's fed take, stamped with SPL Memo v2, and a link
-   to a live demo receipt at `/r/:id`, where anyone can check the hash. Demo receipts are hashed but never stamped, and
-   the page never shows one as stamped.
-4. **The studio** (bone). One input: say a take or paste an x.com link. It opens on a take the server already priced.
-   The answer arrives as a conviction card labelled "demo, no real money", with Call/Fade live against the sandbox, its
-   payoff at any amount and its receipt link. Under Call/Fade sits the page's one line on money: "your money stays in
-   your wallet. bluff only spends what you call." It claims no more than the policy enforces: Bluff never holds or sends
-   money between members, and its only swap is the member's own USDC to SOL for fees, inside their wallet and the amount
-   called. If no market matches, the card says what Bluff says: nothing offered, with one line why. Below the card, the
-   live markets strip names each venue once with its market count, and a ticker prices a take on it.
-5. **Public takes** (felt). Three takes from the web and X as conviction cards. Only takes with a basket to call
-   appear, and never the take the stage or the studio already shows. **Never show a private group's messages here.**
-   Each card shows its age; nothing pulses.
-6. **Footer:** lockup, "bluff never tells anyone what to buy.", `demo · dashboard · scoreboard`, `setup · access`, and
-   the wordmark.
-
-Left out on purpose: feature grids, testimonials, a pricing table, logo walls, stat counters, an FAQ accordion, a "your
-rank" row (a visitor isn't in the crew), the crew's name and member count over the stage's chat (founder, 5 Dec 2026:
-"unnecessary info"), a second take input in the stage, a call-vs-fade graphic (the stage's chat already shows the dare),
-example-take chips in the studio, and a safety section of guarantees, policy facts and a guard to poke (founder, 5 Dec
-2026: "kinda useless"): the payoff shows the capped loss, the money line says where the money stays, and each take's
-`/t/:id` runs the guard before anything is signed.
+- **Hero** (obsidian). Lead with "bluff keeps the receipts." Link to setup and the pricing form.
+- **Take pricing** (bone). Accept a take or a public X link. Show the priced card, payoff estimate and receipt when the
+  API returns them. Show the Phoenix and Jupiter markets when prices are available.
+- **Public takes** (felt). Show submitted public takes from the API, their age and a link to each card. Private group
+  boards open from their own share link.
+- **Footer.** Link to the dashboard, public takes, setup and access.
 
 ### `/dashboard` Baskets and fades
 
@@ -457,7 +405,7 @@ Opens straight into the member's workspace. No hero, no welcome banner, no onboa
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ (lockup)                          demo account ◐   (avatar) sam  │
+│ (lockup)                          (avatar) sam                 │
 │                                                                  │
 │ $1,240.50                ▲ +$84.20 open p&l   62% hit rate       │ equity strip
 │ net equity                 since the calls      13 of 21 takes   │
@@ -493,10 +441,7 @@ Opens straight into the member's workspace. No hero, no welcome banner, no onboa
 - **Settled history:** compact 13 px rows: date, quote, result line in Bluff's words, final P&L. Paginated by month.
 - **Rivalries:** one line per matchup, from the public board data: "you vs maya · nvda · you lead +$3.10".
 - **Wallet:** the address (tap to copy), USDC balance, "add money" (opens the existing AddFunds flow) and "access".
-- **Demo account:** a switch in the nav. On, the whole dashboard reads the same sandbox `/demo` uses (same cookie),
-  every figure is real sandbox state, and a 1-line bone-on-ink bar under the nav says "demo account. no real money."
-  Off, it's the signed-in member's real data. No sign-in needed for demo.
-- **States:** signed out (sign in with your number, or open the demo account), loading (skeleton rows at final
+- **States:** signed out (sign in with your number), loading (skeleton rows at final
   heights, no shimmer), empty (one line in Bluff's voice), paused signer (the signer line in `--ink-2` and Call
   buttons disabled with "you paused me. /access to turn me back on.").
 - **Keyboard:** `j`/`k` move between rows, `enter` expands, `f` folds (opens the confirm), `/` focuses source tabs.
@@ -506,23 +451,13 @@ beyond `/access`.
 
 ### `/t/:id` Conviction card page
 
-What a card link opens. The conviction card at full size, centred, max 560 px. Under it: everyone who called (left) and
-faded (right) with amounts and P&L, then the payoff curve, then the belief receipt link. Call/Fade work here for a
-set-up member; otherwise the button says "set up to call" and goes to `/setup`. Expired: the buttons are replaced by
-"that one's gone." Open Graph image: the card PNG the server already renders.
-
-### `/demo` Chat playground
-
-A full-height chat on the left (desktop) or the whole screen (phone): a fake group with sam and maya, an input to type
-as yourself, and Bluff replying for real against the sandbox. On the right on desktop, the demo account's dashboard in
-miniature (equity strip + open baskets) updating as you call. A fixed "demo. no real money moves." line sits under the
-nav. One reset button.
+The conviction card at full size, with the payoff estimate, order checks and receipt link. Members call or fade
+from their group chat. The card PNG is the Open Graph image.
 
 ### `/g/:groupId` Scoreboard
 
-The group's board, from `PublicBoardResponse`. H1 is the group label. Sections: the board (compact table: rank,
-name, P&L, hit rate, takes; the top row isn't styled as a podium), all talk (right but never put money down), and
-rivalries as call-vs-fade lines. The share PNG is the OG image. No avatars beyond initials; no medals.
+Open a group's board with its share key. Rank members by graded accuracy and record. Each row links to the member's
+receipt history. Show basket P&L with its provenance. Use member initials for avatars.
 
 ### `/r/:id` Receipt
 
@@ -554,15 +489,12 @@ Already built (screenshots in `web/screenshots/`); restyle only. New tokens and 
 - **Press:** buttons and presets scale to 0.97 on press (140 ms), back on release. No hover lift on touch.
 - **Chip toss:** picking a preset slides a small chip (8 px crimson disc) from the preset into the figure, and the
   figure counts up with tabular digits (200 ms).
-- **Card assembly** (demo): the quote lifts out of the chat bubble and becomes the card's quote; legs slide up
-  12 px and fade in, 40 ms apart (240 ms each).
 - **Expand row / sheet:** grows from the tapped row or button, never from the screen centre.
 - **Fold:** the confirm text replaces the button in place (cross-fade 140 ms); on success the row collapses in height
   (200 ms) and the settled count ticks.
 - **Figures:** a changing P&L cross-fades digit by digit, never rolls like a slot machine.
 - **Scrubber:** follows the pointer with no easing, which is what makes it feel direct.
-- **`prefers-reduced-motion: reduce`:** no transforms or count-ups; state changes become 120 ms opacity cross-fades; the
-  landing chat shows its final state without playback.
+- **`prefers-reduced-motion: reduce`:** no transforms or count-ups; state changes become 120 ms opacity cross-fades.
 
 ---
 
@@ -572,9 +504,8 @@ Already built (screenshots in `web/screenshots/`); restyle only. New tokens and 
 - Every interactive element has a 44 px target, a visible focus ring and a text label (icon-only buttons get
   `aria-label`).
 - Payoff curves and figures have text equivalents; P&L never relies on colour alone.
-- Every figure on the site comes from the API. Demo and sample data are labelled where they appear, not in a footnote.
-- No page shows messages from a private group. Public surfaces show only the demo sandbox and boards opened with their
-  share key.
+- Every figure on the site comes from the API. Show an empty or unavailable state when data is missing.
+- Group boards require their share key. Public takes come from explicit submissions.
 
 ---
 
@@ -595,5 +526,5 @@ Already built (screenshots in `web/screenshots/`); restyle only. New tokens and 
 2. Replace the `:root` block in `web/src/styles.css` with §4's tokens (mapping old names as listed) and add §5's font
    link to `web/index.html`; update `theme-color`.
 3. Build the shared pieces in this order: nav, figures, conviction card, amount sheet, payoff curve, source tabs.
-4. Then the pages: `/dashboard`, `/t/:id`, `/demo`, `/`, `/g/:groupId`, `/r/:id`; restyle `/setup` and `/access` last.
+4. Then the pages: `/dashboard`, `/t/:id`, `/`, `/g/:groupId`, `/r/:id`; restyle `/setup` and `/access` last.
 5. Check every page at 390 × 844 and 1440 × 900, light and dark, with reduced motion on, before calling it done.

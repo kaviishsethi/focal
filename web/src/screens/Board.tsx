@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "../api.ts";
 import { CallToAction, Loading, NightPage, Problem, ReceiptRows, Standings } from "../components/Record.tsx";
 import { profileHref, signedView, when } from "../lib/record.ts";
-import { demoGroupId, fetchBoard, type PublicBoardResponse } from "../public-api.ts";
+import { fetchBoard, type PublicBoardResponse } from "../public-api.ts";
 
 /** A board by its share key: the board, a failure line, and a retry. Shared with a member's profile. */
 export function useBoard(groupId: string, key: string | null, memberId?: string) {
@@ -33,7 +33,7 @@ export function useBoard(groupId: string, key: string | null, memberId?: string)
 export function Board({ groupId, shareKey = null }: { groupId: string; shareKey?: string | null }) {
   const { board, error, retry } = useBoard(groupId, shareKey);
   return (
-    <NightPage label="group board" links={[{ label: "demo", href: "/demo" }]}>
+    <NightPage label="group board" links={[]}>
       {!board && !error && <Loading what="the board" />}
       {error && !board && <Problem title="no board here" line={error} onRetry={retry} />}
       {board && <BoardBody board={board} shareKey={shareKey} />}
@@ -57,7 +57,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
         </p>
       </header>
 
-      <CallToAction telegramUrl={board.telegramUrl} demo={board.groupId === demoGroupId} />
+      <CallToAction telegramUrl={board.telegramUrl} />
 
       {standings && (
         <section className="rc-section" aria-labelledby="record-title">

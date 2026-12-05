@@ -4,8 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api.ts";
 import { CallToAction, Loading, NightPage, Problem } from "../components/Record.tsx";
-import { profileHref, verdictView, whenFull } from "../lib/record.ts";
-import { demoGroupId, fetchReceipt, type Grading, type PublicReceiptResponse } from "../public-api.ts";
+import { verdictView, whenFull } from "../lib/record.ts";
+import { fetchReceipt, type Grading, type PublicReceiptResponse } from "../public-api.ts";
 
 export function Receipt({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<PublicReceiptResponse | null>(null);
@@ -29,10 +29,8 @@ export function Receipt({ id }: { id: string }) {
     };
   }, [id, loads]);
 
-  // Only the demo group's board opens without a share key, so only it is linked from here.
-  const demo = receipt?.groupId === demoGroupId;
   return (
-    <NightPage label="receipt" links={[...(demo ? [{ label: "group board", href: `/g/${demoGroupId}` }] : []), { label: "demo", href: "/demo" }]}>
+    <NightPage label="receipt" links={[]}>
       {!receipt && !error && <Loading what="the receipt" />}
       {error && !receipt && <Problem title="no receipt here" line={error} onRetry={() => setLoads((n) => n + 1)} />}
       {receipt && <ReceiptBody receipt={receipt} />}
@@ -49,7 +47,6 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
   const kindLabel = receipt.kind === "price" ? "price call" : "event call";
   const trade = receipt.trade;
   const verdict = receipt.verdict;
-  const demo = receipt.groupId === demoGroupId;
   // The felt stub says what the stamp is, and "verified" only when both checks hold. Never a fake check.
   const stamp =
     receipt.status === "stamped"
@@ -60,15 +57,6 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
         ? "the stamp didn't land"
         : "not stamped yet";
   const [sigCopied, setSigCopied] = useState(false);
-  const who =
-    demo && receipt.memberId ? (
-      <a className="b-link" href={profileHref(receipt.groupId, receipt.memberId, null)}>
-        {receipt.memberName}
-      </a>
-    ) : (
-      receipt.memberName
-    );
-
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -87,7 +75,7 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
       <section className="rc-said" aria-label="what was said">
         <blockquote className="rc-said-quote">“{receipt.quote}”</blockquote>
         <p className="rc-said-by num">
-          {who} · <time dateTime={new Date(receipt.beliefAt).toISOString()}>{whenFull(receipt.beliefAt)}</time> · {kindLabel}
+          {receipt.memberName} · <time dateTime={new Date(receipt.beliefAt).toISOString()}>{whenFull(receipt.beliefAt)}</time> · {kindLabel}
         </p>
         <ul className="rc-facts">
           <li>{beliefLine(receipt)}</li>
@@ -98,7 +86,7 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
 
       {verdict && <Evidence grading={verdict} />}
 
-      <CallToAction telegramUrl={receipt.telegramUrl} demo={demo} />
+      <CallToAction telegramUrl={receipt.telegramUrl} />
 
       {trade && (
         <section className="rc-section rc-position" aria-labelledby="position-title">

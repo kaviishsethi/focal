@@ -1,4 +1,4 @@
-// A member's record in words, shared by the board, the member profile, the receipt and the demo's live board.
+// A member's record in words, shared by the board, the member profile, and the receipt.
 // Everything here reads what the server sent; nothing is inferred from a name.
 import type { BoardStanding, Grading, PublicBoardResponse } from "../public-api.ts";
 

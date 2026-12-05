@@ -22,7 +22,7 @@ async function open({ now = Date.now }: { now?: () => number } = {}) {
   const db = new DatabaseSync(":memory:");
   cleanups.push(() => demo.stop(), async () => db.close());
   const takes = createTakeStudio({
-    db, catalog: () => new DemoCatalog(Date.now()), readBeliefs: (window) => demoReader.readBeliefs(window),
+    db, includeSeeded: true, catalog: () => new DemoCatalog(Date.now()), readBeliefs: (window) => demoReader.readBeliefs(window),
     readMarkets: (belief, candidates) => demoReader.readMarkets(belief, candidates), receipts: world.receipts, members: world.members, now,
   });
   const { storage, members, identities, wallets, executor, catalog } = world;

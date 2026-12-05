@@ -129,30 +129,14 @@ export function ReceiptRows({ receipts, showName = true }: { receipts: PublicBoa
   );
 }
 
-/**
- * The one call to action: the group's Telegram when the server gave its link, the demo for the demo group, and
- * nothing otherwise. Nobody is invited anywhere the server didn't name.
- */
-export function CallToAction({ telegramUrl, demo }: { telegramUrl?: string; demo: boolean }) {
+export function CallToAction({ telegramUrl }: { telegramUrl?: string }) {
   const telegram = safeHttps(telegramUrl);
-  if (telegram) {
-    return (
-      <section className="rc-cta" aria-label="make your call">
-        <p className="rc-cta-line">Make your call in Telegram.</p>
-        <a className="btn btn-call rc-cta-btn" href={telegram} target="_blank" rel="noreferrer">
-          Open Telegram
-        </a>
-      </section>
-    );
-  }
-  if (!demo) return null;
+  if (!telegram) return null;
   return (
-    <section className="rc-cta rc-cta-demo" aria-label="try the demo">
-      <p className="rc-cta-line">
-        <span className="rc-demo-tag">demo</span> a sample group with fake money. play it yourself.
-      </p>
-      <a className="btn btn-fade rc-cta-btn" href="/demo">
-        open the demo
+    <section className="rc-cta" aria-label="make your call">
+      <p className="rc-cta-line">Make your call in Telegram.</p>
+      <a className="btn btn-call rc-cta-btn" href={telegram} target="_blank" rel="noreferrer">
+        Open Telegram
       </a>
     </section>
   );

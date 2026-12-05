@@ -38,27 +38,6 @@ body:has(.tk) { background: #f7f4ee; }
   padding: 24px 0 40px;
 }
 
-.db-demo-pill {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 18px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(243, 240, 234, 0.06);
-  border: 1px solid var(--line);
-  color: var(--ink-2);
-  font: 500 13px/18px var(--font-ui);
-}
-
-.db-demo-pill a {
-  color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .db-overview-head {
   display: flex;
   flex-wrap: wrap;
@@ -81,8 +60,6 @@ body:has(.tk) { background: #f7f4ee; }
   color: var(--ink-2);
   font: 500 15px/20px var(--font-ui);
 }
-
-.db-account { margin: 0; }
 
 .db-sheet {
   flex: 1 1 auto;

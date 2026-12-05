@@ -1,12 +1,10 @@
 // The site footer: The Tell lockup, structured links, Bluff's rule, and the monumental display wordmark.
 import wordmarkDark from "../../../docs/brand/bluff-wordmark-dark.svg";
-import { demoGroupId } from "../public-api.ts";
 import "./brand.css";
 
 const PRODUCT_ROUTES = [
-  { label: "demo", href: "/demo" },
   { label: "dashboard", href: "/dashboard" },
-  { label: "scoreboard", href: `/g/${demoGroupId}` },
+  { label: "public takes", href: "/#public-takes" },
 ];
 
 const ACCOUNT_ROUTES = [
