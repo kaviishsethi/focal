@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
-import { curveAt, legShares, pnlAt, signedUsd } from "../src/lib/payoff.ts";
+import { breakevenLabelLeft, curveAt, legShares, pnlAt, signedUsd } from "../src/lib/payoff.ts";
 import { sampleTake, type Take } from "../src/lib/takes-client.ts";
 import type { LiveMarketsResponse, PublicBoardResponse } from "../src/public-api.ts";
 
@@ -270,7 +270,7 @@ describe("landing page", () => {
     expect(within(studio).getByText(/live prices\. demo, no real money\./)).toBeTruthy();
     expect(within(studio).getByRole("link", { name: "receipt" }).getAttribute("href")).toBe("/r/b2095b4d3fda");
     expect(within(studio).getByText("@satsstacker")).toBeTruthy();
-    expect(screen.getByLabelText("your take").getAttribute("placeholder")).toBe("say something you believe, or paste an x.com link");
+    expect(screen.getByLabelText("your take").getAttribute("placeholder")).toBe("say something you believe");
     expect(seen).not.toContain("POST /api/takes");
 
     // The arena shows the seeded counts, labelled demo.
@@ -383,6 +383,16 @@ describe("payoff math", () => {
     if (at10.kind !== "moves" || take.payoff!.curve.kind !== "moves") throw new Error("expected a moves curve");
     // At $10 the perp has $5 (not $7.50), so a 40% loss on it is $2, plus the whole $5 event.
     expect(pnlAt(at10.points, -40)).toBeCloseTo(-7, 2);
+  });
+
+  it("keeps the breakeven label inside the plot, ending it at the line when it would run off the right edge", () => {
+    // Room past the line, as on desktop: it starts 8px past the line, even with nothing to spare.
+    expect(breakevenLabelLeft({ left: 466, right: 467 }, 120, 658)).toBe(475);
+    expect(breakevenLabelLeft({ left: 229, right: 230 }, 120, 358)).toBe(238);
+    // A phone: past the line it would run off the edge, so it ends 8px before the line.
+    expect(breakevenLabelLeft({ left: 254, right: 255 }, 120, 358)).toBe(126);
+    // No room on either side: it starts at the plot's left edge.
+    expect(breakevenLabelLeft({ left: 100, right: 101 }, 120, 200)).toBe(0);
   });
 
   it("prints signed money with an arrow and a true minus", () => {

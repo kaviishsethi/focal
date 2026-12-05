@@ -1,8 +1,8 @@
 // A basket's payoff, Robinhood-style: drag, hover or arrow-key across the curve and the headline P&L rewrites itself
 // for that move. x runs along the take's own axis (-40% against it to +60% its way), y is P&L at that point. The
 // floor is the max loss: the amount called, never more.
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { breakeven, pnlAt, signedUsd, usd } from "../lib/payoff.ts";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { breakeven, breakevenLabelLeft, pnlAt, signedUsd, usd } from "../lib/payoff.ts";
 import type { TakeCurve } from "../lib/takes-client.ts";
 import "./brand.css";
 
@@ -49,6 +49,35 @@ export function PayoffScrubber(props: {
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.movePct).toFixed(1)} ${y(p.pnlUsd).toFixed(1)}`).join(" ");
   const area = `${line} L${x(points[points.length - 1]!.movePct)} ${zeroY} L${x(points[0]!.movePct)} ${zeroY} Z`;
   const even = binary ? null : breakeven(points);
+  const evenAt = even === null ? null : x(even) / W;
+  const plotRef = useRef<HTMLDivElement>(null);
+  const evenRef = useRef<HTMLSpanElement>(null);
+  const evenLabelRef = useRef<HTMLSpanElement>(null);
+  const [evenLeft, setEvenLeft] = useState<number>();
+
+  // Placed from measured widths, so the breakeven label stays inside the plot at any width.
+  useLayoutEffect(() => {
+    const plot = plotRef.current;
+    const evenLine = evenRef.current;
+    const label = evenLabelRef.current;
+    if (evenAt === null || !plot || !evenLine || !label) return;
+    // Layout widths to the fraction (offsetWidth rounds), and unscaled by any transform.
+    const widthOf = (element: Element) => parseFloat(getComputedStyle(element).width);
+    const place = () => {
+      const width = widthOf(plot);
+      if (!(width > 0)) return;
+      const left = evenAt * width;
+      // The label's own left counts from the line's right edge, just past its dash.
+      const right = left + evenLine.clientLeft;
+      setEvenLeft(breakevenLabelLeft({ left, right }, widthOf(label), width) - right);
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const resized = new ResizeObserver(place);
+    resized.observe(plot);
+    resized.observe(label);
+    return () => resized.disconnect();
+  }, [evenAt]);
 
   function fromPointer(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -84,6 +113,7 @@ export function PayoffScrubber(props: {
         <p className="payoff-caption">{props.describe(move)}</p>
       </div>
       <div
+        ref={plotRef}
         className="payoff-plot"
         role="slider"
         tabIndex={0}
@@ -125,8 +155,10 @@ export function PayoffScrubber(props: {
           max loss {usd(props.maxLossUsd)}
         </span>
         {even !== null && (
-          <span className="payoff-even" style={{ left: pct(x(even), W) }}>
-            <span className="payoff-even-label num">breakeven {even > 0 ? "+" : "−"}{Math.abs(Math.round(even * 10) / 10)}%</span>
+          <span ref={evenRef} className="payoff-even" style={{ left: pct(x(even), W) }}>
+            <span ref={evenLabelRef} className="payoff-even-label num" style={{ left: evenLeft }}>
+              breakeven {even > 0 ? "+" : "−"}{Math.abs(Math.round(even * 10) / 10)}%
+            </span>
           </span>
         )}
         <span className="payoff-cursor" style={{ left: pct(x(move), W) }} />

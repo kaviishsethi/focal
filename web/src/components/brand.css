@@ -404,10 +404,10 @@
   pointer-events: none;
 }
 
+/* left comes from PayoffScrubber's measurements (breakevenLabelLeft), so the label stays inside the plot. */
 .payoff-even-label {
   position: absolute;
   top: 0;
-  left: 8px;
   color: var(--ink-3);
   font: 500 14px/20px var(--font-ui);
   white-space: nowrap;
