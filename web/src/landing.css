@@ -29,7 +29,7 @@ body:has(.lp) { background: #0b0c0e; }
 /* Type. Display: the hero, section titles, the take input, Bluff's verdicts. Body: 18, 16, 14. */
 
 .lp-h1 {
-  margin: 0 auto;
+  margin: 0;
   max-width: 11.5em;
   font: 800 clamp(3.25rem, 6.8vw, 6.25rem) / 0.94 var(--font-display);
   font-stretch: 118%;
@@ -55,38 +55,144 @@ body:has(.lp) { background: #0b0c0e; }
   position: relative;
   overflow: clip;
   background: var(--obsidian);
-  padding: calc(64px + 44px) 0 116px;
+  padding: calc(64px + 44px) 0 96px;
 }
 
-.lp-stage::before {
-  content: "";
-  position: absolute;
-  top: 53%;
-  right: max(2rem, calc((100% - 1320px) / 2));
-  width: clamp(9rem, 15vw, 14rem);
-  aspect-ratio: 224 / 280;
-  transform: translateY(-50%) rotate(11deg);
-  background: url("./images/hero-receipt.svg") center / contain no-repeat;
-  pointer-events: none;
+.lp-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 0.76fr);
+  align-items: center;
+  gap: clamp(28px, 3.6vw, 52px);
 }
 
-.lp-stage-head { position: relative; text-align: center; }
+.lp-stage-head {
+  position: relative;
+  z-index: 1;
+  text-align: left;
+}
 
 .lp-lede {
   max-width: 34em;
-  margin: 18px auto 0;
+  margin: 20px 0 0;
   color: var(--ink-2);
   font: 400 18px/28px var(--font-ui);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 .lp-hero-actions {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
   margin-top: 28px;
+}
+
+/* Decorative 3D ASCII stamped-receipt sculpture */
+
+.lp-hero-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lp-art-frame {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+}
+
+.lp-art-layer {
+  grid-area: 1 / 1;
+  margin: 0;
+  font: 500 clamp(10.5px, 0.94vw, 13.5px) / 1.12 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0;
+  white-space: pre;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.lp-art-stamp {
+  transform-origin: 64% 62%;
+  animation: lp-stamp-settle 560ms var(--ease) both;
+}
+
+.lp-art-sheen {
+  color: #fffcf7;
+  opacity: 0;
+  -webkit-mask-image: linear-gradient(122deg, transparent 32%, rgba(0, 0, 0, 0.95) 50%, transparent 68%);
+  mask-image: linear-gradient(122deg, transparent 32%, rgba(0, 0, 0, 0.95) 50%, transparent 68%);
+  -webkit-mask-size: 280% 280%;
+  mask-size: 280% 280%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: lp-stamp-sheen 760ms cubic-bezier(0.25, 0.65, 0.35, 1) 280ms both;
+}
+
+/* Restrained bone monochrome ramp (levels 1..9) */
+.lp-g-1 { color: #f3f0ea; opacity: 0.17; }
+.lp-g-2 { color: #f3f0ea; opacity: 0.26; }
+.lp-g-3 { color: #f3f0ea; opacity: 0.36; }
+.lp-g-4 { color: #f3f0ea; opacity: 0.48; }
+.lp-g-5 { color: #f3f0ea; opacity: 0.60; }
+.lp-g-6 { color: #f3f0ea; opacity: 0.72; }
+.lp-g-7 { color: #f3f0ea; opacity: 0.83; }
+.lp-g-8 { color: #f3f0ea; opacity: 0.92; }
+.lp-g-9 { color: #f3f0ea; opacity: 0.99; }
+
+/* Editorial Bluff crimson impression on the stamped checkmark */
+.lp-c-1 { color: #b83c4d; opacity: 0.20; }
+.lp-c-2 { color: #b83c4d; opacity: 0.30; }
+.lp-c-3 { color: #b83c4d; opacity: 0.40; }
+.lp-c-4 { color: #b83c4d; opacity: 0.52; }
+.lp-c-5 { color: #e05064; opacity: 0.64; }
+.lp-c-6 { color: #e05064; opacity: 0.76; }
+.lp-c-7 { color: #e05064; opacity: 0.86; }
+.lp-c-8 { color: #f4b2ba; opacity: 0.93; }
+.lp-c-9 { color: #f4b2ba; opacity: 0.99; }
+
+@keyframes lp-stamp-settle {
+  0% {
+    transform: translate3d(5px, -7px, 0) scale(1.028);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lp-stamp-sheen {
+  0% {
+    opacity: 0;
+    -webkit-mask-position: 100% 100%;
+    mask-position: 100% 100%;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  72% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-art-stamp {
+    animation: none;
+  }
+  .lp-art-sheen {
+    display: none;
+  }
 }
 
 .lp-hero-cta { min-height: 50px; padding: 0 26px; }
@@ -287,12 +393,13 @@ body:has(.lp) { background: #0b0c0e; }
 /* Tablet and phone */
 
 @media (max-width: 1023px) {
-  .lp-stage::before {
-    top: auto;
-    bottom: 1rem;
-    right: 1.5rem;
-    width: 3.25rem;
-    transform: rotate(11deg);
+  .lp-stage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .lp-art-layer {
+    font-size: clamp(9px, 2.4vw, 12px);
   }
 
   .lp-studio-result,
@@ -304,7 +411,9 @@ body:has(.lp) { background: #0b0c0e; }
 
 @media (max-width: 640px) {
   .lp-wrap { padding: 0 16px; }
-  .lp-stage { padding: calc(64px + 36px) 0 88px; }
+  .lp-stage { padding: calc(64px + 32px) 0 64px; }
+  .lp-stage-grid { gap: 32px; }
+  .lp-art-layer { font-size: clamp(8.2px, 2.55vw, 10.5px); }
   .lp-studio,
   .lp-arena { padding: 72px 0; }
   .lp-take-form { flex-direction: column; align-items: stretch; padding: 8px; }

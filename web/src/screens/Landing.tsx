@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
 import { ConvictionTicket } from "../components/ConvictionTicket.tsx";
+import { HeroStampArt } from "../components/HeroStampArt.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { ago, describeFor, legDetail, NO_OFFER, readOf } from "../lib/cards.ts";
@@ -37,15 +38,18 @@ export function Landing() {
       <BrandHeader dark />
       <main>
         <section className="lp-stage brand-dark" aria-labelledby="lp-title">
-          <div className="lp-wrap lp-stage-head">
-            <h1 id="lp-title" className="lp-h1">bluff keeps the receipts.</h1>
-            <p className="lp-lede">
-              make a call in Telegram. Bluff saves the receipt, grades it when the market resolves, and ranks your group by who got it right.
-            </p>
-            <div className="lp-hero-actions">
-              <a className="btn btn-call lp-hero-cta" href="/setup">set up Bluff</a>
-              <a className="btn lp-hero-ghost" href="#lp-studio">price a take</a>
+          <div className="lp-wrap lp-stage-grid">
+            <div className="lp-stage-head">
+              <h1 id="lp-title" className="lp-h1">bluff keeps the receipts.</h1>
+              <p className="lp-lede">
+                make a call in Telegram. Bluff saves the receipt, grades it when the market resolves, and ranks your group by who got it right.
+              </p>
+              <div className="lp-hero-actions">
+                <a className="btn btn-call lp-hero-cta" href="/setup">set up Bluff</a>
+                <a className="btn lp-hero-ghost" href="#lp-studio">price a take</a>
+              </div>
             </div>
+            <HeroStampArt />
           </div>
         </section>
         <Studio markets={markets} />
