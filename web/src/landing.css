@@ -61,10 +61,10 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-stage::before {
   content: "";
   position: absolute;
-  top: 55%;
-  right: -4vw;
-  width: clamp(35rem, 68vw, 88rem);
-  aspect-ratio: 360 / 114;
+  top: 50%;
+  right: 4vw;
+  width: clamp(35rem, 68vw, 80rem);
+  aspect-ratio: 360 / 150;
   transform: translateY(-50%);
   background: url("./images/hero-eye.svg") center / contain no-repeat;
   pointer-events: none;
@@ -297,7 +297,7 @@ body:has(.lp) { background: #0b0c0e; }
 @media (max-width: 640px) {
   .lp-wrap { padding: 0 16px; }
   .lp-stage { padding: calc(64px + 36px) 0 88px; }
-  .lp-stage::before { top: 53%; right: -7rem; }
+  .lp-stage::before { top: 53%; right: 0.5rem; width: calc(100% - 1rem); }
   .lp-studio,
   .lp-arena { padding: 72px 0; }
   .lp-take-form { flex-direction: column; align-items: stretch; padding: 8px; }
