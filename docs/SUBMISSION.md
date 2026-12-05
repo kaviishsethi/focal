@@ -26,7 +26,7 @@
 ## What Bluff Does
 
 1. **Lives inside your existing chat — with plug-and-play sources.**
-   Add Bluff to an iMessage or Telegram group, paste any X/Twitter link on the web, or click **"bluff it"** directly on any tweet with the Bluff Chrome Extension (`extension/`). It reads threads silently like a friend — or reacts instantly on `"bluff that"` / `@bluff`. One unified intake engine (`server/src/sources/`) powers iMessage, Telegram, Web, and X/Twitter through the exact same basket, guard, and execution pipeline.
+   Add Bluff to an iMessage or Telegram group, paste any X/Twitter link on the web, or click Bluff's mark in any post's action bar on X with the Bluff Chrome Extension (`extension/`). It reads threads silently like a friend — or reacts instantly on `"bluff that"` / `@bluff`. One unified intake engine (`server/src/sources/`) powers iMessage, Telegram, Web, and X/Twitter through the exact same basket, guard, and execution pipeline.
 
 2. **Receipts and a scoreboard for every take — no wallet needed.**
    - Every take — money down or all talk — is hashed (SHA-256) and stamped on Solana via **SPL Memo v2** before the market moves (`/r/:id`).
@@ -95,4 +95,4 @@ Chat or Web Take (iMessage · Telegram · Web · plug-and-play sources)
 1. **0:00–0:40 · "Model Reads; Code Decides":** Walk through `server/src/sources/` (plug-and-play intake), `server/src/basket/` (multi-belief thesis baskets, deterministic NO-mirror on bearish takes, smart kicker split, floor-rounded splits, pure-math `payoff.ts`).
 2. **0:40–1:30 · Cryptographic Safety & Refusal Demo:** Show `server/src/wallets/policy.ts` (zero `Transfer`/`TransferChecked` rules), `server/src/wallets/sign.ts` (server-side pre-sign instruction & amount guard refusing any over-spend, altered rules hash, or unauthorized transfer), and the live `POST /api/takes/:id/verify` pre-sign guard verifier on `/t/:id`.
 3. **1:30–2:10 · Live Execution on Phoenix & Jupiter:** Walk through transaction assembly (`execution/plan.ts`, `phoenix.ts`, `jupiter.ts`, distinct Phoenix child PDAs for multi-leg thesis baskets, `close.ts` sweep & claim, live OrbitFlare mainnet RPC, and `receipts/` SPL Memo v2 SHA-256 stamping).
-4. **2:10–2:30 · Architecture & Tests:** Show passing test suite (`940` tests: `864` server + `76` web) across engine, policy refusals, chat loop, live markets, and dashboard API.
+4. **2:10–2:30 · Architecture & Tests:** Show passing test suite (`945` tests: `869` server + `76` web) across engine, policy refusals, chat loop, live markets, and dashboard API.
