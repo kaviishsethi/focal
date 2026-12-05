@@ -387,25 +387,25 @@ started and then left (a fill completed while you were on another tab). They use
 ## 8. Pages
 
 Every page shares one nav: a single line, no border, transparent at the top of the page and `--card` with a hairline
-once scrolled. Left: the lockup at 28 px. Right: `how it works`, `live demo` and one action button (`open dashboard`
-unless the page names its own), and nothing else.
+once scrolled. Left: the lockup at 28 px. Right: the page's text links (`live demo` unless it names its own) and one
+action button (`open dashboard` unless it names its own), and nothing else.
 
 ### `/` Landing
 
 The judge's and the curious friend's page. Scoreboard first, money as the dare (founder, 4 Dec 2026): show that Bluff
-keeps the group chat's receipts and scores every take, make backing a take the escalation, prove the money is safe,
-and get them into `/demo` or a group. Each fact has one home (founder, 4 Dec 2026: "kinda verbose"): the lede previews
-the sections, and no section repeats a line, a figure or a link that another already shows.
+keeps the group chat's receipts and scores every take, make backing a take the escalation, and get them into `/demo` or
+a group. Each fact has one home (founder, 4 Dec 2026: "kinda verbose"): the lede previews the sections, and no section
+repeats a line, a figure or a link that another already shows.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐ obsidian, bleeds to y=0
-│ (lockup)          how it works   live demo   [ open dashboard ] │ nav over the stage
+│ (lockup)                         live demo   [ open dashboard ] │ nav over the stage
 │  bluff keeps the receipts.                                      │
 │  every take in your group chat gets stamped on solana and       │
 │  scored against the market. when you're sure, back it in one    │
 │  reply.                                                         │
 │  [ try the live demo ]  see the receipts                        │
-│ ┌ harbor crew · imessage ─── 1. the take  2. the dare  3. ... ┐ │
+│ ┌ 1. the take  2. the dare  3. the verdict ───────────────────┐ │
 │ │ dev: fed cuts rates in december…    ┌ scoreboard ··· demo ┐ │ │
 │ │ bluff: back it then                 │ 1  sam    ▲ +$16.45 │ │ │
 │ │ sam: call 10   maya: fade 10        │ 2  maya     ▼ −$10  │ │ │
@@ -418,39 +418,38 @@ the sections, and no section repeats a line, a figure or a link that another alr
   every take leaves a receipt          obsidian
   your turn (studio)                   bone
   call it or fade it (public takes)    felt
-  bluff never holds your money         bone
   footer
 ```
 
 1. **Stage** (obsidian). The headline, the lede, one primary button and one text link, then a framed showcase of the
-   demo crew. The chat plays the fed take from CHARACTER.md §8 in three steps, the take, the dare and the verdict, and
-   opens with the verdict arriving. Beside it, the crew's scoreboard is a tear ticket: members with money down ranked
-   above the tear by signed P&L, the all-talk leader below it with "$0 down". It's labelled "demo", or "sample" when
-   the server can't be reached. On phones the scoreboard sits under the chat.
+   demo crew, headed only by its three steps: the take, the dare and the verdict. The chat plays the fed take from
+   CHARACTER.md §8 through them and opens with the verdict arriving. Beside it, the crew's scoreboard is a tear ticket:
+   members with money down ranked above the tear by signed P&L, the all-talk leader below it with "$0 down". It's
+   labelled "demo", or "sample" when the server can't be reached. On phones the scoreboard sits under the chat.
 2. **The verdicts** (bone). Bluff's verdicts as they land in the chat (the roast, "fine. you called it."), from the
    demo board, and one link to the full board.
 3. **The receipt** (obsidian). A labelled sample receipt for the stage's fed take, stamped with SPL Memo v2, and a link
    to a live demo receipt at `/r/:id`, where anyone can check the hash. Demo receipts are hashed but never stamped, and
    the page never shows one as stamped.
 4. **The studio** (bone). One input: say a take or paste an x.com link. It opens on a take the server already priced.
-   The answer arrives as a conviction card with Call/Fade live against the sandbox, its payoff at any amount and its
-   receipt link. Under it, the live markets strip names each venue once with its market count, and a ticker prices a
-   take on it. If no market matches, it says what Bluff says: nothing offered, with one line why. Labelled "demo, no
-   real money".
+   The answer arrives as a conviction card labelled "demo, no real money", with Call/Fade live against the sandbox, its
+   payoff at any amount and its receipt link. Under Call/Fade sits the page's one line on money: "your money stays in
+   your wallet. bluff only spends what you call." It claims no more than the policy enforces: Bluff never holds or sends
+   money between members, and its only swap is the member's own USDC to SOL for fees, inside their wallet and the amount
+   called. If no market matches, the card says what Bluff says: nothing offered, with one line why. Below the card, the
+   live markets strip names each venue once with its market count, and a ticker prices a take on it.
 5. **Public takes** (felt). Three takes from the web and X as conviction cards. Only takes with a basket to call
    appear, and never the take the stage or the studio already shows. **Never show a private group's messages here.**
    Each card shows its age; nothing pulses.
-6. **Safety** (bone). One line on who does what (the model reads the take; code picks the market and splits the
-   amount), the live policy's facts (transfer rules, max leverage, the programs Bluff can sign for), and a guard you can
-   poke, each verdict citing the code that makes it. Copy is careful: Bluff never holds or sends money between members;
-   the only swap is the member's own USDC to SOL for fees, inside their own wallet.
-7. **Footer:** lockup, "bluff never tells anyone what to buy.", `demo · dashboard · scoreboard`, `setup · access`, and
+6. **Footer:** lockup, "bluff never tells anyone what to buy.", `demo · dashboard · scoreboard`, `setup · access`, and
    the wordmark.
 
-Left out on purpose: feature grids, testimonials, a pricing table, logo walls, stat counters, an FAQ accordion, a
-"your rank" row (a visitor isn't in the crew), a second take input in the stage, a call-vs-fade graphic (the stage's
-chat already shows the dare), example-take chips in the studio, and a guarantees list (the payoff and the guard
-already show them).
+Left out on purpose: feature grids, testimonials, a pricing table, logo walls, stat counters, an FAQ accordion, a "your
+rank" row (a visitor isn't in the crew), the crew's name and member count over the stage's chat (founder, 5 Dec 2026:
+"unnecessary info"), a second take input in the stage, a call-vs-fade graphic (the stage's chat already shows the dare),
+example-take chips in the studio, and a safety section of guarantees, policy facts and a guard to poke (founder, 5 Dec
+2026: "kinda useless"): the payoff shows the capped loss, the money line says where the money stays, and each take's
+`/t/:id` runs the guard before anything is signed.
 
 ### `/dashboard` Baskets and fades
 
