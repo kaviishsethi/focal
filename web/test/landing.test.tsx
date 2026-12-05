@@ -148,12 +148,13 @@ describe("landing page", () => {
     expect(Array.from(receipt.querySelectorAll("dt"), (dt) => dt.textContent)).toEqual(["the take", "said", "market then", "commitment"]);
   });
 
-  it("keeps the hero to one primary and one secondary action, with no take input", () => {
+  it("keeps the hero to one primary and one secondary action, with no take input and no group label", () => {
     offline();
     renderLanding();
     const stage = screen.getByRole("region", { name: STAGE });
     expect(within(stage).queryByRole("textbox")).toBeNull();
     expect(within(stage).getAllByRole("link").map((a) => a.textContent)).toEqual(["try the live demo", "see the receipts"]);
+    expect(within(stage).queryByText(/harbor crew|members/)).toBeNull();
   });
 
   it("prices a typed take offline as a labelled sample, with a payoff that rescales by amount", async () => {

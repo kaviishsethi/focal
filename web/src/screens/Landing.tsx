@@ -147,14 +147,7 @@ function Stage({ board }: { board: BoardState }) {
 
       <div className="lp-wrap lp-stage-show">
         <div className="lp-stage-frame">
-          <div className="lp-frame-bar">
-            <div className="lp-frame-group">
-              <img className="lp-frame-avatar" src={avatar} alt="" width={24} height={24} />
-              <span className="lp-frame-name">harbor crew</span>
-              <span className="lp-frame-meta">imessage · 4 members</span>
-            </div>
-            <Segmented label="walk through the chat" options={STEPS} value={step} onChange={(v) => go(v as Step)} className="lp-steps" />
-          </div>
+          <Segmented label="walk through the chat" options={STEPS} value={step} onChange={(v) => go(v as Step)} className="lp-steps" />
 
           <div className="lp-stage-grid">
             <div className="lp-thread" aria-label="sample group chat" role="log">
