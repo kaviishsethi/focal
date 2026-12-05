@@ -4,8 +4,8 @@
 // posts when the market answers, the receipt that keeps everyone honest, a studio to back your own take (with the
 // live markets under it), public takes to call or fade, and why the money is safe.
 // Surfaces alternate: obsidian stage, bone verdicts, obsidian receipt, bone studio, felt arena, bone safety. The
-// studio opens on a take the server already priced (the arena's), so the first card a visitor prices is live without
-// the page writing a take on every view.
+// studio opens on a take the server already priced (one of the arena's, which the arena then leaves out), so the
+// first card a visitor prices is live without the page writing a take on every view.
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import avatar from "../../../docs/brand/bluff-avatar.svg";
 import nod from "../../../docs/brand/bluff-nod.svg";
@@ -14,9 +14,7 @@ import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
 import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
-import { RivalryClash } from "../components/RivalryClash.tsx";
 import { Segmented } from "../components/Segmented.tsx";
-import { TakeRoulette, type RouletteTake } from "../components/TakeRoulette.tsx";
 import { ago, describeFor, legDetail, NO_OFFER, readOf } from "../lib/cards.ts";
 import { curveAt, legShares, usd } from "../lib/payoff.ts";
 import { actOnTake, listTakes, sampleArena, sampleTake, submitTake, type Loaded, type Take } from "../lib/takes-client.ts";
@@ -66,17 +64,19 @@ export function Landing() {
     document.getElementById("lp-studio")?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
   }
 
+  const opening = arena.live ? opener(arena.data) : undefined;
+
   return (
     <div className="lp brand">
       <BrandHeader dark />
       <main>
-        <Stage board={board} onQuickTake={back} />
+        <Stage board={board} />
         <Group board={board} />
         <ReceiptBeat board={board} />
-        <Studio arena={arena} seed={seed} skipQuote={(board.data.rivalries.find((r) => !r.settled) ?? board.data.rivalries[0])?.quote}>
+        <Studio opening={opening} seed={seed}>
           {markets && <Markets markets={markets} onBack={back} />}
         </Studio>
-        <Arena arena={arena} />
+        <Arena arena={arena} skip={opening?.id} />
         <Safety policy={markets?.policySummary ?? null} />
       </main>
       <BrandFooter />
@@ -120,24 +120,14 @@ const STEP_GAP_MS = 480;
 
 /**
  * It opens on the verdict inside the obsidian showcase frame, so the first viewport shows the whole loop (dev's take,
- * money on both sides, the market's answer, the all-talk line) beside the crew's scoreboard, plus a quick-take bar to
- * jump straight into the studio.
+ * money on both sides, the market's answer, the all-talk line) beside the crew's scoreboard.
  */
-function Stage({ board, onQuickTake }: { board: BoardState; onQuickTake: (text: string) => void }) {
+function Stage({ board }: { board: BoardState }) {
   const [view, setView] = useState<{ step: Step; from: Step | -1 }>({ step: 2, from: 1 });
-  const [quick, setQuick] = useState("");
   const { step } = view;
   const go = (next: Step) => setView((v) => ({ step: next, from: v.step }));
   const lines = THREAD.filter((l) => l.step <= step);
   const arriving = lines.filter((l) => l.step > view.from);
-
-  function submitQuick(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = quick.trim();
-    if (!trimmed) return;
-    onQuickTake(trimmed);
-    setQuick("");
-  }
 
   return (
     <section className="lp-stage brand-dark" aria-labelledby="lp-title">
@@ -165,9 +155,6 @@ function Stage({ board, onQuickTake }: { board: BoardState; onQuickTake: (text: 
               <span className="lp-frame-meta">imessage · 4 members</span>
             </div>
             <Segmented label="walk through the chat" options={STEPS} value={step} onChange={(v) => go(v as Step)} className="lp-steps" />
-            <a className="lp-frame-link" href="/demo">
-              open playground ↗
-            </a>
           </div>
 
           <div className="lp-stage-grid">
@@ -200,23 +187,6 @@ function Stage({ board, onQuickTake }: { board: BoardState; onQuickTake: (text: 
               <Scoreboard board={board} />
             </div>
           </div>
-
-          <form className="lp-frame-input" onSubmit={submitQuick}>
-            <label htmlFor="lp-hero-take" className="lp-visually-hidden">
-              put a take on the record
-            </label>
-            <input
-              id="lp-hero-take"
-              className="lp-frame-field"
-              value={quick}
-              onChange={(e) => setQuick(e.target.value)}
-              placeholder="say a take…"
-              maxLength={280}
-            />
-            <button type="submit" className="lp-frame-submit" disabled={!quick.trim()}>
-              try it ↗
-            </button>
-          </form>
         </div>
       </div>
     </section>
@@ -234,7 +204,7 @@ function Scoreboard({ board }: { board: BoardState }) {
     <article className="ticket brand" aria-labelledby="lp-score-title">
       <div className="ticket-body">
         <p className="lp-score-head">
-          <span id="lp-score-title">scoreboard · {data.groupLabel}</span>
+          <span id="lp-score-title">scoreboard</span>
           <span className="lp-score-label">{live ? "demo" : "sample"}</span>
         </p>
         {data.leaderboard.length === 0 ? (
@@ -295,8 +265,8 @@ function Scoreboard({ board }: { board: BoardState }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 2: the verdicts. The demo crew's board, live from the server: a take two friends put money on opposite sides
-// of, and Bluff's verdicts once the market answers.
+// Beat 2: the verdicts. What Bluff says in the chat once the market answers: a roast for a wrong take nobody put money
+// on, and a nod for a called shot from the demo crew's board, live from the server.
 
 /** The demo crew's board as the server seeds it (demo-sandbox.ts openingScenario), for when it can't be reached. */
 const SAMPLE_BOARD: PublicBoardResponse = {
@@ -341,13 +311,6 @@ function signedLabel(label: string): { text: string; tone: "gain" | "loss" | "fl
   return { text: bare, tone: "flat" };
 }
 
-type Rivalry = PublicBoardResponse["rivalries"][number];
-
-const names = (side: Rivalry["callers"]) => side.map((p) => p.name).join(", ");
-
-/** What a side put in, in dollars: "$19.63" and "$10" summed. */
-const staked = (side: Rivalry["callers"]) => usd(side.reduce((sum, p) => sum + (Number(p.amountLabel.replace(/[^0-9.]/g, "")) || 0), 0));
-
 /** The roast the demo's tracker posts on sam's tesla take (social/accountability.ts), word for word. */
 const ROAST = {
   line: "sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it.",
@@ -356,7 +319,6 @@ const ROAST = {
 
 function Group({ board }: { board: BoardState }) {
   const { data } = board;
-  const rivalry = data.rivalries.find((r) => !r.settled) ?? data.rivalries[0];
   // A settled matchup the callers won, other than the take the stage plays: Bluff's nod goes to the winning caller.
   const wins = data.rivalries.filter((r) => r.settled && r.leader === "callers" && r.callers.length > 0);
   const won = wins.find((r) => r.quote !== THREAD[0]!.text) ?? wins[0];
@@ -367,26 +329,6 @@ function Group({ board }: { board: BoardState }) {
         <div className="lp-group-head">
           <h2 id="lp-group-title" className="lp-h2">the market settles it.</h2>
         </div>
-        <p className="lp-body lp-body-l">when the price moves or the event resolves, bluff says who was right. in the chat, by name.</p>
-
-        {rivalry && (
-          <div className="lp-clash-wrap">
-            <RivalryClash
-              quote={rivalry.quote}
-              subject={rivalry.subject}
-              caller={{
-                name: names(rivalry.callers) || "jo",
-                amountUsd: Number((staked(rivalry.callers) || "20").replace(/[^0-9.]/g, "")) || 20,
-                sideLabel: `long ${rivalry.subject}`,
-              }}
-              fader={{
-                name: names(rivalry.faders) || "sam",
-                amountUsd: Number((staked(rivalry.faders) || "20").replace(/[^0-9.]/g, "")) || 20,
-                sideLabel: `short ${rivalry.subject}`,
-              }}
-            />
-          </div>
-        )}
 
         <div className="lp-roasts">
           <Verdict face={smirk} line={ROAST.line} meta={<>“{ROAST.take}” · all talk</>} label="bluff calls out a bad take" />
@@ -414,9 +356,6 @@ function Group({ board }: { board: BoardState }) {
         </div>
 
         <div className="lp-group-actions">
-          <a className="btn btn-ink" href="/demo">
-            try the group chat
-          </a>
           <a className="b-link" href={`/g/${demoGroupId}`}>
             see the full group board →
           </a>
@@ -457,9 +396,7 @@ function ReceiptBeat({ board }: { board: BoardState }) {
       <div className="lp-wrap lp-receipt-grid">
         <div className="lp-receipt-copy">
           <h2 id="lp-receipt-title" className="lp-h2">every take leaves a receipt.</h2>
-          <p className="lp-body lp-body-l">
-            hashed the second it's said and stamped on solana, before the market moves. nobody gets to edit it after.
-          </p>
+          <p className="lp-body lp-body-l">hashed the second it's said, before the market moves. nobody can edit it after.</p>
           {demo && (
             <a className="b-link lp-receipt-link" href={demo.url}>
               open a demo receipt →
@@ -482,10 +419,6 @@ function ReceiptBeat({ board }: { board: BoardState }) {
               <div>
                 <dt>market then</dt>
                 <dd className="num">yes 63¢ · 25 bps cut in december</dd>
-              </div>
-              <div>
-                <dt>result</dt>
-                <dd>resolved yes. right, $0 down. all talk.</dd>
               </div>
               <div>
                 <dt>commitment</dt>
@@ -525,20 +458,15 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
   const events = markets.featuredEvents.slice(0, EVENTS);
   return (
     <div className="lp-markets" role="region" aria-labelledby="lp-markets-title">
-      <div className="lp-markets-head">
-        <h3 id="lp-markets-title" className="lp-markets-title num">
-          {markets.perpCount.toLocaleString("en-US")} phoenix perps · {markets.eventCount.toLocaleString("en-US")} jupiter markets
-        </h3>
-        <p className="lp-markets-meta">
-          {markets.source === "live" ? "live solana prices" : "demo prices"}
-        </p>
-      </div>
+      <h3 id="lp-markets-title" className="lp-markets-title">
+        {markets.source === "live" ? "live solana prices" : "demo prices"}
+      </h3>
       <div className="lp-venues-grid">
         {perps.length > 0 && (
           <div className="lp-venue-card">
             <div className="lp-venue-head">
-              <span className="lp-venue-name">phoenix perps</span>
-              <span className="lp-venue-tag">1x isolated · tap to price</span>
+              <span className="lp-venue-name num">{markets.perpCount.toLocaleString("en-US")} phoenix perps</span>
+              <span className="lp-venue-tag">tap to price</span>
             </div>
             <ul className="lp-tickers" aria-label="back a market in the studio">
               {perps.map((p) => (
@@ -555,8 +483,7 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
         {events.length > 0 && (
           <div className="lp-venue-card">
             <div className="lp-venue-head">
-              <span className="lp-venue-name">jupiter prediction</span>
-              <span className="lp-venue-tag">yes / no event legs</span>
+              <span className="lp-venue-name num">{markets.eventCount.toLocaleString("en-US")} jupiter markets</span>
             </div>
             <ul className="lp-events">
               {events.map((e) => (
@@ -574,18 +501,10 @@ function Markets({ markets, onBack }: { markets: LiveMarketsResponse; onBack: (t
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 4: the take studio. Type a take the way you'd text the group (or pick one), get a card and its payoff at any
-// amount. The live markets strip sits under it.
+// Beat 4: the take studio. Type a take the way you'd text the group, or tap a ticker in the markets strip under it,
+// and get a card and its payoff at any amount.
 
 const PRESETS = ["btc rips to 110k by new year", "sol is cooked", "tsla misses delivery numbers"] as const;
-const ROULETTE_TAKES: readonly RouletteTake[] = [
-  { text: "jensen's cooking again, i'm not selling nvda", tag: "nvda" },
-  { text: "btc breaks 105k before friday", tag: "btc" },
-  { text: "sol is cooked, fading the bounce", tag: "sol" },
-  { text: "fed cuts 25 bps in december, lock it", tag: "fed" },
-  { text: "tsla misses delivery numbers this quarter", tag: "tsla" },
-  { text: "gold rips past 3700 this month", tag: "gold" },
-];
 const AMOUNTS = [10, 20, 50, 100] as const;
 
 /** The default amount: $20 when the card takes it, else the least preset it does. */
@@ -594,18 +513,16 @@ function defaultAmount(take: Take): number {
   return AMOUNTS.find((a) => a >= Math.max(20, min)) ?? AMOUNTS[3];
 }
 
-/** The arena take the studio opens on: a curated two-leg card not already shown in the rivalry above. */
-function opener(takes: readonly Take[], skipQuote?: string): Take | undefined {
+/** The arena take the studio opens on: a curated two-leg card the server priced. */
+function opener(takes: readonly Take[]): Take | undefined {
   const priced = takes.filter((t) => t.legs.length > 0 && t.payoff);
-  const fresh = skipQuote ? priced.filter((t) => t.quote !== skipQuote) : priced;
-  const pool = fresh.length > 0 ? fresh : priced;
-  return pool.find((t) => t.demo && t.legs.length === 2) ?? pool.find((t) => t.legs.length === 2) ?? pool[0];
+  return priced.find((t) => t.demo && t.legs.length === 2) ?? priced.find((t) => t.legs.length === 2) ?? priced[0];
 }
 
-function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed: Seed | null; skipQuote?: string; children?: ReactNode }) {
+function Studio({ opening, seed, children }: { opening?: Take; seed: Seed | null; children?: ReactNode }) {
   const initial = useMemo(() => sampleTake({ text: PRESETS[0], author: "you", source: "web", now: Date.now() }), []);
   const [text, setText] = useState("");
-  // `fresh`: the visitor priced this one themselves (typed, picked, or a ticker).
+  // `fresh`: the visitor priced this one themselves (typed, or a ticker).
   const [result, setResult] = useState<Loaded<Take> & { fresh: boolean }>({ data: initial, live: false, fresh: false });
   const [amount, setAmount] = useState(() => defaultAmount(initial));
   const [busy, setBusy] = useState(false);
@@ -642,12 +559,11 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
 
   // Open on a take the server already priced, until the visitor prices one of their own.
   const touched = result.fresh || busy;
-  const live = arena.live ? opener(arena.data, skipQuote) : undefined;
   useEffect(() => {
-    if (touched || !live) return;
-    setResult({ data: live, live: true, fresh: false });
-    setAmount(defaultAmount(live));
-  }, [live?.id]); // only when the arena's opener changes
+    if (touched || !opening) return;
+    setResult({ data: opening, live: true, fresh: false });
+    setAmount(defaultAmount(opening));
+  }, [opening?.id]); // only when the arena's opener changes
 
   // A ticker from the markets strip: price it here.
   useEffect(() => {
@@ -685,7 +601,7 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
   return (
     <section id="lp-studio" className="lp-studio" aria-labelledby="lp-studio-title">
       <div className="lp-wrap">
-        <h2 id="lp-studio-title" className="lp-h2">when you're sure, back it.</h2>
+        <h2 id="lp-studio-title" className="lp-h2">your turn.</h2>
         <p className="lp-body lp-body-l">type a take or paste an x.com link. bluff finds the market and shows what backing it pays.</p>
 
         <form className="lp-take-form" onSubmit={onSubmit}>
@@ -698,7 +614,7 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
             value={text}
             maxLength={280}
             autoComplete="off"
-            placeholder="say something you believe"
+            placeholder="say what you believe"
             onChange={(e) => setText(e.target.value)}
           />
           <button type="submit" className="btn btn-ink lp-take-go" disabled={busy} aria-busy={busy}>
@@ -710,16 +626,6 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
             {error}
           </p>
         )}
-        <div className="lp-roulette-wrap">
-          <TakeRoulette
-            takes={ROULETTE_TAKES}
-            disabled={busy}
-            onSelect={(picked) => {
-              setText(picked.text);
-              void price(picked.text);
-            }}
-          />
-        </div>
 
         <div className={`lp-studio-result${take.legs.length === 0 ? " lp-studio-empty" : ""}`} aria-busy={busy}>
           <ConvictionTicket
@@ -798,7 +704,8 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 5: the arena. Public takes from the web and X, never a private group's messages.
+// Beat 5: the arena. Public takes from the web and X, never a private group's messages. Three cards, one desktop row,
+// leaving out `skip`, the take the studio opened on.
 
 function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -809,7 +716,7 @@ function useNow(everyMs: number): number {
   return now;
 }
 
-function Arena({ arena }: { arena: ArenaState }) {
+function Arena({ arena, skip }: { arena: ArenaState; skip?: string }) {
   const now = useNow(30_000);
   return (
     <section className="lp-arena brand-dark" aria-labelledby="lp-arena-title">
@@ -819,7 +726,7 @@ function Arena({ arena }: { arena: ArenaState }) {
         </div>
         <p className="lp-body lp-body-l">public takes only. private group chats stay private.</p>
         <ul className="lp-rail">
-          {arena.data.slice(0, 6).map((take) => (
+          {arena.data.filter((take) => take.id !== skip).slice(0, 3).map((take) => (
             <li key={take.id} className="lp-rail-item">
               <ConvictionTicket
                 author={take.authorName}
@@ -845,22 +752,8 @@ function Arena({ arena }: { arena: ArenaState }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 6: safety. Three guarantees and a guard you can poke, each verdict quoting the code that makes it.
-
-const GUARANTEES = [
-  {
-    title: "capped loss",
-    body: "you can never lose more than you called.",
-  },
-  {
-    title: "non-custodial",
-    body: "positions stay in your wallet. revoke in one tap.",
-  },
-  {
-    title: "ai reads, code trades",
-    body: "the model reads your take. code picks the market and splits your amount, across iMessage, Telegram, web and X.",
-  },
-] as const;
+// Beat 6: safety. What the model does and what code does, the signing policy from the server, and a guard you can
+// poke, each verdict quoting the code that makes it.
 
 type ScenarioId = "call" | "over" | "send" | "revoked";
 
@@ -919,63 +812,53 @@ function Safety({ policy }: { policy: PolicySummary | null }) {
   const s = SCENARIOS[scenario];
   return (
     <section id="how-it-works" className="lp-safety" aria-labelledby="lp-safety-title">
-      <div className="lp-wrap">
-        <h2 id="lp-safety-title" className="lp-h2">bluff never holds your money.</h2>
-        {policy && (
-          <div className="lp-policy">
-            <p className="lp-policy-facts num">
-              <span>
-                <strong>{policy.transferRulesCount}</strong> transfer rules
-              </span>
-              <span>
-                <strong>{policy.allowedPrograms.length}</strong> allowed programs
-              </span>
-              <span>
-                <strong>{policy.maxLeverage}x</strong> max leverage
-              </span>
-            </p>
-            <p className="lp-policy-programs">{policy.allowedPrograms.map((p) => p.name).join(", ")}. nothing else.</p>
-          </div>
-        )}
-        <div className="lp-safety-grid">
-          <ul className="lp-guarantees">
-            {GUARANTEES.map((g) => (
-              <li key={g.title}>
-                <h3 className="lp-h3">{g.title}</h3>
-                <p className="lp-body">{g.body}</p>
-              </li>
-            ))}
-          </ul>
-
-          <div className="lp-guard" role="group" aria-labelledby="lp-guard-title">
-            <h3 id="lp-guard-title" className="lp-h3">try the guard</h3>
-            <Segmented
-              label="transaction to test"
-              options={(Object.keys(SCENARIOS) as ScenarioId[]).map((id) => ({ value: id, label: SCENARIOS[id].label }))}
-              value={scenario}
-              onChange={setScenario}
-              className="lp-guard-seg"
-            />
-            <div className="lp-guard-tx" aria-live="polite">
-              <p className="lp-guard-caption">what bluff asks to sign</p>
-              <ul className="lp-guard-rows">
-                {s.rows.map((r) => (
-                  <li key={r.what}>
-                    <span>{r.what}</span>
-                    <span className="num">{r.amount}</span>
-                  </li>
-                ))}
-                <li className="lp-guard-total">
-                  <span>{s.total}</span>
-                </li>
-              </ul>
-              <p className={`lp-verdict ${s.allowed ? "lp-verdict-allow" : "lp-verdict-refuse"}`}>
-                <span className="lp-verdict-mark" aria-hidden="true">{s.allowed ? "✓" : "✕"}</span>
-                {s.allowed ? "allowed" : "refused"}
+      <div className="lp-wrap lp-safety-grid">
+        <div className="lp-safety-copy">
+          <h2 id="lp-safety-title" className="lp-h2">bluff never holds your money.</h2>
+          <p className="lp-body lp-body-l">the model reads your take. code picks the market and splits your amount.</p>
+          {policy && (
+            <div className="lp-policy">
+              <p className="lp-policy-facts num">
+                <span>
+                  <strong>{policy.transferRulesCount}</strong> transfer rules
+                </span>
+                <span>
+                  <strong>{policy.maxLeverage}x</strong> max leverage
+                </span>
               </p>
-              <p className="lp-body lp-guard-why">{s.why}</p>
-              <p className="lp-guard-cite">{s.cite}</p>
+              <p className="lp-policy-programs">bluff can sign for {policy.allowedPrograms.map((p) => p.name).join(", ")}. nothing else.</p>
             </div>
+          )}
+        </div>
+
+        <div className="lp-guard" role="group" aria-labelledby="lp-guard-title">
+          <h3 id="lp-guard-title" className="lp-h3">try the guard</h3>
+          <Segmented
+            label="transaction to test"
+            options={(Object.keys(SCENARIOS) as ScenarioId[]).map((id) => ({ value: id, label: SCENARIOS[id].label }))}
+            value={scenario}
+            onChange={setScenario}
+            className="lp-guard-seg"
+          />
+          <div className="lp-guard-tx" aria-live="polite">
+            <p className="lp-guard-caption">what bluff asks to sign</p>
+            <ul className="lp-guard-rows">
+              {s.rows.map((r) => (
+                <li key={r.what}>
+                  <span>{r.what}</span>
+                  <span className="num">{r.amount}</span>
+                </li>
+              ))}
+              <li className="lp-guard-total">
+                <span>{s.total}</span>
+              </li>
+            </ul>
+            <p className={`lp-verdict ${s.allowed ? "lp-verdict-allow" : "lp-verdict-refuse"}`}>
+              <span className="lp-verdict-mark" aria-hidden="true">{s.allowed ? "✓" : "✕"}</span>
+              {s.allowed ? "allowed" : "refused"}
+            </p>
+            <p className="lp-body lp-guard-why">{s.why}</p>
+            <p className="lp-guard-cite">{s.cite}</p>
           </div>
         </div>
       </div>

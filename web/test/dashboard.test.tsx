@@ -545,7 +545,7 @@ describe("/t/:id", () => {
     await user.type(screen.getByLabelText("your take"), "sol is cooked");
     await user.click(screen.getByRole("button", { name: "back it" }));
     expect(await screen.findByText(/demo, no real money/)).toBeTruthy();
-    const studio = screen.getByRole("region", { name: "when you're sure, back it." });
+    const studio = screen.getByRole("region", { name: "your turn." });
     await user.click(within(studio).getByRole("button", { name: "call $20" }));
     const status = await screen.findByRole("status");
     expect(status.textContent).toMatch(/^👀 in\./);

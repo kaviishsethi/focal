@@ -39,7 +39,7 @@ describe("landing page", () => {
       ["", STAGE],
       ["lp-group", "the market settles it."],
       ["lp-receipt", "every take leaves a receipt."],
-      ["lp-studio", "when you're sure, back it."],
+      ["lp-studio", "your turn."],
       ["", "call it or fade it."],
       ["how-it-works", "bluff never holds your money."],
     ]);
@@ -73,12 +73,12 @@ describe("landing page", () => {
     offline();
     renderLanding();
     const stage = screen.getByRole("region", { name: STAGE });
-    const ticket = within(stage).getByRole("article", { name: "scoreboard · harbor crew" });
+    const ticket = within(stage).getByRole("article", { name: "scoreboard" });
     expect(within(ticket).getByText("sample")).toBeTruthy();
     expect(within(ticket).queryByText("demo")).toBeNull();
 
     // Money down above the tear: ranked by P&L, each figure signed.
-    const board = within(ticket).getByRole("list", { name: "scoreboard · harbor crew" });
+    const board = within(ticket).getByRole("list", { name: "scoreboard" });
     expect(within(board).getAllByRole("listitem").map((li) => li.querySelector(".lp-score-name")!.textContent)).toEqual(["sam", "maya", "jo"]);
     expect(within(board).getByText("▲ +$16.45")).toBeTruthy();
     expect(within(board).getByText("▼ −$10")).toBeTruthy();
@@ -97,6 +97,17 @@ describe("landing page", () => {
     const receipt = screen.getByRole("region", { name: "every take leaves a receipt." });
     expect(within(receipt).getByText("receipt · sample")).toBeTruthy();
     expect(within(receipt).queryByRole("link", { name: /open a demo receipt/ })).toBeNull();
+    expect(within(receipt).getByText("hashed the second it's said, before the market moves. nobody can edit it after.")).toBeTruthy();
+    // The verdict is the stage's to tell: the ticket keeps the take, when it was said, the market then and the hash.
+    expect(Array.from(receipt.querySelectorAll("dt"), (dt) => dt.textContent)).toEqual(["the take", "said", "market then", "commitment"]);
+  });
+
+  it("keeps the hero to one primary and one secondary action, with no take input", () => {
+    offline();
+    renderLanding();
+    const stage = screen.getByRole("region", { name: STAGE });
+    expect(within(stage).queryByRole("textbox")).toBeNull();
+    expect(within(stage).getAllByRole("link").map((a) => a.textContent)).toEqual(["try the live demo", "see the receipts"]);
   });
 
   it("prices a typed take offline as a labelled sample, with a payoff that rescales by amount", async () => {
@@ -105,7 +116,7 @@ describe("landing page", () => {
     await user.type(screen.getByLabelText("your take"), "nvidia rips past 200");
     await user.click(screen.getByRole("button", { name: "back it" }));
     expect(await screen.findByText("“nvidia rips past 200”")).toBeTruthy();
-    const studio = screen.getByRole("region", { name: "when you're sure, back it." });
+    const studio = screen.getByRole("region", { name: "your turn." });
     expect(within(studio).getByText("long nvda")).toBeTruthy();
     expect(screen.getByText(/sample prices\. bluff's server isn't reachable/)).toBeTruthy();
     expect(within(studio).queryByRole("link", { name: "receipt" })).toBeNull();
@@ -145,8 +156,10 @@ describe("landing page", () => {
   });
 
   it("uses the server's take and arena when the API answers", async () => {
+    // The studio opens on the curated card, so the arena shows the other one.
+    const curated: Take = { ...sampleTake({ text: "btc hits 100k this month, easy", author: "@satsstacker", source: "x", now: Date.now(), id: "c1" }), demo: true };
     const live: Take = { ...sampleTake({ text: "sol is cooked", author: "anon", source: "web", now: Date.now(), id: "abc123" }) };
-    const seen = liveServer({ arena: [{ ...live, callersCount: 3, fadersCount: 1 }], submitted: live });
+    const seen = liveServer({ arena: [curated, { ...live, callersCount: 3, fadersCount: 1 }], submitted: live });
     const user = renderLanding();
     expect((await screen.findByRole("link", { name: "open the card" })).getAttribute("href")).toBe("/t/abc123");
     await user.type(screen.getByLabelText("your take"), "sol is cooked");
@@ -159,15 +172,6 @@ describe("landing page", () => {
     offline();
     renderLanding();
     const group = screen.getByRole("region", { name: "the market settles it." });
-    expect(within(group).getByText("when the price moves or the event resolves, bluff says who was right. in the chat, by name.")).toBeTruthy();
-
-    // The single interactive rivalry stage: the take, both sides by name and stake, and a price swing control.
-    const clash = within(group).getByRole("region", { name: "jo calls, sam fades" });
-    expect(within(clash).getByText("“btc hits 100k this month, easy”")).toBeTruthy();
-    expect(within(clash).getByText("long btc · $19.63")).toBeTruthy();
-    expect(within(clash).getByText("short btc · $19.63")).toBeTruthy();
-    expect(within(clash).getByLabelText(/move btc price/)).toBeTruthy();
-    expect(within(clash).getByRole("button", { name: /^(rally|dump) btc$/ })).toBeTruthy();
 
     // Bluff's verdicts: the smirk on a miss, the nod on a called shot.
     const roast = within(group).getByRole("figure", { name: "bluff calls out a bad take" });
@@ -186,19 +190,22 @@ describe("landing page", () => {
     expect(within(group).queryByRole("list", { name: /scoreboard/ })).toBeNull();
     expect(within(group).queryByRole("list", { name: "all talk" })).toBeNull();
 
+    // The heading and the two verdicts carry it: no line under the heading, no matchup, and one link on, to the board.
+    expect(within(group).queryByText(/bluff says who was right/)).toBeNull();
+    expect(within(group).queryByRole("region")).toBeNull();
+    expect(within(group).getAllByRole("link").map((a) => a.textContent)).toEqual(["see the full group board →"]);
     expect(within(group).getByRole("link", { name: "see the full group board →" }).getAttribute("href")).toBe("/g/demo-harbor-crew");
-    expect(within(group).getByRole("link", { name: "try the group chat" }).getAttribute("href")).toBe("/demo");
   });
 
   it("reads the scoreboard, the verdicts and a demo receipt from the demo board when the server answers", async () => {
     const seen = liveServer({ arena: [], submitted: sampleTake({ text: "x", author: "anon", source: "web", now: 0 }), board: liveBoard });
     renderLanding();
     const stage = screen.getByRole("region", { name: STAGE });
-    const ticket = within(stage).getByRole("article", { name: "scoreboard · harbor crew" });
+    const ticket = within(stage).getByRole("article", { name: "scoreboard" });
     expect(await within(ticket).findByText("demo")).toBeTruthy();
     expect(within(ticket).queryByText("sample")).toBeNull();
     expect(seen).toContain("GET /api/groups/demo-harbor-crew/board");
-    const board = within(ticket).getByRole("list", { name: "scoreboard · harbor crew" });
+    const board = within(ticket).getByRole("list", { name: "scoreboard" });
     expect(within(board).getAllByRole("listitem")).toHaveLength(1);
     expect(within(board).getByText("▲ +$3.00")).toBeTruthy();
     expect(within(board).getByText("none scored · $20 in")).toBeTruthy();
@@ -207,10 +214,6 @@ describe("landing page", () => {
     expect(within(ticket).getByText("no all talk. everyone's put money down.")).toBeTruthy();
 
     const group = screen.getByRole("region", { name: "the market settles it." });
-    const clash = within(group).getByRole("region", { name: "maya, jo calls, dev fades" });
-    expect(within(clash).getByText("“sol flips eth by friday”")).toBeTruthy();
-    expect(within(clash).getByText("long sol · $30")).toBeTruthy();
-    expect(within(clash).getByText("short sol · $10")).toBeTruthy();
     // No settled win on this board, so no nod.
     expect(within(group).queryByRole("figure", { name: "bluff credits a called shot" })).toBeNull();
 
@@ -246,8 +249,13 @@ describe("landing page", () => {
     const nvda: Take = { ...sampleTake({ text: "NVDA keeps climbing this month", author: "anon", source: "web", now: Date.now(), id: "nv1" }) };
     const seen = liveServer({ arena: [], submitted: nvda });
     const user = renderLanding();
-    const strip = await screen.findByRole("region", { name: "214 phoenix perps · 38 jupiter markets" });
-    expect(within(strip).getByText("live solana prices")).toBeTruthy();
+    const strip = await screen.findByRole("region", { name: "live solana prices" });
+    // Each venue is named once, on its own card with its count; the safety beat and the event rows say the rest.
+    expect(within(strip).getByText("214 phoenix perps")).toBeTruthy();
+    expect(within(strip).getByText("38 jupiter markets")).toBeTruthy();
+    expect(within(strip).getAllByText(/phoenix|jupiter/)).toHaveLength(2);
+    expect(within(strip).getByText("tap to price")).toBeTruthy();
+    expect(within(strip).queryByText(/isolated|event legs/)).toBeNull();
     expect(within(strip).getAllByRole("button").map((b) => b.textContent)).toEqual(["NVDA$182.40", "BTC$96,413", "SOL$212.30"]);
     expect(within(strip).getByText("yes 42¢")).toBeTruthy();
 
@@ -263,20 +271,39 @@ describe("landing page", () => {
       demo: true,
       receiptId: "b2095b4d3fda",
     };
-    const seen = liveServer({ arena: [curated], submitted: curated });
+    const other: Take = {
+      ...sampleTake({ text: "sol mooning to 300", author: "@solmaxi", source: "x", now: Date.now(), id: "c2", callers: 9, faders: 15 }),
+      demo: true,
+    };
+    const seen = liveServer({ arena: [curated, other], submitted: curated });
     renderLanding();
-    const studio = screen.getByRole("region", { name: "when you're sure, back it." });
+    const studio = screen.getByRole("region", { name: "your turn." });
     expect(await within(studio).findByText("“btc hits 100k this month, easy”")).toBeTruthy();
     expect(within(studio).getByText(/live prices\. demo, no real money\./)).toBeTruthy();
     expect(within(studio).getByRole("link", { name: "receipt" }).getAttribute("href")).toBe("/r/b2095b4d3fda");
     expect(within(studio).getByText("@satsstacker")).toBeTruthy();
-    expect(screen.getByLabelText("your take").getAttribute("placeholder")).toBe("say something you believe");
+    expect(screen.getByLabelText("your take").getAttribute("placeholder")).toBe("say what you believe");
     expect(seen).not.toContain("POST /api/takes");
 
-    // The arena shows the seeded counts, labelled demo.
+    // The arena shows the other card's seeded counts, labelled demo.
     const arena = screen.getByRole("region", { name: "call it or fade it." });
-    expect(within(arena).getByRole("img", { name: "14 called, 6 faded" })).toBeTruthy();
+    expect(within(arena).getByRole("img", { name: "9 called, 15 faded" })).toBeTruthy();
     expect(within(arena).getByText(/· demo$/)).toBeTruthy();
+  });
+
+  it("leaves the take the studio opened on out of the arena, which shows three cards", async () => {
+    const take = (id: string, text: string): Take => sampleTake({ text, author: "anon", source: "web", now: Date.now(), id });
+    // The opener is the first curated two-leg card: second in the server's list here.
+    liveServer({
+      arena: [take("t1", "tsla misses delivery numbers"), { ...take("t2", "sol mooning to 300"), demo: true }, take("t3", "btc breaks 105k before friday"), take("t4", "nvda rips past 200"), take("t5", "eth flips 4k")],
+      submitted: take("t9", "x"),
+    });
+    renderLanding();
+    const studio = screen.getByRole("region", { name: "your turn." });
+    expect(await within(studio).findByText("“sol mooning to 300”")).toBeTruthy();
+    const arena = screen.getByRole("region", { name: "call it or fade it." });
+    const quotes = within(arena).getAllByRole("article").map((card) => card.querySelector(".ticket-quote")!.textContent);
+    expect(quotes).toEqual(["“tsla misses delivery numbers”", "“btc breaks 105k before friday”", "“nvda rips past 200”"]);
   });
 
   it("binds the safety beat to the server's signing policy without repeating itself", async () => {
@@ -284,11 +311,13 @@ describe("landing page", () => {
     renderLanding();
     const safety = screen.getByRole("region", { name: "bluff never holds your money." });
     expect((await within(safety).findByText("transfer rules")).textContent).toBe("0 transfer rules");
-    expect(within(safety).getByText("allowed programs").textContent).toBe("3 allowed programs");
     expect(within(safety).getByText("max leverage").textContent).toBe("1x max leverage");
-    expect(within(safety).getByText("phoenix, ember, jupiter prediction. nothing else.")).toBeTruthy();
-    expect(within(safety).getByText("ai reads, code trades")).toBeTruthy();
-    expect(within(safety).getByText("the model reads your take. code picks the market and splits your amount, across iMessage, Telegram, web and X.")).toBeTruthy();
+    // The list names the programs, so there's no count of them.
+    expect(within(safety).queryByText(/allowed programs/)).toBeNull();
+    expect(within(safety).getByText("bluff can sign for phoenix, ember, jupiter prediction. nothing else.")).toBeTruthy();
+    // One line under the heading, and the guard: the studio's payoff and the guard's scenarios show the rest.
+    expect(within(safety).getByText("the model reads your take. code picks the market and splits your amount.")).toBeTruthy();
+    expect(within(safety).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["try the guard"]);
   });
 
   it("keeps em dashes out of the page's copy", () => {
