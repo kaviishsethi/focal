@@ -523,7 +523,7 @@ function LiveBoard({ data, busy, onMove }: { data: DemoStateResponse; busy: bool
               const pnl = signedInfo(m.pnlLabel);
               const pct = Math.max(8, Math.round((Math.abs(pnl.amount) / maxAbs) * 100));
               return (
-                <li key={m.handleHash} className="dm-stand-row">
+                <li key={i} className="dm-stand-row">
                   <span className="dm-stand-rank num">{String(i + 1).padStart(2, "0")}</span>
                   <span className="dm-stand-who">
                     <span className="dm-stand-name">{m.name}</span>
@@ -629,8 +629,8 @@ function LiveBoard({ data, busy, onMove }: { data: DemoStateResponse; busy: bool
           <div className="dm-block-head">
             <h2 id="dm-talk-title" className="dm-h2">all talk</h2>
           </div>
-          {board.allTalk.slice(0, 1).map((m) => (
-            <div key={m.handleHash} className="dm-talk brand-dark">
+          {board.allTalk.slice(0, 1).map((m, i) => (
+            <div key={i} className="dm-talk brand-dark">
               <p className="dm-talk-quote">“{m.latestQuote}”</p>
               <div className="dm-talk-foot">
                 <span>

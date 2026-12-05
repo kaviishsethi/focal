@@ -399,7 +399,7 @@ const liveBoard: PublicBoardResponse = {
   groupLabel: "harbor crew",
   updatedAt: Date.now(),
   cardPngUrl: "/x.png",
-  leaderboard: [{ handleHash: "m", name: "maya", pnlLabel: "+$3.00", pnlDirection: "up", volumeLabel: "$20", openCount: 1, closedCount: 0, hitRatePct: null, beliefsLogged: 1 }],
+  leaderboard: [{ name: "maya", pnlLabel: "+$3.00", pnlDirection: "up", volumeLabel: "$20", openCount: 1, closedCount: 0, hitRatePct: null, beliefsLogged: 1 }],
   allTalk: [],
   rivalries: [
     {

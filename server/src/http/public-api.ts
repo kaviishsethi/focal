@@ -1,8 +1,8 @@
 // The public pages' API: a stamped belief receipt (/r/:id), a group's board (/g/:groupId), their
 // share cards as PNGs, and the /demo sandbox. Anyone with a link can read these, so nothing here
-// ever carries a phone number or a raw member ID: members appear by display name and, where a page
-// needs a stable key, by a hash of their handle. A receipt's payload is shown only for a v2 receipt,
-// whose group and member hashes are salted with a salt that never leaves Bluff.
+// ever carries a phone number, a raw member ID or a hash anyone could rebuild from one: members
+// appear by display name only. A receipt's payload is shown only for a v2 receipt, whose group and
+// member hashes are salted with a salt that never leaves Bluff.
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
 // BLUFF_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
@@ -10,7 +10,7 @@
 //
 // Every figure comes from the same code the chat answers from (readGroupState), so a number on a
 // page is the number Bluff says in the group. The shapes are web/src/public-api.ts, verbatim.
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -83,7 +83,6 @@ export interface PublicBoardResponse {
   updatedAt: number;
   cardPngUrl: string;
   leaderboard: {
-    handleHash: string;
     name: string;
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
@@ -94,7 +93,6 @@ export interface PublicBoardResponse {
     beliefsLogged: number;
   }[];
   allTalk: {
-    handleHash: string;
     name: string;
     beliefsLogged: number;
     hitRatePct: number | null;
@@ -189,11 +187,6 @@ export const demoGroupId = "demo-harbor-crew";
 /** A real group's board key: 16 base64url characters of HMAC-SHA256 over the group ID. */
 export function groupShareToken(groupId: string, secret: string): string {
   return createHmac("sha256", secret).update(`bluff:board:${groupId}`).digest("base64url").slice(0, 16);
-}
-
-/** A stable public key for a member that never reveals their handle. */
-export function handleHash(handle: string): string {
-  return createHash("sha256").update(`bluff:member:${handle}`).digest("hex").slice(0, 16);
 }
 
 /** The short commitment-hash prefix a receipt's link carries (ReceiptStorage.get takes 12 or more). */
@@ -380,7 +373,6 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
     updatedAt: now,
     cardPngUrl: `/api/groups/${encodeURIComponent(groupId)}/card.png`,
     leaderboard: state.leaderboard.filter((row) => row.totalVolumeMicros > 0n).map((row) => ({
-      handleHash: handleHash(row.handle),
       name: name(row.handle),
       pnlLabel: signedMoney(row.totalPnlMicros),
       pnlDirection: direction(row.totalPnlMicros),
@@ -391,7 +383,6 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
       beliefsLogged: row.beliefsLogged,
     })),
     allTalk: state.allTalk.map((row) => ({
-      handleHash: handleHash(row.handle),
       name: name(row.handle),
       beliefsLogged: row.beliefsLogged,
       hitRatePct: row.hitRatePct,

@@ -206,7 +206,7 @@ function Scoreboard({ board }: { board: BoardState }) {
             {data.leaderboard.slice(0, 4).map((m, i) => {
               const pnl = signedLabel(m.pnlLabel);
               return (
-                <li key={m.handleHash} className="lp-score-row">
+                <li key={i} className="lp-score-row">
                   <span className="lp-score-rank num">{i + 1}</span>
                   <span className="lp-score-avatar" aria-hidden="true">
                     {m.name[0]}
@@ -267,11 +267,11 @@ const SAMPLE_BOARD: PublicBoardResponse = {
   updatedAt: 0,
   cardPngUrl: "",
   leaderboard: [
-    { handleHash: "s", name: "sam", pnlLabel: "+$16.45", pnlDirection: "up", volumeLabel: "$77.89", openCount: 3, closedCount: 2, hitRatePct: 75, beliefsLogged: 4 },
-    { handleHash: "m", name: "maya", pnlLabel: "-$10", pnlDirection: "down", volumeLabel: "$10", openCount: 0, closedCount: 1, hitRatePct: 0, beliefsLogged: 1 },
-    { handleHash: "j", name: "jo", pnlLabel: "-$10.64", pnlDirection: "down", volumeLabel: "$29.63", openCount: 1, closedCount: 1, hitRatePct: null, beliefsLogged: 0 },
+    { name: "sam", pnlLabel: "+$16.45", pnlDirection: "up", volumeLabel: "$77.89", openCount: 3, closedCount: 2, hitRatePct: 75, beliefsLogged: 4 },
+    { name: "maya", pnlLabel: "-$10", pnlDirection: "down", volumeLabel: "$10", openCount: 0, closedCount: 1, hitRatePct: 0, beliefsLogged: 1 },
+    { name: "jo", pnlLabel: "-$10.64", pnlDirection: "down", volumeLabel: "$29.63", openCount: 1, closedCount: 1, hitRatePct: null, beliefsLogged: 0 },
   ],
-  allTalk: [{ handleHash: "d", name: "dev", beliefsLogged: 2, hitRatePct: 100, latestQuote: "lowkey think eth rips this month", latestAt: 0 }],
+  allTalk: [{ name: "dev", beliefsLogged: 2, hitRatePct: 100, latestQuote: "lowkey think eth rips this month", latestAt: 0 }],
   rivalries: [
     {
       offerId: "sample-btc", quote: "btc hits 100k this month, easy", subject: "btc", leader: "faders", settled: false, cardPngUrl: "",
