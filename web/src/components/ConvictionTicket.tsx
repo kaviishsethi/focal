@@ -67,17 +67,20 @@ export function ConvictionTicket(props: {
   );
 }
 
-/** Call against fade, as a single bar: crimson for the money behind the take, ink for the money against it. */
+/**
+ * Call against fade, as a single bar: crimson for the money behind the take, ink for the money against it. With
+ * nothing called or faded it's the empty track, so no money shows on either side.
+ */
 export function ConvictionSplit(props: { callers: number; faders: number; callLabel?: string; fadeLabel?: string }) {
   const total = props.callers + props.faders;
-  const callPct = total === 0 ? 50 : Math.round((props.callers / total) * 100);
+  const callPct = total === 0 ? null : Math.round((props.callers / total) * 100);
   return (
     <div className="split">
       <div
-        className="split-bar"
+        className={callPct === null ? "split-bar split-bar-empty" : "split-bar"}
         role="img"
         aria-label={`${props.callers} called, ${props.faders} faded`}
-        style={{ ["--call" as string]: `${callPct}%` }}
+        style={callPct === null ? undefined : { ["--call" as string]: `${callPct}%` }}
       />
       <p className="split-legend num">
         <span>{props.callLabel ?? `${props.callers} called`}</span>
