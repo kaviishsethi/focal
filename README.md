@@ -1,16 +1,18 @@
 # Bluff
 
-**Put your money where your mouth is.** Your group chat's takes become real positions: Bluff is a chat account you add
-to the group, iMessage first, and when someone says what they actually believe ("jensen's cooking again, i'm not
-selling"), it offers a basket that backs it: a Phoenix perp, plus a Jupiter prediction position when an event market
-matches. Anyone in the group calls it with "call 20", their own amount from their own wallet: a perp with an event
-kicker splits it 75/25, anything else evenly. There is no app.
+**Bluff keeps the receipts.** Bluff is a chat account you add to the group, iMessage first. When someone says what they
+actually believe ("fed cuts rates in december, lock it"), Bluff stamps the take on Solana and scores it against the
+market. When the price moves or the event resolves, it says who was right, by name: a roast, "fine. you called it.", or
+"you were right, still $0 down. all talk." The boards rank who's up and who's all talk. None of that needs a wallet.
 
-Then it keeps score. Every take gets a hashed receipt, money down or not; when the market answers, Bluff roasts it or
-says "fine. you called it.", and the boards rank who talks and who's right. Friends can fade each other. Bluff never
-moves money between members: it can't transfer anyone's USDC anywhere.
+Money is the dare. Bluff offers a basket that backs the take: a Phoenix perp, plus a Jupiter prediction position when
+an event market matches. Anyone in the group calls it with "call 20", their own amount from their own wallet: a perp
+with an event kicker splits it 75/25, anything else evenly. Friends can fade each other. There is no app, and Bluff
+never moves money between members: it can't transfer anyone's USDC anywhere.
 
 Paper mode is the default: no real money moves until live execution is switched on (see running Bluff, below).
+Receipts are hashed locally at once, and stamped on Solana once `BLUFF_RECEIPTS_LIVE=1` (or `BLUFF_LIVE=1`) is set
+with an RPC URL and Bluff's receipt key.
 
 Bluff is the entry for the Solana Foundation's
 [Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon, in the
@@ -69,7 +71,8 @@ account (`server/test/fixtures/imessage/demo/` is the demo thread).
 
 ## Success criterion
 
-A new friend goes from being added to the group to holding a live basket in **under sixty seconds**:
+The scoreboard asks nothing of anyone: a take has its receipt the moment it's said. Backing one has this bar: a new
+friend goes from being added to the group to holding a live basket in **under sixty seconds**:
 1. someone adds Bluff to the group
 2. one setup link: phone sign-in and Apple Pay
 3. "call 20" in the chat

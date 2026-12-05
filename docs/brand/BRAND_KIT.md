@@ -391,51 +391,60 @@ once scrolled. Left: the lockup at 28 px. Right: `demo`, `dashboard` (or `sign i
 
 ### `/` Landing
 
-The judge's and the curious friend's page. The whole job: show the loop working, prove the money is safe, get them
-into `/demo` or a group.
+The judge's and the curious friend's page. Scoreboard first, money as the dare (founder, 4 Dec 2026): show that Bluff
+keeps the group chat's receipts and scores every take, make backing a take the escalation, prove the money is safe,
+and get them into `/demo` or a group.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐ obsidian, bleeds to y=0
 │ (lockup)                                     demo   dashboard   │ nav over the stage
-│                                                                 │
-│  put your money                    ┌──── chat ────────────┐     │
-│  where your                        │ sam: lol jensen's... │     │
-│  mouth is.                         │ maya: he says that.. │     │
-│                                    │ bluff: you keep...   │     │
-│  bluff reads your group chat,      │ [card assembles]     │     │
-│  turns your takes into real        │ sam: call 20         │     │
-│  solana positions, and keeps       │ 👀  in. long nvda... │     │
-│  score.                            └──────────────────────┘     │
-│  [ try it in the demo ]  add bluff to a chat →                  │
+│  bluff keeps the receipts.                                      │
+│  every take in your group chat gets stamped on solana and       │
+│  scored against the market. when you're sure, back it in one    │
+│  reply.                                                         │
+│  [ try the live demo ]  see the receipts                        │
+│ ┌ harbor crew · imessage ─── 1. the take  2. the dare  3. ... ┐ │
+│ │ dev: fed cuts rates in december…    ┌ scoreboard ··· demo ┐ │ │
+│ │ bluff: back it then                 │ 1  sam    ▲ +$16.45 │ │ │
+│ │ sam: call 10   maya: fade 10        │ 2  maya     ▼ −$10  │ │ │
+│ │ bluff: 25 bps decrease. sam +$5.58… │ 3  jo     ▼ −$10.64 │ │ │
+│ │ bluff: dev. … you were right, still ├ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┤ │ │
+│ │        $0 down. all talk.           │ all talk  dev $0 dn │ │ │
+│ │ [ put a take on the record…                    try it ↗ ]   │ │
+│ └─────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
-  drop a take (studio)            bone
-  live arena                      felt band
-  where your money sits           bone
+  the market settles it (verdicts)     bone
+  every take leaves a receipt          obsidian
+  when you're sure, back it (studio)   bone
+  call it or fade it (public takes)    felt
+  bluff never holds your money         bone
   footer
 ```
 
-1. **Stage** (obsidian, full viewport height minus 72 px so the next section peeks). Headline left, a real-size phone
-   chat right, overlapping the headline column by 1 column so it's not a 50/50 split. The chat plays
-   CHARACTER.md §8's sample thread once: messages arrive with typing indicators, the card *assembles* from the quote
-   (quote lifts out of sam's bubble, legs slide in under it), then "call 20" and the 👀. Then it stops on the card.
-   Under the headline: one primary button ("try it in the demo") and one text link. On phones the chat sits below
-   the headline at full width.
-2. **Drop a take** (bone). One input, Archivo 28 px: "say something you believe". On submit it calls the demo
-   sandbox and the answer arrives as a conviction card right under it, with Call/Fade live against the sandbox. If no
-   market matches, it says what Bluff says: nothing offered, with one line why. Labelled "demo, no real money".
-3. **Live arena** (felt). Takes and outcomes from the demo sandbox and from groups that have opted in to a public
-   board, as a horizontal rail of conviction cards with their result ("fine. you called it." / "you're down $5").
-   **Never show a private group's messages here.** If there's no opted-in data, show the demo's and label it.
-   Freshness is an "updated" timestamp; nothing pulses.
-4. **Where your money sits** (bone). The trust proof, as a three-step diagram drawn in hairlines, not cards: *your
-   wallet* (Privy, yours, non-custodial) → *your "call 20" in the chat* (the only trigger) → *the order, for that
-   amount* (Phoenix / Jupiter, on Solana), with a fourth node, *bluff's key*, connected only to *receipts*. Each node
-   has one plain sentence and, where one exists, a link to a real Solana explorer transaction. Copy is careful: Bluff
-   never holds or sends money between members; the only swap is the member's own USDC to SOL for fees, inside their
-   own wallet.
-5. **Footer:** lockup, `demo · setup · access · github`, "bluff never tells anyone what to buy."
+1. **Stage** (obsidian). The headline, the lede, one primary button and one text link, then a framed showcase of the
+   demo crew. The chat plays the fed take from CHARACTER.md §8 in three steps, the take, the dare and the verdict, and
+   opens with the verdict arriving. Beside it, the crew's scoreboard is a tear ticket: members with money down ranked
+   above the tear by signed P&L, the all-talk leader below it with "$0 down". It's labelled "demo", or "sample" when
+   the server can't be reached. A one-line take input under the frame seeds the studio. On phones the scoreboard sits
+   under the chat.
+2. **The verdicts** (bone). The open call-vs-fade rivalry, and Bluff's verdicts as they land in the chat (the roast,
+   "fine. you called it."), from the demo board.
+3. **The receipt** (obsidian). A labelled sample receipt stamped with SPL Memo v2, and a link to a live demo receipt
+   at `/r/:id`, where anyone can check the hash. Demo receipts are hashed but never stamped, and the page never shows
+   one as stamped.
+4. **The studio** (bone). One input: say a take or paste an x.com link. The answer arrives as a conviction card with
+   Call/Fade live against the sandbox, its payoff at any amount and its receipt link, with the live markets strip
+   under it. If no market matches, it says what Bluff says: nothing offered, with one line why. Labelled "demo, no
+   real money".
+5. **Public takes** (felt). Takes from the web and X as a rail of conviction cards. **Never show a private group's
+   messages here.** Freshness is an "updated" timestamp; nothing pulses.
+6. **Safety** (bone). The live policy's facts (transfer rules, allowed programs, max leverage), three guarantees, and a
+   guard you can poke, each verdict citing the code that makes it. Copy is careful: Bluff never holds or sends money
+   between members; the only swap is the member's own USDC to SOL for fees, inside their own wallet.
+7. **Footer:** lockup, `demo · setup · access · github`, "bluff never tells anyone what to buy."
 
-Left out on purpose: feature grids, testimonials, a pricing table, logo walls, stat counters, an FAQ accordion.
+Left out on purpose: feature grids, testimonials, a pricing table, logo walls, stat counters, an FAQ accordion, and a
+"your rank" row (a visitor isn't in the crew).
 
 ### `/dashboard` Baskets and fades
 
@@ -540,7 +549,7 @@ Already built (screenshots in `web/screenshots/`); restyle only. New tokens and 
 - **Press:** buttons and presets scale to 0.97 on press (140 ms), back on release. No hover lift on touch.
 - **Chip toss:** picking a preset slides a small chip (8 px crimson disc) from the preset into the figure, and the
   figure counts up with tabular digits (200 ms).
-- **Card assembly** (landing, demo): the quote lifts out of the chat bubble and becomes the card's quote; legs slide up
+- **Card assembly** (demo): the quote lifts out of the chat bubble and becomes the card's quote; legs slide up
   12 px and fade in, 40 ms apart (240 ms each).
 - **Expand row / sheet:** grows from the tapped row or button, never from the screen centre.
 - **Fold:** the confirm text replaces the button in place (cross-fade 140 ms); on success the row collapses in height

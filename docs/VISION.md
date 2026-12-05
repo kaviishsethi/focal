@@ -9,22 +9,31 @@ Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - Privy pays network fees
 - on-chain receipts
 
-Updated on 4 Dec 2026: bill splitting and loser-pays bets are out. Bluff is the group's takes as real positions first,
-and the social game around them second. No money ever moves between members: Bluff can't transfer anyone's USDC.
+Updated on 4 Dec 2026: bill splitting and loser-pays bets are out. No money ever moves between members: Bluff can't
+transfer anyone's USDC.
+
+Updated later on 4 Dec 2026: **scoreboard first, money as the dare.** Most people in a group chat won't fund a wallet,
+but everyone will get roasted. So Bluff is the group chat's receipts first: every take is stamped on Solana and scored
+against the market, and an all-talk board shows who never backs their takes. Putting money down is the escalation. The
+engine didn't change; the story, the demo order and the landing page did.
 
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
 
 ## 1. What Bluff is
 
-**Put your money where your mouth is.**
+**Bluff keeps the receipts.**
 
 Bluff is a chat account you add to your group chat, iMessage first. It picks up what you actually believe from normal
-conversation, offers a basket of real Solana positions that backs it (a Phoenix perp, plus a Jupiter prediction position
-when one matches), and keeps the group posted on how it's doing. Then it keeps score: every take is logged, checked
-against the market, and roasted or credited, money down or not.
+conversation, stamps each take on Solana, and scores it against the market: when the price moves or the event
+resolves, it says who was right, by name. The board ranks who's up, and the all-talk board shows who's right but never
+puts money down. None of that needs a wallet.
 
-There is no app. Everything happens in the chat, apart from one setup link the first time.
+When someone's sure, they back the take with one reply: a basket of real Solana positions (a Phoenix perp, plus a
+Jupiter prediction position when one matches) that stays in the conversation as it moves. Money is the escalation, not
+the entry.
+
+There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down.
 
 ### The goal
 
@@ -41,9 +50,10 @@ Judges ask one question: *could this be a real product that people will actually
 ### The insight
 
 - **Friends live in group chats.** That's where people hold strong views and say them all day.
-- **Saying a view costs nothing.** Nobody puts money behind the take.
-- **So Bluff closes that gap.** It hears the view, offers a basket that backs it, and the member calls it with one reply.
-  The basket then stays in the conversation as it moves.
+- **Saying a view costs nothing, and nobody keeps score.** A week later nobody remembers who called it.
+- **Most people won't fund a wallet for a group chat, but everyone will get roasted.** So Bluff keeps score for free:
+  it receipts every take, checks it against the market and says who was right. Backing a take with money is the dare,
+  one reply away.
 
 ### Why this shape
 
@@ -51,10 +61,9 @@ Of 24 recent perps and prediction-market hackathon winners, 13 built a social, m
 already existed instead of building a new venue. Bluff is that kind of layer: it creates no markets and uses existing
 liquidity only.
 
-## 2. The core loop
+## 2. The scoreboard
 
-This is everything Bluff does with takes: read the chat, offer a basket, the member calls it and holds it, and Bluff
-tracks it in the chat.
+The first beat: every take counts, money down or not, and nobody has to set anything up.
 
 1. **Silent reader.** Bluff is a member of the group and reads every message without being tagged. In iMessage that's
    through messages.dev: members add Bluff's number to their own group, and Bluff speaks there once someone has posted.
@@ -63,46 +72,52 @@ tracks it in the chat.
    - **A price view** has a subject, direction, time horizon and confidence. "lol Jensen's cooking again, I'm not
      selling" means bullish on NVDA, medium confidence, over a few weeks.
    - **An event view** is "the Fed cuts in December" or "no way OpenAI IPOs before 2027".
-3. **Builds a basket.** It matches the belief against live markets: a perp on any Phoenix market, plus a Jupiter event
+3. **Belief receipts.** Every belief is logged with a timestamp and stamped on Solana (a SHA-256 commitment in an SPL
+   Memo) as a receipt anyone can verify at `/r/:id`.
+4. **Blunt accountability.** Each belief is checked against the market, traded or not: once its price has moved 10%,
+   at the end of its time frame, or when its event resolves. Bluff says the verdict in the chat, by name:
+   - Wrong, nothing down: "sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it."
+   - Right, nothing down: "you were right, still $0 down. all talk."
+   - Right with money down: "fine. you called it.", with what they made. Wrong with money down: what they lost.
+5. **Boards:** "bags", "board", "all talk" (for people who are right but never put money down), "rivalries" and
+   "recap". The board ranks members by profit on the baskets they traded plus their hit rate across every logged belief.
+6. **Shareable cards:** every resolved belief becomes a card quoting the original message.
+
+## 3. Backing a take
+
+The escalation. Bluff dares whoever said the take to back it ("back it then") with a basket of real positions, and
+anyone who's sure calls it with one reply.
+
+1. **Builds a basket.** It matches the belief against live markets: a perp on any Phoenix market, plus a Jupiter event
    market (YES or NO) when one matches exactly.
    - The card names its instruments, never an amount, and the least a call on it takes.
    - Every leg shows why it's there, and the member can drop any leg.
-4. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
+2. **Calls in the chat.** The basket arrives as one card that quotes the message it came from. The member calls it by
    replying with their amount, "call 20", which code splits across the legs (a perp and its event kicker 75/25,
    anything else evenly); a plain "call" or a 👍 gets "how much?".
    - That amount is the limit. Bluff spends it from the member's wallet, rounded down to whole lots, and never more.
    - For a 1x perp or an event deposit, it's also the most the member can lose.
    - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
      is copy trading inside the chat.
-5. **One-time setup.** A member without a wallet gets a setup link right after the card for their own take, or when
+3. **Fade and rivalries.** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
+4. **One-time setup.** A member without a wallet gets a setup link right after the card for their own take, or when
    they first call a card. The member signs in with their phone number (Privy), which creates their non-custodial
    Solana wallet, and lets Bluff act for them on their calls. They add money with Apple Pay or a USDC transfer. After
    that, everything happens in the chat.
    - A member whose chat account isn't their phone number (Telegram, or iMessage by email) gets the link privately,
      and the setup page asks them to confirm which chat account it links before anything is linked.
-6. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
+5. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
    posts updates in the chat:
    - when a basket moves 10% or more since the call, or since its last update, at most once per basket per day
    - when an event market resolves, win or lose
    - nothing between 11pm and 9am
-7. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
-
-## 3. The social game
-
-The second beat: every take counts, money down or not.
-
-- **Belief receipts:** every belief is logged with a timestamp and stamped on Solana as a receipt anyone can verify.
-- **Blunt accountability:** each belief is checked against what actually happened, traded or not.
-  - Wrong: "you said NVDA rips. it's down 8%. you fucked up." (with the loss, if they traded it).
-  - Right: "fine. you called it."
-- **Boards:** "bags", "board", "all talk" (for people who are right but never put money down), "rivalries" and
-  "recap". The board ranks members by profit on the baskets they traded plus their hit rate across every logged belief.
-- **Fade and rivalries:** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
-- **Shareable cards:** every resolved belief becomes a card quoting the original message.
+6. **Offer cap.** A few offers per person per day at most. If no market matches, there's no offer.
 
 The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is the product.
 
 ## 4. Success criterion
+
+The scoreboard asks nothing of anyone: a take has its receipt the moment it's said. Backing one has this bar:
 
 A new friend goes from being added to the group to holding a live basket in under sixty seconds.
 
@@ -120,8 +135,9 @@ A new friend goes from being added to the group to holding a live basket in unde
   sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
   perp-only baskets.
 
-**Why Solana:** both venues are on Solana, a lost bet's USDC moves between friends in seconds for a fraction of a cent,
-and fees and confirmation are fast and cheap enough that a $5 dare taken mid-conversation is worth doing.
+**Why Solana:** a receipt is a memo on Solana, cheap enough to stamp every take in a group chat and public enough that
+anyone can check it. Both venues are on Solana too, and fees and confirmation are fast and cheap enough that a $5 dare
+taken mid-conversation is worth doing.
 
 ## 6. Principles
 
@@ -154,13 +170,17 @@ and fees and confirmation are fast and cheap enough that a $5 dare taken mid-con
 
 ## 7. The demo
 
-Bluff reads a take in the group chat and offers a basket. A new friend gets added, sets up with one link, and calls it
-within 60 seconds. Later Bluff posts an update on how the basket is doing, and once the market answers a take, the
-group gets its roast or its "fine. you called it."
+The scoreboard first, then the dare:
+1. Someone says a take in the group chat. Bluff stamps it on Solana, and the receipt opens on Solscan.
+2. The market answers. Bluff says who was right, by name: the roast, the "fine. you called it.", or "all talk" for
+   someone who was right with nothing down. The board shows who's up and who's all talk.
+3. Bluff dares the next take ("back it then"). A new friend sets up with one link and calls it within 60 seconds, and
+   another fades it. Bluff posts updates as the basket moves.
 
 ## 8. Open risks
 
-- **Distribution** (the biggest): answered by living in the group chats people already use.
+- **Distribution** (the biggest): answered by living in the group chats people already use, and by asking nothing of
+  anyone until they want to put money down.
 - **Trust:** answered by a confirmation for every money movement, never past the amount confirmed, plus Privy policies
   and showing the exact quote and every number.
 - **Inference misfires:** answered by showing the exact quote with every offer and failing closed on ambiguity.
