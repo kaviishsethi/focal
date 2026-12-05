@@ -109,7 +109,7 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
               </thead>
               <tbody>
                 {board.leaderboard.map((row, index) => (
-                  <tr key={row.handleHash}>
+                  <tr key={index}>
                     <td className="rank-col rank">{String(index + 1).padStart(2, "0")}</td>
                     <td>
                       <span className="member-name">{row.name}</span>
@@ -141,8 +141,8 @@ export function BoardSections({ board, compact = false }: { board: PublicBoardRe
           <p className="panel-empty">nobody's been right without paying for it. yet.</p>
         ) : (
           <ul className="talk-list">
-            {board.allTalk.map((row) => (
-              <li className="talk-row" key={row.handleHash}>
+            {board.allTalk.map((row, index) => (
+              <li className="talk-row" key={index}>
                 <div className="talk-head">
                   <span className="member-name">{row.name}</span>
                   <span className="talk-stats">

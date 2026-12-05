@@ -45,7 +45,6 @@ export interface PublicBoardResponse {
   updatedAt: number;
   cardPngUrl: string;
   leaderboard: {
-    handleHash: string;
     name: string;
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
@@ -56,7 +55,6 @@ export interface PublicBoardResponse {
     beliefsLogged: number;
   }[];
   allTalk: {
-    handleHash: string;
     name: string;
     beliefsLogged: number;
     hitRatePct: number | null;
