@@ -13,119 +13,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { cleanChatText } from "../basket/render.ts";
 import { groupApp } from "../bot/group-state.ts";
+import type { ForecastVerdict, FrozenForecast, StandingRow } from "../social/index.ts";
 import { ChatSendError } from "../bot/transport.ts";
 import type { ChatApp } from "../wallets/identities.ts";
-
-/** One call frozen at its source: the event market and side a member called, before its cutoff. */
-export interface FrozenForecast {
-  beliefId: string;
-  groupId: string;
-  memberId: string;
-  marketId: string;
-  marketTitle: string;
-  side: "yes" | "no";
-  cutoffAt: number;
-  ruleVersion: 1;
-  lockedAt: number;
-  messageId: string;
-  topicId?: number;
-}
-
-/** A frozen call with the market's official binary result. */
-export interface ForecastVerdict extends FrozenForecast {
-  result: "yes" | "no";
-  gradedAt: number;
-}
-
-/** The social storage surface this module needs. The social module owns the rows; this only reads them. */
-export interface ForecastStore {
-  lockForecast(call: FrozenForecast): boolean;
-  pendingForecasts(): FrozenForecast[];
-  recordVerdict(beliefId: string, result: "yes" | "no", gradedAt: number): boolean;
-  forecast(beliefId: string): FrozenForecast | undefined;
-  verdict(beliefId: string): ForecastVerdict | undefined;
-  verdictsForGroup(groupId: string): ForecastVerdict[];
-}
-
-/** A storage that has the frozen-call surface, or undefined when the social game doesn't. */
-export function forecastStore(source: unknown): ForecastStore | undefined {
-  if (!source || typeof source !== "object") return undefined;
-  const candidate = source as Partial<ForecastStore>;
-  return typeof candidate.lockForecast === "function"
-    && typeof candidate.pendingForecasts === "function"
-    && typeof candidate.recordVerdict === "function"
-    && typeof candidate.forecast === "function"
-    && typeof candidate.verdict === "function"
-    && typeof candidate.verdictsForGroup === "function"
-    ? candidate as ForecastStore
-    : undefined;
-}
-
-/** A member's graded record, in the order a receipts board shows it. */
-export interface StandingsRow {
-  handle: string;
-  name: string;
-  wins: number;
-  losses: number;
-  accuracyPct: number | null;
-  /** Positive for consecutive wins, negative for consecutive losses. */
-  streak: number;
-}
-
-export interface NamedMember {
-  handle: string;
-  name: string;
-}
 
 /** The day a board update belongs to, as `YYYY-MM-DD` in UTC. */
 export const utcPeriod = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 /** The instant a UTC day began. */
 export const utcDayStart = (at: number): number => Date.parse(`${utcPeriod(at)}T00:00:00.000Z`);
-
-/**
- * The group's receipts standings: every member with a graded call, by wins, then the better record,
- * then the handle. A streak is the run at the newest graded call (positive wins, negative losses).
- */
-export function computeStandings(
-  verdicts: readonly ForecastVerdict[], members: readonly NamedMember[],
-): StandingsRow[] {
-  const names = new Map(members.map((member) => [member.handle, member.name]));
-  const byMember = new Map<string, ForecastVerdict[]>();
-  for (const verdict of verdicts) {
-    const list = byMember.get(verdict.memberId);
-    if (list) list.push(verdict);
-    else byMember.set(verdict.memberId, [verdict]);
-  }
-  const rows: StandingsRow[] = [];
-  for (const [handle, calls] of byMember) {
-    calls.sort((a, b) => a.gradedAt === b.gradedAt ? (a.beliefId < b.beliefId ? -1 : a.beliefId > b.beliefId ? 1 : 0) : a.gradedAt - b.gradedAt);
-    let wins = 0;
-    let losses = 0;
-    for (const call of calls) {
-      if (call.result === call.side) wins += 1;
-      else losses += 1;
-    }
-    let streak = 0;
-    let last: boolean | undefined;
-    for (let index = calls.length - 1; index >= 0; index -= 1) {
-      const won = calls[index]!.result === calls[index]!.side;
-      last ??= won;
-      if (won !== last) break;
-      streak += won ? 1 : -1;
-    }
-    rows.push({
-      handle,
-      name: names.get(handle) ?? handle,
-      wins,
-      losses,
-      accuracyPct: wins + losses === 0 ? null : Math.floor((wins * 100) / (wins + losses)),
-      streak,
-    });
-  }
-  return rows.sort((a, b) => b.wins - a.wins || a.losses - b.losses
-    || (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1) || (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
-}
 
 /** The line a frozen call gets once its market has a result: the stored side and the stored result. */
 export function verdictText(
@@ -148,7 +44,7 @@ function accuracyWords(accuracyPct: number | null): string {
 }
 
 /** One member's line on the receipts board. */
-export function standingsLine(row: StandingsRow, rank: number): string {
+export function standingsLine(row: StandingRow, rank: number): string {
   return `${rank}. ${cleanChatText(row.name).slice(0, 48)} ${row.wins}-${row.losses}, ${accuracyWords(row.accuracyPct)}, ${streakWords(row.streak)}`;
 }
 
@@ -168,7 +64,7 @@ interface StandingsOptions {
 /** A compact leaderboard for a single Telegram message. The link opens the full board. */
 function formatStandings(
   title: string,
-  rows: readonly StandingsRow[],
+  rows: readonly StandingRow[],
   options: StandingsOptions,
 ): string {
   const limit = 12;
@@ -180,12 +76,12 @@ function formatStandings(
   return [title, ...lines, ...options.loss ? [options.loss] : [], ...options.boardUrl ? [options.boardUrl] : []].join("\n");
 }
 
-export function formatStandingsBoard(rows: readonly StandingsRow[], options: StandingsOptions = {}): string {
+export function formatStandingsBoard(rows: readonly StandingRow[], options: StandingsOptions = {}): string {
   return formatStandings("receipts board", rows, options);
 }
 
 /** The recap, same standings rows as the board, with one stored loss when the group has one. */
-export function formatStandingsRecap(rows: readonly StandingsRow[], options: StandingsOptions = {}): string {
+export function formatStandingsRecap(rows: readonly StandingRow[], options: StandingsOptions = {}): string {
   return formatStandings("recap", rows, options);
 }
 

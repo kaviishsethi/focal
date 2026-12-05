@@ -67,7 +67,7 @@ const sharedTables = new Set([
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
   "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts",
-  "forecast_deliveries", "forecast_digests", "forecast_standings",
+  "frozen_forecasts", "belief_verdicts", "forecast_deliveries", "forecast_digests", "forecast_standings",
   // Left in older databases by bills and loser-pays bets, which are gone: tolerated, never read or written.
   "splits", "payment_requests", "posted_messages", "share_events", "loser_pays_wagers",
 ]);

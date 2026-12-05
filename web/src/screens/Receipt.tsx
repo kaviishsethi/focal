@@ -106,7 +106,7 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
             <h2 className="rc-h2" id="position-title">
               the position
             </h2>
-            {trade.paper && <span className="rc-pill rc-pill-paper">paper · no real money</span>}
+            {trade.paper && trade.status !== "all_talk" && <span className="rc-pill rc-pill-paper">paper · no real money</span>}
           </div>
           <div className="rc-position-head">
             <span className="rc-meta">{tradeLabel(trade.status)}</span>

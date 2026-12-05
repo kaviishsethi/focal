@@ -113,6 +113,7 @@ export interface PublicBoardResponse {
   telegramUrl?: string;
   leaderboard: {
     name: string;
+    mode?: "live" | "paper" | "mixed";
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
     volumeLabel: string;
@@ -198,7 +199,7 @@ export interface GroupSource {
   catalog: Pick<CatalogProvider, "forTime">;
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   social?: SocialStorage;
-  receipts: Pick<ReceiptService, "get" | "byGroup"> & Partial<Pick<ReceiptService, "verify">>;
+  receipts: Pick<ReceiptService, "get" | "byGroup"> & Partial<Pick<ReceiptService, "verify" | "storage">>;
   identities?: { member(app: ChatApp, handle: string): string | undefined };
   /** The source's clock; the demo sandbox keeps its own. */
   now?: () => number;
@@ -318,7 +319,7 @@ function publicPeople(
       // Anyone outside the group and off its record (no page has cause to name them) gets the next number free, unkept.
       return labels.get(person.key) ?? (taken.has(name) ? numbered(name).label : name);
     },
-    memberId: (handle) => publicMemberId(group.groupId, of(handle).key, secret),
+    memberId: (handle) => publicMemberId(group.groupId, group.app === "telegram" ? handle : of(handle).key, secret),
   };
 }
 
@@ -571,13 +572,13 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
   };
 }
 
-export function buildReceiptCard(source: GroupSource, idOrHash: string) {
+export function buildReceiptCard(source: GroupSource, idOrHash: string): ReceiptCardData | undefined {
   const receipt = source.receipts.get(idOrHash);
   if (!isPublicReceipt(receipt)) return undefined;
   const state = stateOf(source, receipt.groupId);
   const trade = beliefTrade(source, state, receipt);
   const verdict = receiptVerdict(source, receipt);
-  const base: ReceiptCardData = {
+  return {
     memberName: publicNames(source, state)(receipt.memberId),
     quote: receipt.quote,
     timestampLabel: dateLabel(receipt.beliefAt),
@@ -588,9 +589,8 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string) {
     receiptHash: displayHash(receipt.commitmentHash),
     onChainSignature: receipt.status === "stamped" ? receipt.signature : null,
     paperMode: trade.paper,
+    ...(verdict !== undefined && { verdict }),
   };
-  const card: ReceiptCardData & { verdict?: PublicForecastVerdict } = verdict === undefined ? base : { ...base, verdict };
-  return card;
 }
 
 /** A rivalry as a page shows it, each side named by `name` (publicNames). */
@@ -613,13 +613,25 @@ export function publicRivalry(rivalry: Rivalry, name: (handle: string) => string
 }
 
 /** The board as /g/:groupId shows it. Undefined for a group Bluff doesn't know. */
-export function buildBoard(source: GroupSource, groupId: string): PublicBoardResponse | undefined {
+export function buildBoard(source: GroupSource, groupId: string, profileId?: string): PublicBoardResponse | undefined {
   if (!knownGroup(source, groupId)) return undefined;
   const now = nowOf(source);
   const state = stateOf(source, groupId, now);
   const people = publicPeople(source, state);
   const { name, memberId } = people;
   const telegramUrl = boardTelegramUrl(source, state);
+  const receiptStore = source.receipts.storage;
+  const receipts = profileId === undefined ? state.receipts : receiptStore
+    ? receiptStore.authorsInGroup(groupId).filter((author) => memberId(author) === profileId)
+      .flatMap((author) => receiptStore.byGroupAuthor(groupId, author))
+      .sort((a, b) => b.createdAt - a.createdAt || a.beliefId.localeCompare(b.beliefId)).slice(0, 50)
+    : state.receipts.filter((receipt) => memberId(receipt.memberId) === profileId);
+  const modes = new Map<string, "live" | "paper" | "mixed">();
+  for (const trade of state.trades) {
+    const mode = trade.paper ? "paper" : "live";
+    const previous = modes.get(trade.handle);
+    modes.set(trade.handle, previous && previous !== mode ? "mixed" : mode);
+  }
   return {
     groupId,
     groupLabel: source.groupLabel?.(groupId) ?? "group chat",
@@ -636,6 +648,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
     ...(telegramUrl !== undefined && { telegramUrl }),
     leaderboard: state.leaderboard.filter((row) => row.totalVolumeMicros > 0n).map((row) => ({
       name: name(row.handle),
+      mode: modes.get(row.handle),
       pnlLabel: signedMoney(row.totalPnlMicros),
       pnlDirection: direction(row.totalPnlMicros),
       volumeLabel: formatMoney(row.totalVolumeMicros),
@@ -652,7 +665,7 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
       latestAt: row.latestAt,
     })),
     rivalries: state.rivalries.map((rivalry) => publicRivalry(rivalry, name)),
-    receipts: state.receipts.filter(isPublicReceipt).map((receipt) => {
+    receipts: receipts.filter(isPublicReceipt).map((receipt) => {
       const verdict = receiptVerdict(source, receipt);
       return {
         beliefId: receipt.beliefId,
@@ -676,6 +689,7 @@ export function buildBoardCard(source: GroupSource, groupId: string): BoardCardD
   return {
     groupLabel: board.groupLabel,
     dateLabel: dateLabel(board.updatedAt),
+    standings: board.standings,
     topCallers: board.leaderboard.slice(0, 5).map((row, index) => ({
       rank: index + 1, name: row.name, pnlLabel: row.pnlLabel, hitRateLabel: hitRateLabel(row.hitRatePct),
     })),
@@ -789,9 +803,9 @@ export function createPublicApi({
   }
 
   /** A real group's board, only with its key; its card link carries the key on. */
-  function realBoard(groupId: string, key: string | null): PublicBoardResponse | undefined {
+  function realBoard(groupId: string, key: string | null, memberId?: string): PublicBoardResponse | undefined {
     if (!keyFits(groupId, key)) return undefined;
-    const board = buildBoard(source, groupId);
+    const board = buildBoard(source, groupId, memberId);
     return board && { ...board, cardPngUrl: `${board.cardPngUrl}?k=${encodeURIComponent(key!)}` };
   }
 
@@ -931,7 +945,8 @@ export function createPublicApi({
       if (request.method !== "GET" && !head) return fail(response, 404);
       const id = segment(rawId);
       if (id === undefined || rest.length) return fail(response, 404);
-      const key = new URL(request.url ?? "/", "http://localhost").searchParams.get("k");
+      const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+      const key = query.get("k");
       const isDemoGroup = demo !== undefined && id === demoGroupId;
       if (area === "receipts" && leaf === undefined) {
         const found = (await buildReceipt(source, id)) ?? await (await demoReadSandbox(demo, request))?.receipt(id);
@@ -942,7 +957,9 @@ export function createPublicApi({
         return data ? png(response, renderReceiptCardPng(data), head) : fail(response, 404);
       }
       if (area === "groups" && leaf === "board") {
-        const found = isDemoGroup ? (await demoReadSandbox(demo, request))?.board() : realBoard(id, key);
+        const member = query.get("member") ?? undefined;
+        if (member !== undefined && !/^[0-9a-f]{16}$/.test(member)) return fail(response, 404);
+        const found = isDemoGroup ? (await demoReadSandbox(demo, request))?.board(member) : realBoard(id, key, member);
         return found ? json(response, 200, found) : fail(response, 404);
       }
       if (area === "groups" && leaf === "card.png") {

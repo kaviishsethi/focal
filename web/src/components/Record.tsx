@@ -15,7 +15,7 @@ export function NightPage({ links, label, children }: { links: readonly NavLink[
   }, []);
   return (
     <div className="rc brand brand-dark">
-      <BrandHeader night links={links} />
+      <BrandHeader night links={[...links, { label: "dashboard", href: "/dashboard" }]} action={false} />
       <main className="rc-main" aria-label={label}>
         {children}
       </main>
@@ -67,15 +67,15 @@ export function Standings({ rows, hrefFor }: { rows: readonly BoardStanding[]; h
       </li>
       {rows.map((row, index) => {
         const streak = streakView(row.streak);
-        const rank = index + 1;
+        const rank = row.accuracyPct === null ? null : index + 1;
         return (
           <li key={row.memberId}>
             <a
               className={`rc-stand${rank === 1 ? " rc-stand-top" : ""}`}
               href={hrefFor(row.memberId)}
-              aria-label={`${rank}. ${row.name}: ${recordLabel(row)}, ${accuracyLabel(row.accuracyPct)} right, ${streak.spoken}`}
+              aria-label={rank === null ? `${row.name}, no graded calls` : `${rank}. ${row.name}: ${recordLabel(row)}, ${accuracyLabel(row.accuracyPct)} right, ${streak.spoken}`}
             >
-              <span className="rc-rank num">{String(rank).padStart(2, "0")}</span>
+              <span className="rc-rank num">{rank === null ? "—" : String(rank).padStart(2, "0")}</span>
               <Avatar name={row.name} />
               <span className="rc-who">
                 <span className="rc-name">{row.name}</span>

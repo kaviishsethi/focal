@@ -83,6 +83,7 @@ export interface PublicBoardResponse {
   telegramUrl?: string;
   leaderboard: {
     name: string;
+    mode?: "live" | "paper" | "mixed";
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
     volumeLabel: string;
@@ -467,8 +468,12 @@ export const fetchReceipt = (id: string) => request<PublicReceiptResponse>("GET"
 /** The /demo sandbox's group: its board needs no share key. */
 export const demoGroupId = "demo-harbor-crew";
 
-export const fetchBoard = (groupId: string, key: string | null) =>
-  request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${key ? `?k=${encodeURIComponent(key)}` : ""}`);
+export function fetchBoard(groupId: string, key: string | null, memberId?: string) {
+  const query = new URLSearchParams();
+  if (key) query.set("k", key);
+  if (memberId) query.set("member", memberId);
+  return request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${query.size ? `?${query}` : ""}`);
+}
 
 export const fetchDemoState = () => request<DemoStateResponse>("GET", "/api/demo/state");
 

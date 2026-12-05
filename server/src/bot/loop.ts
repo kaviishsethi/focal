@@ -31,11 +31,10 @@ import type { ChatWindow } from "../reader/types.ts";
 import {
   formatAllTalk, formatLeaderboard, formatPortfolio, formatRivalries, formatRivalryAnnouncement, horizonDeadline,
 } from "../social/index.ts";
-import type { SocialStorage } from "../social/index.ts";
+import type { FrozenForecast, SocialStorage } from "../social/index.ts";
 import {
-  computeStandings, formatStandingsBoard, formatStandingsRecap, forecastStore, oneStoredLoss,
+  formatStandingsBoard, formatStandingsRecap, oneStoredLoss,
 } from "../tracking/standings.ts";
-import type { ForecastStore, FrozenForecast, StandingsRow } from "../tracking/standings.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
@@ -93,8 +92,6 @@ export interface LoopDeps {
   receipts?: Pick<ReceiptService, "byGroup"> & { stamp(belief: Belief, frozen?: FrozenForecast): Promise<unknown> };
   /** The social game's tables: logged beliefs, fades and roasts. Without it there's no fade. */
   social?: SocialStorage;
-  /** The frozen-call tables; read from `social` when not given. */
-  forecasts?: ForecastStore;
   /**
    * Which conversations freeze a matched event call for grading: Telegram, or the demo's own (simulated)
    * chat. Undefined leaves beliefs as receipts only, as iMessage has always been.
@@ -114,12 +111,12 @@ export interface LoopDeps {
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
-  setupUrl, logger, random = Math.random, receipts, social, forecasts, forecastScope, execution, publicUrl, shareToken,
+  setupUrl, logger, random = Math.random, receipts, social, forecastScope, execution, publicUrl, shareToken,
   lookupCatalyst, instant = false,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
-  const frozen = forecastScope === undefined ? undefined : forecastStore(forecasts ?? social);
+  const frozen = forecastScope === undefined ? undefined : social;
   const freezesHere = frozen !== undefined && (forecastScope === "demo" || transport.app === "telegram");
   const boardLink = (url: string, groupId: string) =>
     `${url}/g/${encodeURIComponent(groupId)}${shareToken ? `?k=${encodeURIComponent(shareToken(groupId))}` : ""}`;
@@ -1005,8 +1002,7 @@ export function createChatLoop({
     // Telegram's receipts board, and the demo's simulated one, read the same graded calls everywhere.
     const receiptsBoard = freezesHere && frozen !== undefined;
     const verdicts = receiptsBoard ? frozen.verdictsForGroup(groupId) : [];
-    const stored = (state as typeof state & { standings?: readonly StandingsRow[] }).standings;
-    const standings = receiptsBoard ? stored ?? computeStandings(verdicts, state.members) : [];
+    const standings = state.standings;
     const boardUrl = publicUrl ? boardLink(publicUrl, groupId) : undefined;
     let text: string;
     switch (command) {

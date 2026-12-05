@@ -131,7 +131,7 @@ describe("a group's board", () => {
     expect(board.status).toBe(200);
 
     const expectedSamId = publicMemberId(groupId, "tg-1001", shareSecret);
-    const expectedMayaId = publicMemberId(groupId, maya.handle, shareSecret);
+    const expectedMayaId = publicMemberId(groupId, "tg-1002", shareSecret);
     expect(board.body.standings).toEqual([
       { memberId: expectedSamId, name: "sam", wins: 1, losses: 0, accuracyPct: 100, streak: 1 },
       { memberId: expectedMayaId, name: "maya", wins: 0, losses: 0, accuracyPct: null, streak: 0 },
@@ -196,6 +196,17 @@ describe("a group's board", () => {
     const otherBoard = await visit("GET", `/api/groups/${otherGroupId}/board?k=${groupShareToken(otherGroupId, shareSecret)}`);
     expect(otherBoard.status).toBe(200);
     expect(otherBoard.body.standings[0].memberId).not.toBe(expectedSamId);
+
+    // A busy group can push Sam's receipt off its recent board. His profile still loads it.
+    for (let index = 0; index < 51; index += 1) {
+      await world.receipts.stamp(makeBelief(`busy-${index}`, groupId, "tg-1002", String(index + 100), "another take"));
+    }
+    const latestBoard = await visit("GET", `/api/groups/${groupId}/board?k=${key}`);
+    expect(latestBoard.body.receipts.some((item: { memberId: string }) => item.memberId === expectedSamId)).toBe(false);
+    const profilePath = `/api/groups/${groupId}/board?member=${expectedSamId}`;
+    expect((await visit("GET", profilePath)).status).toBe(404);
+    expect((await visit("GET", `${profilePath}&k=${key}`)).body.receipts.map((item: { beliefId: string }) => item.beliefId))
+      .toEqual([samBelief.id]);
 
     // Neither raw handles, phones, nor unsalted hashes leak in board or receipt JSON.
     for (const payload of [board.text, samPage.text, mayaPage.text]) {

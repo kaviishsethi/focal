@@ -97,6 +97,7 @@ export class ReceiptStorage {
         stamped_at INTEGER
       ) STRICT;
       CREATE INDEX IF NOT EXISTS belief_receipts_group ON belief_receipts (group_id, created_at);
+      CREATE INDEX IF NOT EXISTS belief_receipts_group_member ON belief_receipts (group_id, member_id, created_at);
       CREATE INDEX IF NOT EXISTS belief_receipts_commitment ON belief_receipts (commitment_hash);
     `);
     // Receipts from before v2 have no salt: the column arrives empty for them.
@@ -142,6 +143,17 @@ export class ReceiptStorage {
   byGroup(groupId: string, limit = 50): BeliefReceipt[] {
     return this.db.prepare("SELECT * FROM belief_receipts WHERE group_id = ? ORDER BY created_at DESC, belief_id LIMIT ?")
       .all(groupId, limit).map(toReceipt);
+  }
+
+  authorsInGroup(groupId: string): string[] {
+    return this.db.prepare("SELECT DISTINCT member_id FROM belief_receipts WHERE group_id = ?")
+      .all(groupId).map(({ member_id }) => String(member_id));
+  }
+
+  byGroupAuthor(groupId: string, memberId: string, limit = 50): BeliefReceipt[] {
+    return this.db.prepare(
+      "SELECT * FROM belief_receipts WHERE group_id = ? AND member_id = ? ORDER BY created_at DESC, belief_id LIMIT ?",
+    ).all(groupId, memberId, limit).map(toReceipt);
   }
 
   byMember(memberId: string, limit = 50): BeliefReceipt[] {

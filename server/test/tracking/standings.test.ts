@@ -11,10 +11,12 @@ import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import {
-  computeStandings, deliverDueDigests, deliverDueVerdicts, ForecastDelivery, formatStandingsBoard,
+  deliverDueDigests, deliverDueVerdicts, ForecastDelivery, formatStandingsBoard,
   formatStandingsRecap, movementWords, oneStoredLoss, utcPeriod, verdictText,
 } from "../../src/tracking/standings.ts";
-import type { DeliveryPoster, ForecastVerdict, FrozenForecast } from "../../src/tracking/standings.ts";
+import type { DeliveryPoster } from "../../src/tracking/standings.ts";
+import { computeStandings } from "../../src/social/index.ts";
+import type { ForecastVerdict, FrozenForecast } from "../../src/social/index.ts";
 
 const groupId = "-100";
 const sam = "7";
@@ -29,20 +31,21 @@ function forecast(overrides: Partial<FrozenForecast> = {}): FrozenForecast {
 }
 
 function verdict(overrides: Partial<ForecastVerdict> = {}): ForecastVerdict {
-  return { ...forecast(), result: "yes", gradedAt: at, ...overrides };
+  const call = { ...forecast(), result: "yes" as const, gradedAt: at, ...overrides };
+  return { ...call, right: call.result === call.side };
 }
 
 describe("receipts standings", () => {
   it("counts wins, losses, accuracy and the run at the newest call", () => {
-    const rows = computeStandings([
+    const rows = computeStandings({ verdicts: [
       verdict({ beliefId: "1", memberId: sam, side: "yes", result: "yes", gradedAt: at - 3_000 }),
       verdict({ beliefId: "2", memberId: sam, side: "no", result: "yes", gradedAt: at - 2_000 }),
       verdict({ beliefId: "3", memberId: sam, side: "yes", result: "yes", gradedAt: at - 1_000 }),
       verdict({ beliefId: "4", memberId: maya, side: "yes", result: "yes", gradedAt: at - 1_500 }),
-    ], [{ handle: sam, name: "sam" }, { handle: maya, name: "maya" }]);
+    ], members: [{ handle: sam, name: "sam" }, { handle: maya, name: "maya" }] });
     expect(rows).toEqual([
-      { handle: sam, name: "sam", wins: 2, losses: 1, accuracyPct: 66, streak: 1 },
       { handle: maya, name: "maya", wins: 1, losses: 0, accuracyPct: 100, streak: 1 },
+      { handle: sam, name: "sam", wins: 2, losses: 1, accuracyPct: 66, streak: 1 },
     ]);
   });
 
@@ -54,11 +57,11 @@ describe("receipts standings", () => {
   });
 
   it("shows rank movement, W/L and one stored loss in the daily board", () => {
-    const rows = computeStandings([
+    const rows = computeStandings({ verdicts: [
       verdict({ beliefId: "1", memberId: sam, side: "yes", result: "yes", gradedAt: at - 2_000 }),
       verdict({ beliefId: "2", memberId: sam, side: "no", result: "yes", gradedAt: at - 1_000 }),
       verdict({ beliefId: "3", memberId: maya, side: "yes", result: "yes", gradedAt: at - 1_500 }),
-    ], [{ handle: sam, name: "sam" }, { handle: maya, name: "maya" }]);
+    ], members: [{ handle: sam, name: "sam" }, { handle: maya, name: "maya" }] });
     const text = formatStandingsBoard(rows, {
       movements: new Map([[sam, 1], [maya, 2]]), loss: oneStoredLoss([
         verdict({ beliefId: "2", memberId: sam, side: "no", result: "yes", gradedAt: at - 1_000 }),
@@ -76,7 +79,7 @@ describe("receipts standings", () => {
   });
 
   it("gives recap and board the same rows", () => {
-    const rows = computeStandings([verdict()], [{ handle: sam, name: "sam" }]);
+    const rows = computeStandings({ verdicts: [verdict()], members: [{ handle: sam, name: "sam" }] });
     expect(formatStandingsRecap(rows).split("\n")).toEqual(["recap", "1. sam 1-0, 100% right, won 1"]);
     expect(formatStandingsBoard(rows).split("\n")).toEqual(["receipts board", "1. sam 1-0, 100% right, won 1"]);
   });

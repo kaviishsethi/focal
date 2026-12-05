@@ -154,7 +154,7 @@ describe("the board", () => {
 
 describe("a member's profile", () => {
   it("finds the member by ID, not by name, and lists only their receipts", async () => {
-    const seen = serve({ "/api/groups/g1/board?k=key1": board });
+    const seen = serve({ "/api/groups/g1/board?k=key1&member=m-sam2": board });
     render(<App path="/g/g1/member/m-sam2?k=key1" />);
     expect(await screen.findByRole("heading", { level: 1, name: "sam 2" })).toBeTruthy();
     expect(screen.getByText("#2 of 2 in harbor crew")).toBeTruthy();
@@ -164,22 +164,22 @@ describe("a member's profile", () => {
     const receipts = screen.getByRole("region", { name: "receipts in this group" });
     expect(within(receipts).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/r/bbb222"]);
     expect(screen.getByRole("link", { name: "← harbor crew" }).getAttribute("href")).toBe("/g/g1?k=key1");
-    expect(seen).toEqual(["/api/groups/g1/board?k=key1"]);
+    expect(seen).toEqual(["/api/groups/g1/board?k=key1&member=m-sam2"]);
   });
 
   it("never matches a receipt by name when the receipts carry no member ID", async () => {
-    serve({ "/api/groups/g1/board?k=key1": { ...board, receipts: legacyBoard.receipts } });
+    serve({ "/api/groups/g1/board?k=key1&member=m-sam": { ...board, receipts: legacyBoard.receipts } });
     render(<App path="/g/g1/member/m-sam?k=key1" />);
     expect(await screen.findByRole("heading", { level: 1, name: "sam" })).toBeTruthy();
     expect(screen.getByText("no receipts from sam on this board yet.")).toBeTruthy();
   });
 
   it("says nobody's there for an unknown ID, or on an older server's board", async () => {
-    serve({ "/api/groups/g1/board?k=key1": board });
+    serve({ "/api/groups/g1/board?k=key1&member=m-nobody": board });
     const first = render(<App path="/g/g1/member/m-nobody?k=key1" />);
     expect(await screen.findByText("no member here")).toBeTruthy();
     first.unmount();
-    serve({ "/api/groups/g1/board?k=key1": legacyBoard });
+    serve({ "/api/groups/g1/board?k=key1&member=m-sam": legacyBoard });
     render(<App path="/g/g1/member/m-sam?k=key1" />);
     expect(await screen.findByText("no member here")).toBeTruthy();
   });

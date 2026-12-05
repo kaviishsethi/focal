@@ -204,7 +204,7 @@ describe("standings ranking, streaks, and GroupState integration", () => {
     ]);
   });
 
-  it("exposes walletless standings in GroupState and merges only established identity aliases", () => {
+  it("keeps a Telegram member's record under their chat identity when they link a wallet", () => {
     const db = new DatabaseSync(":memory:");
     const wallets = new WalletStorage(db);
     const storage = new BotStorage(db);
@@ -221,7 +221,6 @@ describe("standings ranking, streaks, and GroupState integration", () => {
     members.see(groupId, "tg-2", "maya", locked);
     wallets.saveMember({ handle: "+15550002222", privyUserId: "p-maya", walletId: "w-maya", address: "addr-maya" }, locked);
     wallets.setDisplayName("+15550002222", "maya", locked);
-    identities.link(identities.issue("telegram", "tg-2", locked, "web"), "+15550002222", locked);
     // Legacy-only member with a snapshot (never locked a forecast): must not appear in standings.
     members.see(groupId, "tg-3", "dev", locked);
     social.recordSnapshot({
@@ -230,13 +229,14 @@ describe("standings ranking, streaks, and GroupState integration", () => {
       deadlineAt: horizonDeadline(locked, "weeks"), called: false,
     });
 
-    // Walletless sam wins 1/1; aliased maya wins 1 under tg-2 and loses 1 under phone -> merged to 1/2 (50%).
+    // Maya makes both forecasts under the same Telegram identity, with a wallet link in between.
     expect(social.lockForecast(makeForecast({ beliefId: "b-sam", groupId, memberId: "tg-1", marketId: "m1", side: "yes" }))).toBe(true);
     expect(social.recordVerdict("b-sam", "yes", cutoff + 10)).toBe(true);
 
     expect(social.lockForecast(makeForecast({ beliefId: "b-maya-1", groupId, memberId: "tg-2", marketId: "m1", side: "yes" }))).toBe(true);
     expect(social.recordVerdict("b-maya-1", "yes", cutoff + 10)).toBe(true);
-    expect(social.lockForecast(makeForecast({ beliefId: "b-maya-2", groupId, memberId: "+15550002222", marketId: "m2", side: "yes" }))).toBe(true);
+    identities.link(identities.issue("telegram", "tg-2", cutoff + 10, "web"), "+15550002222", cutoff + 10);
+    expect(social.lockForecast(makeForecast({ beliefId: "b-maya-2", groupId, memberId: "tg-2", marketId: "m2", side: "yes" }))).toBe(true);
     expect(social.recordVerdict("b-maya-2", "no", cutoff + 20)).toBe(true);
 
     const state = readGroupState({
@@ -245,7 +245,7 @@ describe("standings ranking, streaks, and GroupState integration", () => {
 
     expect(state.standings).toEqual([
       { handle: "tg-1", name: "sam", wins: 1, losses: 0, accuracyPct: 100, streak: 1 },
-      { handle: "+15550002222", name: "maya", wins: 1, losses: 1, accuracyPct: 50, streak: -1 },
+      { handle: "tg-2", name: "maya", wins: 1, losses: 1, accuracyPct: 50, streak: -1 },
     ]);
   });
 });

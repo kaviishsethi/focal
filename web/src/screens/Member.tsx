@@ -6,7 +6,7 @@ import { demoGroupId, type PublicBoardResponse } from "../public-api.ts";
 import { useBoard } from "./Board.tsx";
 
 export function Member({ groupId, memberId, shareKey = null }: { groupId: string; memberId: string; shareKey?: string | null }) {
-  const { board, error, retry } = useBoard(groupId, shareKey);
+  const { board, error, retry } = useBoard(groupId, shareKey, memberId);
   const back = boardHref(groupId, shareKey);
   return (
     <NightPage label="member profile" links={[{ label: "group board", href: back }]}>
@@ -47,7 +47,9 @@ function Profile({ board, memberId, back }: { board: PublicBoardResponse; member
         <div>
           <h1 className="rc-title">{name}</h1>
           <p className="rc-head-meta num">
-            {standing ? `#${index + 1} of ${board.standings!.length}` : "not ranked yet"} in {board.groupLabel}
+            {standing && standing.accuracyPct !== null
+              ? `#${index + 1} of ${board.standings!.filter(({ accuracyPct }) => accuracyPct !== null).length}`
+              : "not ranked yet"} in {board.groupLabel}
           </p>
         </div>
       </header>

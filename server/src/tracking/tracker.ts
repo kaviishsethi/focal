@@ -28,9 +28,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
-import { groupApp, knownResolutions, readTrades } from "../bot/group-state.ts";
+import { groupApp, groupForecastRecord, knownResolutions, readTrades } from "../bot/group-state.ts";
 import { findDueRoasts } from "../social/index.ts";
-import type { SocialStorage } from "../social/index.ts";
+import type { FrozenForecast, SocialStorage } from "../social/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
@@ -40,10 +40,10 @@ import type { ChatApp } from "../wallets/identities.ts";
 import { groupBy, openHoldings, spendOf } from "./holdings.ts";
 import type { HeldEvent, HeldPerp, Holding } from "./holdings.ts";
 import {
-  computeStandings, deliverDueDigests, deliverDueVerdicts, ForecastDelivery, forecastStore, formatStandingsBoard,
+  deliverDueDigests, deliverDueVerdicts, ForecastDelivery, formatStandingsBoard,
   oneStoredLoss, utcDayStart, utcPeriod, verdictText,
 } from "./standings.ts";
-import type { DeliveryPoster, ForecastStore, ForecastVerdict, FrozenForecast } from "./standings.ts";
+import type { DeliveryPoster } from "./standings.ts";
 import { eventValue, perpValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
 import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
@@ -96,8 +96,7 @@ export interface TrackerDeps {
   logger: Pick<Console, "warn">;
   /** The social game's tables: with them, due roasts are posted. */
   social?: SocialStorage;
-  /** The frozen-call tables; read from `social` when not given. */
-  forecasts?: ForecastStore;
+  boardUrl?: (groupId: string) => string | undefined;
   /** Telegram, or the demo's own simulated chat: the only places a frozen call is graded. */
   forecastScope?: "telegram" | "demo";
   /** The demo sandbox runs at any hour: no quiet hours. Off in production. */
@@ -132,10 +131,10 @@ interface Valued {
 }
 
 export function createTracker({
-  db, members, quotes, posters, logger, social, forecasts, forecastScope, ignoreQuietHours = false, now = Date.now, forecastNow = now,
+  db, members, quotes, posters, logger, social, boardUrl, forecastScope, ignoreQuietHours = false, now = Date.now, forecastNow = now,
 }: TrackerDeps) {
   const quiet = (at: number) => !ignoreQuietHours && isQuiet(at);
-  const frozen = forecastScope === undefined ? undefined : forecastStore(forecasts ?? social);
+  const frozen = forecastScope === undefined ? undefined : social;
   // Constructing the outbox recovers any send a stopped process left in flight as ambiguous, before a tick.
   const delivery = frozen ? new ForecastDelivery(db) : undefined;
   const frozenCall = (beliefId: string): boolean => {
@@ -370,9 +369,10 @@ export function createTracker({
       try {
         atomically(db, () => {
           if (!frozen.recordVerdict(call.beliefId, market.result, at)) return;
-          const verdict: ForecastVerdict = { ...call, result: market.result, gradedAt: at };
+          const verdict = frozen.verdict(call.beliefId);
+          if (!verdict) throw new Error("Recorded forecast verdict is missing");
           const nameOf = members.names(groupApp(db, call.groupId), call.groupId);
-          delivery.enqueueVerdict(verdict, verdictText({ ...verdict, memberName: nameOf(call.memberId) }, market.result), at);
+          delivery.enqueueVerdict(verdict, verdictText({ ...verdict, memberName: nameOf(call.memberId) }, verdict.result), at);
         });
       } catch {
         logger.warn("frozen call grading failed", { groupId: call.groupId, beliefId: call.beliefId });
@@ -394,20 +394,12 @@ export function createTracker({
       const app = groupApp(db, groupId);
       if (forecastScope === "telegram" && app !== "telegram") continue;
       if (forecastScope === "demo" && app !== "telegram" && app !== "imessage") continue;
-      let verdicts: ForecastVerdict[];
-      try {
-        verdicts = frozen.verdictsForGroup(groupId);
-      } catch {
-        continue;
-      }
-      if (!verdicts.some((verdict) => verdict.gradedAt >= dayStart)) continue;
+      const { standings: rows, verdicts } = groupForecastRecord({ db, groupId, social: frozen, members });
+      const fresh = verdicts.filter((verdict) => verdict.gradedAt >= dayStart);
+      if (!fresh.length) continue;
       const nameOf = members.names(app, groupId);
-      const people = [...new Set(verdicts.map((verdict) => verdict.memberId))]
-        .map((handle) => ({ handle, name: nameOf(handle) }));
-      const rows = computeStandings(verdicts, people);
-      if (!rows.length) continue;
       const line = formatStandingsBoard(rows, {
-        movements: delivery.previousRanks(groupId), loss: oneStoredLoss(verdicts, nameOf),
+        movements: delivery.previousRanks(groupId), loss: oneStoredLoss(fresh, nameOf), boardUrl: boardUrl?.(groupId),
       });
       delivery.enqueueDigest(groupId, period, line, rows.map((standingsRow) => standingsRow.handle), at);
     }

@@ -12,7 +12,8 @@ import { handleFallback } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage } from "../../src/bot/transport.ts";
 import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
 import { SocialStorage } from "../../src/social/index.ts";
-import type { ForecastVerdict, FrozenForecast } from "../../src/tracking/standings.ts";
+import type { Belief } from "../../src/basket/index.ts";
+import type { FrozenForecast } from "../../src/social/index.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
@@ -23,40 +24,6 @@ const maya = "8";
 const eventTake = "fed cuts rates in december, lock it";
 const priceTake = "gold rips this month";
 
-class TestSocial extends SocialStorage {
-  readonly forecasts = new Map<string, FrozenForecast>();
-  readonly grades = new Map<string, ForecastVerdict>();
-
-  lockForecast(call: FrozenForecast): boolean {
-    if (this.forecasts.has(call.beliefId) || this.grades.has(call.beliefId)) return false;
-    this.forecasts.set(call.beliefId, call);
-    return true;
-  }
-
-  pendingForecasts(): FrozenForecast[] {
-    return [...this.forecasts.values()].filter((call) => !this.grades.has(call.beliefId));
-  }
-
-  recordVerdict(beliefId: string, result: "yes" | "no", gradedAt: number): boolean {
-    const call = this.forecasts.get(beliefId);
-    if (!call || this.grades.has(beliefId)) return false;
-    this.grades.set(beliefId, { ...call, result, gradedAt });
-    return true;
-  }
-
-  forecast(beliefId: string): FrozenForecast | undefined {
-    return this.forecasts.get(beliefId);
-  }
-
-  verdict(beliefId: string): ForecastVerdict | undefined {
-    return this.grades.get(beliefId);
-  }
-
-  verdictsForGroup(group: string): ForecastVerdict[] {
-    return [...this.grades.values()].filter((verdict) => verdict.groupId === group);
-  }
-}
-
 function harness({
   app = "telegram", scope = "telegram" as "telegram" | "demo" | undefined,
 }: { app?: "telegram" | "imessage"; scope?: "telegram" | "demo" } = {}) {
@@ -65,7 +32,7 @@ function harness({
   const storage = new BotStorage(db);
   const identities = new ChatIdentities(db);
   const members = new ChatMembers(db, wallets, identities);
-  const social = new TestSocial(db);
+  const social = new SocialStorage(db);
   const catalog = new DemoCatalog(start);
   storage.recordRead(groupId, app, 0);
   for (const [handle, name] of [[sam, "sam"], [maya, "maya"]] as const) {
@@ -84,13 +51,13 @@ function harness({
     react: async () => {},
     typing: async () => {},
   };
-  const stamp = vi.fn(async () => ({ status: "local" }));
+  const stamp = vi.fn(async (_belief: Belief, _forecast?: FrozenForecast) => ({ status: "local" }));
   const loop = createChatLoop({
     transport, storage, members, identities, wallets,
     executor: new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps }),
     catalog, readBeliefs: (window) => demoReader.readBeliefs(window), readMarkets: demoReader.readMarkets,
     logger: { info: vi.fn(), warn: vi.fn() }, random: () => 0,
-    receipts: { stamp, byGroup: () => [] }, social, forecasts: social,
+    receipts: { stamp, byGroup: () => [] }, social,
     ...scope === undefined ? {} : { forecastScope: scope },
     publicUrl: "https://bluff.example", shareToken: () => "key",
   });
@@ -139,7 +106,7 @@ describe("Telegram's frozen event calls", () => {
     expect(h.social.snapshotsForGroup(groupId)).toHaveLength(1);
     // The receipt is stamped with the lock, never with a price-only or unmatched take.
     expect(h.stamp).toHaveBeenCalledTimes(1);
-    expect((h.stamp.mock.calls[0] as unknown[])[1]).toMatchObject({ beliefId: calls[0]!.beliefId });
+    expect(h.stamp.mock.calls[0]?.[1]).toMatchObject({ beliefId: calls[0]!.beliefId });
     // The call path is untouched.
     expect(card.messageId).toMatch(/^bluff-/);
   });
@@ -175,13 +142,13 @@ describe("Telegram's frozen event calls", () => {
 });
 
 describe("Telegram's receipts board and recap", () => {
-  const grade = (social: TestSocial, handle: string, beliefId: string, side: "yes" | "no", at: number) => {
+  const grade = (social: SocialStorage, handle: string, beliefId: string, side: "yes" | "no", at: number) => {
     const call: FrozenForecast = {
-      beliefId, groupId, memberId: handle, marketId: "M-1", marketTitle: "fed cuts rates in december", side,
-      cutoffAt: at, ruleVersion: 1, lockedAt: at, messageId: `m-${beliefId}`,
+      beliefId, groupId, memberId: handle, marketId: beliefId, marketTitle: "fed cuts rates in december", side,
+      cutoffAt: at, ruleVersion: 1, lockedAt: at - 1, messageId: `m-${beliefId}`,
     };
-    social.forecasts.set(beliefId, call);
-    social.grades.set(beliefId, { ...call, result: "yes", gradedAt: at });
+    expect(social.lockForecast(call)).toBe(true);
+    expect(social.recordVerdict(beliefId, "yes", at)).toBe(true);
   };
 
   it("answers board and recap from the same standings, with the keyed board link", async () => {

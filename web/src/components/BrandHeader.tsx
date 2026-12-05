@@ -17,7 +17,7 @@ const DEFAULT_LINKS: readonly NavLink[] = [{ label: "live demo", href: "/demo" }
  * `auto` follows the visitor's light or dark scheme (the dashboard); `dark` sits over an obsidian stage until scrolled;
  * `night` stays dark scrolled or not (the board, a member's profile and a receipt).
  */
-export function BrandHeader(props: { dark?: boolean; auto?: boolean; night?: boolean; links?: readonly NavLink[]; action?: NavLink }) {
+export function BrandHeader(props: { dark?: boolean; auto?: boolean; night?: boolean; links?: readonly NavLink[]; action?: NavLink | false }) {
   const [raised, setRaised] = useState(false);
   useEffect(() => {
     let frame = 0;
@@ -56,9 +56,9 @@ export function BrandHeader(props: { dark?: boolean; auto?: boolean; night?: boo
               {l.label}
             </a>
           ))}
-          <a className="bh-action" href={action.href}>
+          {action && <a className="bh-action" href={action.href}>
             {action.label}
-          </a>
+          </a>}
         </div>
       </nav>
     </header>

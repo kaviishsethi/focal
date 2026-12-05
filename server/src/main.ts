@@ -41,7 +41,6 @@ import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
-import type { ForecastStore } from "./tracking/standings.ts";
 import { createTracker, liveQuotes } from "./tracking/tracker.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
@@ -129,7 +128,7 @@ async function run(): Promise<void> {
       transport, storage, members, identities, wallets, executor, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, execution, publicUrl,
       shareToken,
-      ...forecastScope ? { forecastScope, forecasts: social as unknown as ForecastStore } : {},
+      forecastScope,
     });
 
     // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
@@ -232,7 +231,8 @@ async function run(): Promise<void> {
 
     const tracker = createTracker({
       db, members, quotes: liveQuotes(catalog, jupiter), posters: (app) => loops.get(app), logger: console,
-      social, forecastScope: "telegram", forecasts: social as unknown as ForecastStore,
+      social, forecastScope: "telegram",
+      boardUrl: publicUrl ? (groupId) => `${publicUrl}/g/${encodeURIComponent(groupId)}?k=${encodeURIComponent(shareToken(groupId))}` : undefined,
     });
     catalog.start();
     inbox?.start();

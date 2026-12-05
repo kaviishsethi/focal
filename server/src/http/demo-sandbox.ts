@@ -37,7 +37,6 @@ import { readMarkets as modelReadMarkets } from "../reader/markets.ts";
 import { readBeliefs as modelReadBeliefs, toBeliefs } from "../reader/reader.ts";
 import type { ChatWindow, ModelBelief } from "../reader/types.ts";
 import { SocialStorage } from "../social/index.ts";
-import type { ForecastStore } from "../tracking/standings.ts";
 import { createTracker } from "../tracking/tracker.ts";
 import type { Tracker, TrackerQuotes } from "../tracking/tracker.ts";
 import { decodeLegs, spendOf } from "../tracking/holdings.ts";
@@ -433,7 +432,7 @@ export interface DemoSandbox {
   moveMarket(action: DemoMarketMove): Promise<DemoStateResponse>;
   reset(): Promise<DemoStateResponse>;
   receipt(idOrHash: string): Promise<PublicReceiptResponse | undefined>;
-  board(): PublicBoardResponse;
+  board(memberId?: string): PublicBoardResponse;
   receiptCardData(idOrHash: string): ReceiptCardData | undefined;
   rivalryCardData(offerId: string): RivalryCardData | undefined;
   boardCardData(): BoardCardData;
@@ -518,15 +517,14 @@ function createWorld(generation: number) {
 
   const transport = new DemoTransport(log, () => nextId("b"));
   // The demo is its own explicit forecast scope: its fake iMessage IDs never stand in for a real iMessage chat.
-  const forecasts = social as unknown as ForecastStore;
   const loop: ChatLoop = createChatLoop({
     transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets, logger: quiet,
     random: () => 0, receipts, social, execution, publicUrl: "", instant: true,
-    forecastScope: "demo", forecasts,
+    forecastScope: "demo",
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, ignoreQuietHours: true, now: demoNow, forecastNow: () => Math.max(demoNow(), forecastAt), forecastScope: "demo", forecasts,
+    social, ignoreQuietHours: true, now: demoNow, forecastNow: () => Math.max(demoNow(), forecastAt), forecastScope: "demo",
   });
 
   for (const member of demoMembers) {
@@ -685,9 +683,9 @@ function createWorld(generation: number) {
     });
   }
 
-  function board(): PublicBoardResponse {
+  function board(memberId?: string): PublicBoardResponse {
     // The demo group is known from its first read; before that (mid-seed) it's an empty board.
-    return buildBoard(source, demoGroupId) ?? {
+    return buildBoard(source, demoGroupId, memberId) ?? {
       groupId: demoGroupId, groupLabel, updatedAt: demoNow(), cardPngUrl: `/api/groups/${demoGroupId}/card.png`,
       leaderboard: [], allTalk: [], rivalries: [], receipts: [],
     };
@@ -859,7 +857,7 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
       return world.state();
     }),
     receipt: (idOrHash) => buildReceipt(world.source, idOrHash),
-    board: () => world.board(),
+    board: (memberId) => world.board(memberId),
     receiptCardData: (idOrHash) => buildReceiptCard(world.source, idOrHash),
     rivalryCardData: (offerId) => buildRivalryCard(world.source, offerId),
     boardCardData: () => buildBoardCard(world.source, demoGroupId) ?? {

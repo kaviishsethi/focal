@@ -264,13 +264,28 @@ function withResolutions(db: DatabaseSync, markets?: ReadonlyMap<string, MarketS
 
 /** The group's members by name: the chat's own list, and anyone who traded or said a belief there. */
 function groupMembers(
-  sources: StateSources, app: ChatApp | undefined, groupId: string, handles: Iterable<string>,
+  sources: Pick<StateSources, "members">, app: ChatApp | undefined, groupId: string, handles: Iterable<string>,
 ): MemberIdentity[] {
   const named = new Map<string, string>();
   const nameOf = sources.members.names(app, groupId);
   for (const member of sources.members.list(app, groupId)) named.set(member.handle, member.name);
   for (const handle of handles) if (!named.has(handle)) named.set(handle, nameOf(handle));
   return [...named].map(([handle, name]) => ({ handle, name })).sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
+}
+
+export function groupForecastRecord(
+  input: Pick<GroupStateInput, "db" | "groupId" | "members" | "social">,
+): { standings: StandingRow[]; verdicts: ForecastVerdict[] } {
+  const { db, groupId, social } = input;
+  const app = groupApp(db, groupId);
+  // Use the chat author frozen on the call, so connecting a wallet cannot change their record.
+  const forecasts: FrozenForecast[] = social?.forecastsForGroup?.(groupId) ?? [];
+  const verdicts: ForecastVerdict[] = social?.verdictsForGroup?.(groupId) ?? [];
+  const members = groupMembers(input, app, groupId, [
+    ...forecasts.map((forecast) => forecast.memberId),
+    ...verdicts.map((verdict) => verdict.memberId),
+  ]);
+  return { standings: computeStandings({ members, verdicts, forecasts, groupId }), verdicts };
 }
 
 export function readGroupState(input: GroupStateInput): GroupState {
@@ -280,18 +295,7 @@ export function readGroupState(input: GroupStateInput): GroupState {
   const trades = readTrades(input, groupId, positions);
   const phone = (handle: string) => (app && identities?.member(app, handle)) || handle;
   const snapshots: BeliefSnapshot[] = (social?.snapshotsForGroup(groupId) ?? []).map((snap) => ({ ...snap, memberId: phone(snap.memberId) }));
-  const forecasts: FrozenForecast[] = (social?.forecastsForGroup?.(groupId) ?? []).map((forecast) => ({
-    ...forecast, memberId: phone(forecast.memberId),
-  }));
-  const verdicts: ForecastVerdict[] = (social?.verdictsForGroup?.(groupId) ?? []).map((verdict) => ({
-    ...verdict, memberId: phone(verdict.memberId),
-  }));
-  const members = groupMembers(input, app, groupId, [
-    ...trades.map((trade) => trade.handle),
-    ...snapshots.map((snap) => snap.memberId),
-    ...forecasts.map((forecast) => forecast.memberId),
-    ...verdicts.map((verdict) => verdict.memberId),
-  ]);
+  const members = groupMembers(input, app, groupId, [...trades.map((trade) => trade.handle), ...snapshots.map((snap) => snap.memberId)]);
   const marks = marksOf(catalog);
   const resolvedMarkets = knownResolutions(db, input.markets);
   const score = { members, trades, snapshots, marks, resolvedMarkets, groupId, now };
@@ -316,7 +320,7 @@ export function readGroupState(input: GroupStateInput): GroupState {
     openHoldings: positions,
     trades: trades.map(({ cardOfferId: _card, ...trade }) => trade),
     leaderboard: computeLeaderboard(score),
-    standings: computeStandings({ members, verdicts, forecasts, groupId }),
+    standings: groupForecastRecord(input).standings,
     allTalk: computeAllTalkBoard(score),
     rivalries: computeRivalries({ cards, participants }),
     recap: buildGroupRecap({ ...score, cards, participants }),

@@ -7,14 +7,14 @@ import { profileHref, signedView, when } from "../lib/record.ts";
 import { demoGroupId, fetchBoard, type PublicBoardResponse } from "../public-api.ts";
 
 /** A board by its share key: the board, a failure line, and a retry. Shared with a member's profile. */
-export function useBoard(groupId: string, key: string | null) {
+export function useBoard(groupId: string, key: string | null, memberId?: string) {
   const [board, setBoard] = useState<PublicBoardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
     setError(null);
-    fetchBoard(groupId, key).then(
+    fetchBoard(groupId, key, memberId).then(
       (next) => {
         if (live) setBoard(next);
       },
@@ -26,7 +26,7 @@ export function useBoard(groupId: string, key: string | null) {
     return () => {
       live = false;
     };
-  }, [groupId, key, loads]);
+  }, [groupId, key, memberId, loads]);
   return { board, error, retry: () => setLoads((n) => n + 1) };
 }
 
@@ -65,7 +65,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
             <h2 className="rc-h2" id="record-title">
               the record
             </h2>
-            <span className="rc-count num">{standings.length} ranked</span>
+            <span className="rc-count num">{standings.filter(({ accuracyPct }) => accuracyPct !== null).length} ranked</span>
           </div>
           <p className="rc-provenance">calls graded right or wrong against the market they named. no money in this ranking.</p>
           {standings.length === 0 ? (
@@ -110,6 +110,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
                     <span className="rc-name">{row.name}</span>
                     <span className="rc-sub num">
                       {row.volumeLabel} in · {row.openCount} open · {row.closedCount} closed
+                      {row.mode && ` · ${row.mode === "mixed" ? "live and paper" : row.mode}`}
                     </span>
                   </span>
                   <span className={`rc-pnl num tone-${pnl.tone}`}>{pnl.text}</span>
