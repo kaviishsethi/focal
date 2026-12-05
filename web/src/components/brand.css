@@ -344,6 +344,13 @@
   transition: background var(--slow) var(--ease);
 }
 
+/* Nothing called or faded yet: the bare track, with no fill and no gap. */
+.split-bar-empty {
+  background: var(--line);
+  -webkit-mask: none;
+  mask: none;
+}
+
 .split-legend {
   display: flex;
   justify-content: space-between;
