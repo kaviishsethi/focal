@@ -355,6 +355,20 @@ describe("the game in chat", () => {
     expect(state.trades.map((trade) => [trade.memberName, trade.side, trade.spentMicros])).toEqual([["sam", "call", 9_920_000n], ["maya", "fade", 11_970_000n]]);
   });
 
+  it("tells two members named sam apart in its replies by their last four digits, which the group already sees", async () => {
+    h = harness();
+    const sams = ["+15555550199", "+15555550123"];
+    for (const handle of sams) h.members.setName("imessage", handle, "sam", start);
+    for (const handle of sams) await h.message(handle, quote);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(h!.receipts.byGroup(groupId)).toHaveLength(2));
+    const from = h.since();
+    await h.message(sams[0]!, "receipts");
+    const [heading, ...rows] = h.said(from)[0]!.split("\n");
+    expect(heading).toBe("receipts");
+    expect(rows.map((row) => row.split(":", 1)[0]).sort()).toEqual(["sam …0123", "sam …0199"]);
+  });
+
   it("folds a member's newest basket at the mark, and then it's closed", async () => {
     h = harness();
     const { cardId } = await card(h);

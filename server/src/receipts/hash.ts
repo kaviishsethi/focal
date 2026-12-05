@@ -6,7 +6,8 @@
 // receipt. The salt stays with Bluff, never in the payload: a published salt would let anyone try
 // every phone number against memberHash in seconds. So a v2 payload can be shown on /r/:id and
 // hashed in the viewer's browser. Version 1 (older receipts) hashed with a fixed prefix only, which a
-// phone-number sweep reverses, so a v1 payload is never shown.
+// phone-number sweep reverses: its other fields and its commitment are all a sweep needs, so no public
+// route serves a v1 receipt at all (http/public-api.ts).
 import { createHash, randomBytes } from "node:crypto";
 import type { Belief } from "../basket/types.ts";
 
