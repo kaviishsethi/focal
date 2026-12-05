@@ -27,8 +27,8 @@ export function escapeHtml(value: string): string {
 
 const cover = "/og-cover.png";
 const home: Omit<PageMeta, "path"> = {
-  title: "bluff · put your money where your mouth is",
-  description: "bluff sits in your group chat, hears the take, builds the basket and keeps score. no app. one link, once.",
+  title: "bluff · your group chat's receipts",
+  description: "every take in your group chat, stamped on solana and scored against the market. when you're sure, back it in one reply.",
   image: cover,
 };
 

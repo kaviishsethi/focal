@@ -263,7 +263,6 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-msg-bluff .lp-msg-name { color: var(--ink-2); }
 
 .lp-bubble {
-  position: relative;
   width: fit-content;
   max-width: 340px;
   margin: 0;
@@ -276,36 +275,6 @@ body:has(.lp) { background: #0b0c0e; }
 
 .lp-msg-bluff .lp-bubble { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
-.lp-reaction {
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--card);
-  box-shadow: 0 0 0 2px var(--obsidian);
-  font-size: 14px;
-  line-height: 1;
-  animation: lp-pop var(--slow) var(--ease) both;
-  animation-delay: 600ms;
-}
-
-.lp-typing .lp-bubble { display: flex; gap: 4px; padding: 14px 16px; }
-
-.lp-typing .lp-bubble span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink-3);
-  animation: lp-typing 1.2s var(--ease) infinite;
-}
-
-.lp-typing .lp-bubble span:nth-child(2) { animation-delay: 160ms; }
-.lp-typing .lp-bubble span:nth-child(3) { animation-delay: 320ms; }
-
 .lp-stage-card { min-width: 0; }
 
 @keyframes lp-in {
@@ -313,15 +282,69 @@ body:has(.lp) { background: #0b0c0e; }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes lp-pop {
-  from { opacity: 0; transform: scale(0.6); }
-  to { opacity: 1; transform: none; }
+/* The stage's scoreboard: hairline rows on card stock. Money down above the tear, all talk below it. */
+
+.lp-score-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink-2);
+  font: 500 14px/20px var(--font-ui);
 }
 
-@keyframes lp-typing {
-  0%, 60%, 100% { opacity: 0.35; transform: none; }
-  30% { opacity: 1; transform: translateY(-2px); }
+.lp-score-label { color: var(--ink-3); font-weight: 400; }
+.lp-score-rows { margin: 12px 0 0; padding: 0; list-style: none; }
+
+.lp-score-row {
+  display: grid;
+  grid-template-columns: 16px 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
+
+.lp-score-row:last-child { padding-bottom: 0; }
+.lp-score-rank { color: var(--ink-3); font: 500 14px/20px var(--font-ui); text-align: center; }
+
+.lp-score-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--sunk);
+  color: var(--ink);
+  font: 600 15px/1 var(--font-ui);
+}
+
+.lp-score-who { display: grid; gap: 2px; min-width: 0; }
+.lp-score-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lp-score-name { min-width: 0; font: 600 16px/24px var(--font-ui); overflow-wrap: anywhere; }
+
+.lp-score-figure {
+  flex: none;
+  font: 600 20px/24px var(--font-ui);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.lp-score-sub { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
+
+.lp-score-quote {
+  overflow: hidden;
+  font: 600 16px/24px var(--font-display);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All talk is unranked: the initial stays in the avatar column and the row reads from the top. */
+.lp-score-talk { align-items: start; }
+.lp-score-talk .lp-score-avatar { grid-column: 2; }
+.lp-score-none { margin-top: 12px; }
 
 /* The markets strip: two crisp white-on-bone venue cards under the studio. */
 
@@ -442,7 +465,7 @@ body:has(.lp) { background: #0b0c0e; }
   font: 600 13px/18px var(--font-ui);
 }
 
-/* Beat 2: the group game, rising as a rounded warm-bone sheet out of the obsidian stage. */
+/* Beat 2: the verdicts, rising as a rounded warm-bone sheet out of the obsidian stage. */
 
 .lp-group {
   position: relative;
@@ -485,252 +508,6 @@ body:has(.lp) { background: #0b0c0e; }
 
 .lp-roast-meta { color: var(--ink-2); font: 400 14px/20px var(--font-ui); overflow-wrap: anywhere; }
 
-.lp-boards {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  align-items: stretch;
-  gap: 24px;
-  margin-top: 48px;
-}
-
-.lp-board {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-radius: 20px;
-}
-
-.lp-board-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 16px;
-}
-
-.lp-board-count {
-  color: var(--ink-3);
-  font: 500 14px/20px var(--font-ui);
-}
-
-/* Scoreboard: crisp card-room ledger on --card, with proportional P&L momentum bars. */
-
-.lp-board-score {
-  padding: 28px 28px 20px;
-  background: var(--card);
-  border: 1px solid var(--line);
-}
-
-.lp-board-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.lp-board-row {
-  display: grid;
-  grid-template-columns: 32px 36px minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  align-items: center;
-  gap: 10px 12px;
-  margin: 0 -12px;
-  padding: 16px 12px;
-  border-bottom: 1px solid var(--line);
-  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease);
-}
-
-.lp-board-row:last-child { border-bottom: 0; }
-.lp-board-row:hover {
-  background: var(--sunk);
-  border-radius: 10px;
-  border-bottom-color: transparent;
-}
-
-.lp-board-row-lead { padding-top: 20px; padding-bottom: 20px; }
-
-.lp-board-rank {
-  color: var(--ink-3);
-  font: 700 18px/1 var(--font-display);
-  letter-spacing: -0.02em;
-}
-
-.lp-board-row-lead .lp-board-rank {
-  color: var(--ink);
-  font: 800 24px/1 var(--font-display);
-}
-
-.lp-board-avatar {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: var(--sunk);
-  color: var(--ink);
-  font: 700 15px/1 var(--font-display);
-}
-
-.lp-board-avatar-lead {
-  background: var(--ink);
-  color: var(--bone);
-}
-
-.lp-board-who { display: grid; gap: 2px; min-width: 0; }
-.lp-board-name { font: 600 16px/22px var(--font-ui); }
-
-.lp-board-row-lead .lp-board-name {
-  font: 700 20px/24px var(--font-display);
-  letter-spacing: -0.015em;
-}
-
-.lp-board-sub { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
-
-.lp-board-pnl {
-  font: 600 18px/24px var(--font-ui);
-  letter-spacing: -0.01em;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.lp-board-row-lead .lp-board-pnl {
-  font: 700 24px/28px var(--font-ui);
-  letter-spacing: -0.025em;
-}
-
-.lp-board-track {
-  grid-column: 3 / -1;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--sunk);
-}
-
-.lp-board-bar {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  transition: width var(--slow) var(--ease);
-}
-
-.lp-board-bar-gain { background: var(--emerald); }
-.lp-board-bar-loss { background: var(--crimson); }
-.lp-board-bar-flat { background: var(--line-strong); }
-
-/* All talk: obsidian callout slab, framing the $0-down quote at editorial scale. */
-
-.lp-board-talk {
-  justify-content: space-between;
-  padding: 28px;
-  background: var(--bone);
-  color: var(--ink);
-}
-
-.lp-talk-mark { flex: none; width: 28px; height: 28px; }
-
-.lp-talk-list {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.lp-talk-item {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px 0 0;
-}
-
-.lp-talk-lead {
-  flex: 1 1 auto;
-  justify-content: space-between;
-}
-
-.lp-talk-item + .lp-talk-item {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
-}
-
-.lp-talk-quote { margin: 0; }
-
-.lp-talk-quote p {
-  margin: 0;
-  color: var(--ink);
-  font: 700 clamp(1.375rem, 2.2vw, 1.75rem) / 1.18 var(--font-display);
-  font-stretch: 104%;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
-.lp-talk-item:not(.lp-talk-lead) .lp-talk-quote p {
-  font: 600 17px/24px var(--font-display);
-  letter-spacing: -0.01em;
-}
-
-.lp-talk-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.lp-talk-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.lp-talk-avatar {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--sunk);
-  color: var(--ink);
-  font: 700 13px/1 var(--font-display);
-}
-
-.lp-talk-tally {
-  color: var(--ink-2);
-  font: 400 14px/20px var(--font-ui);
-}
-
-.lp-talk-zero {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.lp-talk-zero-num {
-  color: var(--loss);
-  font: 800 clamp(2.25rem, 3.5vw, 3rem) / 1 var(--font-display);
-  font-stretch: 112%;
-  letter-spacing: -0.03em;
-}
-
-.lp-talk-zero-cap {
-  color: var(--ink-2);
-  font: 500 14px/20px var(--font-ui);
-}
-
-.lp-talk-empty {
-  margin: auto 0;
-  padding: 24px 0;
-  color: var(--ink-2);
-  font: 600 22px/28px var(--font-display);
-  letter-spacing: -0.01em;
-}
-
 .lp-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 32px; }
 
 /* Beat 4: the studio */
@@ -770,9 +547,6 @@ body:has(.lp) { background: #0b0c0e; }
 
 .lp-error { margin: 12px 0 0; color: var(--loss); font: 500 14px/20px var(--font-ui); }
 
-.lp-presets { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
-.lp-presets-label { flex: none; color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
-
 .lp-studio-result {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -788,10 +562,9 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-payoff-panel { display: grid; gap: 24px; min-width: 0; padding-top: 8px; }
 .lp-amount { display: flex; align-items: center; gap: 12px; }
 .lp-amount-label { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
-.lp-payoff-note { margin: 0; color: var(--ink-2); font: 400 14px/20px var(--font-ui); max-width: 44em; }
 .lp-act-error { color: var(--loss); }
 
-/* Beat 3: the arena, on felt */
+/* Beat 5: the arena, on felt */
 
 .lp-arena { padding: 120px 0; background: var(--felt); }
 
@@ -803,7 +576,6 @@ body:has(.lp) { background: #0b0c0e; }
   gap: 8px 24px;
 }
 
-.lp-arena-meta { margin: 0; color: var(--ink-2); font: 400 14px/20px var(--font-ui); }
 .lp-arena .lp-body { margin-top: 16px; max-width: 40em; }
 
 .lp-rail {
@@ -819,17 +591,9 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-rail-item .ticket { flex: 1 1 auto; }
 .lp-rail-link { display: inline-block; margin-top: 12px; font-size: 14px; }
 
-/* Beat 5: safety */
+/* Beat 6: safety */
 
 .lp-safety { padding: 120px 0; background: var(--bone); }
-
-/* The studio and safety are both bone: one hairline between them, at the content's width, instead of two gaps. */
-.lp-studio + .lp-safety { padding-top: 0; }
-
-.lp-studio + .lp-safety > .lp-wrap {
-  padding-top: 120px;
-  background: linear-gradient(var(--line), var(--line)) 50% 0 / calc(100% - 48px) 1px no-repeat;
-}
 
 .lp-safety-grid {
   display: grid;
@@ -911,7 +675,7 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-policy-facts strong { color: var(--ink); font-weight: 600; }
 .lp-policy-programs { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); text-wrap: pretty; }
 
-/* Beat 6: the receipt */
+/* Beat 3: the receipt */
 
 .lp-receipt { padding: 120px 0; background: var(--obsidian); }
 
@@ -923,7 +687,7 @@ body:has(.lp) { background: #0b0c0e; }
 }
 
 .lp-receipt-copy { display: grid; gap: 24px; }
-.lp-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 8px; }
+.lp-receipt-link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; }
 .lp-receipt-title { margin: 0; color: var(--ink-3); font: 500 14px/20px var(--font-ui); }
 
 .lp-receipt-rows { margin: 16px 0 0; }
@@ -967,7 +731,6 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-roasts { grid-template-columns: minmax(0, 1fr); }
   .lp-roast + .lp-roast { border-top: 1px solid var(--line); }
-  .lp-boards { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
@@ -981,6 +744,9 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-steps .seg-option { padding: 0 8px; }
   .lp-thread { min-height: 0; }
   .lp-bubble { max-width: 100%; }
+  .lp-score-row { grid-template-columns: 12px 32px minmax(0, 1fr); }
+  .lp-score-avatar { width: 32px; height: 32px; font-size: 14px; }
+  .lp-score-figure { font-size: 18px; }
   .lp-frame-input { padding: 6px 6px 6px 12px; }
   .lp-group { border-radius: 22px 22px 0 0; }
   .lp-group,
@@ -990,7 +756,6 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-receipt { padding: 72px 0; }
   .lp-take-form { flex-direction: column; align-items: stretch; padding: 8px; }
   .lp-take-input { height: 52px; padding: 0 12px; font-size: 22px; }
-  .lp-presets { flex-direction: column; align-items: stretch; }
   .lp-amount .seg { flex: 1 1 auto; }
   .lp-rail {
     display: flex;
@@ -1011,23 +776,19 @@ body:has(.lp) { background: #0b0c0e; }
   .lp-tickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-ticker { padding: 12px; }
   .lp-event { padding: 12px; }
-  .lp-studio + .lp-safety { padding-top: 0; }
-  .lp-studio + .lp-safety > .lp-wrap { padding-top: 72px; background-size: calc(100% - 32px) 1px; }
   .lp-roast { padding: 24px 0; gap: 12px; }
   .lp-roast-face { width: 44px; height: 44px; }
   .lp-roast-line p { font-size: 18px; line-height: 24px; }
-  .lp-boards { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 32px; }
-  .lp-board-score { padding: 20px 18px 14px; }
-  .lp-board-talk { padding: 20px 18px; }
-  .lp-board-row { grid-template-columns: 24px 32px minmax(0, 1fr) auto; gap: 8px 10px; margin: 0 -8px; padding: 14px 8px; }
-  .lp-board-avatar { width: 32px; height: 32px; font-size: 14px; }
-  .lp-board-sub { font-size: 13px; line-height: 18px; }
-  .lp-board-row-lead .lp-board-pnl { font-size: 20px; line-height: 24px; }
   .lp-group-actions { margin-top: 24px; }
 }
 
+/* Narrowest phones: the frame bar's group line and step tabs fit inside the frame instead of crossing it. */
+@media (max-width: 359px) {
+  .lp-stage-frame { padding: 16px 12px; }
+  .lp-frame-meta { display: none; }
+  .lp-steps .seg-option { padding: 0 2px; font-size: 13px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .lp-msg,
-  .lp-reaction,
-  .lp-typing .lp-bubble span { animation: none; }
+  .lp-msg { animation: none; }
 }
