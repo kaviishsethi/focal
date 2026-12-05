@@ -1,18 +1,18 @@
-// `/`: the judge's and the curious friend's page. Bluff is a game played in a group chat, so the page leads with the
-// game: two friends calling and fading one take, then the crew's live rivalry, Bluff's verdicts and the scoreboard,
-// then public takes to tail or fade, then a studio to price your own (with the live markets under it), then why the
-// money is safe and the receipt that keeps everyone honest.
-// Surfaces alternate: obsidian stage, bone group game, felt arena, bone studio, bone safety, obsidian receipt. The
+// `/`: the judge's and the curious friend's page. Bluff is the group chat's receipts: every take is hashed, stamped on
+// Solana and scored against the market, and money is the dare. So the page leads with the scoreboard: the demo crew's
+// chat from a take to its verdict, beside their live board (who's up, and who's all talk). Then the verdicts Bluff
+// posts when the market answers, the receipt that keeps everyone honest, a studio to back your own take (with the
+// live markets under it), public takes to call or fade, and why the money is safe.
+// Surfaces alternate: obsidian stage, bone verdicts, obsidian receipt, bone studio, felt arena, bone safety. The
 // studio opens on a take the server already priced (the arena's), so the first card a visitor prices is live without
 // the page writing a take on every view.
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import avatar from "../../../docs/brand/bluff-avatar.svg";
-import markDark from "../../../docs/brand/bluff-mark-dark.svg";
 import nod from "../../../docs/brand/bluff-nod.svg";
 import smirk from "../../../docs/brand/bluff-smirk.svg";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
-import { ConvictionSplit, ConvictionTicket, type TicketLeg } from "../components/ConvictionTicket.tsx";
+import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { RivalryClash } from "../components/RivalryClash.tsx";
 import { Segmented } from "../components/Segmented.tsx";
@@ -70,14 +70,14 @@ export function Landing() {
     <div className="lp brand">
       <BrandHeader dark />
       <main>
-        <Stage onQuickTake={back} />
+        <Stage board={board} onQuickTake={back} />
         <Group board={board} />
-        <Arena arena={arena} />
+        <ReceiptBeat board={board} />
         <Studio arena={arena} seed={seed} skipQuote={(board.data.rivalries.find((r) => !r.settled) ?? board.data.rivalries[0])?.quote}>
           {markets && <Markets markets={markets} onBack={back} />}
         </Studio>
+        <Arena arena={arena} />
         <Safety policy={markets?.policySummary ?? null} />
-        <ReceiptBeat />
       </main>
       <BrandFooter />
     </div>
@@ -85,49 +85,45 @@ export function Landing() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 1: the stage. CHARACTER.md §8's thread, played once through to the call and the fade, then it stops on the
-// filled card: two friends on opposite sides of one take. Anyone can step back to the take and replay it.
+// Beat 1: the stage. The demo crew's chat, played once from dev's take to the verdict: sam and maya settle it with
+// money, the market answers, and dev, right with nothing down, is all talk. Beside it, the crew's scoreboard. Anyone
+// can step back to the take and replay it.
 
 type Step = 0 | 1 | 2;
 
 interface Line {
-  from: "sam" | "maya" | "bluff";
+  from: "dev" | "sam" | "maya" | "bluff";
   text: string;
   step: Step;
-  reaction?: string;
 }
 
+/** The demo seed's own thread (server/src/http/demo-sandbox.ts openingScenario), Bluff's lines word for word. */
 const THREAD: readonly Line[] = [
-  { from: "sam", text: "lol jensen's cooking again, i'm not selling", step: 0 },
-  { from: "maya", text: "he says that every quarter", step: 0 },
-  { from: "bluff", text: "you keep saying that", step: 1 },
-  { from: "bluff", text: "long nvda and a yes. call?", step: 1 },
-  { from: "sam", text: "call 20", step: 2, reaction: "👀" },
-  { from: "maya", text: "fade 20", step: 2 },
-  { from: "bluff", text: "sam's long, maya's short. settle it.", step: 2 },
+  { from: "dev", text: "fed cuts rates in december, lock it", step: 0 },
+  { from: "bluff", text: "back it then", step: 0 },
+  { from: "sam", text: "call 10", step: 1 },
+  { from: "maya", text: "fade 10", step: 1 },
+  { from: "bluff", text: "sam's in on 25 bps decrease, maya faded it for $10. settle it.", step: 1 },
+  { from: "bluff", text: "25 bps decrease. sam +$5.58, maya -$10", step: 2 },
+  { from: "bluff", text: 'dev. "the fed cuts rates in december" resolved yes. you were right, still $0 down. all talk.', step: 2 },
 ];
 
 const STEPS = [
   { value: 0, label: "1. the take" },
-  { value: 1, label: "2. the card" },
-  { value: 2, label: "3. call and fade" },
+  { value: 1, label: "2. the dare" },
+  { value: 2, label: "3. the verdict" },
 ] as const;
-
-const HERO_LEGS: TicketLeg[] = [
-  { label: "long NVDA perp", detail: "phoenix · 1x · $182.40", share: "$15" },
-  { label: "yes · NVDA hits $176 by dec 31", detail: "jupiter · 42¢", share: "$5" },
-];
 
 /** Gap between messages arriving: the opening playthrough runs quicker than a step a visitor picks. */
 const OPENING_GAP_MS = 260;
 const STEP_GAP_MS = 480;
 
 /**
- * It opens on the call and the fade inside a crisp obsidian showcase frame, so the first viewport shows the entire
- * loop — Sam's opening take, Bluff's dare, both sides of the card — without clipping, plus a quick-take bar to jump
- * straight into the Take Studio.
+ * It opens on the verdict inside the obsidian showcase frame, so the first viewport shows the whole loop (dev's take,
+ * money on both sides, the market's answer, the all-talk line) beside the crew's scoreboard, plus a quick-take bar to
+ * jump straight into the studio.
  */
-function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
+function Stage({ board, onQuickTake }: { board: BoardState; onQuickTake: (text: string) => void }) {
   const [view, setView] = useState<{ step: Step; from: Step | -1 }>({ step: 2, from: 1 });
   const [quick, setQuick] = useState("");
   const { step } = view;
@@ -146,14 +142,16 @@ function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
   return (
     <section className="lp-stage brand-dark" aria-labelledby="lp-title">
       <div className="lp-wrap lp-stage-head">
-        <h1 id="lp-title" className="lp-h1">put your money where your mouth is.</h1>
-        <p className="lp-lede">back a friend's take in your group chat. fade them if they're wrong.</p>
+        <h1 id="lp-title" className="lp-h1">bluff keeps the receipts.</h1>
+        <p className="lp-lede">
+          every take in your group chat gets stamped on solana and scored against the market. when you're sure, back it in one reply.
+        </p>
         <div className="lp-hero-actions">
           <a className="btn btn-call lp-hero-cta" href="/demo">
             try the live demo
           </a>
-          <a className="btn lp-hero-ghost" href="#lp-studio">
-            price a take
+          <a className="btn lp-hero-ghost" href="#lp-receipt">
+            see the receipts
           </a>
         </div>
       </div>
@@ -177,7 +175,7 @@ function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
               <div className="lp-thread-scroll" style={{ ["--gap" as string]: `${step === 2 && view.from === 1 ? OPENING_GAP_MS : STEP_GAP_MS}ms` }}>
                 {lines.map((l, i) => {
                   const first = lines[i - 1]?.from !== l.from;
-                  const last = lines[i + 1]?.from !== l.from && !(step === 0 && l.from === "bluff");
+                  const last = lines[i + 1]?.from !== l.from;
                   const arriveIdx = arriving.indexOf(l);
                   return (
                   <div key={i} className={`lp-msg lp-msg-${l.from}${first ? "" : " lp-msg-cont"}${arriveIdx < 0 ? " lp-msg-settled" : ""}`} style={{ ["--i" as string]: Math.max(0, arriveIdx) }}>
@@ -190,72 +188,33 @@ function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
                     )}
                     <div className="lp-msg-body">
                       {first && <span className="lp-msg-name">{l.from}</span>}
-                      <p className="lp-bubble">
-                        {l.text}
-                        {l.reaction && step === 2 && <span className="lp-reaction" aria-label="bluff reacted">{l.reaction}</span>}
-                      </p>
+                      <p className="lp-bubble">{l.text}</p>
                     </div>
                   </div>
                   );
                 })}
-                {step === 0 && (
-                  <div className="lp-msg lp-msg-bluff lp-typing" style={{ ["--i" as string]: 2 }}>
-                    <img className="lp-msg-avatar" src={avatar} alt="" width={28} height={28} />
-                    <p className="lp-bubble" aria-label="bluff is typing">
-                      <span />
-                      <span />
-                      <span />
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
 
             <div className="lp-stage-card">
-              <ConvictionTicket
-                author="sam"
-                meta="imessage · sample"
-                quote="lol jensen's cooking again, i'm not selling"
-                read={step === 0 ? "bluff is reading it" : "bullish nvda · a few weeks · medium"}
-                legs={HERO_LEGS}
-                legsHidden={step === 0}
-                stub={
-                  step === 0 ? (
-                    <p className="ticket-line">no money on it yet.</p>
-                  ) : step === 1 ? (
-                    <>
-                      <div className="ticket-actions">
-                        <button type="button" className="btn btn-call" onClick={() => go(2)}>
-                          call $20
-                        </button>
-                        <button type="button" className="btn btn-fade" onClick={() => go(2)}>
-                          fade $20
-                        </button>
-                      </div>
-                      <p className="ticket-note num">max loss $20 · sample card</p>
-                    </>
-                  ) : (
-                    <ConvictionSplit callers={1} faders={1} callLabel="sam called $20" fadeLabel="maya faded $20" />
-                  )
-                }
-              />
+              <Scoreboard board={board} />
             </div>
           </div>
 
           <form className="lp-frame-input" onSubmit={submitQuick}>
             <label htmlFor="lp-hero-take" className="lp-visually-hidden">
-              try a take in the studio
+              put a take on the record
             </label>
             <input
               id="lp-hero-take"
               className="lp-frame-field"
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
-              placeholder="drop a take to price it live (e.g. sol breaks 250 this month)…"
+              placeholder="say a take the way you'd text it (e.g. sol breaks 250 this month)…"
               maxLength={280}
             />
             <button type="submit" className="lp-frame-submit" disabled={!quick.trim()}>
-              price it ↗
+              try it ↗
             </button>
           </form>
         </div>
@@ -264,9 +223,80 @@ function Stage({ onQuickTake }: { onQuickTake: (text: string) => void }) {
   );
 }
 
+/**
+ * The crew's board as a ticket: hairline rows, each a rank, an initial, the name over how often they're right and
+ * what they've put in, and their P&L as the row's figure. Money down above the tear; the top all-talk member below it.
+ */
+function Scoreboard({ board }: { board: BoardState }) {
+  const { data, live } = board;
+  const talk = data.allTalk[0];
+  return (
+    <article className="ticket brand" aria-labelledby="lp-score-title">
+      <div className="ticket-body">
+        <p className="lp-score-head">
+          <span id="lp-score-title">scoreboard · {data.groupLabel}</span>
+          <span className="lp-score-label">{live ? "demo" : "sample"}</span>
+        </p>
+        {data.leaderboard.length === 0 ? (
+          <p className="ticket-line lp-score-none">no one's on the board yet.</p>
+        ) : (
+          <ol className="lp-score-rows" aria-labelledby="lp-score-title">
+            {data.leaderboard.slice(0, 4).map((m, i) => {
+              const pnl = signedLabel(m.pnlLabel);
+              return (
+                <li key={m.handleHash} className="lp-score-row">
+                  <span className="lp-score-rank num">{i + 1}</span>
+                  <span className="lp-score-avatar" aria-hidden="true">
+                    {m.name[0]}
+                  </span>
+                  <span className="lp-score-who">
+                    <span className="lp-score-line">
+                      <span className="lp-score-name">{m.name}</span>
+                      <span className={`lp-score-figure num tone-${pnl.tone}`}>{pnl.text}</span>
+                    </span>
+                    <span className="lp-score-sub num">
+                      {m.hitRatePct === null ? "none scored" : `${m.hitRatePct}% right`} · {m.volumeLabel} in
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+      <div className="ticket-stub">
+        <p id="lp-talk-title" className="lp-score-head">
+          all talk
+        </p>
+        {talk ? (
+          <ul className="lp-score-rows" aria-labelledby="lp-talk-title">
+            <li className="lp-score-row lp-score-talk">
+              <span className="lp-score-avatar" aria-hidden="true">
+                {talk.name[0]}
+              </span>
+              <span className="lp-score-who">
+                <span className="lp-score-line">
+                  <span className="lp-score-name">{talk.name}</span>
+                  <span className="lp-score-figure num">$0 down</span>
+                </span>
+                <span className="lp-score-quote">“{talk.latestQuote}”</span>
+                <span className="lp-score-sub num">
+                  {talk.beliefsLogged} {talk.beliefsLogged === 1 ? "take" : "takes"} · {talk.hitRatePct === null ? "none scored" : `${talk.hitRatePct}% right`}
+                </span>
+              </span>
+            </li>
+          </ul>
+        ) : (
+          <p className="ticket-line lp-score-none">no all talk. everyone's put money down.</p>
+        )}
+      </div>
+    </article>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 2: the group game. The demo crew's board, live from the server: a take two friends put money on opposite
-// sides of, Bluff's verdicts once the market answers, and who's up and who's all talk.
+// Beat 2: the verdicts. The demo crew's board, live from the server: a take two friends put money on opposite sides
+// of, and Bluff's verdicts once the market answers.
 
 /** The demo crew's board as the server seeds it (demo-sandbox.ts openingScenario), for when it can't be reached. */
 const SAMPLE_BOARD: PublicBoardResponse = {
@@ -286,6 +316,10 @@ const SAMPLE_BOARD: PublicBoardResponse = {
       callers: [{ name: "jo", amountLabel: "$19.63", pnlLabel: "-$0.64" }], faders: [{ name: "sam", amountLabel: "$19.63", pnlLabel: "+$0.19" }],
     },
     {
+      offerId: "sample-cpi", quote: "cpi prints hot, above 2.8 easy", subject: "above 2.8%", leader: "callers", settled: true, cardPngUrl: "",
+      callers: [{ name: "sam", amountLabel: "$10", pnlLabel: "+$9.86" }], faders: [{ name: "jo", amountLabel: "$10", pnlLabel: "-$10" }],
+    },
+    {
       offerId: "sample-fed", quote: "fed cuts rates in december, lock it", subject: "25 bps decrease", leader: "callers", settled: true, cardPngUrl: "",
       callers: [{ name: "sam", amountLabel: "$10", pnlLabel: "+$5.58" }], faders: [{ name: "maya", amountLabel: "$10", pnlLabel: "-$10" }],
     },
@@ -300,12 +334,11 @@ function isBoard(value: unknown): value is PublicBoardResponse {
 }
 
 /** The server's "+$0.19" and "-$10" as BRAND_KIT.md §7 prints them: "▲ +$0.19", "▼ −$10". */
-function signedLabel(label: string): { text: string; tone: "gain" | "loss" | "flat"; amount: number } {
+function signedLabel(label: string): { text: string; tone: "gain" | "loss" | "flat" } {
   const bare = label.replace(/^[+\-−]/, "");
-  const mag = Number(bare.replace(/[^0-9.]/g, "")) || 0;
-  if (label.startsWith("+")) return { text: `▲ +${bare}`, tone: "gain", amount: mag };
-  if (label.startsWith("-") || label.startsWith("−")) return { text: `▼ −${bare}`, tone: "loss", amount: -mag };
-  return { text: bare, tone: "flat", amount: 0 };
+  if (label.startsWith("+")) return { text: `▲ +${bare}`, tone: "gain" };
+  if (label.startsWith("-") || label.startsWith("−")) return { text: `▼ −${bare}`, tone: "loss" };
+  return { text: bare, tone: "flat" };
 }
 
 type Rivalry = PublicBoardResponse["rivalries"][number];
@@ -324,16 +357,17 @@ const ROAST = {
 function Group({ board }: { board: BoardState }) {
   const { data } = board;
   const rivalry = data.rivalries.find((r) => !r.settled) ?? data.rivalries[0];
-  // A settled matchup the callers won: Bluff's nod goes to the winning caller.
-  const won = data.rivalries.find((r) => r.settled && r.leader === "callers" && r.callers.length > 0);
+  // A settled matchup the callers won, other than the take the stage plays: Bluff's nod goes to the winning caller.
+  const wins = data.rivalries.filter((r) => r.settled && r.leader === "callers" && r.callers.length > 0);
+  const won = wins.find((r) => r.quote !== THREAD[0]!.text) ?? wins[0];
   const winner = won?.callers[0];
   return (
     <section id="lp-group" className="lp-group" aria-labelledby="lp-group-title">
       <div className="lp-wrap">
         <div className="lp-group-head">
-          <h2 id="lp-group-title" className="lp-h2">everyone talks. bluff keeps score.</h2>
+          <h2 id="lp-group-title" className="lp-h2">the market settles it.</h2>
         </div>
-        <p className="lp-body lp-body-l">back it, fade it, or end up on the all-talk board.</p>
+        <p className="lp-body lp-body-l">when the price moves or the event resolves, bluff says who was right. in the chat, by name.</p>
 
         {rivalry && (
           <div className="lp-clash-wrap">
@@ -379,82 +413,6 @@ function Group({ board }: { board: BoardState }) {
           )}
         </div>
 
-        <div className="lp-boards">
-          <div className="lp-board lp-board-score">
-            <div className="lp-board-head">
-              <h3 id="lp-score-title" className="lp-h3">scoreboard</h3>
-              <span className="lp-board-count num">{data.leaderboard.length} ranked</span>
-            </div>
-            <ol className="lp-board-rows" aria-labelledby="lp-score-title">
-              {(() => {
-                const maxAbs = Math.max(1, ...data.leaderboard.map((row) => Math.abs(signedLabel(row.pnlLabel).amount)));
-                return data.leaderboard.map((m, i) => {
-                  const pnl = signedLabel(m.pnlLabel);
-                  const pct = Math.max(8, Math.round((Math.abs(pnl.amount) / maxAbs) * 100));
-                  const lead = i === 0 && pnl.tone === "gain";
-                  return (
-                    <li key={m.handleHash} className={`lp-board-row${lead ? " lp-board-row-lead" : ""}`}>
-                      <span className="lp-board-rank num">{String(i + 1).padStart(2, "0")}</span>
-                      <span className={`lp-board-avatar${lead ? " lp-board-avatar-lead" : ""}`} aria-hidden="true">
-                        {m.name[0]}
-                      </span>
-                      <span className="lp-board-who">
-                        <span className="lp-board-name">{m.name}</span>
-                        <span className="lp-board-sub num">
-                          {m.hitRatePct === null ? "no takes scored" : `${m.hitRatePct}% hit rate`} · {m.volumeLabel} in
-                        </span>
-                      </span>
-                      <span className={`lp-board-pnl num tone-${pnl.tone}`}>{pnl.text}</span>
-                      <span className="lp-board-track" aria-hidden="true">
-                        <span className={`lp-board-bar lp-board-bar-${pnl.tone}`} style={{ width: `${pct}%` }} />
-                      </span>
-                    </li>
-                  );
-                });
-              })()}
-            </ol>
-          </div>
-
-          <div className="lp-board lp-board-talk brand-dark">
-            <div className="lp-board-head">
-              <h3 id="lp-talk-title" className="lp-h3">all talk</h3>
-              <img className="lp-talk-mark" src={markDark} alt="" width={28} height={28} />
-            </div>
-            {data.allTalk.length === 0 ? (
-              <p className="lp-talk-empty">everyone's put money on it. for now.</p>
-            ) : (
-              <ul className="lp-talk-list" aria-labelledby="lp-talk-title">
-                {data.allTalk.map((m, i) => (
-                  <li key={m.handleHash} className={`lp-talk-item${i === 0 ? " lp-talk-lead" : ""}`}>
-                    <blockquote className="lp-talk-quote">
-                      <p>“{m.latestQuote}”</p>
-                    </blockquote>
-                    <div className="lp-talk-foot">
-                      <span className="lp-talk-person">
-                        <span className="lp-talk-avatar" aria-hidden="true">
-                          {m.name[0]}
-                        </span>
-                        <span className="lp-board-name">{m.name}</span>
-                      </span>
-                      <span className="lp-talk-tally num">
-                        {m.beliefsLogged} {m.beliefsLogged === 1 ? "take" : "takes"}
-                        {m.hitRatePct !== null && ` · ${m.hitRatePct}% right`}
-                        {i > 0 && " · $0 down"}
-                      </span>
-                    </div>
-                    {i === 0 && (
-                      <div className="lp-talk-zero">
-                        <span className="lp-talk-zero-num num">$0</span>
-                        <span className="lp-talk-zero-cap">down</span>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-
         <div className="lp-group-actions">
           <a className="btn btn-ink" href="/demo">
             try the group chat
@@ -481,6 +439,71 @@ function Verdict(props: { face: string; line: string; meta: ReactNode; label: st
         <figcaption className="lp-roast-meta">{props.meta}</figcaption>
       </div>
     </figure>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Beat 3: the receipt. Every take is hashed and stamped before the market moves; a demo receipt lets anyone check
+// the hash themselves.
+
+const MEMO_PROGRAM = "https://solscan.io/account/MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+const SAMPLE_HASH = "ff208b5aafd3cc59cbd005d94723b1d74f22d01b62a1848fa19220173ef303c1";
+
+function ReceiptBeat({ board }: { board: BoardState }) {
+  // The demo's receipts are hashed, never stamped (its receipt service has no Solana key), so the link says demo.
+  const demo = board.live ? board.data.receipts?.[0] : undefined;
+  return (
+    <section id="lp-receipt" className="lp-receipt brand-dark" aria-labelledby="lp-receipt-title">
+      <div className="lp-wrap lp-receipt-grid">
+        <div className="lp-receipt-copy">
+          <h2 id="lp-receipt-title" className="lp-h2">every take leaves a receipt.</h2>
+          <p className="lp-body lp-body-l">
+            hashed the second it's said and stamped on solana, before the market moves. nobody gets to edit it after.
+          </p>
+          {demo && (
+            <a className="b-link lp-receipt-link" href={demo.url}>
+              open a demo receipt →
+            </a>
+          )}
+        </div>
+
+        <article className="ticket ticket-receipt brand" aria-label="sample receipt">
+          <div className="ticket-body">
+            <p className="lp-receipt-title">receipt · sample</p>
+            <dl className="lp-receipt-rows">
+              <div>
+                <dt>the take</dt>
+                <dd>“fed cuts rates in december, lock it” · dev</dd>
+              </div>
+              <div>
+                <dt>said</dt>
+                <dd className="num">13 nov 2026, 21:14:07 utc</dd>
+              </div>
+              <div>
+                <dt>market then</dt>
+                <dd className="num">yes 63¢ · 25 bps cut in december</dd>
+              </div>
+              <div>
+                <dt>result</dt>
+                <dd>resolved yes. right, $0 down. all talk.</dd>
+              </div>
+              <div>
+                <dt>commitment</dt>
+                <dd className="addr">sha-256 {SAMPLE_HASH}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="ticket-stub">
+            <p className="lp-stamp">stamped on Solana via SPL Memo v2.</p>
+            <p className="lp-stamp-links">
+              <a className="b-link" href={MEMO_PROGRAM} target="_blank" rel="noreferrer">
+                memo program on solscan ↗
+              </a>
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
   );
 }
 
@@ -662,8 +685,8 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
   return (
     <section id="lp-studio" className="lp-studio" aria-labelledby="lp-studio-title">
       <div className="lp-wrap">
-        <h2 id="lp-studio-title" className="lp-h2">test a group chat take right now.</h2>
-        <p className="lp-body lp-body-l">type a take, paste an x.com link, or spin the wheel.</p>
+        <h2 id="lp-studio-title" className="lp-h2">when you're sure, back it.</h2>
+        <p className="lp-body lp-body-l">type a take or paste an x.com link. bluff finds the market and shows what backing it pays.</p>
 
         <form className="lp-take-form" onSubmit={onSubmit}>
           <label htmlFor="lp-take" className="lp-visually-hidden">
@@ -738,6 +761,14 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
                     <p className="ticket-note">
                       {min > 0 ? `min ${usd(min)} · ` : ""}
                       {status}
+                      {result.live && take.receiptId && (
+                        <>
+                          {" "}
+                          <a className="b-link" href={`/r/${encodeURIComponent(take.receiptId)}`}>
+                            receipt
+                          </a>
+                        </>
+                      )}
                     </p>
                   )}
                 </>
@@ -767,7 +798,7 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 3: the arena. Public takes from the web and X, never a private group's messages.
+// Beat 5: the arena. Public takes from the web and X, never a private group's messages.
 
 function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -814,7 +845,7 @@ function Arena({ arena }: { arena: ArenaState }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Beat 5: safety. Three guarantees and a guard you can poke, each verdict quoting the code that makes it.
+// Beat 6: safety. Three guarantees and a guard you can poke, each verdict quoting the code that makes it.
 
 const GUARANTEES = [
   {
@@ -827,7 +858,7 @@ const GUARANTEES = [
   },
   {
     title: "ai reads, code trades",
-    body: "the model parses your take. code matches and sizes across iMessage, Telegram, web and X.",
+    body: "the model reads your take. code picks the market and splits your amount, across iMessage, Telegram, web and X.",
   },
 ] as const;
 
@@ -947,67 +978,6 @@ function Safety({ policy }: { policy: PolicySummary | null }) {
             </div>
           </div>
         </div>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Beat 6: the receipt. Every take is hashed and stamped before the market moves.
-
-const MEMO_PROGRAM = "https://solscan.io/account/MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
-const SAMPLE_HASH = "ff208b5aafd3cc59cbd005d94723b1d74f22d01b62a1848fa19220173ef303c1";
-
-function ReceiptBeat() {
-  return (
-    <section className="lp-receipt brand-dark" aria-labelledby="lp-receipt-title">
-      <div className="lp-wrap lp-receipt-grid">
-        <div className="lp-receipt-copy">
-          <h2 id="lp-receipt-title" className="lp-h2">every take leaves a receipt.</h2>
-          <p className="lp-body lp-body-l">
-            hashed before the market moves. nobody gets to delete the message.
-          </p>
-          <div className="lp-receipt-actions">
-            <a className="btn btn-call" href="/demo">
-              try the live demo
-            </a>
-            <a className="b-link" href="/dashboard">
-              open dashboard →
-            </a>
-          </div>
-        </div>
-
-        <article className="ticket ticket-receipt brand" aria-label="sample receipt">
-          <div className="ticket-body">
-            <p className="lp-receipt-title">receipt · sample</p>
-            <dl className="lp-receipt-rows">
-              <div>
-                <dt>the take</dt>
-                <dd>“lol jensen's cooking again, i'm not selling” · sam</dd>
-              </div>
-              <div>
-                <dt>said</dt>
-                <dd className="num">4 dec 2026, 09:41:07 utc</dd>
-              </div>
-              <div>
-                <dt>nvda then</dt>
-                <dd className="num">$182.40</dd>
-              </div>
-              <div>
-                <dt>commitment</dt>
-                <dd className="addr">sha-256 {SAMPLE_HASH}</dd>
-              </div>
-            </dl>
-          </div>
-          <div className="ticket-stub">
-            <p className="lp-stamp">stamped on Solana via SPL Memo v2.</p>
-            <p className="lp-stamp-links">
-              <a className="b-link" href={MEMO_PROGRAM} target="_blank" rel="noreferrer">
-                memo program on solscan ↗
-              </a>
-            </p>
-          </div>
-        </article>
       </div>
     </section>
   );
