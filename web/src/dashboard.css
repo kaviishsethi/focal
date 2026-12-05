@@ -404,7 +404,7 @@ body:has(.tk) { background: #f7f4ee; }
 
 .db-payoff { min-width: 0; }
 .db-payoff .payoff-figure { font-size: 32px; }
-.db-payoff .payoff-plot { height: 160px; }
+.db-payoff .payoff-field { height: 160px; }
 
 .db-links { display: flex; gap: 20px; margin: 0; grid-column: 1 / -1; font: 400 14px/20px var(--font-ui); }
 

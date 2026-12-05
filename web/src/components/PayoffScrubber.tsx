@@ -136,24 +136,6 @@ export function PayoffScrubber(props: {
         onKeyDown={onKey}
         onBlur={() => setScrub(null)}
       >
-        <svg className="payoff-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <clipPath id={`${ids}up`}>
-              <rect x="0" y="0" width={W} height={zeroY} />
-            </clipPath>
-            <clipPath id={`${ids}down`}>
-              <rect x="0" y={zeroY} width={W} height={H - zeroY} />
-            </clipPath>
-          </defs>
-          <path d={area} className="payoff-gain" clipPath={`url(#${ids}up)`} />
-          <path d={area} className="payoff-loss" clipPath={`url(#${ids}down)`} />
-          <line x1="0" x2={W} y1={zeroY} y2={zeroY} className="payoff-zero" />
-          <line x1="0" x2={W} y1={y(-props.maxLossUsd)} y2={y(-props.maxLossUsd)} className="payoff-floor" />
-          <path d={line} className="payoff-line" />
-        </svg>
-        <span className="payoff-floor-label num" style={{ top: pct(y(-props.maxLossUsd), H) }}>
-          max loss {usd(props.maxLossUsd)}
-        </span>
         {even !== null && (
           <span ref={evenRef} className="payoff-even" style={{ left: pct(x(even), W) }}>
             <span ref={evenLabelRef} className="payoff-even-label num" style={{ left: evenLeft }}>
@@ -161,8 +143,28 @@ export function PayoffScrubber(props: {
             </span>
           </span>
         )}
-        <span className="payoff-cursor" style={{ left: pct(x(move), W) }} />
-        <span className="payoff-dot" style={{ left: pct(x(move), W), top: pct(y(pnl), H) }} />
+        <div className="payoff-field">
+          <svg className="payoff-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <clipPath id={`${ids}up`}>
+                <rect x="0" y="0" width={W} height={zeroY} />
+              </clipPath>
+              <clipPath id={`${ids}down`}>
+                <rect x="0" y={zeroY} width={W} height={H - zeroY} />
+              </clipPath>
+            </defs>
+            <path d={area} className="payoff-gain" clipPath={`url(#${ids}up)`} />
+            <path d={area} className="payoff-loss" clipPath={`url(#${ids}down)`} />
+            <line x1="0" x2={W} y1={zeroY} y2={zeroY} className="payoff-zero" />
+            <line x1="0" x2={W} y1={y(-props.maxLossUsd)} y2={y(-props.maxLossUsd)} className="payoff-floor" />
+            <path d={line} className="payoff-line" />
+          </svg>
+          <span className="payoff-floor-label num" style={{ top: pct(y(-props.maxLossUsd), H) }}>
+            max loss {usd(props.maxLossUsd)}
+          </span>
+          <span className="payoff-cursor" style={{ left: pct(x(move), W) }} />
+          <span className="payoff-dot" style={{ left: pct(x(move), W), top: pct(y(pnl), H) }} />
+        </div>
       </div>
       <div className="payoff-axis num" aria-hidden="true">
         <span>{binary ? "it goes against the take" : "−40% against"}</span>

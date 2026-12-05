@@ -371,12 +371,17 @@
 
 .payoff-plot {
   position: relative;
-  height: 220px;
   border-radius: 8px;
   cursor: crosshair;
   touch-action: pan-y;
   user-select: none;
 }
+
+/* The breakeven label's band: its 20px line and 8px under it. Only its dashed line runs through. */
+.payoff-plot:has(> .payoff-even) { padding-top: 28px; }
+
+/* The curve, its fills, the cursor and the dot, all under the band. */
+.payoff-field { position: relative; height: 220px; }
 
 .payoff-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* stroke: none because styles.css strokes every bare svg path for the older pages' icons. */
@@ -452,7 +457,7 @@
 
 @media (max-width: 640px) {
   .payoff-figure { font-size: 40px; }
-  .payoff-plot { height: 180px; }
+  .payoff-field { height: 180px; }
   .payoff-axis-zero { display: none; }
 }
 
