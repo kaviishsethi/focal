@@ -11,6 +11,12 @@ const MAX = 60;
 const W = 1000;
 const H = 300;
 
+/** A move to the tenth with a true minus, signed from the rounded value: "+2.5%", "−1.2%", and "0%" for no move. */
+function signedPct(movePct: number): string {
+  const tenth = Math.round(movePct * 10) / 10;
+  return `${tenth > 0 ? "+" : tenth < 0 ? "−" : ""}${Math.abs(tenth)}%`;
+}
+
 export function PayoffScrubber(props: {
   curve: TakeCurve;
   maxLossUsd: number;
@@ -139,7 +145,7 @@ export function PayoffScrubber(props: {
         {even !== null && (
           <span ref={evenRef} className="payoff-even" style={{ left: pct(x(even), W) }}>
             <span ref={evenLabelRef} className="payoff-even-label num" style={{ left: evenLeft }}>
-              breakeven {even > 0 ? "+" : "−"}{Math.abs(Math.round(even * 10) / 10)}%
+              breakeven {signedPct(even)}
             </span>
           </span>
         )}
