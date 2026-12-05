@@ -104,6 +104,7 @@ const openingScenario: readonly OpeningStep[] = [
   { take: "cpi", member: "sam", text: "cpi prints hot, above 2.8 easy" },
   { on: "cpi", member: "sam", text: "call 10" },
   { on: "cpi", member: "jo", text: "fade 10" },
+  { take: "cpi-no", member: "jo", text: "no way cpi prints above 2.8" },
   { resolve: "jup-cpi-nov", result: "yes" },
   { take: "gold", member: "sam", text: "gold rips this month" },
   { on: "gold", member: "sam", text: "call 15" },
@@ -112,6 +113,7 @@ const openingScenario: readonly OpeningStep[] = [
   { move: "XAU", deltaPct: 3 },
   { move: "BTC", deltaPct: -3 },
   { move: "TSLA", deltaPct: 12 },
+  { take: "ipo", member: "maya", text: "openai goes public before 2027, lock it" },
   { take: "eth", member: "dev", text: "lowkey think eth rips this month" },
 ];
 
@@ -481,6 +483,7 @@ function createWorld(generation: number) {
   const db = new DatabaseSync(":memory:");
   const startedAt = Date.now();
   let offsetMs = 0;
+  let forecastAt = startedAt;
   const demoNow = () => Date.now() + offsetMs;
   const log: LoggedMessage[] = [];
   let sequence = 0;
@@ -523,7 +526,7 @@ function createWorld(generation: number) {
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, ignoreQuietHours: true, now: demoNow, forecastScope: "demo", forecasts,
+    social, ignoreQuietHours: true, now: demoNow, forecastNow: () => Math.max(demoNow(), forecastAt), forecastScope: "demo", forecasts,
   });
 
   for (const member of demoMembers) {
@@ -638,6 +641,8 @@ function createWorld(generation: number) {
     } else {
       if (!catalog.yesCents.has(action.marketId)) throw new DemoError(404, "no such market");
       if (catalog.resolved.has(action.marketId)) throw new DemoError(409, "that market already resolved");
+      const event = catalog.forTime(demoNow()).events.find(({ marketId }) => marketId === action.marketId);
+      if (event) forecastAt = Math.max(forecastAt, event.closesAt);
       catalog.resolved.set(action.marketId, action.resolve);
     }
     await tracker.tick();

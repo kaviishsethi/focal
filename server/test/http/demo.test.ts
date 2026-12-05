@@ -55,9 +55,9 @@ describe("the demo's opening scenario", () => {
       ["fade", ["short btc", "no"]],
       ["call", ["long nvda", "yes"]],
     ]);
-    expect(openCards).toHaveLength(1);
-    expect(openCards[0]).toMatchObject({ quote: "lowkey think eth rips this month", authorName: "dev", callersCount: 0, fadersCount: 0 });
-    expect(openCards[0]!.legs.map(({ kind }) => kind)).toEqual(["perp", "event"]);
+    const ethCard = openCards.find(({ quote }) => quote === "lowkey think eth rips this month");
+    expect(ethCard).toMatchObject({ authorName: "dev", callersCount: 0, fadersCount: 0 });
+    expect(ethCard?.legs.map(({ kind }) => kind)).toEqual(["perp", "event"]);
     // The tracker roasted the tesla short in the chat, as a reply to the take; that roast is its verdict here.
     const roastLine = "sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it.";
     expect(settled).toMatchObject([

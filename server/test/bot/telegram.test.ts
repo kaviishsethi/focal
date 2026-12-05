@@ -65,7 +65,7 @@ async function harness(tap?: (event: InboundEvent) => void) {
     setupUrl: "https://bluff.example/setup",
   });
   listen((event) => { tap?.(event); return loop.receive(event); });
-  const service = { bot, stop: () => loop.stop() };
+  const service = { bot, transport: telegram.transport, stop: () => loop.stop() };
   const calls: { method: string; payload: unknown; at: number }[] = [];
   let reactionAllowed = true;
   let sendFailure: string | undefined;
@@ -308,6 +308,16 @@ describe("group reading", () => {
     expect(testBot.readBeliefs).toHaveBeenCalledTimes(2);
     expect(JSON.stringify([testBot.logger.info.mock.calls, testBot.logger.warn.mock.calls])).not.toContain(chatText);
   });
+});
+
+it("requires the original Telegram reply and preserves its topic for a verdict", async () => {
+  await testBot.transport.send(String(group.id), "verdict", {
+    replyTo: "42", topicId: 8, requireReply: true,
+  }, new AbortController().signal);
+  expect(testBot.sends()).toEqual([expect.objectContaining({
+    message_thread_id: 8,
+    reply_parameters: { message_id: 42, allow_sending_without_reply: false },
+  })]);
 });
 
 describe("offers", () => {

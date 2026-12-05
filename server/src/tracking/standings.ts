@@ -149,7 +149,7 @@ function accuracyWords(accuracyPct: number | null): string {
 
 /** One member's line on the receipts board. */
 export function standingsLine(row: StandingsRow, rank: number): string {
-  return `${rank}. ${cleanChatText(row.name)} ${row.wins}-${row.losses}, ${accuracyWords(row.accuracyPct)}, ${streakWords(row.streak)}`;
+  return `${rank}. ${cleanChatText(row.name).slice(0, 48)} ${row.wins}-${row.losses}, ${accuracyWords(row.accuracyPct)}, ${streakWords(row.streak)}`;
 }
 
 /** "up 2", "down 1", "new": where this rank stands against the last daily board. */
@@ -159,29 +159,34 @@ export function movementWords(previous: number | undefined, rank: number): strin
   return previous > rank ? `up ${previous - rank}` : `down ${rank - previous}`;
 }
 
-/** The board, in one message. */
-export function formatStandingsBoard(
-  rows: readonly StandingsRow[],
-  options: { boardUrl?: string; movements?: ReadonlyMap<string, number>; loss?: string } = {},
-): string {
-  if (!rows.length) return ["receipts board", "no calls graded yet.", ...options.boardUrl ? [options.boardUrl] : []].join("\n");
-  const lines = rows.map((row, index) => {
-    const moved = options.movements ? movementWords(options.movements.get(row.handle), index + 1) : undefined;
-    return `${standingsLine(row, index + 1)}${moved ? ` (${moved})` : ""}`;
-  });
-  return ["receipts board", ...lines, ...options.loss ? [options.loss] : [], ...options.boardUrl ? [options.boardUrl] : []].join("\n");
+interface StandingsOptions {
+  boardUrl?: string;
+  movements?: ReadonlyMap<string, number>;
+  loss?: string;
 }
 
-/** The recap, same standings rows as the board, with one stored loss when the group has one. */
-export function formatStandingsRecap(
+/** A compact leaderboard for a single Telegram message. The link opens the full board. */
+function formatStandings(
+  title: string,
   rows: readonly StandingsRow[],
-  options: { boardUrl?: string; loss?: string; movements?: ReadonlyMap<string, number> } = {},
+  options: StandingsOptions,
 ): string {
-  const lines = rows.length ? rows.map((row, index) => {
+  const limit = 12;
+  const lines = rows.length ? rows.slice(0, limit).map((row, index) => {
     const moved = options.movements ? movementWords(options.movements.get(row.handle), index + 1) : undefined;
     return `${standingsLine(row, index + 1)}${moved ? ` (${moved})` : ""}`;
   }) : ["no calls graded yet."];
-  return ["recap", ...lines, ...options.loss ? [options.loss] : [], ...options.boardUrl ? [options.boardUrl] : []].join("\n");
+  if (rows.length > limit) lines.push(`+${rows.length - limit} more`);
+  return [title, ...lines, ...options.loss ? [options.loss] : [], ...options.boardUrl ? [options.boardUrl] : []].join("\n");
+}
+
+export function formatStandingsBoard(rows: readonly StandingsRow[], options: StandingsOptions = {}): string {
+  return formatStandings("receipts board", rows, options);
+}
+
+/** The recap, same standings rows as the board, with one stored loss when the group has one. */
+export function formatStandingsRecap(rows: readonly StandingsRow[], options: StandingsOptions = {}): string {
+  return formatStandings("recap", rows, options);
 }
 
 /** The newest losing call, as the line the recap says. */
@@ -423,16 +428,13 @@ export class ForecastDelivery {
 
 const backoffMs = (attempts: number): number => attempts <= 1 ? 60_000 : attempts === 2 ? 5 * 60_000 : 15 * 60_000;
 
-/** Sends one due line, or leaves it for the next tick. Never sends a source whose message is gone. */
+/** Uses the frozen source ID even after the local message cache has expired. */
 async function sendVerdict(
   delivery: ForecastDelivery, row: DeliveryRow, poster: DeliveryPoster, logger: Pick<Console, "warn">, at: number,
 ): Promise<void> {
   const claimed = delivery.claimVerdict(row.beliefId, at);
   if (!claimed) return;
-  const source = delivery.db.prepare("SELECT 1 FROM messages WHERE groupId = ? AND messageId = ?")
-    .get(claimed.groupId, claimed.sourceMessageId);
-  if (!source) {
-    // The take it was called on is gone: the grade stands, but there is nowhere to say it.
+  if (!claimed.sourceMessageId) {
     delivery.failedVerdict(claimed.beliefId);
     logger.warn("frozen verdict has no source message", { groupId: claimed.groupId, beliefId: claimed.beliefId });
     return;
@@ -449,14 +451,17 @@ async function sendVerdict(
   }
 }
 
-/** Sends every due verdict through its group's poster. Groups without one wait. */
+/** Sends at most one due verdict per group per tick. Groups without a poster wait. */
 export async function deliverDueVerdicts(
   delivery: ForecastDelivery, posterFor: (app: ChatApp | undefined) => DeliveryPoster | undefined,
   logger: Pick<Console, "warn">, at: number,
 ): Promise<void> {
+  const attemptedGroups = new Set<string>();
   for (const row of delivery.dueVerdicts(at)) {
+    if (attemptedGroups.has(row.groupId)) continue;
     const poster = posterFor(groupApp(delivery.db, row.groupId));
     if (!poster || poster.stopped) continue;
+    attemptedGroups.add(row.groupId);
     await sendVerdict(delivery, row, poster, logger, at);
   }
 }

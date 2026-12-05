@@ -169,13 +169,13 @@ describe("the frozen-call outbox", () => {
     expect(db.prepare("SELECT state FROM forecast_deliveries").get()).toEqual({ state: "failed" });
   });
 
-  it("holds a graded line whose source is gone, and says nothing", async () => {
+  it("uses the frozen reply ID after the local chat message expires", async () => {
     db.prepare("DELETE FROM messages").run();
     delivery.enqueueVerdict(verdict(), "line", at);
     const send = vi.fn(async () => "posted");
     await deliverDueVerdicts(delivery, () => poster(send), { warn: vi.fn() }, at);
-    expect(send).not.toHaveBeenCalled();
-    expect(db.prepare("SELECT state FROM forecast_deliveries").get()).toEqual({ state: "failed" });
+    expect(send).toHaveBeenCalledExactlyOnceWith("line", { replyTo: "m-1", topicId: 4 });
+    expect(db.prepare("SELECT state FROM forecast_deliveries").get()).toEqual({ state: "sent" });
   });
 
   it("posts one daily board per group and UTC day, skipping a missed one and reporting movement", async () => {

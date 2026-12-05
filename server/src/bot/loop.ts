@@ -185,10 +185,10 @@ export function createChatLoop({
   }
 
   /** A newly logged belief's receipt: frozen ones after their lock, everything else as before. */
-  function stampBeliefs(beliefs: readonly Belief[], locked: ReadonlyMap<string, FrozenForecast>): void {
+  function stampBeliefs(beliefs: readonly Belief[], locked?: ReadonlyMap<string, FrozenForecast>): void {
     if (!receipts) return;
     for (const belief of beliefs) {
-      const frozenCall = locked.get(belief.id);
+      const frozenCall = locked?.get(belief.id);
       const stamped = frozenCall ? receipts.stamp(belief, frozenCall) : receipts.stamp(belief);
       void stamped.catch(() => logger.warn("belief receipt failed", { groupId: belief.groupId, beliefId: belief.id }));
     }
@@ -247,6 +247,7 @@ export function createChatLoop({
     const rereads = new Set(beliefs.filter((belief) => belief.kind === "event" && storage.isEventReread(belief)));
     const newBeliefs = beliefs.filter((belief) => !rereads.has(belief) && storage.addBelief(belief, now));
     if (pacing.stopped || newBeliefs.length === 0) return;
+    if (!freezesHere) stampBeliefs(newBeliefs);
     const positions = new Map(window.messages.map((message, index) => [message.messageId, index]));
     const sources = new Map(newBeliefs.flatMap((belief) => {
       const index = positions.get(belief.messageIds[0] ?? "");
@@ -274,7 +275,7 @@ export function createChatLoop({
     });
     candidates.sort((a, b) => b.index - a.index);
     const locked = logBeliefs(newBeliefs, decided, catalog.forTime(now));
-    stampBeliefs(newBeliefs, locked);
+    if (freezesHere) stampBeliefs(newBeliefs, locked);
 
     const chosen = candidates[0];
     if (chosen) postOffer(groupId, chosen.source, chosen.offer, chosen.card, chosen.saidBefore, false);
@@ -359,12 +360,13 @@ export function createChatLoop({
     if (!beliefs.length) return reply(lines.noTake);
     // A belief an earlier read stored already keeps its receipt; repeats are the decision's to refuse.
     const fresh = beliefs.filter((belief) => storage.addBelief(belief, now));
+    if (!freezesHere) stampBeliefs(fresh);
     const prepared = await prepareOffers(beliefs, offerDeps, now);
     if (pacing.stopped) return;
     // No awaits from here to the reservation.
     const { decided, offers } = decideTakes(beliefs, prepared, offerDeps, catalog.prepareBelief ? Date.now() : now);
     const locked = logBeliefs(fresh, decided, catalog.forTime(now));
-    stampBeliefs(fresh, locked);
+    if (freezesHere) stampBeliefs(fresh, locked);
     const [offer] = offers;
     if (!offer) {
       const first = beliefs.map((belief) => decided.get(belief.id)).find((decision) => decision !== undefined);
@@ -1173,7 +1175,7 @@ export function createChatLoop({
       let posted: string | undefined;
       let failure: unknown;
       await pacing.enqueue(groupId, options.topicId, [async (signal) => {
-        posted = await transport.send(groupId, text, options, signal);
+        posted = await transport.send(groupId, text, { ...options, requireReply: options.replyTo !== undefined }, signal);
       }], (error) => { failure = error; });
       if (failure !== undefined) throw failure;
       if (posted === undefined) throw new ChatSendError(false);
