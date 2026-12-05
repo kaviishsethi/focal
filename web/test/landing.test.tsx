@@ -291,19 +291,40 @@ describe("landing page", () => {
     expect(within(arena).getByText(/· demo$/)).toBeTruthy();
   });
 
-  it("leaves the take the studio opened on out of the arena, which shows three cards", async () => {
-    const take = (id: string, text: string): Take => sampleTake({ text, author: "anon", source: "web", now: Date.now(), id });
-    // The opener is the first curated two-leg card: second in the server's list here.
+  it("fills the arena with three takes to call: none without a basket, not the stage's take, not the studio's opener", async () => {
+    // The live list's shape: a take with no basket first, the opener (the first curated two-leg card), the stage's take.
     liveServer({
-      arena: [take("t1", "tsla misses delivery numbers"), { ...take("t2", "sol mooning to 300"), demo: true }, take("t3", "btc breaks 105k before friday"), take("t4", "nvda rips past 200"), take("t5", "eth flips 4k")],
-      submitted: take("t9", "x"),
+      arena: [
+        { ...arenaTake("t1", "tsla misses delivery numbers this quarter"), legs: [], payoff: null },
+        arenaTake("t2", "btc breaks 105k before friday"),
+        { ...arenaTake("t3", "sol mooning to 300"), demo: true },
+        { ...arenaTake("t4", "fed cuts rates in december, lock it"), demo: true },
+        arenaTake("t5", "nvda rips past 200"),
+        arenaTake("t6", "eth flips 4k"),
+      ],
+      submitted: arenaTake("t9", "x"),
     });
     renderLanding();
     const studio = screen.getByRole("region", { name: "your turn." });
     expect(await within(studio).findByText("“sol mooning to 300”")).toBeTruthy();
-    const arena = screen.getByRole("region", { name: "call it or fade it." });
-    const quotes = within(arena).getAllByRole("article").map((card) => card.querySelector(".ticket-quote")!.textContent);
-    expect(quotes).toEqual(["“tsla misses delivery numbers”", "“btc breaks 105k before friday”", "“nvda rips past 200”"]);
+    expect(arenaQuotes()).toEqual(["“btc breaks 105k before friday”", "“nvda rips past 200”", "“eth flips 4k”"]);
+  });
+
+  it("leaves the stage's take out of the sample arena too", () => {
+    offline();
+    renderLanding();
+    expect(arenaQuotes()).toEqual([
+      "“lol jensen's cooking again, i'm not selling nvda”",
+      "“btc hits 100k this month, easy”",
+      "“btc dumping this week, i'm short”",
+    ]);
+  });
+
+  it("leaves the arena out when no take is left to call", async () => {
+    liveServer({ arena: [{ ...arenaTake("t1", "tsla misses delivery numbers this quarter"), legs: [], payoff: null }, { ...arenaTake("t2", "sol mooning to 300"), demo: true }], submitted: arenaTake("t9", "x") });
+    renderLanding();
+    expect(await within(screen.getByRole("region", { name: "your turn." })).findByText("“sol mooning to 300”")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "call it or fade it." })).toBeNull();
   });
 
   it("binds the safety beat to the server's signing policy without repeating itself", async () => {
@@ -393,6 +414,17 @@ function liveServer(routes: { arena: Take[]; submitted: Take; board?: PublicBoar
     return body ? new Response(JSON.stringify(body), { status: 200 }) : new Response(JSON.stringify({ error: "not here" }), { status: 404 });
   }));
   return seen;
+}
+
+/** A take as the server's arena lists it. */
+function arenaTake(id: string, text: string): Take {
+  return sampleTake({ text, author: "anon", source: "web", now: Date.now(), id });
+}
+
+/** The arena's cards by quote, in order. */
+function arenaQuotes(): (string | null)[] {
+  const arena = screen.getByRole("region", { name: "call it or fade it." });
+  return within(arena).getAllByRole("article").map((card) => card.querySelector(".ticket-quote")!.textContent);
 }
 
 describe("payoff math", () => {

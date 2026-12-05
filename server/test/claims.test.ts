@@ -8,6 +8,8 @@ import type {
 } from "../src/basket/index.ts";
 import { words } from "../src/basket/claims.ts";
 import { quoteClaim } from "../src/basket/event.ts";
+import { renderClaimDescription } from "../src/basket/render.ts";
+import { cardLeg } from "../src/http/dashboard.ts";
 import { loadCatalog, now } from "./fixtures/load.ts";
 
 const hour = 3_600_000;
@@ -252,13 +254,26 @@ describe("event baskets", () => {
     expect(offered(decide({ horizon: "unspecified" })).text.card.lines[1]).toBe("says it won't · high");
   });
 
-  it("drops the market title from the card only when it is exactly the event title", () => {
+  it("names the claim once on the card when the market title is the event title or only restates it", () => {
     const card = (title: string, eventTitle = unemployment[1]!.eventTitle) =>
       offered(decide({}, undefined, { ...catalog, events: [{ ...unemployment[1]!, title, eventTitle }] })).text.card.lines[2];
     expect(card(" November Unemployment Rate ")).toBe("no 74¢ · November Unemployment Rate");
-    expect(card("november unemployment rate?")).toBe("no 74¢ · November Unemployment Rate — november unemployment rate?");
+    expect(card("november unemployment rate?")).toBe("no 74¢ · november unemployment rate?");
     expect(card("November unemployment 4.2‰", "November unemployment 4.2%"))
       .toBe("no 74¢ · November unemployment 4.2% — November unemployment 4.2‰");
+  });
+
+  it("reads a restatement as the same words but for case, a leading will and a closing ? or .", () => {
+    expect(renderClaimDescription("Will OpenAI IPO before 2027?", "OpenAI IPO before 2027")).toBe("OpenAI IPO before 2027");
+    expect(renderClaimDescription("will openai ipo before 2027.", " OpenAI IPO Before 2027 ")).toBe("OpenAI IPO Before 2027");
+    // Any other difference is a condition, so both titles stay.
+    expect(renderClaimDescription("Will OpenAI IPO before 2027?", "OpenAI IPO before 2028"))
+      .toBe("Will OpenAI IPO before 2027? — OpenAI IPO before 2028");
+    expect(renderClaimDescription("Fed cuts rates in December", "25 bps decrease")).toBe("Fed cuts rates in December — 25 bps decrease");
+    // The arena's and the dashboard's leg: named once in its label and its reason.
+    const leg = quoteClaim({ ...unemployment[1]!, eventTitle: "Will OpenAI IPO before 2027?", title: "OpenAI IPO before 2027" }, "no");
+    if (!leg) throw new Error("Expected a leg");
+    expect(cardLeg(leg)).toMatchObject({ label: "no on openai ipo before 2027", reason: "pays $1 a contract unless openai ipo before 2027." });
   });
 
   it("apply the daily cap, stale prices and repeats keyed on member, event and leg outcome", () => {

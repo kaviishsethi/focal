@@ -155,18 +155,26 @@ export function fillBlank(eventTitle: string, marketTitle: string): string | nul
   return eventTitle.replace(blank, () => filled).replace(/\s+/g, " ").trim();
 }
 
+/** A question's words as a claim: lowercased and trimmed, without a leading "will " or a trailing "?" or ".". */
+function claimWords(title: string): string {
+  return title.toLowerCase().trim().replace(/^will\s+/, "").replace(/[?.]+$/, "").trim();
+}
+
 /** A filled-in question as a lowercase claim: "anthropic's valuation hit $1.75t by december 31". Null with no blank. */
 export function claimStatement(eventTitle: string, marketTitle: string): string | null {
   const filled = fillBlank(eventTitle, marketTitle);
-  return filled === null ? null : cleanChatText(filled).replace(/^will\s+/, "").replace(/[?.]+$/, "").trim();
+  return filled === null ? null : claimWords(cleanChatText(filled));
 }
 
-// The venue's own words. The market title is left out only when it is exactly the event title, or written
-// into the event title's blank, so no condition hides.
+// The venue's own words, each condition named once. The market title is left out when it is exactly the event title,
+// or written into the event title's blank; the event title when the market title only restates it, the same words but
+// for case, a leading "will" and a closing "?" or "." ("Will OpenAI IPO before 2027?", "OpenAI IPO before 2027").
+// Any other pair keeps both, so no condition hides.
 export function renderClaimDescription(eventTitle: string, marketTitle: string): string {
   const filled = fillBlank(eventTitle, marketTitle);
   if (filled !== null) return filled;
-  return eventTitle.trim() === marketTitle.trim() ? eventTitle : `${eventTitle} — ${marketTitle}`;
+  if (eventTitle.trim() === marketTitle.trim()) return eventTitle;
+  return claimWords(eventTitle) === claimWords(marketTitle) ? marketTitle.trim() : `${eventTitle} — ${marketTitle}`;
 }
 
 export function renderUpdate(
