@@ -33,15 +33,13 @@ const CARD_WIDTH = 1200;
 const CARD_HEIGHT = 630;
 
 export type ChipExpression = "poker-face" | "smirk" | "nod";
-type Artwork = ChipExpression | "mark";
 
 // Master art lives outside the server package so the avatar and the cards never drift.
 const BRAND_DIR = new URL("../../../docs/brand/", import.meta.url);
-const CHIP_FILES: Record<Artwork, string> = {
+const CHIP_FILES: Record<ChipExpression, string> = {
   "poker-face": "bluff-poker-face.svg",
   smirk: "bluff-smirk.svg",
   nod: "bluff-nod.svg",
-  mark: "bluff-mark.svg",
 };
 
 const INVALID_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
@@ -199,18 +197,16 @@ function labelColor(label: string): string {
   return SLATE;
 }
 
-const chipCache = new Map<Artwork, string>();
+const chipCache = new Map<ChipExpression, string>();
 
 /** The Tell drawn from its geometry (BRAND_KIT.md §3), for when the master file can't be read. */
-function fallbackChip(expression: Artwork): string {
-  const plaque = expression === "mark"
-    ? `<path fill="${INK}" d="M136 16H376A120 120 0 0 1 496 136V224A32 32 0 0 0 496 288V376A120 120 0 0 1 376 496H136A120 120 0 0 1 16 376V288A32 32 0 0 0 16 224V136A120 120 0 0 1 136 16Z"/>`
-    : `<path fill="${INK}" d="M256 0A256 256 0 0 1 512 224V224A32 32 0 0 0 512 288A256 256 0 0 1 0 288A32 32 0 0 0 0 224A256 256 0 0 1 256 0Z"/>`;
+function fallbackChip(expression: ChipExpression): string {
+  const plaque = `<path fill="${INK}" d="M256 0A256 256 0 0 1 512 224V224A32 32 0 0 0 512 288A256 256 0 0 1 0 288A32 32 0 0 0 0 224A256 256 0 0 1 256 0Z"/>`;
   const pupil = expression === "nod" ? "" : `<path fill="${CRIMSON}" d="M270.42 208L373.58 208A54 54 0 1 1 270.42 208Z"/>`;
   return `${plaque}<path fill="${BONE}" d="M76 208H436A200.64 200.64 0 0 1 76 208Z"/>${pupil}`;
 }
 
-function readChip(expression: Artwork): string {
+function readChip(expression: ChipExpression): string {
   const cached = chipCache.get(expression);
   if (cached) return cached;
   let inner: string;
@@ -230,7 +226,7 @@ function readChip(expression: Artwork): string {
 }
 
 /** Inlines a master chip and namespaces its clip paths so several can share one card. */
-function chip(expression: Artwork, x: number, y: number, size: number, prefix: string): string {
+function chip(expression: ChipExpression, x: number, y: number, size: number, prefix: string): string {
   let inner = readChip(expression);
   const ids = [...inner.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1] ?? "");
   for (const id of [...new Set(ids)].sort((a, b) => b.length - a.length)) {
@@ -629,23 +625,4 @@ export function renderTakeCardSvg(data: TakeCardData): string {
 
 export function renderTakeCardPng(data: TakeCardData): Uint8Array {
   return svgToPng(renderTakeCardSvg(data));
-}
-
-/** The site's own share image: the mark and the line. */
-export function renderCoverCardSvg(): string {
-  const body =
-    chip("mark", 96, 171, 288, "cover") +
-    `<text x="440" y="250" font-family="${SANS}" font-size="64" font-weight="800" fill="${INK}" letter-spacing="-2">bluff</text>` +
-    textLines(["put your money where", "your mouth is."], 440, 330, 58, `font-family="${SANS}" font-size="48" font-weight="600" fill="${INK}"`) +
-    textLines(["sits in your group chat, hears the take,", "builds the basket, keeps score."], 440, 452, 30,
-      `font-family="${SANS}" font-size="22" fill="${INK_2}"`);
-  return cardShell("Bluff", body);
-}
-
-let cover: Uint8Array | undefined;
-
-/** The cover card, rendered once. */
-export function renderCoverCardPng(): Uint8Array {
-  cover ??= svgToPng(renderCoverCardSvg());
-  return cover;
 }

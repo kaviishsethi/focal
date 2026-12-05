@@ -5,14 +5,12 @@ import { verifySignature } from "../imessage/signature.ts";
 import type { IMessageStorage } from "../imessage/storage.ts";
 import type { SetupApi } from "../wallets/api.ts";
 import { httpConfig } from "./config.ts";
-import { renderCoverCardPng } from "../cards/index.ts";
 import { dashboardApiPrefix } from "./dashboard-api.ts";
 import type { DashboardApi } from "./dashboard-api.ts";
 import { injectMeta } from "./og.ts";
 import type { PageMetaResolver } from "./og.ts";
 import { publicApiPrefixes } from "./public-api.ts";
 import type { PublicApi } from "./public-api.ts";
-import { png } from "./respond.ts";
 import { serveStatic } from "./static.ts";
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
@@ -78,10 +76,6 @@ export function createHttpServer({
     }
     if (dashboardApi && path?.startsWith(dashboardApiPrefix)) {
       await dashboardApi(request, response, path);
-      return;
-    }
-    if ((request.method === "GET" || request.method === "HEAD") && path === "/og-cover.png") {
-      png(response, renderCoverCardPng(), request.method === "HEAD", 86_400);
       return;
     }
     if (request.method === "POST" && path === "/messages-dev/webhook" && secret) {

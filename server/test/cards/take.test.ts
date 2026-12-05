@@ -2,7 +2,7 @@
 // people typed, and render to 1200×630 PNGs for link previews.
 import { describe, expect, it } from "vitest";
 import {
-  renderCoverCardPng, renderReceiptCardPng, renderReceiptCardSvg, renderTakeCardPng, renderTakeCardSvg,
+  renderReceiptCardPng, renderReceiptCardSvg, renderTakeCardPng, renderTakeCardSvg,
 } from "../../src/cards/index.ts";
 import type { ReceiptCardData, TakeCardData } from "../../src/cards/index.ts";
 import { pngSize } from "../http/harness.ts";
@@ -51,7 +51,7 @@ describe("the receipt card", () => {
 
 describe("card PNGs", () => {
   it("are 1200×630", () => {
-    for (const bytes of [renderTakeCardPng(take), renderReceiptCardPng(receipt), renderCoverCardPng()]) {
+    for (const bytes of [renderTakeCardPng(take), renderReceiptCardPng(receipt)]) {
       expect(pngSize(bytes)).toEqual({ width: 1200, height: 630 });
     }
   });

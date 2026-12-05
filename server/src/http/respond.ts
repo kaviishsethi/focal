@@ -18,12 +18,9 @@ export function json(response: ServerResponse, status: number, body: unknown): v
   }).end(text);
 }
 
-/** A card PNG. `cache`: how long a share preview may keep it, for a card that never changes. */
-export function png(response: ServerResponse, bytes: Uint8Array, head: boolean, cacheSeconds = 0): void {
-  response.writeHead(200, {
-    ...securityHeaders, ...cacheSeconds > 0 && { "cache-control": `public, max-age=${cacheSeconds}` },
-    "content-type": "image/png", "content-length": bytes.byteLength,
-  });
+/** A card PNG. */
+export function png(response: ServerResponse, bytes: Uint8Array, head: boolean): void {
+  response.writeHead(200, { ...securityHeaders, "content-type": "image/png", "content-length": bytes.byteLength });
   response.end(head ? undefined : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 }
 

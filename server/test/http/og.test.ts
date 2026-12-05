@@ -8,9 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
 import { createPageMeta, escapeHtml, injectMeta } from "../../src/http/og.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
-import { pngSize, serve, stack } from "./harness.ts";
+import { serve, stack } from "./harness.ts";
 
 const shell = `<!doctype html><html><head><meta charset="utf-8" /><title>bluff</title></head><body><div id="root"></div></body></html>`;
+/** The share image Vite copies from web/public; only its bytes matter here. */
+const coverPng = Buffer.from("\x89PNG\r\n\x1a\nthe share image", "latin1");
 const tag = (html: string, key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)" />`).exec(html)?.[1];
 
 describe("injectMeta", () => {
@@ -40,6 +42,7 @@ describe("pages", () => {
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "bluff-og-"));
     writeFileSync(join(root, "index.html"), shell);
+    writeFileSync(join(root, "og-cover.png"), coverPng);
     const world = stack();
     const takes = createTakeStudio({
       db, catalog: () => new DemoCatalog(Date.now()), readBeliefs: (window) => demoReader.readBeliefs(window),
@@ -80,9 +83,9 @@ describe("pages", () => {
     expect((await get("GET", "/dashboard")).text).toContain("<title>bluff · your baskets</title>");
   });
 
-  it("serves the cover as a 1200×630 PNG", async () => {
+  it("serves the share image from the web root", async () => {
     const cover = await get("GET", "/og-cover.png");
     expect([cover.status, cover.headers.get("content-type")]).toEqual([200, "image/png"]);
-    expect(pngSize(cover.bytes)).toEqual({ width: 1200, height: 630 });
+    expect(Buffer.from(cover.bytes)).toEqual(coverPng);
   });
 });

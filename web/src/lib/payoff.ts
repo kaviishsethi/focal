@@ -74,6 +74,15 @@ export function breakeven(points: readonly { movePct: number; pnlUsd: number }[]
   return null;
 }
 
+/**
+ * Where the breakeven label starts, in px from the plot's left edge: `gap` past the line where the whole label fits in
+ * the plot, else ending `gap` before it, and never past the plot's left edge.
+ */
+export function breakevenLabelLeft(line: { left: number; right: number }, labelWidth: number, plotWidth: number, gap = 8): number {
+  const after = line.right + gap;
+  return after + labelWidth <= plotWidth ? after : Math.max(line.left - gap - labelWidth, 0);
+}
+
 /** "$1,240.50", "$20", "$0.30": whole dollars drop their cents. */
 export function usd(value: number, keepCents = false): string {
   const abs = Math.abs(value);

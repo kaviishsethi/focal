@@ -210,7 +210,7 @@ function Stage({ board, onQuickTake }: { board: BoardState; onQuickTake: (text: 
               className="lp-frame-field"
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
-              placeholder="say a take the way you'd text it (e.g. sol breaks 250 this month)…"
+              placeholder="say a take…"
               maxLength={280}
             />
             <button type="submit" className="lp-frame-submit" disabled={!quick.trim()}>
@@ -698,7 +698,7 @@ function Studio({ arena, seed, skipQuote, children }: { arena: ArenaState; seed:
             value={text}
             maxLength={280}
             autoComplete="off"
-            placeholder="say something you believe, or paste an x.com link"
+            placeholder="say something you believe"
             onChange={(e) => setText(e.target.value)}
           />
           <button type="submit" className="btn btn-ink lp-take-go" disabled={busy} aria-busy={busy}>
