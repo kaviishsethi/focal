@@ -103,6 +103,7 @@ const openingScenario: readonly OpeningStep[] = [
   { take: "cpi", member: "sam", text: "cpi prints hot, above 2.8 easy" },
   { on: "cpi", member: "sam", text: "call 10" },
   { on: "cpi", member: "jo", text: "fade 10" },
+  { take: "cpi-no", member: "jo", text: "no way cpi prints above 2.8" },
   { resolve: "jup-cpi-nov", result: "yes" },
   { take: "gold", member: "sam", text: "gold rips this month" },
   { on: "gold", member: "sam", text: "call 15" },
@@ -111,6 +112,7 @@ const openingScenario: readonly OpeningStep[] = [
   { move: "XAU", deltaPct: 3 },
   { move: "BTC", deltaPct: -3 },
   { move: "TSLA", deltaPct: 12 },
+  { take: "ipo", member: "maya", text: "openai goes public before 2027, lock it" },
   { take: "eth", member: "dev", text: "lowkey think eth rips this month" },
 ];
 
@@ -430,7 +432,7 @@ export interface DemoSandbox {
   moveMarket(action: DemoMarketMove): Promise<DemoStateResponse>;
   reset(): Promise<DemoStateResponse>;
   receipt(idOrHash: string): Promise<PublicReceiptResponse | undefined>;
-  board(): PublicBoardResponse;
+  board(memberId?: string): PublicBoardResponse;
   receiptCardData(idOrHash: string): ReceiptCardData | undefined;
   rivalryCardData(offerId: string): RivalryCardData | undefined;
   boardCardData(): BoardCardData;
@@ -480,6 +482,7 @@ function createWorld(generation: number) {
   const db = new DatabaseSync(":memory:");
   const startedAt = Date.now();
   let offsetMs = 0;
+  let forecastAt = startedAt;
   const demoNow = () => Date.now() + offsetMs;
   const log: LoggedMessage[] = [];
   let sequence = 0;
@@ -513,13 +516,15 @@ function createWorld(generation: number) {
   }
 
   const transport = new DemoTransport(log, () => nextId("b"));
+  // The demo is its own explicit forecast scope: its fake iMessage IDs never stand in for a real iMessage chat.
   const loop: ChatLoop = createChatLoop({
     transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets, logger: quiet,
     random: () => 0, receipts, social, execution, publicUrl: "", instant: true,
+    forecastScope: "demo",
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
-    social, ignoreQuietHours: true, now: demoNow,
+    social, ignoreQuietHours: true, now: demoNow, forecastNow: () => Math.max(demoNow(), forecastAt), forecastScope: "demo",
   });
 
   for (const member of demoMembers) {
@@ -634,6 +639,8 @@ function createWorld(generation: number) {
     } else {
       if (!catalog.yesCents.has(action.marketId)) throw new DemoError(404, "no such market");
       if (catalog.resolved.has(action.marketId)) throw new DemoError(409, "that market already resolved");
+      const event = catalog.forTime(demoNow()).events.find(({ marketId }) => marketId === action.marketId);
+      if (event) forecastAt = Math.max(forecastAt, event.closesAt);
       catalog.resolved.set(action.marketId, action.resolve);
     }
     await tracker.tick();
@@ -676,9 +683,9 @@ function createWorld(generation: number) {
     });
   }
 
-  function board(): PublicBoardResponse {
+  function board(memberId?: string): PublicBoardResponse {
     // The demo group is known from its first read; before that (mid-seed) it's an empty board.
-    return buildBoard(source, demoGroupId) ?? {
+    return buildBoard(source, demoGroupId, memberId) ?? {
       groupId: demoGroupId, groupLabel, updatedAt: demoNow(), cardPngUrl: `/api/groups/${demoGroupId}/card.png`,
       leaderboard: [], allTalk: [], rivalries: [], receipts: [],
     };
@@ -850,7 +857,7 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
       return world.state();
     }),
     receipt: (idOrHash) => buildReceipt(world.source, idOrHash),
-    board: () => world.board(),
+    board: (memberId) => world.board(memberId),
     receiptCardData: (idOrHash) => buildReceiptCard(world.source, idOrHash),
     rivalryCardData: (offerId) => buildRivalryCard(world.source, offerId),
     boardCardData: () => buildBoardCard(world.source, demoGroupId) ?? {

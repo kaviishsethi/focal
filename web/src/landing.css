@@ -1,5 +1,5 @@
 /* `/` only. Brand tokens and components live in components/brand.css; this is the page's layout. Every class is
-   lp-prefixed so nothing here reaches /setup, /access, /demo, /g or /r. */
+   lp-prefixed so nothing here reaches /setup, /access, /g or /r. */
 
 /* The stage and the footer are obsidian, so overscroll at either end matches them. */
 body:has(.lp) { background: #0b0c0e; }
@@ -49,14 +49,28 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-body { margin: 0; color: var(--ink-2); font: 400 16px/24px var(--font-ui); text-wrap: pretty; }
 .lp-body-l { font-size: 18px; line-height: 28px; }
 
-/* Beat 1: the stage */
+/* Hero */
 
 .lp-stage {
+  position: relative;
+  overflow: clip;
   background: var(--obsidian);
   padding: calc(64px + 44px) 0 116px;
 }
 
-.lp-stage-head { text-align: center; }
+.lp-stage::before {
+  content: "";
+  position: absolute;
+  top: 53%;
+  right: max(2rem, calc((100% - 1320px) / 2));
+  width: clamp(9rem, 15vw, 14rem);
+  aspect-ratio: 224 / 280;
+  transform: translateY(-50%) rotate(11deg);
+  background: url("./images/hero-receipt.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.lp-stage-head { position: relative; text-align: center; }
 
 .lp-lede {
   max-width: 34em;
@@ -88,165 +102,6 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-hero-ghost:hover {
   background: rgba(243, 240, 234, 0.12);
 }
-
-.lp-stage-show {
-  margin-top: 44px;
-}
-
-/* Framed obsidian showcase: the steps over the chat thread, beside the crew's scoreboard. */
-.lp-stage-frame {
-  position: relative;
-  display: grid;
-  gap: 28px;
-  padding: 28px 28px 24px;
-  border-radius: 26px;
-  background:
-    radial-gradient(60% 100% at 18% 0%, rgba(215, 38, 61, 0.14), transparent 60%),
-    radial-gradient(50% 90% at 85% 0%, rgba(14, 59, 46, 0.24), transparent 58%),
-    #131417;
-  border: 1px solid var(--line-strong);
-}
-
-.lp-steps { justify-self: start; }
-
-.lp-stage-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
-  align-items: center;
-  gap: 40px;
-  width: 100%;
-}
-
-/* Show the full sample thread cleanly with zero top-clipping of Sam's opening take. */
-.lp-thread {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 320px;
-}
-
-.lp-thread-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.lp-msg {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  animation: lp-in var(--slow) var(--ease) both;
-  animation-delay: calc(var(--i, 0) * var(--gap, 480ms));
-}
-
-.lp-msg-settled { animation: none; }
-
-.lp-msg-avatar {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px var(--line-strong);
-}
-
-.lp-msg-cont { margin-top: -8px; }
-.lp-msg-spacer { box-shadow: none; }
-
-.lp-msg-initial {
-  display: grid;
-  place-items: center;
-  background: var(--sunk);
-  color: var(--ink-2);
-  font: 600 14px/1 var(--font-ui);
-}
-
-.lp-msg-body { display: grid; gap: 4px; min-width: 0; }
-.lp-msg-name { padding-left: 14px; color: var(--ink-3); font: 500 14px/20px var(--font-ui); }
-.lp-msg-bluff .lp-msg-name { color: var(--ink-2); }
-
-.lp-bubble {
-  width: fit-content;
-  max-width: 340px;
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 18px 18px 18px 6px;
-  background: var(--sunk);
-  font: 400 16px/22px var(--font-ui);
-  overflow-wrap: anywhere;
-}
-
-.lp-msg-bluff .lp-bubble { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong); }
-
-.lp-stage-card { min-width: 0; }
-
-@keyframes lp-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
-
-/* The stage's scoreboard: hairline rows on card stock. Money down above the tear, all talk below it. */
-
-.lp-score-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0;
-  color: var(--ink-2);
-  font: 500 14px/20px var(--font-ui);
-}
-
-.lp-score-label { color: var(--ink-3); font-weight: 400; }
-.lp-score-rows { margin: 12px 0 0; padding: 0; list-style: none; }
-
-.lp-score-row {
-  display: grid;
-  grid-template-columns: 16px 36px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-
-.lp-score-row:last-child { padding-bottom: 0; }
-.lp-score-rank { color: var(--ink-3); font: 500 14px/20px var(--font-ui); text-align: center; }
-
-.lp-score-avatar {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: var(--sunk);
-  color: var(--ink);
-  font: 600 15px/1 var(--font-ui);
-}
-
-.lp-score-who { display: grid; gap: 2px; min-width: 0; }
-.lp-score-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.lp-score-name { min-width: 0; font: 600 16px/24px var(--font-ui); overflow-wrap: anywhere; }
-
-.lp-score-figure {
-  flex: none;
-  font: 600 20px/24px var(--font-ui);
-  letter-spacing: -0.015em;
-  white-space: nowrap;
-}
-
-.lp-score-sub { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
-
-.lp-score-quote {
-  overflow: hidden;
-  font: 600 16px/24px var(--font-display);
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* All talk is unranked: the initial stays in the avatar column and the row reads from the top. */
-.lp-score-talk { align-items: start; }
-.lp-score-talk .lp-score-avatar { grid-column: 2; }
-.lp-score-none { margin-top: 12px; }
 
 /* The markets strip: two crisp white-on-bone venue cards under the studio. */
 
@@ -357,52 +212,7 @@ body:has(.lp) { background: #0b0c0e; }
   font: 600 13px/18px var(--font-ui);
 }
 
-/* Beat 2: the verdicts, rising as a rounded warm-bone sheet out of the obsidian stage. */
-
-.lp-group {
-  position: relative;
-  margin-top: -28px;
-  padding: 96px 0 112px;
-  background: var(--bone);
-  border-radius: 28px 28px 0 0;
-}
-
-.lp-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 24px;
-}
-
-.lp-roasts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 72px;
-  border-bottom: 1px solid var(--line);
-}
-
-.lp-roast { display: flex; align-items: flex-start; gap: 16px; margin: 0; padding: 32px 0; min-width: 0; }
-.lp-roast-face { flex: none; width: 56px; height: 56px; }
-.lp-roast-body { display: grid; gap: 8px; min-width: 0; }
-.lp-roast-body .lp-msg-name { padding-left: 0; color: var(--ink-2); }
-.lp-roast-line { margin: 0; }
-
-.lp-roast-line p {
-  margin: 0;
-  font: 600 22px/28px var(--font-display);
-  letter-spacing: -0.01em;
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-}
-
-.lp-roast-meta { color: var(--ink-2); font: 400 14px/20px var(--font-ui); overflow-wrap: anywhere; }
-
-.lp-group-actions { display: flex; margin-top: 32px; }
-/* The section's one action, so it keeps a 44px target. */
-.lp-group-actions .b-link { display: inline-flex; align-items: center; min-height: 44px; }
-
-/* Beat 4: the studio */
+/* Take studio */
 
 .lp-studio { padding: 120px 0; background: var(--bone); }
 .lp-studio .lp-body { margin-top: 16px; max-width: 40em; }
@@ -455,20 +265,9 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-amount { display: flex; align-items: center; gap: 12px; }
 .lp-amount-label { color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
 .lp-act-error { color: var(--loss); }
-/* The trust line under call and fade: balanced, so a wrap never leaves one word on its own line. */
-.lp-trust { text-wrap: balance; }
-
-/* Beat 5: the arena, on felt */
+/* Public takes */
 
 .lp-arena { padding: 120px 0; background: var(--felt); }
-
-.lp-arena-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 24px;
-}
 
 .lp-arena .lp-body { margin-top: 16px; max-width: 40em; }
 
@@ -485,79 +284,29 @@ body:has(.lp) { background: #0b0c0e; }
 .lp-rail-item .ticket { flex: 1 1 auto; }
 .lp-rail-link { display: inline-block; margin-top: 12px; font-size: 14px; }
 
-/* Beat 3: the receipt */
-
-.lp-receipt { padding: 120px 0; background: var(--obsidian); }
-
-.lp-receipt-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-  align-items: center;
-  gap: 72px;
-}
-
-.lp-receipt-copy { display: grid; gap: 24px; }
-.lp-receipt-link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; }
-.lp-receipt-title { margin: 0; color: var(--ink-3); font: 500 14px/20px var(--font-ui); }
-
-.lp-receipt-rows { margin: 16px 0 0; }
-
-.lp-receipt-rows div {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.lp-receipt-rows div:last-child { border-bottom: 0; padding-bottom: 0; }
-.lp-receipt-rows dt { color: var(--ink-3); font: 400 14px/24px var(--font-ui); }
-.lp-receipt-rows dd { margin: 0; font: 400 16px/24px var(--font-ui); overflow-wrap: anywhere; }
-
-.ticket-receipt .ticket-stub {
-  --ink: #f3f0ea;
-  --line-strong: rgba(243, 240, 234, 0.32);
-  background: var(--felt);
-  color: var(--ink);
-}
-
-.ticket-receipt .ticket-stub::before { display: none; }
-.lp-stamp { margin: 0; font: 600 16px/24px var(--font-ui); }
-.lp-stamp-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0 0; font-size: 14px; }
-
 /* Tablet and phone */
 
 @media (max-width: 1023px) {
-  .lp-stage-grid,
+  .lp-stage::before {
+    top: auto;
+    bottom: 1rem;
+    right: 1.5rem;
+    width: 3.25rem;
+    transform: rotate(11deg);
+  }
+
   .lp-studio-result,
-  .lp-receipt-grid,
   .lp-venues-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  /* One column: the steps span the chat column they drive. */
-  .lp-stage-grid,
-  .lp-steps { width: 100%; max-width: 560px; margin: 0 auto; }
-  .lp-studio-result { max-width: 640px; }
-  /* The arena's three cards: one column here, so no row is left with an orphan. */
-  .lp-rail { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
-  .lp-roasts { grid-template-columns: minmax(0, 1fr); }
-  .lp-roast + .lp-roast { border-top: 1px solid var(--line); }
+  .lp-studio-result,
+  .lp-rail { max-width: 640px; }
+  .lp-rail { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
   .lp-wrap { padding: 0 16px; }
   .lp-stage { padding: calc(64px + 36px) 0 88px; }
-  .lp-stage-show { margin-top: 32px; }
-  .lp-stage-frame { padding: 16px; border-radius: 20px; gap: 20px; }
-  .lp-steps .seg-option { padding: 0 8px; }
-  .lp-thread { min-height: 0; }
-  .lp-bubble { max-width: 100%; }
-  .lp-score-row { grid-template-columns: 12px 32px minmax(0, 1fr); }
-  .lp-score-avatar { width: 32px; height: 32px; font-size: 14px; }
-  .lp-score-figure { font-size: 18px; }
-  .lp-group { border-radius: 22px 22px 0 0; }
-  .lp-group,
   .lp-studio,
-  .lp-arena,
-  .lp-receipt { padding: 72px 0; }
+  .lp-arena { padding: 72px 0; }
   .lp-take-form { flex-direction: column; align-items: stretch; padding: 8px; }
   .lp-take-input { height: 52px; padding: 0 12px; font-size: 22px; }
   .lp-amount .seg { flex: 1 1 auto; }
@@ -572,24 +321,9 @@ body:has(.lp) { background: #0b0c0e; }
   }
   .lp-rail::-webkit-scrollbar { display: none; }
   .lp-rail-item { flex: 0 0 86%; scroll-snap-align: start; }
-  .lp-receipt-rows div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .lp-markets { margin-top: 48px; }
   .lp-venue-card { padding: 18px 16px; }
   .lp-tickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-ticker { padding: 12px; }
   .lp-event { padding: 12px; }
-  .lp-roast { padding: 24px 0; gap: 12px; }
-  .lp-roast-face { width: 44px; height: 44px; }
-  .lp-roast-line p { font-size: 18px; line-height: 24px; }
-  .lp-group-actions { margin-top: 24px; }
-}
-
-/* Narrowest phones: the step tabs fit inside the frame instead of crossing it. */
-@media (max-width: 359px) {
-  .lp-stage-frame { padding: 16px 12px; }
-  .lp-steps .seg-option { padding: 0 2px; font-size: 13px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lp-msg { animation: none; }
 }

@@ -18,11 +18,11 @@ import type { Basket, Catalog } from "../basket/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { BeliefReceipt } from "../receipts/storage.ts";
 import {
-  buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries,
+  buildGroupRecap, computeAllTalkBoard, computeLeaderboard, computeRivalries, computeStandings,
 } from "../social/index.ts";
 import type {
-  AllTalkRow, BeliefSnapshot, CardParticipant, GroupRecap, LeaderboardRow, LegSpend, MemberIdentity, Rivalry, RivalryCard,
-  SocialStorage, TradeRecord,
+  AllTalkRow, BeliefSnapshot, CardParticipant, ForecastVerdict, FrozenForecast, GroupRecap, LeaderboardRow, LegSpend,
+  MemberIdentity, Rivalry, RivalryCard, SocialStorage, StandingRow, TradeRecord,
 } from "../social/index.ts";
 import { decodeLegs, groupBy, legSpend, openHoldings } from "../tracking/holdings.ts";
 import type { HeldLeg, Holding } from "../tracking/holdings.ts";
@@ -64,6 +64,8 @@ export interface GroupState {
   /** Every basket in the group, open (valued now) and closed (what it paid). */
   trades: TradeRecord[];
   leaderboard: LeaderboardRow[];
+  /** Walletless forecast accuracy standings from immutable frozen forecasts and verdicts. */
+  standings: StandingRow[];
   allTalk: AllTalkRow[];
   rivalries: Rivalry[];
   recap: GroupRecap;
@@ -84,7 +86,7 @@ export interface StateSources {
 
 export interface GroupStateInput extends StateSources {
   groupId: string;
-  social?: Pick<SocialStorage, "snapshotsForGroup">;
+  social?: Pick<SocialStorage, "snapshotsForGroup"> & Partial<Pick<SocialStorage, "forecastsForGroup" | "verdictsForGroup">>;
   receipts?: { byGroup(groupId: string, limit?: number): BeliefReceipt[] };
 }
 
@@ -262,13 +264,28 @@ function withResolutions(db: DatabaseSync, markets?: ReadonlyMap<string, MarketS
 
 /** The group's members by name: the chat's own list, and anyone who traded or said a belief there. */
 function groupMembers(
-  sources: StateSources, app: ChatApp | undefined, groupId: string, handles: Iterable<string>,
+  sources: Pick<StateSources, "members">, app: ChatApp | undefined, groupId: string, handles: Iterable<string>,
 ): MemberIdentity[] {
   const named = new Map<string, string>();
   const nameOf = sources.members.names(app, groupId);
   for (const member of sources.members.list(app, groupId)) named.set(member.handle, member.name);
   for (const handle of handles) if (!named.has(handle)) named.set(handle, nameOf(handle));
   return [...named].map(([handle, name]) => ({ handle, name })).sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
+}
+
+export function groupForecastRecord(
+  input: Pick<GroupStateInput, "db" | "groupId" | "members" | "social">,
+): { standings: StandingRow[]; verdicts: ForecastVerdict[] } {
+  const { db, groupId, social } = input;
+  const app = groupApp(db, groupId);
+  // Use the chat author frozen on the call, so connecting a wallet cannot change their record.
+  const forecasts: FrozenForecast[] = social?.forecastsForGroup?.(groupId) ?? [];
+  const verdicts: ForecastVerdict[] = social?.verdictsForGroup?.(groupId) ?? [];
+  const members = groupMembers(input, app, groupId, [
+    ...forecasts.map((forecast) => forecast.memberId),
+    ...verdicts.map((verdict) => verdict.memberId),
+  ]);
+  return { standings: computeStandings({ members, verdicts, forecasts, groupId }), verdicts };
 }
 
 export function readGroupState(input: GroupStateInput): GroupState {
@@ -303,6 +320,7 @@ export function readGroupState(input: GroupStateInput): GroupState {
     openHoldings: positions,
     trades: trades.map(({ cardOfferId: _card, ...trade }) => trade),
     leaderboard: computeLeaderboard(score),
+    standings: groupForecastRecord(input).standings,
     allTalk: computeAllTalkBoard(score),
     rivalries: computeRivalries({ cards, participants }),
     recap: buildGroupRecap({ ...score, cards, participants }),

@@ -2,7 +2,7 @@
 // Mirrors server/src/basket/size.ts: a take with one perp and one event gives the event (the kicker) a quarter of the
 // amount, or $5 when that's more, and the perp the rest; one leg per belief splits equally. Curves run along the
 // take's own axis (server/src/basket/payoff.ts): +20 means the underlying moved 20% the way the take said.
-import type { Take, TakeCurve } from "./takes-client.ts";
+import type { PayoffView, PublicTakeResponse } from "../public-api.ts";
 
 /** The event leg's least deposit (server/src/basket/config.ts). */
 export const KICKER_MIN_USD = 5;
@@ -12,7 +12,7 @@ const cents = (usd: number) => Math.round(usd * 100);
 const floorCents = (usd: number) => Math.floor(usd * 100 + 1e-6) / 100;
 
 /** Each leg's dollars at `amount`, in leg order, or null when the legs' split can't be read from the card. */
-export function legShares(take: Pick<Take, "legs" | "beliefs">, amount: number): number[] | null {
+export function legShares(take: Pick<PublicTakeResponse, "legs" | "beliefs">, amount: number): number[] | null {
   const { legs } = take;
   if (legs.length === 0) return null;
   const paired = take.beliefs.length === 1 && legs.length === 2 && legs.some((l) => l.kind === "perp") && legs.some((l) => l.kind === "event");
@@ -29,7 +29,7 @@ export function legShares(take: Pick<Take, "legs" | "beliefs">, amount: number):
  * kicker's $5 floor), so its curve is taken apart: the perp is 1x along the take's axis (its P&L is its share times
  * the move), the event is the rest, and each part is rescaled by its own share.
  */
-export function curveAt(take: Pick<Take, "legs" | "beliefs" | "payoff" | "previewUsd">, amount: number): TakeCurve | null {
+export function curveAt(take: Pick<PublicTakeResponse, "legs" | "beliefs" | "payoff" | "previewUsd">, amount: number): PayoffView["curve"] | null {
   const { payoff, previewUsd } = take;
   if (!payoff || !previewUsd) return null;
   const ratio = amount / previewUsd;

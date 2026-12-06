@@ -1,8 +1,3 @@
-// /dashboard: a member's baskets and fades. It opens straight into the numbers: net equity, P&L, what's in play, then
-// the open positions (each with who it's against), the call-vs-fade rivalries, the cards waiting for a call, and
-// what's settled. Signed in, it reads the member's own account
-// (their Privy access token); signed out, the demo account, which is the same sandbox /demo plays in (one cookie), so a
-// "call 20" typed there is a row here. BRAND_KIT.md §7 and §8.
 import { useContext, useEffect, useId, useState } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
@@ -15,7 +10,6 @@ import { signedUsd, usd } from "../lib/payoff.ts";
 import { shortAddress, useSolanaWallet, type WalletState } from "../lib/solana-wallet.ts";
 import {
   actOnDashboardCard,
-  demoGroupId,
   fetchDashboardSummary,
   fetchWalletBalance,
   foldDashboardPosition,
@@ -27,10 +21,9 @@ import {
   type SourceKind,
   type WalletBalanceResponse,
 } from "../public-api.ts";
-import { SessionContext } from "../session.ts";
+import { SessionContext, type Session } from "../session.ts";
 import "../dashboard.css";
 
-type Account = "mine" | "demo";
 type Section = "active" | "rivalries" | "cards" | "history";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
 type Source = "all" | SourceKind;
@@ -40,18 +33,41 @@ const PRESETS = [10, 20, 50] as const;
 /** The server's ceiling for one call (CardActionInput). */
 const MAX_CALL_USD = 10_000;
 
-/** A fetcher for the account on show: the member's own with their token, else the demo account's. */
-type Token = () => Promise<string | null>;
+type Token = () => Promise<string>;
 
 export function Dashboard() {
-  // No session provider (a static page, a test) reads the same as signed out.
   const session = useContext(SessionContext);
-  const signedIn = Boolean(session?.address);
-  const [picked, setPicked] = useState<Account | null>(null);
-  const account: Account = signedIn ? (picked ?? "mine") : "demo";
-  const token: Token = async () => (account === "mine" && session ? session.accessToken() : null);
+  if (session?.ready && session.address) return <DashboardAccount key={session.address} session={session} />;
+  return (
+    <div className="db brand">
+      <BrandHeader dark action={false} />
+      <main className="db-page">
+        <div className="db-overview brand-dark">
+          <div className="db-wrap">
+            <h1 className="db-title">baskets &amp; fades</h1>
+            {session && !session.ready ? (
+              <p className="db-member-sub" role="status">loading account</p>
+            ) : (
+              <div className="db-empty">
+                <p className="db-line">sign in to see your baskets and fades.</p>
+                <a className="btn btn-call" href="/setup">sign in</a>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+      <BrandFooter />
+    </div>
+  );
+}
 
-  const [loaded, setLoaded] = useState<{ account: Account; data: DashboardSummaryResponse } | null>(null);
+function DashboardAccount({ session }: { session: Session }) {
+  const token: Token = async () => {
+    const bearer = await session.accessToken();
+    if (!bearer) throw new PublicApiError(401, "sign in first.");
+    return bearer;
+  };
+  const [data, setData] = useState<DashboardSummaryResponse | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -63,13 +79,9 @@ export function Dashboard() {
   useEffect(() => {
     let live = true;
     setFailure(null);
-    (async () => {
-      const bearer = account === "mine" && session ? await session.accessToken() : null;
-      if (account === "mine" && !bearer) throw new PublicApiError(401, "sign in first.");
-      return fetchDashboardSummary(bearer);
-    })().then(
-      (data) => {
-        if (live) setLoaded({ account, data });
+    token().then(fetchDashboardSummary).then(
+      (next) => {
+        if (live) setData(next);
       },
       (e: unknown) => {
         if (live) setFailure(problem(e, "couldn't load your numbers. try again."));
@@ -79,62 +91,32 @@ export function Dashboard() {
       live = false;
     };
     // session changes identity only when sign-in does
-  }, [account, session, loads]);
+  }, [session, loads]);
 
-  // Back from the /demo tab (or anywhere): read the numbers again, so a call made there is here.
+  // Refresh when the member returns after making a call elsewhere.
   useEffect(() => {
     const again = () => setLoads((n) => n + 1);
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, []);
 
-  const data = loaded?.account === account ? loaded.data : null;
-
-  function switchAccount(next: Account) {
-    setPicked(next);
-    setNotice(null);
-  }
-
   function landed(next: DashboardSummaryResponse, message: string, then?: Section) {
-    setLoaded({ account, data: next });
+    setData(next);
     setNotice(message);
     if (then) setSection(then);
   }
 
   return (
     <div className="db brand">
-      <BrandHeader dark links={[]} action={{ label: "demo", href: "/demo" }} />
+      <BrandHeader dark action={false} />
       <main className="db-page">
         <div className="db-overview brand-dark">
           <div className="db-wrap">
-            {account === "demo" && (
-              <p className="db-demo-pill">
-                demo account. no real money.
-                {!signedIn && (
-                  <>
-                    {" "}
-                    <a href="/setup">sign in</a> to see yours.
-                  </>
-                )}
-              </p>
-            )}
             <div className="db-overview-head">
               <div>
                 <h1 className="db-title">baskets &amp; fades</h1>
-                <p className="db-member-sub">{data ? data.member.displayName : "loading account"}</p>
+                <p className="db-member-sub">{data ? data.member.displayName : "loading account"}{data?.mode === "paper" && " · paper account"}</p>
               </div>
-              {signedIn && (
-                <Segmented
-                  className="db-account"
-                  label="account"
-                  options={[
-                    { value: "mine", label: "my account" },
-                    { value: "demo", label: "demo account" },
-                  ]}
-                  value={account}
-                  onChange={switchAccount}
-                />
-              )}
             </div>
 
             {failure && !data && (
@@ -146,7 +128,7 @@ export function Dashboard() {
               </div>
             )}
             {!data && !failure && <Skeleton />}
-            {data && <EquityStrip data={data} account={account} wallet={wallet} />}
+            {data && <EquityStrip data={data} wallet={wallet} />}
           </div>
         </div>
 
@@ -155,7 +137,6 @@ export function Dashboard() {
             <div className="db-wrap">
               <Workspace
                 data={data}
-                account={account}
                 token={token}
                 section={section}
                 setSection={setSection}
@@ -175,7 +156,7 @@ export function Dashboard() {
 
 // --- The equity strip ------------------------------------------------------------------------------------------
 
-function EquityStrip({ data, account, wallet }: { data: DashboardSummaryResponse; account: Account; wallet: WalletState }) {
+function EquityStrip({ data, wallet }: { data: DashboardSummaryResponse; wallet: WalletState }) {
   const { metrics, member } = data;
   const [dollars, cents] = equityParts(metrics.totalEquityUsd);
   const net = signedUsd(metrics.netPnlUsd);
@@ -183,9 +164,9 @@ function EquityStrip({ data, account, wallet }: { data: DashboardSummaryResponse
     <section className="db-strip" aria-label="your numbers">
       <div className="db-signer-bar">
         <p className="db-signer">
-          <span className={`db-dot db-dot-${signerTone(member, account)}`} aria-hidden="true" />
-          <span>{signerLine(member, account)}</span>
-          {account === "mine" && member.walletAddress && (
+          <span className={`db-dot db-dot-${signerTone(member)}`} aria-hidden="true" />
+          <span>{signerLine(member)}</span>
+          {member.walletAddress && (
             <span className="db-wallet addr">
               {shortAddress(member.walletAddress)}
               {member.balanceUsd !== null && ` · ${usd(member.balanceUsd, true)} usdc`}
@@ -196,8 +177,6 @@ function EquityStrip({ data, account, wallet }: { data: DashboardSummaryResponse
           <WalletConnect wallet={wallet} />
           <a className="db-pill-link" href="/setup">add funds</a>
           <a className="db-pill-link" href="/access">access</a>
-          <a className="db-pill-link" href="/demo">chat playground</a>
-          <a className="db-pill-link" href={`/g/${demoGroupId}`}>group board</a>
         </div>
       </div>
       {wallet.address && <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} />}
@@ -267,13 +246,11 @@ function Mainnet({ address, onDisconnect }: { address: string; onDisconnect: () 
   );
 }
 
-function signerTone(member: DashboardSummaryResponse["member"], account: Account): "on" | "off" {
-  if (account === "demo") return "on";
+function signerTone(member: DashboardSummaryResponse["member"]): "on" | "off" {
   return member.signer === "active" && !member.paused ? "on" : "off";
 }
 
-function signerLine(member: DashboardSummaryResponse["member"], account: Account): string {
-  if (account === "demo") return "demo signer. bluff plays your calls on the sandbox.";
+function signerLine(member: DashboardSummaryResponse["member"]): string {
   if (member.paused) return "paused. bluff won't act on your calls.";
   if (member.signer === "active") return "bluff can act on your calls.";
   return "bluff can't act on your calls yet.";
@@ -290,7 +267,7 @@ function equityParts(value: number): [string, string] {
 
 function Workspace(props: {
   data: DashboardSummaryResponse;
-  account: Account;
+
   token: Token;
   section: Section;
   setSection: (s: Section) => void;
@@ -313,14 +290,11 @@ function Workspace(props: {
   const filled = section === "rivalries" ? [] : SOURCES.filter((s) => s !== "all" && count(s) > 0);
   const tabs = SOURCES.filter((s) => s === "all" || s === source || count(s) > 0);
   const member = data.member;
-  const blocked =
-    props.account === "demo"
-      ? null
-      : member.paused
-        ? "you paused me. /access to turn me back on."
-        : member.signer !== "active"
-          ? "finish setup to call from here."
-          : null;
+  const blocked = member.paused
+    ? "you paused me. /access to turn me back on."
+    : member.signer !== "active"
+      ? "finish setup to call from here."
+      : null;
 
   return (
     <section className="db-work" aria-label="baskets and fades">

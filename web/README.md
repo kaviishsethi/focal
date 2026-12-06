@@ -6,7 +6,7 @@ Two pages a member opens in iPhone Safari, served by the Bluff HTTP server on th
   what Bluff should call you (the iMessage line gets no display names), let Bluff act on your calls (Privy's `addSigners` with the server's signer, under its one policy), add money with
   Apple Pay or USDC, done. A member who comes back lands on the first step they haven't finished. A link sent
   privately to a Telegram member or an iMessage email carries `?t=`, a one-time token. After sign in the page
-  asks `/api/setup/link/preview` whose chat it is for, shows "link telegram" with "…1234 on telegram will call
+  looks up which chat the link belongs to, shows "link telegram" with "…1234 on telegram will call
   and pay from this wallet.", and sends the token to `/api/setup/link` only when the member taps "link it".
 - `/access`: pause, resume or remove Bluff.
 

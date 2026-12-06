@@ -1,9 +1,10 @@
-// The social game's three tables: every logged belief, every fade against a card, and every roast
-// already said. Storage reads and writes rows only; what a belief is worth, who is ahead and whether
-// it is time to speak all come from the deterministic checks, never from here.
+// The social game's tables: every logged belief, every fade against a card, every roast already
+// said, and the immutable frozen forecasts and verdicts that drive the walletless accuracy board.
+// Storage reads and writes rows only; what a belief is worth, who is ahead and whether it is time
+// to speak all come from the deterministic checks, never from here.
 import type { DatabaseSync } from "node:sqlite";
 import type { Horizon } from "../basket/types.ts";
-import type { BeliefSnapshot, FadeRecord, NewFade, RoastRecord } from "./types.ts";
+import type { BeliefSnapshot, FadeRecord, ForecastVerdict, FrozenForecast, NewFade, RoastRecord } from "./types.ts";
 
 const hour = 60 * 60 * 1_000;
 const day = 24 * hour;
@@ -80,8 +81,39 @@ function roast(row: Row): RoastRecord {
   };
 }
 
+function frozenForecast(row: Row): FrozenForecast {
+  const result: FrozenForecast = {
+    beliefId: text(row.belief_id),
+    groupId: text(row.group_id),
+    memberId: text(row.member_id),
+    marketId: text(row.market_id),
+    marketTitle: text(row.market_title),
+    side: row.side === "no" ? "no" : "yes",
+    cutoffAt: integer(row.cutoff_at),
+    ruleVersion: 1,
+    lockedAt: integer(row.locked_at),
+    messageId: text(row.message_id),
+  };
+  if (row.topic_id !== null && row.topic_id !== undefined) result.topicId = integer(row.topic_id);
+  return result;
+}
+
+function forecastVerdict(row: Row): ForecastVerdict {
+  const forecast = frozenForecast(row);
+  const result = row.result === "no" ? "no" : "yes";
+  return {
+    ...forecast,
+    result,
+    right: integer(row.right) === 1,
+    gradedAt: integer(row.graded_at),
+  };
+}
+
 const snapshotColumns = `belief_id, group_id, member_id, kind, quote, symbol, direction, claim, stance, market_id,
   entry_mark_micros, horizon, at, deadline_at, called`;
+
+const forecastColumns = `f.belief_id, f.group_id, f.member_id, f.market_id, f.market_title, f.side,
+  f.cutoff_at, f.rule_version, f.locked_at, f.message_id, f.topic_id`;
 
 export class SocialStorage {
   readonly db: DatabaseSync;
@@ -103,8 +135,31 @@ export class SocialStorage {
         belief_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, right INTEGER NOT NULL CHECK (right IN (0, 1)),
         move_pct INTEGER NOT NULL, text TEXT NOT NULL, posted_at INTEGER NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS frozen_forecasts (
+        belief_id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        market_id TEXT NOT NULL,
+        market_title TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('yes', 'no')),
+        cutoff_at INTEGER NOT NULL,
+        rule_version INTEGER NOT NULL CHECK (rule_version = 1),
+        locked_at INTEGER NOT NULL,
+        message_id TEXT NOT NULL,
+        topic_id INTEGER,
+        CHECK (locked_at < cutoff_at),
+        UNIQUE (group_id, member_id, market_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS belief_verdicts (
+        belief_id TEXT PRIMARY KEY REFERENCES frozen_forecasts(belief_id),
+        result TEXT NOT NULL CHECK (result IN ('yes', 'no')),
+        right INTEGER NOT NULL CHECK (right IN (0, 1)),
+        graded_at INTEGER NOT NULL
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS belief_snapshots_group ON belief_snapshots (group_id, at);
       CREATE INDEX IF NOT EXISTS social_roasts_group ON social_roasts (group_id, posted_at);
+      CREATE INDEX IF NOT EXISTS frozen_forecasts_group ON frozen_forecasts (group_id, locked_at);
+      CREATE INDEX IF NOT EXISTS belief_verdicts_graded ON belief_verdicts (graded_at, belief_id);
     `);
   }
 
@@ -196,5 +251,88 @@ export class SocialStorage {
       SELECT belief_id, group_id, right, move_pct, text, posted_at FROM social_roasts
       WHERE group_id = ? ORDER BY posted_at DESC, belief_id LIMIT ?
     `).all(groupId, Math.max(0, Math.floor(limit))).map(roast);
+  }
+
+  /**
+   * Locks a forecast's grading terms once, strictly before market cutoff. Rejects late calls
+   * (`lockedAt >= cutoffAt`), duplicate belief IDs, and any second ranked call by the same member on
+   * the same market in the same group.
+   */
+  lockForecast(call: FrozenForecast): boolean {
+    if (!call.beliefId || !call.groupId || !call.memberId || !call.marketId || !call.marketTitle || !call.messageId) {
+      return false;
+    }
+    if (call.side !== "yes" && call.side !== "no") return false;
+    if (call.ruleVersion !== 1) return false;
+    if (!Number.isSafeInteger(call.cutoffAt) || !Number.isSafeInteger(call.lockedAt)) return false;
+    if (call.lockedAt >= call.cutoffAt) return false;
+    if (call.topicId !== undefined && !Number.isSafeInteger(call.topicId)) return false;
+    return this.db.prepare(`
+      INSERT INTO frozen_forecasts (
+        belief_id, group_id, member_id, market_id, market_title, side, cutoff_at, rule_version, locked_at, message_id, topic_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT DO NOTHING
+    `).run(
+      call.beliefId, call.groupId, call.memberId, call.marketId, call.marketTitle, call.side,
+      call.cutoffAt, call.ruleVersion, call.lockedAt, call.messageId, call.topicId ?? null,
+    ).changes === 1;
+  }
+
+  /** Every frozen forecast without a verdict yet, earliest cutoff first. */
+  pendingForecasts(): FrozenForecast[] {
+    return this.db.prepare(`
+      SELECT ${forecastColumns}
+      FROM frozen_forecasts f
+      WHERE NOT EXISTS (SELECT 1 FROM belief_verdicts v WHERE v.belief_id = f.belief_id)
+      ORDER BY f.cutoff_at, f.locked_at, f.belief_id
+    `).all().map(frozenForecast);
+  }
+
+  /**
+   * Records a frozen forecast's immutable verdict once, only at or after cutoff. Returns false if the
+   * forecast does not exist, if `gradedAt < cutoffAt`, or if a verdict was already recorded.
+   */
+  recordVerdict(beliefId: string, result: "yes" | "no", gradedAt: number): boolean {
+    if (!beliefId || (result !== "yes" && result !== "no") || !Number.isSafeInteger(gradedAt)) return false;
+    return this.db.prepare(`
+      INSERT INTO belief_verdicts (belief_id, result, right, graded_at)
+      SELECT belief_id, ?, CASE WHEN side = ? THEN 1 ELSE 0 END, ?
+      FROM frozen_forecasts
+      WHERE belief_id = ? AND ? >= cutoff_at
+      ON CONFLICT (belief_id) DO NOTHING
+    `).run(result, result, gradedAt, beliefId, gradedAt).changes === 1;
+  }
+
+  /** One frozen forecast by belief ID, or undefined when none was locked. */
+  forecast(beliefId: string): FrozenForecast | undefined {
+    const row = this.db.prepare(`SELECT ${forecastColumns} FROM frozen_forecasts f WHERE f.belief_id = ?`).get(beliefId);
+    return row ? frozenForecast(row) : undefined;
+  }
+
+  /** Every frozen forecast locked in the group, oldest first. */
+  forecastsForGroup(groupId: string): FrozenForecast[] {
+    return this.db.prepare(`
+      SELECT ${forecastColumns} FROM frozen_forecasts f
+      WHERE f.group_id = ? ORDER BY f.locked_at, f.belief_id
+    `).all(groupId).map(frozenForecast);
+  }
+
+  /** One graded forecast verdict by belief ID, or undefined when ungraded or unknown. */
+  verdict(beliefId: string): ForecastVerdict | undefined {
+    const row = this.db.prepare(`
+      SELECT ${forecastColumns}, v.result, v.right, v.graded_at
+      FROM belief_verdicts v JOIN frozen_forecasts f ON f.belief_id = v.belief_id
+      WHERE v.belief_id = ?
+    `).get(beliefId);
+    return row ? forecastVerdict(row) : undefined;
+  }
+
+  /** Every graded forecast verdict in the group, oldest grade first. */
+  verdictsForGroup(groupId: string): ForecastVerdict[] {
+    return this.db.prepare(`
+      SELECT ${forecastColumns}, v.result, v.right, v.graded_at
+      FROM belief_verdicts v JOIN frozen_forecasts f ON f.belief_id = v.belief_id
+      WHERE f.group_id = ? ORDER BY v.graded_at, f.locked_at, f.belief_id
+    `).all(groupId).map(forecastVerdict);
   }
 }

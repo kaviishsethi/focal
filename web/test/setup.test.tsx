@@ -57,13 +57,13 @@ describe("/setup", () => {
     const { user, requests } = renderApp(`/setup?t=${token}`);
     await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
     await heading("link telegram");
-    expect(screen.getByText("…1234 on telegram will call and fade from this wallet.")).toBeTruthy();
+    expect(screen.getByText("Connect …1234 to this wallet. You’ll confirm call and fade amounts in your Telegram group.")).toBeTruthy();
     // Asked, not linked.
     expect(requests.filter((r) => r.path.startsWith("/api/setup/link"))).toEqual([
       { method: "POST", path: "/api/setup/link/preview", authorization: "Bearer mock-access-token", body: { token } },
     ]);
 
-    await user.click(screen.getByRole("button", { name: "link it" }));
+    await user.click(screen.getByRole("button", { name: "link telegram" }));
     expect(requests.filter((r) => r.path === "/api/setup/link")).toEqual([
       { method: "POST", path: "/api/setup/link", authorization: "Bearer mock-access-token", body: { token } },
     ]);
@@ -98,7 +98,7 @@ describe("/setup", () => {
     await heading("couldn't link your chat");
     fail = false;
     await user.click(screen.getByRole("button", { name: "try again" }));
-    await user.click(await screen.findByRole("button", { name: "link it" }));
+    await user.click(await screen.findByRole("button", { name: "link telegram" }));
     await user.click(await screen.findByRole("button", { name: "ok" }));
     await heading("bluff moves money only when you say so");
   });

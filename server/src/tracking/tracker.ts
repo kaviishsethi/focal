@@ -28,9 +28,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
-import { groupApp, knownResolutions, readTrades } from "../bot/group-state.ts";
+import { groupApp, groupForecastRecord, knownResolutions, readTrades } from "../bot/group-state.ts";
 import { findDueRoasts } from "../social/index.ts";
-import type { SocialStorage } from "../social/index.ts";
+import type { FrozenForecast, SocialStorage } from "../social/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
@@ -39,6 +39,11 @@ import type { EventVenue } from "../venues/event-venue.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { groupBy, openHoldings, spendOf } from "./holdings.ts";
 import type { HeldEvent, HeldPerp, Holding } from "./holdings.ts";
+import {
+  deliverDueDigests, deliverDueVerdicts, ForecastDelivery, formatStandingsBoard,
+  oneStoredLoss, utcDayStart, utcPeriod, verdictText,
+} from "./standings.ts";
+import type { DeliveryPoster } from "./standings.ts";
 import { eventValue, perpValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
 import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
@@ -61,6 +66,8 @@ export interface Poster {
   update(groupId: string, replyTo: string, text: string): Promise<boolean>;
   /** A line Bluff starts in the group, a reply when `replyTo` is given; resolves to its message ID once posted. */
   announce?(groupId: string, text: string, replyTo?: string): Promise<string | undefined>;
+  /** For the frozen-call outbox: throws its typed ChatSendError, so only a proved miss is tried again. */
+  deliver?(groupId: string, text: string, options: { replyTo?: string; topicId?: number }): Promise<string>;
 }
 
 export interface TrackerQuotes {
@@ -89,10 +96,15 @@ export interface TrackerDeps {
   logger: Pick<Console, "warn">;
   /** The social game's tables: with them, due roasts are posted. */
   social?: SocialStorage;
+  boardUrl?: (groupId: string) => string | undefined;
+  /** Telegram, or the demo's own simulated chat: the only places a frozen call is graded. */
+  forecastScope?: "telegram" | "demo";
   /** The demo sandbox runs at any hour: no quiet hours. Off in production. */
   ignoreQuietHours?: boolean;
   /** The clock a check reads; the demo sandbox moves its own forward. Defaults to Date.now. */
   now?: () => number;
+  /** The demo's resolution clock, separate from the clock used to value simulated baskets. */
+  forecastNow?: () => number;
 }
 
 /** 11pm to 9am on this Mac's clock. */
@@ -119,9 +131,20 @@ interface Valued {
 }
 
 export function createTracker({
-  db, members, quotes, posters, logger, social, ignoreQuietHours = false, now = Date.now,
+  db, members, quotes, posters, logger, social, boardUrl, forecastScope, ignoreQuietHours = false, now = Date.now, forecastNow = now,
 }: TrackerDeps) {
   const quiet = (at: number) => !ignoreQuietHours && isQuiet(at);
+  const frozen = forecastScope === undefined ? undefined : social;
+  // Constructing the outbox recovers any send a stopped process left in flight as ambiguous, before a tick.
+  const delivery = frozen ? new ForecastDelivery(db) : undefined;
+  const frozenCall = (beliefId: string): boolean => {
+    if (!frozen) return false;
+    try {
+      return frozen.forecast(beliefId) !== undefined || frozen.verdict(beliefId) !== undefined;
+    } catch {
+      return false;
+    }
+  };
   const execution = new ExecutionStorage(db);
   paperTable(db);
   db.exec(`
@@ -285,7 +308,9 @@ export function createTracker({
   function roast(at: number, perps: readonly PerpMarket[], markets: ReadonlyMap<string, MarketState>,
     resolved: ReadonlyMap<string, "yes" | "no">, updated: Updated, holdings: readonly Holding[]): void {
     if (!social) return;
-    const due = social.unroastedDueSnapshots(at);
+    // A frozen call gets the receipts board's verdict, never the older roast on top of it.
+    const due = social.unroastedDueSnapshots(at).filter((snap) => !frozenCall(snap.beliefId)
+      && !(forecastScope === "telegram" && groupApp(db, snap.groupId) === "telegram"));
     if (!due.length) return;
     const marks = new Map(perps.flatMap((market) => (market.mark !== null && market.mark > 0n ? [[market.symbol, market.mark] as const] : [])));
     const catalog = { asOf: at, instruments: [], perps, events: [] };
@@ -325,25 +350,103 @@ export function createTracker({
     }
   }
 
+  /** Only a poster that preserves the reply and reports typed failures can deliver a verdict. */
+  function deliveryPosterFor(app: string | undefined): DeliveryPoster | undefined {
+    const poster = posterFor(app);
+    return poster?.deliver ? { stopped: poster.stopped, deliver: poster.deliver.bind(poster) } : undefined;
+  }
+
+  /**
+   * Grades every frozen call whose cutoff has passed and whose market now has an official result.
+   * The verdict is persisted here, before quiet hours or any send can matter; the outbox line follows.
+   */
+  function gradeForecasts(pending: readonly FrozenForecast[], markets: ReadonlyMap<string, MarketState>, at: number): void {
+    if (!frozen || !delivery) return;
+    for (const call of pending) {
+      if (!(call.cutoffAt <= at)) continue;
+      const market = markets.get(call.marketId);
+      if (!market || market.kind !== "resolved") continue;
+      try {
+        atomically(db, () => {
+          if (!frozen.recordVerdict(call.beliefId, market.result, at)) return;
+          const verdict = frozen.verdict(call.beliefId);
+          if (!verdict) throw new Error("Recorded forecast verdict is missing");
+          const nameOf = members.names(groupApp(db, call.groupId), call.groupId);
+          delivery.enqueueVerdict(verdict, verdictText({ ...verdict, memberName: nameOf(call.memberId) }, verdict.result), at);
+        });
+      } catch {
+        logger.warn("frozen call grading failed", { groupId: call.groupId, beliefId: call.beliefId });
+      }
+    }
+  }
+
+  /**
+   * One receipts board per group per UTC day, only when a call was graded that day. A missed day is
+   * skipped, never replayed. Rank movements compare against the last board that actually posted.
+   */
+  async function updateStandings(at: number): Promise<void> {
+    if (!frozen || !delivery) return;
+    const period = utcPeriod(at);
+    const dayStart = utcDayStart(at);
+    const groups = db.prepare("SELECT DISTINCT group_id FROM belief_snapshots").all();
+    for (const row of groups) {
+      const groupId = String(row.group_id);
+      const app = groupApp(db, groupId);
+      if (forecastScope === "telegram" && app !== "telegram") continue;
+      if (forecastScope === "demo" && app !== "telegram" && app !== "imessage") continue;
+      const { standings: rows, verdicts } = groupForecastRecord({ db, groupId, social: frozen, members });
+      const fresh = verdicts.filter((verdict) => verdict.gradedAt >= dayStart);
+      if (!fresh.length) continue;
+      const nameOf = members.names(app, groupId);
+      const line = formatStandingsBoard(rows, {
+        movements: delivery.previousRanks(groupId), loss: oneStoredLoss(fresh, nameOf), boardUrl: boardUrl?.(groupId),
+      });
+      delivery.enqueueDigest(groupId, period, line, rows.map((standingsRow) => standingsRow.handle), at);
+    }
+    await deliverDueDigests(delivery, period, deliveryPosterFor, logger, at);
+  }
+
   async function tick(): Promise<void> {
-    if (stopped || quiet(now())) return;
-    const holdings = openHoldings(db, execution).filter((holding) => posters(holding.app) && !posters(holding.app)!.stopped);
+    if (stopped) return;
     const game = Boolean(social);
-    if (!holdings.length && !game) return;
-    const resolutions = said();
+    const atStart = now();
+    const forecastStarted = forecastNow();
+    const quietNow = quiet(atStart);
+    // Quiet hours stop talk, never a grade: frozen calls still settle on the market's own result.
+    let pending: FrozenForecast[] = [];
+    if (frozen) {
+      try {
+        pending = frozen.pendingForecasts();
+      } catch {
+        logger.warn("frozen calls unavailable");
+      }
+    }
+    const holdings = quietNow ? []
+      : openHoldings(db, execution).filter((holding) => posters(holding.app) && !posters(holding.app)!.stopped);
+    if (!holdings.length && !game && !pending.length) return;
+    const resolutions = quietNow ? new Map<number, Map<string, boolean>>() : said();
     // Only markets still unresolved in a held basket are read, and the markets logged beliefs wait on.
     const marketIds = new Set(holdings.flatMap((holding) => holding.legs.flatMap((leg) =>
       leg.kind === "event" && !resolutions.get(holding.confirmationId)?.has(leg.marketId) ? [leg.marketId] : [])));
     const known = game ? knownResolutions(db) : new Map<string, "yes" | "no">();
-    for (const snap of social?.unroastedDueSnapshots(now()) ?? []) {
-      if (snap.kind === "event" && snap.marketId !== null && !known.has(snap.marketId)) marketIds.add(snap.marketId);
+    if (!quietNow) {
+      for (const snap of social?.unroastedDueSnapshots(atStart) ?? []) {
+        if (forecastScope === "telegram" && groupApp(db, snap.groupId) === "telegram") continue;
+        if (!frozenCall(snap.beliefId) && snap.kind === "event" && snap.marketId !== null && !known.has(snap.marketId)) {
+          marketIds.add(snap.marketId);
+        }
+      }
     }
+    for (const call of pending) if (call.cutoffAt <= forecastStarted) marketIds.add(call.marketId);
     const markets = new Map<string, MarketState>();
     for (const marketId of marketIds) {
       markets.set(marketId, await quotes.market(marketId));
       if (stopped) return;
     }
     const at = now();
+    const gradedAt = forecastNow();
+    // Persist the grade before a quiet hour or a send can stand in its way.
+    gradeForecasts(pending, markets, gradedAt);
     if (quiet(at)) return;
     const perpList = quotes.perps(at);
     const perps = new Map(perpList.map((market) => [market.symbol, market]));
@@ -368,9 +471,13 @@ export function createTracker({
         if (!sent) logger.warn("tracking update not sent", { groupId, offerId });
       });
     }
-    if (!game || stopped) return;
-    const resolved = knownResolutions(db, markets);
-    roast(at, perpList, markets, resolved, updated, holdings);
+    if (stopped) return;
+    if (game) {
+      const resolved = knownResolutions(db, markets);
+      roast(at, perpList, markets, resolved, updated, holdings);
+    }
+    if (delivery) await deliverDueVerdicts(delivery, deliveryPosterFor, logger, gradedAt);
+    await updateStandings(gradedAt);
   }
 
   /** One check at a time: a minute whose check is still reading prices is skipped. */

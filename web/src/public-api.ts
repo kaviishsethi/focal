@@ -1,10 +1,31 @@
-// The public pages' client: a stamped belief receipt, a group's scoreboard, the demo sandbox, the Take Studio and
-// Live Arena (with a guard preview of a call), the live markets strip, a wallet's balance, and the dashboard. Anyone with the link can read the public ones without signing in. A real group's
-// board link carries its share key (`?k=`), passed through as is; the demo keeps each viewer's own sandbox by a
-// cookie, and the demo dashboard is that same sandbox. The shapes here are the contract both sides share
-// (server/src/http/public-api.ts, dashboard.ts, dashboard-api.ts, takes.ts, markets-live.ts, guard-preview.ts and
-// wallet-read.ts): change both together.
+// The browser client for receipts, group boards, takes, market prices and the signed-in dashboard.
 import { ApiError } from "./api.ts";
+
+/** How a call is scored against its market: pending until the cutoff, then right or wrong by how it resolved. */
+export interface Grading {
+  status: "pending" | "right" | "wrong";
+  marketId: string;
+  /** The market's question, as the venue words it. */
+  title: string;
+  /** The side the member's words took. */
+  side: "yes" | "no";
+  cutoffAt: number;
+  ruleVersion: 1;
+  /** How the market resolved, once it has. */
+  result?: "yes" | "no";
+  gradedAt?: number;
+}
+
+/** One member's record on a board, in rank order. `memberId` is opaque: the only way a profile finds its member. */
+export interface BoardStanding {
+  memberId: string;
+  name: string;
+  wins: number;
+  losses: number;
+  accuracyPct: number | null;
+  /** Calls in a row: positive right, negative wrong, 0 none. */
+  streak: number;
+}
 
 export interface PublicReceiptResponse {
   beliefId: string;
@@ -31,7 +52,14 @@ export interface PublicReceiptResponse {
   /** The exact bytes the commitment hashes, for a v2 receipt; null for an older (v1) one. */
   canonicalPayloadJson: string | null;
   cardPngUrl: string;
+  /** How the call graded; absent on a receipt with no market to score it against, and on older servers. */
+  verdict?: Grading;
+  memberId?: string;
+  /** The group's Telegram chat, when it has one to send people to. */
+  telegramUrl?: string;
   trade?: {
+    /** A paper basket never moved real money. */
+    paper?: boolean;
     status: "open" | "won" | "lost" | "closed" | "all_talk";
     legs: { label: string; amountLabel: string }[];
     pnlLabel: string | null;
@@ -44,8 +72,13 @@ export interface PublicBoardResponse {
   groupLabel: string;
   updatedAt: number;
   cardPngUrl: string;
+  /** Every member's record, in rank order. Absent on older servers. */
+  standings?: BoardStanding[];
+  /** The group's Telegram chat, when it has one to send people to. */
+  telegramUrl?: string;
   leaderboard: {
     name: string;
+    mode?: "live" | "paper" | "mixed";
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
     volumeLabel: string;
@@ -80,36 +113,10 @@ export interface PublicBoardResponse {
     explorerUrl: string | null;
     beliefAt: number;
     url: string;
+    memberId?: string;
+    verdict?: Grading;
   }[];
 }
-
-export interface DemoMessage {
-  id: string;
-  senderId: string; // "bluff" or member id
-  senderName: string;
-  text: string;
-  at: number;
-  replyTo?: string;
-  reactions: { emoji: string; by: string }[];
-  isCard?: boolean;
-  offerId?: string;
-  receiptUrl?: string;
-}
-
-export interface DemoStateResponse {
-  groupId: string;
-  members: { id: string; name: string; balanceUsd: string }[];
-  messages: DemoMessage[];
-  markets: {
-    perps: { symbol: string; markUsd: string; changePct: number }[];
-    events: { marketId: string; title: string; yesPriceCents: number; resolved: "yes" | "no" | null }[];
-  };
-  board: PublicBoardResponse;
-}
-
-export type DemoMarketMove =
-  | { kind: "perp"; symbol: string; deltaPct: number }
-  | { kind: "event"; marketId: string; resolve: "yes" | "no" };
 
 // --- Dashboard (server/src/http/dashboard.ts, dashboard-api.ts) -------------------------------------
 
@@ -209,7 +216,7 @@ export interface DashboardSettledItem {
 }
 
 export interface DashboardSummaryResponse {
-  mode: "live" | "paper" | "demo";
+  mode: "live" | "paper";
   member: {
     displayName: string;
     walletAddress: string | null;
@@ -293,20 +300,10 @@ export interface PublicTakeResponse {
   createdAt: number;
   /** Why there's no basket (no take in the words, no market for it); absent with one. */
   noOfferReason?: string;
-  /** One of Bluff's curated opening takes: its call and fade counts start from seeded demo numbers. */
-  demo?: true;
 }
 
 export interface PublicTakesResponse {
   takes: PublicTakeResponse[];
-}
-
-export interface PublicTakeActResponse {
-  takeId: string;
-  positionId: string;
-  /** What Bluff said in the demo chat. */
-  message: string;
-  summary: DashboardSummaryResponse;
 }
 
 /**
@@ -337,8 +334,7 @@ export interface PolicySummary {
 
 export interface LiveMarketsResponse {
   asOf: number;
-  /** "live": Phoenix and Jupiter as last read. "demo": their seeded stand-ins, while the live venues aren't fresh. */
-  source: "live" | "demo";
+  source: "live";
   /** Phoenix perps open for a 1x leg (active, with a mark). */
   perpCount: number;
   /** Jupiter markets open now. */
@@ -425,39 +421,23 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown, 
 
 export const fetchReceipt = (id: string) => request<PublicReceiptResponse>("GET", `/api/receipts/${encodeURIComponent(id)}`);
 
-/** The /demo sandbox's group: its board needs no share key. */
-export const demoGroupId = "demo-harbor-crew";
+export function fetchBoard(groupId: string, key: string | null, memberId?: string) {
+  const query = new URLSearchParams();
+  if (key) query.set("k", key);
+  if (memberId) query.set("member", memberId);
+  return request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${query.size ? `?${query}` : ""}`);
+}
 
-export const fetchBoard = (groupId: string, key: string | null) =>
-  request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${key ? `?k=${encodeURIComponent(key)}` : ""}`);
-
-export const fetchDemoState = () => request<DemoStateResponse>("GET", "/api/demo/state");
-
-export const sendDemoMessage = (input: { memberId: string; text: string; replyTo?: string }) =>
-  request<DemoStateResponse>("POST", "/api/demo/message", input);
-
-export const sendDemoReaction = (input: { memberId: string; messageId: string; emoji: string }) =>
-  request<DemoStateResponse>("POST", "/api/demo/react", input);
-
-export const moveDemoMarket = (move: DemoMarketMove) => request<DemoStateResponse>("POST", "/api/demo/market", move);
-
-export const resetDemo = () => request<DemoStateResponse>("POST", "/api/demo/reset", {});
-
-/** The dashboard's routes: a signed-in member's with their Privy access token, else the demo account's. */
-const dashboardPath = (token: string | null | undefined, route: "summary" | "action" | "fold") =>
-  token ? `/api/dashboard/${route}` : `/api/dashboard/demo/${route}`;
-
-/** The member's portfolio with a Privy access token; without one, the demo account in this visitor's /demo session. */
-export const fetchDashboardSummary = (token?: string | null) =>
-  request<DashboardSummaryResponse>("GET", dashboardPath(token, "summary"), undefined, token);
+export const fetchDashboardSummary = (token: string) =>
+  request<DashboardSummaryResponse>("GET", "/api/dashboard/summary", undefined, token);
 
 /** Folds an open position (DashboardPosition.id); the server needs the explicit confirm. */
-export const foldDashboardPosition = (positionId: string, token?: string | null) =>
-  request<DashboardFoldResponse>("POST", dashboardPath(token, "fold"), { positionId, confirm: true }, token);
+export const foldDashboardPosition = (positionId: string, token: string) =>
+  request<DashboardFoldResponse>("POST", "/api/dashboard/fold", { positionId, confirm: true }, token);
 
 /** Calls or fades an open card (DashboardOpenCard.offerId) with the same guards as the chat. */
-export const actOnDashboardCard = (offerId: string, input: CardActionInput, token?: string | null) =>
-  request<DashboardActionResponse>("POST", dashboardPath(token, "action"), { offerId, ...input }, token);
+export const actOnDashboardCard = (offerId: string, input: CardActionInput, token: string) =>
+  request<DashboardActionResponse>("POST", "/api/dashboard/action", { offerId, ...input }, token);
 
 /** Reads and prices a take; 429 when the studio is busy. */
 export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse>("POST", "/api/takes", input);
@@ -466,10 +446,6 @@ export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse
 export const fetchPublicTakes = () => request<PublicTakesResponse>("GET", "/api/takes");
 
 export const fetchPublicTake = (id: string) => request<PublicTakeResponse>("GET", `/api/takes/${encodeURIComponent(id)}`);
-
-/** Calls or fades a public take in this visitor's /demo session: it lands on their demo dashboard. */
-export const actOnPublicTake = (id: string, input: CardActionInput) =>
-  request<PublicTakeActResponse>("POST", `/api/takes/${encodeURIComponent(id)}/act`, input);
 
 /** The live markets strip: what Bluff can put a call into now, and the signing policy's facts. */
 export const fetchLiveMarkets = () => request<LiveMarketsResponse>("GET", "/api/markets/live");

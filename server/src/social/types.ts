@@ -183,3 +183,42 @@ export interface RoastRecord {
   text: string;
   postedAt: number;
 }
+
+/**
+ * A forecast whose grading terms are frozen strictly before market cutoff. Once locked, neither its
+ * side, market, cutoff nor rule version can change, and at most one call per (group, member, market)
+ * enters the accuracy standings.
+ */
+export interface FrozenForecast {
+  beliefId: string;
+  groupId: string;
+  memberId: string;
+  marketId: string;
+  marketTitle: string;
+  side: "yes" | "no";
+  cutoffAt: number;
+  ruleVersion: 1;
+  lockedAt: number;
+  messageId: string;
+  topicId?: number;
+}
+
+/** A frozen forecast's immutable verdict, recorded once after cutoff from the official binary result. */
+export interface ForecastVerdict extends FrozenForecast {
+  result: "yes" | "no";
+  /** Whether the frozen side matched the official result (`result === side`). */
+  right: boolean;
+  gradedAt: number;
+}
+
+/** One member's walletless forecast accuracy standing in a group. */
+export interface StandingRow {
+  handle: string;
+  name: string;
+  wins: number;
+  losses: number;
+  /** Whole percent right of graded forecasts, or null when only pending forecasts exist. */
+  accuracyPct: number | null;
+  /** Signed current streak from most recent graded verdicts (+N wins, -N losses, 0 when ungraded). */
+  streak: number;
+}
