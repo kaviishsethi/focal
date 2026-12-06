@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { ConvictionSplit } from "../src/components/ConvictionTicket.tsx";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { ConvictionSplit, ConvictionTicket } from "../src/components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../src/components/PayoffScrubber.tsx";
 
 describe("call/fade split", () => {
@@ -41,5 +41,35 @@ describe("payoff chart", () => {
       "breakeven −2.5%",
       "breakeven +2.5%",
     ]);
+  });
+});
+
+describe("conviction ticket", () => {
+  it("shows member initials and suppresses unspecified read details", () => {
+    const { container } = render(<ConvictionTicket author="@dev" authorAvatar="initial" quote="gold rips" read="bullish gold · unspecified · high" legs={[]} />);
+    expect(container.querySelector(".ticket-initial")?.textContent).toBe("d");
+    expect(screen.getByText("bullish gold · high")).toBeTruthy();
+    expect(screen.queryByText(/unspecified/)).toBeNull();
+  });
+});
+
+describe("scrubbing with touch or a pen", () => {
+  it.each([
+    ["touch", "pointercancel"],
+    ["pen", "lostpointercapture"],
+    ["touch", "pointerup"],
+    ["pen", "blur"],
+  ])("restores the resting point after a %s gesture ends with %s", (pointerType, event) => {
+    render(<PayoffScrubber curve={{ kind: "binary", rightUsd: 8, wrongUsd: -20 }} maxLossUsd={20} describe={() => "payoff"} />);
+    const plot = screen.getByRole("slider");
+    vi.spyOn(plot, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    const pointer = { pointerId: 5, pointerType, clientX: 10 };
+    fireEvent.pointerDown(plot, pointer);
+    expect(plot.getAttribute("aria-valuenow")).toBe("-30");
+    if (event === "blur") fireEvent.focusOut(plot);
+    else fireEvent(plot, new PointerEvent(event, { ...pointer, bubbles: true }));
+    expect(plot.getAttribute("aria-valuenow")).toBe("30");
+    fireEvent.pointerMove(plot, pointer);
+    expect(plot.getAttribute("aria-valuenow")).toBe("30");
   });
 });

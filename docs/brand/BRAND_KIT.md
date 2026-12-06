@@ -77,20 +77,20 @@ chip), B (call/fade split chip), C (stacked-chip B monogram).
 
 ### Files
 
-Every file is in `docs/brand/`, solid fills only (no strokes, masks, clip paths or ids, so the files can be inlined
-anywhere without id collisions), and was checked at 16, 24, 32, 40, 64 and 180 px on bone `#F7F4EE` and obsidian
+Every file is in `docs/brand/`, solid fills only (no masks, clip paths or ids, so the files can be inlined anywhere
+without id collisions; the one stroke is the dark plaque's bone hairline rim), and was checked at 16, 24, 32, 40, 64 and 180 px on bone `#F7F4EE` and obsidian
 `#0B0C0E`.
 
 | File | Canvas | What it is | Use it for |
 | --- | --- | --- | --- |
 | `bluff-mark.svg` | 512² | Obsidian plaque, bone slit, crimson pupil | The mark on bone, white and `--card`. The favicon. |
-| `bluff-mark-dark.svg` | 512² | Crimson plaque, bone slit, obsidian pupil | The mark on obsidian and felt. |
+| `bluff-mark-dark.svg` | 512² | Obsidian `#111214` plaque with a bone hairline rim, the bone halftone eye, crimson iris | The mark on obsidian and felt. |
 | `bluff-avatar.svg` | 512² | Full-bleed obsidian square, the same eye, no notches | Chat contact photos (iMessage, Telegram) and the 180 px `apple-touch-icon`. |
 | `bluff-poker-face.svg` | 512² | Notched round token, the default eye | Bluff's face in the product: cards, `/setup`, `/access`, the receipt. |
 | `bluff-smirk.svg` | 512² | Token, squinted side-eye | A basket is down. |
 | `bluff-nod.svg` | 512² | Token, closed lid | A basket is up. |
 | `bluff-wordmark-light.svg` | 1340 × 512 | Obsidian plaque, crimson pupil, ink letters | The lockup on light surfaces: the nav, the footer. |
-| `bluff-wordmark-dark.svg` | 1340 × 512 | Crimson plaque, ink pupil, bone letters | The lockup on obsidian: the landing stage, the dark dashboard. |
+| `bluff-wordmark-dark.svg` | 1340 × 512 | Obsidian `#111214` plaque with a bone hairline rim, crimson iris, bone letters | The lockup on obsidian: the landing stage, the dark dashboard. |
 
 The three expressions keep their names and paths, so `web/` and `server/src/cards/render.ts` pick up The Tell
 with no code change. They carry no `<title>`, because the card renderer inlines their contents.
@@ -158,7 +158,7 @@ that can be torn off and kept. They show up on exactly two objects, and nowhere 
   13 px.
 - **Pick by background, never recolour:** use `bluff-mark` on bone, white or `--card` and `bluff-mark-dark` on
   obsidian or felt. Never put either on crimson.
-- **Never:** add strokes, shadows, gradients or a bevel; rotate it; move the pupil left (left-eye reads as nervous,
+- **Never:** add strokes (beyond the dark plaque's hairline rim), shadows, gradients or a bevel; rotate it; move the pupil left (left-eye reads as nervous,
   not knowing); add a second eye; put text inside it; show the plaque without its notches.
 - **Favicon:** `web/public/favicon.svg` is `bluff-mark.svg` as is. Add a 32 px PNG from it, and a 180 px
   `apple-touch-icon` PNG from `bluff-avatar.svg`, because iOS fills transparency and rounds the corners itself.
@@ -173,8 +173,9 @@ ownable. The letters are one path, so the joins between stems and bowls never sh
   size as the old 384-unit round chip, since a square looks bigger than a circle of the same width. The letters run
   from x = 502 to 1258, an 80-unit gap from the plaque and an 82-unit margin on both sides. The cap line (126) and
   baseline (386) are centred on the mark's centre line, y = 256, which is also the notch line.
-- **Colours:** light is an obsidian plaque, crimson pupil and ink `#111214` letters. Dark is a crimson plaque, ink
-  pupil and bone `#F7F4EE` letters.
+- **Colours:** light is an obsidian `#0B0C0E` plaque, crimson iris and ink `#111214` letters. Dark is an obsidian
+  `#111214` plaque with a bone hairline rim (`#F3F0EA` at 18%, 1 px at any size), crimson iris and bone `#F3F0EA`
+  letters. The eye is the same bone halftone in both.
 - In the site nav the lockup is 28 px tall. Never set "bluff" in a font as a stand-in for the lockup.
 
 ---
@@ -185,7 +186,7 @@ Bone card stock and ink for everything, felt and obsidian for the few moments th
 and two colours that only ever mean something.
 
 **Meaning, strictly:**
-- **Crimson = money at stake.** The Call action, the Tell's pupil (its plaque on dark), and money you've lost. Never decoration, never a
+- **Crimson = money at stake.** The Call action, the Tell's iris, and money you've lost. Never decoration, never a
   section background.
 - **Emerald = money made.** Gains, a resolved "you called it". Never a button.
 - Every signed figure always carries its sign and an arrow (`▲ +$4.20` / `▼ −$1.10`), so colour is never the only
@@ -392,7 +393,8 @@ action button (`open dashboard` unless it names its own), and nothing else.
 
 ### `/` Landing
 
-- **Hero** (obsidian). Lead with "bluff keeps the receipts." Link to setup and the pricing form.
+- **Hero** (obsidian). An editorial obsidian canvas behind the halftone eye. Lead with "bluff keeps the receipts."
+  Link to setup and the pricing form. Receipt hashes are set in monospace.
 - **Take pricing** (bone). Accept a take or a public X link. Show the priced card, payoff estimate and receipt when the
   API returns them. Show the Phoenix and Jupiter markets when prices are available.
 - **Public takes** (felt). Show submitted public takes from the API, their age and a link to each card. Private group

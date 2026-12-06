@@ -1,6 +1,6 @@
 // Link previews: index.html served for a page carries that page's title and OpenGraph/Twitter tags, escaped, absolute
 // against BLUFF_PUBLIC_URL; a real group's board unfurls with its card only when the link has its key.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,9 +11,12 @@ import { createTakeStudio } from "../../src/http/takes.ts";
 import { serve, stack } from "./harness.ts";
 
 const shell = `<!doctype html><html><head><meta charset="utf-8" /><title>bluff</title></head><body><div id="root"></div></body></html>`;
+const webIndexHtml = readFileSync(new URL("../../../web/index.html", import.meta.url), "utf8");
 /** The share image Vite copies from web/public; only its bytes matter here. */
 const coverPng = Buffer.from("\x89PNG\r\n\x1a\nthe share image", "latin1");
 const tag = (html: string, key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)" />`).exec(html)?.[1];
+const countMeta = (html: string, key: string) =>
+  html.match(new RegExp(`<meta\\b[^>]*\\b(?:property|name)=["']${key}["'][^>]*>`, "gi"))?.length ?? 0;
 
 describe("injectMeta", () => {
   it("replaces the title, adds the tags in <head> and escapes every value", () => {
@@ -30,6 +33,35 @@ describe("injectMeta", () => {
     expect(html.indexOf("og:title")).toBeLessThan(html.indexOf("</head>"));
     expect(escapeHtml("a\u0000b")).toBe("ab");
   });
+
+  it("replaces matching static head tags without duplicating them and preserves unrelated tags", () => {
+    const rich = `<!doctype html><html><head>
+    <meta charset="UTF-8" />
+    <meta name="theme-color" content="#0B0C0E" />
+    <title>old title</title>
+    <title>duplicate title</title>
+    <meta content="old desc" name="description" />
+    <meta property="og:title" content="old og title" />
+    <meta property="og:title" content="dup og title" />
+    <meta property="og:image" content="/old.png" />
+    <meta name="twitter:card" content="summary" />
+  </head><body><div id="root"></div></body></html>`;
+    const html = injectMeta(rich, {
+      title: "bluff · your baskets", description: "every call, fade and receipt you've got, live.", image: "/og-cover.png", path: "/dashboard",
+    }, "https://bluff.example");
+
+    expect(html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi)).toHaveLength(1);
+    expect(html).toContain("<title>bluff · your baskets</title>");
+    for (const key of ["description", "og:type", "og:site_name", "og:title", "og:description", "og:image", "og:image:width", "og:image:height", "og:url", "twitter:card", "twitter:title", "twitter:description", "twitter:image"]) {
+      expect(countMeta(html, key)).toBe(1);
+    }
+    expect(tag(html, "description")).toBe("every call, fade and receipt you&#39;ve got, live.");
+    expect(tag(html, "og:title")).toBe("bluff · your baskets");
+    expect(tag(html, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(tag(html, "twitter:card")).toBe("summary_large_image");
+    expect(tag(html, "theme-color")).toBe("#0B0C0E");
+    expect(html).toContain('<meta charset="UTF-8" />');
+  });
 });
 
 describe("pages", () => {
@@ -41,7 +73,7 @@ describe("pages", () => {
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "bluff-og-"));
-    writeFileSync(join(root, "index.html"), shell);
+    writeFileSync(join(root, "index.html"), webIndexHtml);
     writeFileSync(join(root, "og-cover.png"), coverPng);
     const world = stack();
     const takes = createTakeStudio({
@@ -85,10 +117,20 @@ describe("pages", () => {
   it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
     for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
     const home = (await get("GET", "/")).text;
-    expect(home).toContain("<title>bluff · your group chat&#39;s receipts</title>");
-    expect(tag(home, "og:description")).toBe("every take in your group chat, stamped on solana and scored against the market. when you&#39;re sure, back it in one reply.");
+    expect(home).toContain("<title>bluff · say it. bluff settles it.</title>");
+    expect(tag(home, "og:description")).toBe("one contact for your group chat. ask what&#39;s moving, back a take in one reply, split a tab — settled on solana.");
     expect((await get("GET", "/demo")).text).toContain("<title>bluff · live demo</title>");
-    expect((await get("GET", "/dashboard")).text).toContain("<title>bluff · your baskets</title>");
+    const dashboard = (await get("GET", "/dashboard")).text;
+    expect(dashboard).toContain("<title>bluff · your baskets</title>");
+
+    for (const html of [home, dashboard]) {
+      expect(html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi)).toHaveLength(1);
+      for (const key of ["description", "og:title", "og:description", "og:image", "twitter:card", "twitter:image"]) {
+        expect(countMeta(html, key)).toBe(1);
+      }
+    }
+    expect(tag(dashboard, "og:title")).toBe("bluff · your baskets");
+    expect(tag(dashboard, "description")).toBe("every call, fade and receipt you&#39;ve got, live.");
   });
 
   it("serves the share image from the web root", async () => {

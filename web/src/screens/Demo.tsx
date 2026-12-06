@@ -407,6 +407,7 @@ function ChatItem(props: {
           <div className="dm-msg-body dm-ticket">
             <ConvictionTicket
               author={replyTo?.senderName ?? "bluff"}
+              authorAvatar={replyTo ? "initial" : "tell"}
               meta={clock(message.at)}
               quote={parsed.quote}
               read={parsed.read}

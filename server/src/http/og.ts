@@ -27,15 +27,16 @@ export function escapeHtml(value: string): string {
 
 const cover = "/og-cover.png";
 const home: Omit<PageMeta, "path"> = {
-  title: "bluff · your group chat's receipts",
-  description: "every take in your group chat, stamped on solana and scored against the market. when you're sure, back it in one reply.",
+  title: "bluff · say it. bluff settles it.",
+  description: "one contact for your group chat. ask what's moving, back a take in one reply, split a tab — settled on solana.",
   image: cover,
 };
 
-/** The tags for a page, absolute against `base` (BLUFF_PUBLIC_URL) when there is one. */
-export function metaTags(meta: PageMeta, base?: string): string {
+type MetaEntry = [attribute: "name" | "property", key: string, value: string];
+
+function metaEntries(meta: PageMeta, base?: string): MetaEntry[] {
   const absolute = (path: string) => (/^https?:\/\//.test(path) || !base ? path : `${base}${path}`);
-  const tags: [string, string, string][] = [
+  return [
     ["name", "description", meta.description],
     ["property", "og:type", "website"],
     ["property", "og:site_name", "bluff"],
@@ -50,14 +51,71 @@ export function metaTags(meta: PageMeta, base?: string): string {
     ["name", "twitter:description", meta.description],
     ["name", "twitter:image", absolute(meta.image)],
   ];
-  return tags.map(([attribute, key, value]) => `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`).join("\n    ");
 }
 
-/** index.html with the page's title and tags: its <title> replaced, the tags added at the end of <head>. */
+const formatMeta = ([attribute, key, value]: MetaEntry) =>
+  `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
+
+/** Extracts the lowercased `name` or `property` key from a `<meta ...>` tag, if any. */
+function metaKey(tag: string): string | undefined {
+  const body = tag.slice(5).replace(/\/?\s*>$/, "");
+  for (const match of body.matchAll(/([^\s"'=<>`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    const attr = match[1]!.toLowerCase();
+    if (attr === "name" || attr === "property") {
+      return (match[2] ?? match[3] ?? match[4] ?? "").toLowerCase();
+    }
+  }
+  return undefined;
+}
+
+/** The tags for a page, absolute against `base` (BLUFF_PUBLIC_URL) when there is one. */
+export function metaTags(meta: PageMeta, base?: string): string {
+  return metaEntries(meta, base).map(formatMeta).join("\n    ");
+}
+
+/** index.html with the page's title and tags: matching static tags replaced in place, missing tags added before `</head>`. */
 export function injectMeta(html: string, meta: PageMeta, base?: string): string {
-  const title = `<title>${escapeHtml(meta.title)}</title>`;
-  const titled = /<title>[\s\S]*?<\/title>/i.test(html) ? html.replace(/<title>[\s\S]*?<\/title>/i, () => title) : html.replace(/<\/head>/i, () => `${title}</head>`);
-  return titled.replace(/<\/head>/i, () => `  ${metaTags(meta, base)}\n  </head>`);
+  const headClose = /<\/head>/i.exec(html);
+  let head = headClose ? html.slice(0, headClose.index) : html;
+  const tail = headClose ? html.slice(headClose.index) : "";
+
+  const titleTag = `<title>${escapeHtml(meta.title)}</title>`;
+  let hasTitle = false;
+  head = head.replace(/[ \t]*<title\b[^>]*>[\s\S]*?<\/title>(?:\r?\n)?/gi, (match, offset: number) => {
+    const lead = /^[ \t]*/.exec(match)?.[0] ?? "";
+    const trail = /\r?\n$/.exec(match)?.[0] ?? "";
+    if (hasTitle) {
+      return offset === 0 || head[offset - 1] === "\n" ? "" : trail;
+    }
+    hasTitle = true;
+    return `${lead}${titleTag}${trail}`;
+  });
+
+  const entries = metaEntries(meta, base);
+  const byKey = new Map(entries.map((entry) => [entry[1].toLowerCase(), formatMeta(entry)]));
+  const replaced = new Set<string>();
+  head = head.replace(/[ \t]*<meta\b(?:"[^"]*"|'[^']*'|[^>"'])*>(?:\r?\n)?/gi, (match, offset: number) => {
+    const lead = /^[ \t]*/.exec(match)?.[0] ?? "";
+    const trail = /\r?\n$/.exec(match)?.[0] ?? "";
+    const tag = match.slice(lead.length, match.length - trail.length);
+    const key = metaKey(tag);
+    if (!key) return match;
+    const replacement = byKey.get(key);
+    if (!replacement) return match;
+    if (replaced.has(key)) {
+      return offset === 0 || head[offset - 1] === "\n" ? "" : trail;
+    }
+    replaced.add(key);
+    return `${lead}${replacement}${trail}`;
+  });
+
+  const added: string[] = [];
+  if (!hasTitle) added.push(titleTag);
+  for (const entry of entries) {
+    if (!replaced.has(entry[1].toLowerCase())) added.push(formatMeta(entry));
+  }
+  if (!headClose || added.length === 0) return `${head}${tail}`;
+  return `${head}  ${added.join("\n    ")}\n  ${tail}`;
 }
 
 export type PageMetaResolver = (path: string, query: URLSearchParams) => Promise<PageMeta>;

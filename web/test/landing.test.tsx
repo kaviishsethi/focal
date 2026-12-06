@@ -1,9 +1,10 @@
+import { webcrypto } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
 import { breakevenLabelLeft, curveAt, legShares, pnlAt, signedUsd } from "../src/lib/payoff.ts";
-import type { LiveMarketsResponse, PublicTakeResponse } from "../src/public-api.ts";
+import type { PublicBoardResponse, PublicReceiptResponse, PublicTakeResponse } from "../src/public-api.ts";
 
 const take: PublicTakeResponse = {
   id: "btc-take",
@@ -31,16 +32,6 @@ const take: PublicTakeResponse = {
   createdAt: Date.now(),
 };
 
-const markets: LiveMarketsResponse = {
-  asOf: Date.now(),
-  source: "live",
-  perpCount: 1,
-  eventCount: 0,
-  featuredPerps: [{ symbol: "BTC", name: "bitcoin", assetClass: "crypto", markUsd: 96_412.5, tickSize: 0.5, isolatedOnly: false }],
-  featuredEvents: [],
-  policySummary: { allowedPrograms: [], transferRulesCount: 0, systemTransferAllowed: false, maxLeverage: 1 },
-};
-
 function open(routes: Record<string, unknown>) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const json = routes[`${init?.method ?? "GET"} ${url}`];
@@ -54,38 +45,87 @@ function open(routes: Record<string, unknown>) {
 }
 
 describe("landing page", () => {
-  it("offers setup and shows an empty arena without loading any group data", async () => {
+  it("offers setup and shows the labeled example and empty public takes without requesting ticker prices", async () => {
     const { fetch } = open({ "GET /api/takes": { takes: [] } });
-    expect(screen.getByRole("link", { name: "set up Bluff" }).getAttribute("href")).toBe("/setup");
+    const nav = screen.getByRole("navigation", { name: "main" });
+    expect(within(nav).getByRole("link", { name: "get bluff" }).getAttribute("href")).toBe("/setup");
+    expect(within(nav).getByRole("link", { name: "dashboard" }).getAttribute("href")).toBe("/dashboard");
     expect(await screen.findByText("no public takes yet.")).toBeTruthy();
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/takes", "/api/markets/live"]);
+    expect(screen.getByText("modeled payoff · demo, no real money")).toBeTruthy();
+    expect(screen.getByText("+$4.00").classList.contains("tone-gain")).toBe(true);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/groups/demo-harbor-crew/board", "/api/takes"]);
   });
 
-  it("shows outages without manufacturing a card or a price", async () => {
+  it("surfaces upstream failures and keeps sample data labeled", async () => {
     const { user } = open({});
     expect(await screen.findByText("public takes are unavailable right now.")).toBeTruthy();
     await user.type(screen.getByLabelText("your take"), take.quote);
     await user.click(screen.getByRole("button", { name: "price it" }));
     expect((await screen.findByRole("alert")).textContent).toBe("couldn't price that take. try again.");
-    expect(screen.queryByRole("article")).toBeNull();
-    expect(screen.queryByRole("region", { name: "live solana prices" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "receipt" })).toBeNull();
+    expect(screen.getByText("modeled payoff · demo, no real money")).toBeTruthy();
   });
 
-  it("loads submitted takes and prices a take only after form submission", async () => {
-    const { user, fetch } = open({ "GET /api/takes": { takes: [take] }, "GET /api/markets/live": markets, "POST /api/takes": take });
-    expect((await screen.findByRole("link", { name: "open the card" })).getAttribute("href")).toBe("/t/btc-take");
-    await user.click(await screen.findByRole("button", { name: /BTC/ }));
-    expect((screen.getByLabelText("your take") as HTMLInputElement).value).toBe("BTC keeps climbing this month");
+  it("renders one link per public card and prices a preset only after form submission", async () => {
+    const { user, fetch } = open({ "GET /api/takes": { takes: [take] }, "POST /api/takes": take });
+    const openTakes = screen.getByRole("region", { name: "open takes." });
+    expect((await within(openTakes).findByRole("link", { name: /btc rips to 110k/ })).getAttribute("href")).toBe("/t/btc-take");
+    expect(within(openTakes).getAllByRole("link")).toHaveLength(1);
+    expect(within(openTakes).queryByText("0 called")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "btc rips to 110k" }));
+    expect((screen.getByLabelText("your take") as HTMLInputElement).value).toBe(take.quote);
     expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "price it" }));
-    const studio = screen.getByRole("region", { name: "price a take." });
+    expect(fetch.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body).toBe(JSON.stringify({ text: take.quote, source: "web" }));
+    const studio = screen.getByRole("region", { name: "type a take." });
     expect((await within(studio).findByRole("link", { name: "receipt" })).getAttribute("href")).toBe("/r/btc-receipt");
     expect(within(studio).getByText("max loss $20")).toBeTruthy();
     await user.click(within(studio).getByRole("radio", { name: "$50" }));
     expect(within(studio).getByText("max loss $50")).toBeTruthy();
     expect(within(studio).queryByRole("button", { name: /^(call|fade) / })).toBeNull();
+  });
+
+  it("lets visitors move through the chat and stops autoplay when they choose a step", async () => {
+    const { user } = open({ "GET /api/takes": { takes: [] } });
+    expect(screen.getByText("@bluff why is nvda moving?")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "2. back it" }));
+    expect(screen.getByText("call 10")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "play chat automatically" })).toBeTruthy();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText(/25 bps cut\. sam ▲ \+\$5\.58, maya ▼ −\$10/)).toBeTruthy();
+  });
+
+  it("skips a receipt that repeats the latest all-talk quote", async () => {
+    const quote = "gold rips this month";
+    const board = {
+      groupId: "demo-harbor-crew", groupLabel: "harbor crew", updatedAt: 0, cardPngUrl: "",
+      leaderboard: [], rivalries: [],
+      allTalk: [{ name: "dev", latestQuote: "lowkey think eth rips", latestAt: 0, beliefsLogged: 2, hitRatePct: 100 }],
+      receipts: [
+        { beliefId: "eth", shortHash: "eth", quote: "lowkey think eth rips", memberName: "dev", status: "local", explorerUrl: null, beliefAt: 0, url: "/r/eth" },
+        { beliefId: "gold", shortHash: "gold", quote, memberName: "sam", status: "local", explorerUrl: null, beliefAt: 0, url: "/r/gold" },
+      ],
+    } satisfies PublicBoardResponse;
+    const receipt = {
+      beliefId: "gold", groupId: board.groupId, memberName: "sam", quote, kind: "price", subject: "gold", direction: "up",
+      claim: null, stance: null, horizon: "this month", confidence: "high", beliefAt: 0, commitmentHash: "abcd",
+      memoText: "", status: "local", signature: null, signerAddress: null, explorerUrl: null, stampedAt: null,
+      hashValid: true, onChainVerified: null, canonicalPayloadJson: null, cardPngUrl: "",
+    } satisfies PublicReceiptResponse;
+    const { fetch } = open({ "GET /api/takes": { takes: [] }, "GET /api/groups/demo-harbor-crew/board": board, "GET /api/receipts/gold": receipt });
+    expect((await screen.findByRole("link", { name: "open this receipt" })).getAttribute("href")).toBe("/r/gold");
+    expect(screen.getByText(`“${quote}”`)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => url === "/api/receipts/eth")).toBe(false);
+  });
+
+  it("only claims the sample hash is verified after checking its exact payload", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const { user } = open({ "GET /api/takes": { takes: [] } });
+    const receipt = screen.getByRole("article", { name: "demo receipt" });
+    expect(within(receipt).getByRole("status").textContent).toBe("demo · not stamped on solana");
+    await user.click(within(receipt).getByRole("button", { name: "verify sha-256" }));
+    expect(await within(receipt).findByText("hash verified · demo receipt")).toBeTruthy();
   });
 });
 

@@ -207,12 +207,13 @@ pushed to the right. Side-eye: Bluff noticing your tell. Geometry, clear space a
 - **Avatar:** `docs/brand/bluff-avatar.svg`, a full-bleed obsidian square with the eye and no notches, because chat
   apps crop contact photos to a circle. It's the iMessage contact photo and the Telegram profile photo; upload
   `docs/brand/banners/chat-avatar-512.png`.
-- **The mark:** `bluff-mark.svg` (obsidian plaque) on light surfaces, `bluff-mark-dark.svg` (crimson plaque) on
-  obsidian and felt.
+- **The mark:** `bluff-mark.svg` (obsidian plaque) on light surfaces, `bluff-mark-dark.svg` (obsidian `#111214`
+  plaque with a bone hairline rim) on obsidian and felt. Both carry the bone halftone eye with a crimson iris.
 - **Expressions:** notched round tokens, used on light surfaces only.
   - `bluff-poker-face.svg`: the default, the mark's eye.
   - `bluff-smirk.svg`: the upper lid drops and tilts toward the pupil. A basket is down.
   - `bluff-nod.svg`: the eye closed, no pupil. A basket is up.
-- **Colours:** crimson `#D7263D` (the pupil, and money at stake), bone `#F7F4EE` (the slit), obsidian `#111214`.
+- **Colours:** crimson `#D7263D` (the iris, and money at stake), bone `#F3F0EA` (the halftone eye), obsidian
+  `#0B0C0E` (the light-surface plaque and the avatar) and `#111214` (the dark plaque).
 - **Profile:** display name "Bluff". About text, where the app has one: "i read the chat. i keep the receipts. put your
   money where your mouth is."

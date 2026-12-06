@@ -40,6 +40,7 @@ export function PayoffScrubber(props: {
   );
   const rest = props.restMove ?? (binary ? 30 : 10);
   const [scrub, setScrub] = useState<number | null>(null);
+  const activePointer = useRef<number | null>(null);
   const move = scrub ?? rest;
   const pnl = pnlAt(points, move);
   const figure = signedUsd(pnl);
@@ -92,6 +93,12 @@ export function PayoffScrubber(props: {
     setScrub(Math.round(Math.min(MAX, Math.max(MIN, at))));
   }
 
+  function endGesture(e: PointerEvent<HTMLDivElement>) {
+    if (e.pointerId !== activePointer.current) return;
+    activePointer.current = null;
+    setScrub(null);
+  }
+
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const steps: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
     let next: number | null = null;
@@ -129,18 +136,27 @@ export function PayoffScrubber(props: {
         aria-valuenow={move}
         aria-valuetext={`${props.describe(move)}: ${figure.text}`}
         onPointerDown={(e) => {
+          if (e.pointerType !== "mouse") {
+            if (activePointer.current !== null) return;
+            activePointer.current = e.pointerId;
+          }
           e.currentTarget.setPointerCapture?.(e.pointerId);
           fromPointer(e);
         }}
-        onPointerMove={fromPointer}
+        onPointerMove={(e) => {
+          if (e.pointerType === "mouse" || e.pointerId === activePointer.current) fromPointer(e);
+        }}
         onPointerLeave={(e) => {
           if (e.pointerType === "mouse") setScrub(null);
         }}
-        onPointerUp={(e) => {
-          if (e.pointerType !== "mouse") setScrub(null);
-        }}
+        onPointerUp={endGesture}
+        onPointerCancel={endGesture}
+        onLostPointerCapture={endGesture}
         onKeyDown={onKey}
-        onBlur={() => setScrub(null)}
+        onBlur={() => {
+          activePointer.current = null;
+          setScrub(null);
+        }}
       >
         {even !== null && (
           <span ref={evenRef} className="payoff-even" style={{ left: pct(x(even), W) }}>
@@ -166,6 +182,7 @@ export function PayoffScrubber(props: {
             <path d={line} className="payoff-line" />
           </svg>
           <span className="payoff-floor-label num" style={{ top: pct(y(-props.maxLossUsd), H) }}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2 4.5 2v3.5c0 2.6-1.7 4.5-4.5 6.5-2.8-2-4.5-3.9-4.5-6.5V4L8 2Z" /></svg>
             max loss {usd(props.maxLossUsd)}
           </span>
           <span className="payoff-cursor" style={{ left: pct(x(move), W) }} />
