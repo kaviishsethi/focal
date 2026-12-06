@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import avatar from "../../../docs/brand/bluff-avatar.svg";
 import nod from "../../../docs/brand/bluff-nod.svg";
 import smirk from "../../../docs/brand/bluff-smirk.svg";
 import { BrandHeader } from "../components/BrandHeader.tsx";
 import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
-import { HalftoneEye } from "../components/HalftoneEye.tsx";
+import { HalftoneEye, type IrisView } from "../components/HalftoneEye.tsx";
 import { HalftoneWordmark } from "../components/HalftoneWordmark.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { Segmented } from "../components/Segmented.tsx";
@@ -34,30 +34,44 @@ const FOOTER_LINKS = [
 ];
 
 export function Landing() {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.setAttribute("data-lp-entered", "");
+        observer.unobserve(target);
+      }
+    }, { threshold: 0.14 });
+    page.current?.querySelectorAll("[data-lp-reveal]").forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div id="lp-top" className="lp brand brand-dark">
+    <div ref={page} id="lp-top" className="lp brand brand-dark">
       <BrandHeader night landingSections={SECTIONS} links={[DASHBOARD]} action={SETUP} />
       <main>
         <Intro />
         <Studio />
         <Proof />
         <OpenTakes />
-        <section className="lp-wrap lp-chapter lp-close" aria-labelledby="lp-close-title">
+        <section data-lp-reveal className="lp-wrap lp-chapter lp-close" aria-labelledby="lp-close-title">
           <h2 id="lp-close-title" className="lp-display">add bluff to the group.</h2>
           <p className="lp-lede">takes, trades, receipts, and group tabs — one contact, no app.</p>
-          <div className="lp-actions">
+          <div className="lp-actions lp-arrive">
             <a className="lp-pill" href={SETUP.href}>{SETUP.label}</a>
             <a className="lp-pill lp-pill-outline" href="/demo">try the demo</a>
           </div>
         </section>
       </main>
-      <footer className="lp-wrap lp-footer">
+      <footer data-lp-reveal className="lp-wrap lp-footer">
         <div className="lp-footer-row">
           <nav aria-label="site">
             {FOOTER_LINKS.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
           </nav>
         </div>
-        <HalftoneWordmark className="lp-wordmark" />
+        <HalftoneWordmark className="lp-wordmark lp-arrive" />
         <div className="lp-footer-end">
           <small>© 2026 bluff</small>
           <span aria-hidden="true">·</span>
@@ -69,24 +83,60 @@ export function Landing() {
 }
 
 function Intro() {
-  const avatarRef = useRef<HTMLSpanElement>(null);
-  const [morphProgress, setMorphProgress] = useState(0);
+  const opening = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const eyeSpace = useRef<HTMLDivElement>(null);
+  const heroQuote = useRef<HTMLParagraphElement>(null);
+  const chatQuote = useRef<HTMLParagraphElement>(null);
+  const [enhanced, setEnhanced] = useState(false);
+  const [view, setView] = useState<IrisView>("hero");
+  const scene = useMemo(() => ({
+    opening, stage, eyeSpace, heroQuote, chatQuote, onView: setView,
+  }), []);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !window.matchMedia || /jsdom/i.test(navigator.userAgent)) return;
+    if (!document.createElement("canvas").getContext("2d")) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference) and (min-height: 660px)");
+    const sync = () => {
+      setView("hero");
+      setEnhanced(motion.matches);
+    };
+    sync();
+    motion.addEventListener("change", sync);
+    return () => motion.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (enhanced && window.location.hash === "#lp-thread") {
+      document.getElementById("lp-thread")?.scrollIntoView();
+    }
+  }, [enhanced]);
+
   return (
-    <>
-      <section className="lp-hero" aria-labelledby="lp-title">
-        <HalftoneEye className="lp-eye" targetAvatarRef={avatarRef} onScrollMorph={setMorphProgress} />
-        <div className="lp-wrap lp-hero-content">
-          <h1 id="lp-title" className="lp-display">say it.<br /><span>bluff settles it.</span></h1>
-          <p className="lp-lede">one contact for your imessage or telegram group. ask what's moving, back a take in one reply, split a tab — no app.</p>
-          <div className="lp-actions">
-            <a className="lp-pill" href="/demo">try the demo</a>
-            <a className="lp-pill lp-pill-outline" href="#lp-proof">see a receipt</a>
+    <div className="lp-opening" ref={opening} data-iris={enhanced ? view : undefined}>
+      {enhanced && <span id="lp-thread" className="lp-thread-anchor" tabIndex={-1} />}
+      <div className="lp-scene" ref={stage}>
+        <HalftoneEye className="lp-eye" scene={enhanced ? scene : undefined} />
+        <section className="lp-hero" aria-labelledby="lp-title" inert={enhanced && view !== "hero"}>
+          <div className="lp-eye-space" ref={eyeSpace} aria-hidden="true" />
+          <div className="lp-wrap lp-hero-content">
+            <h1 id="lp-title" className="lp-display"><span>say it.</span><span>bluff settles it.</span></h1>
+            <p className="lp-hero-quote" ref={heroQuote}>“{FED_TAKE}”</p>
+            <div className="lp-hero-details">
+              <p className="lp-lede">one contact for your imessage or telegram group. ask what's moving, back a take in one reply, split a tab — no app.</p>
+              <div className="lp-actions">
+                <a className="lp-pill" href="/demo">try the demo</a>
+                <a className="lp-pill lp-pill-outline" href="#lp-proof">see a receipt</a>
+              </div>
+              <a className="lp-skip-chat" href="#lp-thread">skip to the demo chat</a>
+              <Partners />
+            </div>
           </div>
-          <Partners />
-        </div>
-      </section>
-      <Thread avatarRef={avatarRef} morphing={morphProgress > 0 && morphProgress < 0.92} />
-    </>
+        </section>
+        <Thread animated={enhanced} view={view} quoteRef={chatQuote} />
+      </div>
+    </div>
   );
 }
 
@@ -99,30 +149,30 @@ function Arrow({ up = false }: { up?: boolean }) {
 }
 
 const FED_TAKE = "fed cuts rates in december, lock it";
+const DEV_TAKE = { from: "dev", text: FED_TAKE } as const;
+const FED_REPLY = { from: "bluff", text: "back it then — yes 63¢ on jupiter, max loss is what you call." } as const;
 const STEPS = [
-  { label: "1. ask bluff", detail: "prices and why they moved", messages: [
-    { from: "maya", text: "@bluff why is nvda moving?" },
-    { from: "bluff", text: "earnings beat after close, datacenter demand up. calling it or watching?" },
-  ] },
+  { label: "1. ask bluff", detail: "bluff prices the take", messages: [DEV_TAKE, FED_REPLY] },
   { label: "2. back it", detail: "friends put money behind it", messages: [
-    { from: "dev", text: FED_TAKE },
-    { from: "bluff", text: "back it then — yes 63¢ on jupiter, max loss is what you call." },
+    DEV_TAKE, FED_REPLY,
     { from: "sam", text: "call 10" },
     { from: "maya", text: "fade 10" },
   ] },
   { label: "3. settled", detail: "bluff names who was right", messages: [
+    DEV_TAKE,
     { from: "bluff", text: "25 bps cut. sam ▲ +$5.58, maya ▼ −$10. dev, two for two and still $0 down. all talk." },
   ] },
 ];
 const STEP_MS = 6500;
 
-function Thread({ avatarRef, morphing }: { avatarRef: RefObject<HTMLSpanElement | null>; morphing: boolean }) {
+function Thread({ animated, view, quoteRef }: { animated: boolean; view: IrisView; quoteRef: RefObject<HTMLParagraphElement | null> }) {
   const card = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(() => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
-  const advancing = playing && visible;
-  const current = STEPS[step]!;
+  const ready = !animated || view === "chat";
+  const advancing = playing && visible && ready;
+  const current = STEPS[ready ? step : 0]!;
 
   useEffect(() => {
     if (!card.current || typeof IntersectionObserver === "undefined") return;
@@ -132,63 +182,75 @@ function Thread({ avatarRef, morphing }: { avatarRef: RefObject<HTMLSpanElement 
   }, []);
 
   useEffect(() => {
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const pause = () => { if (motion?.matches) setPlaying(false); };
+    motion?.addEventListener("change", pause);
+    return () => motion?.removeEventListener("change", pause);
+  }, []);
+
+  useEffect(() => {
     if (!advancing) return;
     const timer = window.setTimeout(() => setStep((index) => (index + 1) % STEPS.length), STEP_MS);
     return () => window.clearTimeout(timer);
   }, [advancing, step]);
 
   return (
-    <section id="lp-thread" className="lp-wrap lp-chapter" aria-labelledby="lp-thread-title">
-      <h2 id="lp-thread-title" className="lp-display">add one contact.</h2>
-      <p className="lp-lede">ask what's moving, dare a friend, or split a tab — right inside imessage.</p>
-      <div className="lp-thread">
-        <div className="lp-steps" role="radiogroup" aria-label="walk through the chat">
-          {STEPS.map(({ label, detail }, index) => (
-            <label key={label} className="lp-step">
-              <input
-                type="radio"
-                name="lp-chat-step"
-                checked={step === index}
-                aria-labelledby={`lp-step-label-${index}`}
-                aria-describedby={`lp-step-detail-${index}`}
-                onClick={() => setPlaying(false)}
-                onChange={() => { setPlaying(false); setStep(index); }}
-              />
-              <span id={`lp-step-label-${index}`}>{label}</span>
-              <small id={`lp-step-detail-${index}`}>{detail}</small>
-            </label>
-          ))}
+    <section id={animated ? undefined : "lp-thread"} className="lp-portal" aria-labelledby="lp-thread-title" inert={!ready}>
+      <div className="lp-wrap lp-chapter lp-thread-chapter">
+        <div className="lp-thread-intro">
+          <h2 id="lp-thread-title" className="lp-display">add one contact.</h2>
+          <p className="lp-lede">ask what's moving, dare a friend, or split a tab — right inside imessage.</p>
         </div>
-        <div className="lp-phone" ref={card}>
-          <div className="lp-phone-head">
-            <span>imessage · harbor crew</span>
-            <button className="lp-phone-toggle" type="button" aria-label={playing ? "pause chat autoplay" : "play chat automatically"} onClick={() => setPlaying((on) => !on)}>
-              <svg className="lp-icon" viewBox="0 0 16 16" aria-hidden="true">
-                <path d={playing ? "M6 4v8m4-8v8" : "m6 4 6 4-6 4Z"} />
-              </svg>
-            </button>
+        <div className="lp-thread">
+          <div className="lp-steps" role="radiogroup" aria-label="walk through the chat">
+            {STEPS.map(({ label, detail }, index) => (
+              <label key={label} className="lp-step">
+                <input
+                  type="radio"
+                  name="lp-chat-step"
+                  checked={step === index}
+                  aria-labelledby={`lp-step-label-${index}`}
+                  aria-describedby={`lp-step-detail-${index}`}
+                  onClick={() => setPlaying(false)}
+                  onChange={() => { setPlaying(false); setStep(index); }}
+                />
+                <span id={`lp-step-label-${index}`}>{label}</span>
+                <small id={`lp-step-detail-${index}`}>{detail}</small>
+              </label>
+            ))}
           </div>
-          <div className="lp-thread-body">
-            <div className="lp-thread-system">
-              <span ref={avatarRef} className="lp-avatar lp-join-avatar" aria-hidden="true">
-                <img src={avatar} alt="" width={40} height={40} style={{ opacity: morphing ? 0 : 1 }} />
-              </span>
-              <span>sam added bluff to the group.</span>
+          <div className="lp-phone" ref={card}>
+            <div className="lp-phone-head">
+              <span>imessage · harbor crew · demo</span>
+              <button className="lp-phone-toggle" type="button" aria-label={playing ? "pause chat autoplay" : "play chat automatically"} onClick={() => setPlaying((on) => !on)}>
+                <svg className="lp-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d={playing ? "M6 4v8m4-8v8" : "m6 4 6 4-6 4Z"} />
+                </svg>
+              </button>
             </div>
-            <div className="lp-thread-messages" role="log" aria-label="demo group chat" aria-live={playing ? "off" : "polite"}>
-              {current.messages.map(({ from, text }) => (
-                <div className={`lp-msg${from === "bluff" ? " lp-msg-bluff" : ""}`} key={text}>
-                  {from === "bluff" ? (
-                    <img className="lp-avatar" src={avatar} alt="" width={32} height={32} />
-                  ) : (
-                    <span className="lp-avatar" aria-hidden="true">{from[0]}</span>
-                  )}
-                  <div className="lp-msg-body">
-                    <span className="lp-msg-name">{from}</span>
-                    <p className="lp-bubble">{text}</p>
+            <div className="lp-thread-body">
+              <div className="lp-thread-system">
+                <span className="lp-avatar lp-join-avatar" aria-hidden="true">
+                  <img src={avatar} alt="" width={40} height={40} />
+                </span>
+                <span>sam added bluff to the group.</span>
+              </div>
+              <div className="lp-thread-messages" role="log" aria-label="demo group chat" aria-live={playing ? "off" : "polite"}>
+                {current.messages.map(({ from, text }, index) => (
+                  <div className={`lp-msg${from === "dev" ? " lp-msg-take" : from === "bluff" ? " lp-msg-bluff" : ""}`}
+                    data-lp-message={index} key={text}>
+                    {from === "bluff" ? (
+                      <img className="lp-avatar" src={avatar} alt="" width={32} height={32} />
+                    ) : (
+                      <span className="lp-avatar" aria-hidden="true">{from[0]}</span>
+                    )}
+                    <div className="lp-msg-body">
+                      <span className="lp-msg-name">{from}</span>
+                      <p ref={from === "dev" ? quoteRef : undefined} className="lp-bubble">{text}</p>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -197,7 +259,11 @@ function Thread({ avatarRef, morphing }: { avatarRef: RefObject<HTMLSpanElement 
   );
 }
 
-const PRESETS = ["nvda beats earnings", "btc rips to 110k", "fed cuts in dec"];
+const PRESETS = [
+  { label: "nvda beats earnings", text: "nvda beats earnings" },
+  { label: "btc rips to 110k", text: "btc rips to 110k" },
+  { label: "fed cuts in dec", text: FED_TAKE },
+];
 const AMOUNTS = [10, 20, 50, 100] as const;
 
 // A labeled, hypothetical 1x perp. Submitting the form always uses the public pricing API.
@@ -258,7 +324,7 @@ function Studio() {
   const curve = curveAt(result, amount);
 
   return (
-    <section id="lp-studio" className="lp-wrap lp-chapter" aria-labelledby="lp-studio-title">
+    <section data-lp-reveal id="lp-studio" className="lp-wrap lp-chapter" aria-labelledby="lp-studio-title">
       <h2 id="lp-studio-title" className="lp-display">type a take.</h2>
       <p className="lp-lede">priced on solana — phoenix 1x perps and jupiter prediction odds.</p>
       <div className="lp-studio">
@@ -269,14 +335,14 @@ function Studio() {
           <button type="submit" className="lp-pill" disabled={busy}>{busy ? "pricing…" : "price it"}</button>
         </form>
         <div className="lp-presets" aria-label="example takes" role="group">
-          {PRESETS.map((preset) => (
-            <button key={preset} type="button" className="lp-pill lp-pill-outline" onClick={() => { setText(preset); field.current?.focus(); }}>{preset}</button>
+          {PRESETS.map(({ label, text: preset }) => (
+            <button key={label} type="button" className="lp-pill lp-pill-outline" onClick={() => { setText(preset); field.current?.focus(); }}>{label}</button>
           ))}
         </div>
         {error && <p className="lp-error" role="alert">{error}</p>}
         <div className="lp-studio-result" aria-busy={busy}>
           <ConvictionTicket
-            className="lp-studio-ticket"
+            className="lp-studio-ticket lp-arrive"
             author={take && take.source !== "web" ? take.authorName : "you"}
             authorAvatar="initial"
             meta={take ? `${take.source} · ${ago(take.createdAt, Date.now())}` : "example"}
@@ -293,7 +359,7 @@ function Studio() {
             }
           />
           {curve && (
-            <div className="lp-payoff-panel">
+            <div className="lp-payoff-panel lp-arrive lp-arrive-later">
               {minimum > AMOUNTS[3] ? (
                 <p className="lp-minimum">minimum call {usd(minimum)}</p>
               ) : (
@@ -357,17 +423,17 @@ function Proof() {
 
   const scores = board?.leaderboard.slice(0, 3) ?? SAMPLE_SCORES;
   return (
-    <section id="lp-proof" className="lp-wrap lp-chapter" aria-labelledby="lp-proof-title">
+    <section data-lp-reveal id="lp-proof" className="lp-wrap lp-chapter" aria-labelledby="lp-proof-title">
       <h2 id="lp-proof-title" className="lp-display">every take leaves a receipt.</h2>
       <p className="lp-lede">hashed the second it's said, scored against the market — money down or not.</p>
       <div className="lp-proof-grid">
-        <div className="lp-proof-side">
+        <div className="lp-proof-side lp-arrive">
           {proof || board?.allTalk[0]?.latestQuote.trim().toLowerCase() !== FED_TAKE ? (
             <ReceiptTicket key={proof?.receipt.commitmentHash ?? "sample"} receipt={proof?.receipt} />
           ) : <p className="lp-score-empty">no other receipt to show yet.</p>}
           {proof && <a className="lp-text-link" href={proof.href}>open this receipt <Arrow /></a>}
         </div>
-        <div className="lp-proof-side">
+        <div className="lp-proof-side lp-arrive lp-arrive-later">
           <section className="lp-score" aria-labelledby="lp-score-title">
             <header className="lp-score-head">
               <h3 id="lp-score-title">{board?.groupLabel ?? "harbor crew"}</h3>
@@ -471,10 +537,10 @@ function OpenTakes() {
   }, []);
 
   return (
-    <section id="public-takes" className="lp-wrap lp-chapter" aria-labelledby="lp-takes-title">
+    <section data-lp-reveal id="public-takes" className="lp-wrap lp-chapter" aria-labelledby="lp-takes-title">
       <h2 id="lp-takes-title" className="lp-display">open takes.</h2>
       {Array.isArray(takes) && takes.length ? (
-        <ul className="lp-rail">
+        <ul className="lp-rail lp-arrive">
           {takes.slice(0, 3).map((take) => (
             <li key={take.id}>
               <a className="lp-take-link" href={`/t/${encodeURIComponent(take.id)}`}>
@@ -493,7 +559,7 @@ function OpenTakes() {
           ))}
         </ul>
       ) : (
-        <p className="lp-lede" role="status">
+        <p className="lp-lede lp-arrive" role="status">
           {takes === "unavailable" ? "public takes are unavailable right now." : takes ? "no public takes yet." : "loading public takes…"}
         </p>
       )}
