@@ -53,7 +53,6 @@ export function Landing() {
       </main>
       <footer className="lp-wrap lp-footer">
         <div className="lp-footer-row">
-          <p>bluff never tells anyone what to buy.</p>
           <nav aria-label="site">
             {FOOTER_LINKS.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
           </nav>

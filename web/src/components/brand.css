@@ -590,7 +590,6 @@
 }
 
 .bf-links a:hover { color: var(--ink); }
-.bf-line { margin: 0; color: var(--ink-3); font: 400 14px/20px var(--font-ui); }
 
 .bf-monument {
   margin: 0 -0.04em -0.18em;

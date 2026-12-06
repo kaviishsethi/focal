@@ -1,4 +1,4 @@
-// The site footer: The Tell lockup, structured links, Bluff's rule, and the monumental display wordmark.
+// The Tell lockup, site links, and display wordmark.
 import wordmarkDark from "../../../docs/brand/bluff-wordmark-dark.svg";
 import "./brand.css";
 
@@ -21,7 +21,6 @@ export function BrandFooter() {
             <a href="/" aria-label="bluff home" className="bf-lockup">
               <img src={wordmarkDark} alt="bluff" width={84} height={32} />
             </a>
-            <p className="bf-line">bluff never tells anyone what to buy.</p>
           </div>
           <nav aria-label="site" className="bf-nav">
             <div className="bf-col">

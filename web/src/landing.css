@@ -522,15 +522,11 @@ html:has(.lp) { background: #0b0c0e; }
 
 .lp-footer-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0 24px;
+  justify-content: center;
   padding-bottom: 24px;
 }
 
-.lp-footer-row p { margin: 0; font-size: 14px; }
-.lp-footer-row nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; }
+.lp-footer-row nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 16px; }
 .lp-footer a { min-width: 44px; justify-content: center; }
 .lp-wordmark { width: 100%; }
 .lp-wordmark svg path { fill: color-mix(in srgb, var(--ink) 5%, transparent); stroke: none; }
@@ -561,7 +557,6 @@ html:has(.lp) { background: #0b0c0e; }
   .lp-studio-result, .lp-proof-grid { max-width: 560px; margin-inline: auto; }
   .lp-proof-grid { gap: 28px; }
   .lp-rail { gap: 8px; }
-  .lp-footer-row { flex-direction: column; align-items: flex-start; }
 }
 
 @media (max-width: 480px) {
