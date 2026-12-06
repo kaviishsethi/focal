@@ -88,12 +88,18 @@ describe("landing page", () => {
 
   it("lets visitors move through the chat and stops autoplay when they choose a step", async () => {
     const { user } = open({ "GET /api/takes": { takes: [] } });
-    expect(screen.getByText("@bluff why is nvda moving?")).toBeTruthy();
+    const chat = screen.getByRole("log", { name: "demo group chat" });
+    const quote = "fed cuts rates in december, lock it";
+    expect(within(chat).getByText(quote)).toBeTruthy();
+    expect(screen.getByText(`“${quote}”`, { selector: ".lp-hero-quote" })).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "2. back it" }));
-    expect(screen.getByText("call 10")).toBeTruthy();
+    expect(within(chat).getByText("call 10")).toBeTruthy();
+    expect(within(chat).getByText(quote)).toBeTruthy();
     expect(screen.getByRole("button", { name: "play chat automatically" })).toBeTruthy();
     await user.keyboard("{ArrowRight}");
     expect(screen.getByText(/25 bps cut\. sam ▲ \+\$5\.58, maya ▼ −\$10/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "fed cuts in dec" }));
+    expect((screen.getByLabelText("your take") as HTMLInputElement).value).toBe(quote);
   });
 
   it("skips a receipt that repeats the latest all-talk quote", async () => {

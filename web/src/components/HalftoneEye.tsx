@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
-export interface HalftoneEyeProps {
-  className?: string;
-  /** Optional ref to the 40px chat contact avatar in Section 2 that the eye shrinks/morphs toward on scroll. */
-  targetAvatarRef?: RefObject<HTMLElement | null>;
-  /** Optional callback receiving normalized scroll morph progress [0..1]. */
-  onScrollMorph?: (progress: number) => void;
+export type IrisView = "hero" | "push" | "chat";
+
+interface IrisScene {
+  opening: RefObject<HTMLDivElement | null>;
+  stage: RefObject<HTMLDivElement | null>;
+  eyeSpace: RefObject<HTMLDivElement | null>;
+  heroQuote: RefObject<HTMLParagraphElement | null>;
+  chatQuote: RefObject<HTMLParagraphElement | null>;
+  onView: (view: IrisView) => void;
 }
 
 /*
@@ -24,8 +26,6 @@ export interface HalftoneEyeProps {
 const TAU = Math.PI * 2;
 const BONE = "#F3F0EA";
 const DIM = "rgba(243,240,234,.4)";
-const BASE = "rgba(243,240,234,.075)";
-const HALO = "rgba(243,240,234,.11)";
 const LIMBAL = "#8F1526";
 const CRIMSON = "#D7263D";
 const ENERGY = "#FF334E";
@@ -141,10 +141,8 @@ const GLINTS = [
   { dx: 0.38, dy: 0.34, a: 0, b: 0.045 },
 ] as const;
 const BOX = { u0: 109, u1: 809, v0: 320, v1: 600 };
-/** The visible slit of the eye: what lands on the avatar's eye at the end of the scroll morph. */
+/** Bounds of the eye opening, used to shade the white toward both corners. */
 const APERTURE = { cx: (OUT_X + IN_X) / 2, cy: 480, w: IN_X - OUT_X };
-/** Where APERTURE lands on the brand avatar (bluff-avatar.svg draws this eye at 512 units). */
-const AVATAR_EYE = { cx: 0.5165, cy: 0.535, w: 0.8264 };
 const NARROW = 0.3; // how far the squint closes the aperture
 const BLINK_AT = 2.4;
 const BLINK_LEN = 1.25;
@@ -158,16 +156,6 @@ const RIM_MIN_PITCH = 1.6;
 /** Eye units: below this the eased gaze counts as arrived. */
 const REST = 0.02;
 
-/** Signed distance (units) to the lid + aperture + lower lid silhouette; drives the halo. */
-function silhouette(u: number, v: number, s1: Sample, s2: Sample): number {
-  if (u < 146) return Math.hypot(u - 146, v - 358);
-  if (u > IN_X) return Math.hypot(u - IN_X, v - 500);
-  sample(LID.top, u, s1);
-  const top = s1.y;
-  const bot = sample(LOWER.bot, u, s2) ? s2.y : (sample(LID.bot, u, s2), s2.y);
-  return Math.max(top - v, v - bot);
-}
-
 function blinkAmount(e: number): number {
   if (e < 0 || e > BLINK_LEN) return 0;
   if (e < 0.16) return easeOut(e / 0.16);
@@ -175,124 +163,103 @@ function blinkAmount(e: number): number {
   return 1 - easeInOut((e - 0.75) / 0.5);
 }
 
-/** In jsdom (Vitest) canvas is unimplemented and getContext logs an error; skip it there. */
-function canvasSupported(): boolean {
-  return typeof navigator === "undefined" || !/jsdom/i.test(navigator.userAgent);
+
+/** Read layout coordinates without the camera's CSS transforms. */
+function centerIn(element: HTMLElement, stage: HTMLElement) {
+  let x = element.offsetWidth / 2;
+  let y = element.offsetHeight / 2;
+  for (let node: HTMLElement | null = element; node && node !== stage; node = node.offsetParent as HTMLElement | null) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+  }
+  return { x, y };
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/* ───────────── component ───────────── */
-
-export function HalftoneEye({ className, targetAvatarRef, onScrollMorph }: HalftoneEyeProps) {
+export function HalftoneEye({ className, scene }: { className?: string; scene?: IrisScene }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const latest = useRef({ targetAvatarRef, onScrollMorph });
-
-  useEffect(() => {
-    latest.current = { targetAvatarRef, onScrollMorph };
-  });
 
   useEffect(() => {
     const wrap = wrapRef.current;
     const cv = canvasRef.current;
-    if (!wrap || !cv || !canvasSupported()) return;
-    const ctx = cv.getContext("2d");
-    if (!ctx) return;
+    if (!wrap || !cv || /jsdom/i.test(navigator.userAgent)) return;
+    const context = cv.getContext("2d");
+    if (!context) return;
+    const ctx: CanvasRenderingContext2D = context;
 
-    const reduced = prefersReducedMotion();
-    const base = document.createElement("canvas");
-    const halo = document.createElement("canvas");
-    const bctx = base.getContext("2d");
-    const hctx = halo.getContext("2d");
-    if (!bctx || !hctx) return;
-
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const stage = scene?.stage.current;
+    const opening = scene?.opening.current;
     const s1: Sample = { y: 0, dy: 0 };
     const s2: Sample = { y: 0, dy: 0 };
-
-    // layout
     let W = 0, H = 0, dpr = 1, P = 5.5, R = 2.31, s = 1, ox = 0, oy = 0, gx = 0, gy = 0;
     let i0 = 0, j0 = 0, cols = 0, rows = 0, spokes = 24;
     let colTop = new Float32Array(0), colBot = new Float32Array(0);
     let colCT = new Float32Array(0), colCB = new Float32Array(0);
-    let haloR = new Float32Array(0);
-
-    // motion. `clock` only advances on frames that run, so the intro waits while the eye is offscreen.
-    let clock = 0, last = 0, raf = 0;
-    let blinkAt = BLINK_AT;
+    let eyeHeight = 0, start = 0, travel = 0;
+    let field = new Path2D();
+    let quote = { x: 0, y: 0 }, target = { x: 0, y: 0 };
+    let clock = 0, last = 0, raf = 0, blinkAt = BLINK_AT;
     let px = 0, py = 0, tpx = 0, tpy = 0, pointerSeen = false;
-    let visible = true; // until the observer reports
-    let morph = 0, fixed = false, reported = -1, needsDraw = true;
-    // Bounding rects, re-read only after a scroll, resize or layout change.
-    let wr: DOMRect | null = null, tr: DOMRect | null = null, rectsDirty = true;
-
+    let visible = true, needsDraw = true;
+    let previous = -1;
+    let view: IrisView = "hero";
     const cov = (dpx: number) => clamp(0.5 - dpx / P, 0, 1);
 
-    function layout() {
-      const r = wrap!.getBoundingClientRect();
-      W = Math.round(r.width);
-      H = Math.round(r.height);
+    function measure() {
+      W = wrap!.clientWidth;
+      H = wrap!.clientHeight;
       if (W < 2 || H < 2) return;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      P = W < NARROW_W ? 3.75 : W < 640 ? 4.5 : 5.5;
-      R = P * 0.42;
-      rectsDirty = needsDraw = true;
-      for (const c of [cv!, base, halo]) {
-        c.width = Math.round(W * dpr);
-        c.height = Math.round(H * dpr);
-      }
-      const bw = BOX.u1 - BOX.u0, bh = BOX.v1 - BOX.v0;
-      s = Math.min((W * (W < 640 ? 0.98 : 0.7)) / bw, (H * 0.9) / bh);
-      ox = W / 2 - ((BOX.u0 + BOX.u1) / 2) * s;
-      oy = H / 2 - ((BOX.v0 + BOX.v1) / 2) * s;
-      gx = (W % P) / 2 + P / 2;
-      gy = (H % P) / 2 + P / 2;
-      i0 = Math.floor((ox + BOX.u0 * s - gx) / P);
-      j0 = Math.floor((oy + BOX.v0 * s - gy) / P);
-      cols = Math.ceil((ox + BOX.u1 * s - gx) / P) - i0 + 1;
-      rows = Math.ceil((oy + BOX.v1 * s - gy) / P) - j0 + 1;
-      colTop = new Float32Array(cols * NB);
-      colBot = new Float32Array(cols * NB);
-      colCT = new Float32Array(cols * NB);
-      colCB = new Float32Array(cols * NB);
-      haloR = new Float32Array(cols * rows);
-      // Spokes about three dots apart around the middle of the crimson body, a multiple of 4.
-      const circ = TAU * ((RIM + LIMB) / 2) * IRIS.r * s;
-      spokes = Math.max(8, Math.round(circ / (P * 3.2) / 4) * 4);
-
-      const dotR = P * 0.09;
-      const haloAt = (u: number, v: number) => {
-        const d = silhouette(u, v, s1, s2) * s;
-        return d > 2 ? P * (0.09 + 0.15 * Math.exp(-d / 40)) : P * 0.24;
-      };
-      // Static layers outside the eye box: the dot matrix, and a halftone falloff toward the eye.
-      bctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
-      hctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
-      bctx!.clearRect(0, 0, W, H);
-      hctx!.clearRect(0, 0, W, H);
-      const pb = new Path2D(), ph = new Path2D();
-      for (let j = 0, y = gy; y < H; j++, y += P) {
-        for (let i = 0, x = gx; x < W; i++, x += P) {
-          const ci = i - i0, rj = j - j0;
-          if (ci >= 0 && ci < cols && rj >= 0 && rj < rows) {
-            haloR[ci * rows + rj] = haloAt((x - ox) / s, (y - oy) / s);
-            continue;
-          }
-          pb.moveTo(x + dotR, y);
-          pb.arc(x, y, dotR, 0, TAU);
-          const hr = haloAt((x - ox) / s, (y - oy) / s);
-          if (hr > dotR * 1.06) {
-            ph.moveTo(x + hr, y);
-            ph.arc(x, y, hr, 0, TAU);
-          }
+      cv!.width = Math.round(W * dpr);
+      cv!.height = Math.round(H * dpr);
+      const samples = (Math.ceil(W / 3.75) + 4) * NB;
+      colTop = new Float32Array(samples);
+      colBot = new Float32Array(samples);
+      colCT = new Float32Array(samples);
+      colCB = new Float32Array(samples);
+      eyeHeight = scene?.eyeSpace.current?.offsetHeight || H;
+      field = new Path2D();
+      const pitch = W < NARROW_W ? 5.5 : 7;
+      for (let y = pitch / 2; y < H; y += pitch) {
+        for (let x = pitch / 2; x < W; x += pitch) {
+          field.moveTo(x + 0.65, y);
+          field.arc(x, y, 0.65, 0, TAU);
         }
       }
-      bctx!.fillStyle = BASE;
-      bctx!.fill(pb);
-      hctx!.fillStyle = HALO;
-      hctx!.fill(ph);
+      if (opening && stage) {
+        start = opening.getBoundingClientRect().top + window.scrollY;
+        travel = opening.offsetHeight - stage.offsetHeight;
+        if (scene?.heroQuote.current) quote = centerIn(scene.heroQuote.current, stage);
+        if (scene?.chatQuote.current) target = centerIn(scene.chatQuote.current, stage);
+      }
+      needsDraw = true;
+      wake();
+    }
+
+    function project(zoom: number, blink: number) {
+      const initial = Math.min(W * (W < 640 ? 0.98 : 0.78) / (BOX.u1 - BOX.u0), eyeHeight * 0.9 / (BOX.v1 - BOX.v0));
+      const restY = eyeHeight / 2 + initial * (IRIS.y - (BOX.v0 + BOX.v1) / 2);
+      const cx = W / 2;
+      const cy = lerp(restY, target.y || H / 2, smooth(0, 0.72, zoom));
+      const maxRadius = Math.hypot(W / 2, Math.max(cy, H - cy));
+      const ratio = maxRadius * 1.19 / (IRIS.r * PUPIL * initial);
+      const scale = ratio ** zoom;
+      s = initial * scale;
+      ox = cx - IRIS.x * s - zoom * px * s;
+      oy = cy - IRIS.y * s - zoom * py * s;
+      P = lerp(W < NARROW_W ? 3.75 : 5.5, W < NARROW_W ? 6.3 : 8.6, zoom);
+      R = P * 0.42;
+      gx = (W % P) / 2 + P / 2;
+      gy = (H % P) / 2 + P / 2;
+      i0 = Math.max(-1, Math.floor((ox + BOX.u0 * s - gx) / P));
+      j0 = Math.max(-1, Math.floor((oy + BOX.v0 * s - gy) / P));
+      cols = Math.min(Math.ceil(W / P), Math.ceil((ox + BOX.u1 * s - gx) / P)) - i0 + 1;
+      rows = Math.min(Math.ceil(H / P), Math.ceil((oy + BOX.v1 * s - gy) / P)) - j0 + 1;
+      const circumference = TAU * ((RIM + LIMB) / 2) * IRIS.r * initial;
+      spokes = Math.max(8, Math.round(circumference / (P * 3.2) / 4) * 4);
+      const pupil = Math.max(PUPIL * IRIS.r * s, PUPIL_MIN_PITCH * P) * (1 - 0.14 * blink);
+      return { cx: ox + (IRIS.x + px) * s, cy: oy + (IRIS.y + py) * s, pupil, camZ: 1 - 1 / scale, endZ: 1 - 1 / ratio };
     }
 
     /** Sample every band's edges once per column, with the squint applied. */
@@ -325,10 +292,10 @@ export function HalftoneEye({ className, targetAvatarRef, onScrollMorph }: Halft
     }
 
     /** One pass over the eye box; every grid point gets exactly one dot (or stays void). */
-    function drawEye(t: number, blink: number, bgA: number, detailA: number) {
+    function drawEye(t: number, blink: number, detailA: number) {
       columns(blink);
-      const c = ctx!;
-      const bone = new Path2D(), dim = new Path2D(), bg = new Path2D(), hl = new Path2D();
+      const c = ctx;
+      const bone = new Path2D(), dim = new Path2D();
       const limbal = new Path2D(), crimson = new Path2D(), energy = new Path2D();
       const icx = IRIS.x + px, icy = IRIS.y + py, ir = IRIS.r;
       // On a small eye the pupil and energy ring keep a floor in dot pitches, so the dark core
@@ -474,21 +441,9 @@ export function HalftoneEye({ className, targetAvatarRef, onScrollMorph }: Halft
               }
             }
           }
-          if (bgA > 0) {
-            dot(bg, x, y, P * 0.09);
-            const hr = haloR[ci * rows + rj]!;
-            if (hr > P * 0.095) dot(hl, x, y, hr);
-          }
         }
       }
 
-      if (bgA > 0) {
-        c.globalAlpha = bgA;
-        c.fillStyle = BASE;
-        c.fill(bg);
-        c.fillStyle = HALO;
-        c.fill(hl);
-      }
       c.globalAlpha = detailA;
       c.fillStyle = DIM;
       c.fill(dim);
@@ -503,112 +458,172 @@ export function HalftoneEye({ className, targetAvatarRef, onScrollMorph }: Halft
       c.fill(energy);
     }
 
-    function render(t: number, blink: number) {
+
+    // Neon’s two recessed rings follow the same Z axis as the iris and the chat.
+    function drawApertureOptical(t: number, zoom: number, cx: number, cy: number, pupilPx: number, camZ: number, holeOpen: number) {
+      const ringA = smooth(3.45, 3.88, t) * (1 - smooth(4.78, 5.16, t));
+      if (ringA <= 0.005 || pupilPx < 10) return;
+
+      ctx.save();
+
+      // 1. Interior lens-barrel bevel vignette right along the pupil cutout rim
+      const bevelA = holeOpen * (1 - smooth(0.68, 0.94, zoom));
+      if (bevelA > 0.01 && pupilPx > 14) {
+        const inner = Math.max(0, pupilPx * 0.62);
+        const bevel = ctx.createRadialGradient(cx, cy, inner, cx, cy, pupilPx + 1.5);
+        bevel.addColorStop(0, "rgba(11,12,14,0)");
+        bevel.addColorStop(0.72, "rgba(18,8,12," + (0.28 * bevelA).toFixed(3) + ")");
+        bevel.addColorStop(0.95, "rgba(11,12,14," + (0.78 * bevelA).toFixed(3) + ")");
+        bevel.addColorStop(1, "rgba(11,12,14,0)");
+        ctx.fillStyle = bevel;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pupilPx + 1.5, 0, TAU);
+        ctx.fill();
+      }
+
+      // 2. Two-tier depth-lagged concentric halftone barrel rings (coupled to exact camZ)
+      const turn = zoom * (Math.PI / 12); // locks 15 deg (half a reticle step)
+      const echoFade = ringA * smooth(0.06, 0.22, zoom) * (1 - smooth(0.56, 0.84, zoom));
+      if (echoFade > 0.01) {
+        const tiers = [
+          { z: 1.064, count: 36, dotScale: 0.0185, alphaMain: 0.46, alphaHot: 0.74, spin: turn },
+          { z: 1.135, count: 24, dotScale: 0.0135, alphaMain: 0.28, alphaHot: 0.42, spin: -turn * 0.55 },
+        ];
+        for (const tier of tiers) {
+          const rTier = pupilPx * ((1 - camZ) / (tier.z - camZ));
+          if (rTier < 12) continue;
+          const baseDot = clamp(pupilPx * tier.dotScale, 1.0, 3.2);
+          const echoMain = new Path2D();
+          const echoHot = new Path2D();
+          for (let k = 0; k < tier.count; k++) {
+            const a = (k / tier.count) * TAU + tier.spin;
+            const ex = cx + Math.cos(a) * rTier;
+            const ey = cy + Math.sin(a) * rTier;
+            const isReticle = k % (tier.count / 12) === 0;
+            const dr = isReticle ? baseDot * 1.3 : baseDot * 0.8;
+            const path = isReticle ? echoHot : echoMain;
+            path.moveTo(ex + dr, ey);
+            path.arc(ex, ey, dr, 0, TAU);
+          }
+          ctx.globalAlpha = tier.alphaMain * echoFade;
+          ctx.fillStyle = CRIMSON;
+          ctx.fill(echoMain);
+          ctx.globalAlpha = tier.alphaHot * echoFade;
+          ctx.fillStyle = ENERGY;
+          ctx.fill(echoHot);
+        }
+      }
+
+      // 3. Twelve crisp optical reticle ticks seated on the pupil rim (matching HalftoneEye TAU/12)
+      const tickFade = ringA * (1 - smooth(0.76, 0.96, zoom));
+      if (tickFade > 0.01) {
+        const tickIn = pupilPx + 1;
+        const tickLen = clamp(pupilPx * 0.085, 4, 15);
+        ctx.strokeStyle = ENERGY;
+        ctx.lineWidth = clamp(1 + zoom * 0.6, 1, 1.5);
+        ctx.globalAlpha = 0.62 * tickFade;
+        ctx.beginPath();
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * TAU - turn * 0.65;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          ctx.moveTo(cx + ca * tickIn, cy + sa * tickIn);
+          ctx.lineTo(cx + ca * (tickIn + tickLen), cy + sa * (tickIn + tickLen));
+        }
+        ctx.stroke();
+
+        // Fine single crimson-rim hairline framing the aperture
+        ctx.globalAlpha = 0.36 * tickFade;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pupilPx + 0.5, 0, TAU);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+
+    function draw(progress: number) {
       if (W < 2 || H < 2) return;
-      const c = ctx!;
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.clearRect(0, 0, cv!.width, cv!.height);
-      const bgA = 1 - smooth(0, 0.2, morph);
-      const detailA = 1 - smooth(0.04, 0.4, morph);
-      if (bgA > 0) {
-        c.globalAlpha = bgA;
-        c.drawImage(base, 0, 0);
-        const ha = bgA * (reduced ? 1 : smooth(0.6, 1.9, t));
-        if (ha > 0) {
-          c.globalAlpha = ha;
-          c.drawImage(halo, 0, 0);
+      const t = lerp(3.18, 5.25, progress);
+      const push = clamp((t - 3.50) / 1.70, 0, 1);
+      const zoom = push ** 3 * (push * (push * 6 - 15) + 10);
+      const blink = reduced.matches ? 0 : blinkAmount(clock - blinkAt) * (1 - smooth(0, 0.34, progress));
+      const { cx, cy, pupil, camZ, endZ } = project(zoom, blink);
+      const alpha = 1 - smooth(4.92, 5.22, t);
+
+      if (stage && (progress !== previous || needsDraw)) {
+        const split = smooth(3.24, 3.74, t);
+        const lift = smooth(3.44, 3.94, t);
+        const pan = 1 - smooth(0.48, 0.92, zoom);
+        const nextView = progress < 0.24 ? "hero" : progress < 0.95 ? "push" : "chat";
+        if (view !== nextView) {
+          view = nextView;
+          scene!.onView(view);
         }
-        c.globalAlpha = 1;
+        stage.style.setProperty("--lp-title-shift", `${split * Math.min(148, W * 0.28)}px`);
+        stage.style.setProperty("--lp-title-alpha", String(1 - smooth(3.26, 3.70, t)));
+        stage.style.setProperty("--lp-hero-alpha", String(1 - smooth(3.21, 3.63, t)));
+        stage.style.setProperty("--lp-quote-alpha", String(1 - smooth(3.68, 4.02, t)));
+        stage.style.setProperty("--lp-quote-y", `${(cy - quote.y) * lift}px`);
+        stage.style.setProperty("--lp-quote-scale", String(lerp(1, 0.66, lift)));
+        stage.style.setProperty("--lp-portal-alpha", String(smooth(3.83, 4.11, t)));
+        stage.style.setProperty("--lp-portal-chrome", String(smooth(4.38, 4.98, t)));
+        stage.style.setProperty("--lp-portal-origin", `${cx}px ${cy}px`);
+        stage.style.setProperty("--lp-portal-x", `${(cx - target.x) * pan}px`);
+        stage.style.setProperty("--lp-portal-y", `${(cy - target.y) * pan}px`);
+        stage.style.setProperty("--lp-portal-scale", String((1.24 - endZ) / (1.24 - camZ)));
       }
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawEye(t, blink, bgA * (reduced ? 1 : smooth(0.6, 1.9, t)), detailA);
+
+      cv!.style.opacity = String(alpha);
+      if (alpha <= 0) return;
+      const hole = smooth(3.60, 3.94, t);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const light = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(W * 0.55, H * 0.54));
+      light.addColorStop(0, `rgb(${Math.round(29 + 25 * zoom)} 14 23)`);
+      light.addColorStop(1, "#0b0c0e");
+      ctx.beginPath();
+      ctx.rect(0, 0, W, H);
+      if (hole > 0) ctx.arc(cx, cy, pupil * (0.84 + 0.18 * hole), 0, TAU, true);
+      ctx.fillStyle = light;
+      ctx.fill("evenodd");
+      const fieldAlpha = 1 - smooth(0.08, 0.52, zoom);
+      if (fieldAlpha > 0) {
+        ctx.save();
+        ctx.clip("evenodd");
+        ctx.globalAlpha = fieldAlpha;
+        ctx.fillStyle = "rgba(243,240,234,0.10)";
+        ctx.fill(field);
+        ctx.restore();
+      }
+      drawEye(reduced.matches ? SETTLE : Math.max(clock, progress > 0 ? SETTLE : 0), blink, 1 - 0.55 * zoom);
+      if (progress > 0) drawApertureOptical(t, zoom, cx, cy, pupil, camZ, hole);
     }
 
-    function readRects() {
-      if (!rectsDirty && wr) return;
-      wr = wrap!.getBoundingClientRect();
-      const target = latest.current.targetAvatarRef?.current;
-      tr = target && !reduced ? target.getBoundingClientRect() : null;
-      rectsDirty = false;
-    }
-
-    /** Scroll progress from the hero toward the chat avatar; moves the canvas onto it. */
-    function updateMorph() {
-      readRects();
-      let p = 0;
-      if (tr) {
-        const sy = window.scrollY;
-        const startY = Math.max(24, wr!.top + sy - window.innerHeight * 0.3);
-        const endY = Math.max(startY + 240, tr.top + sy + tr.height / 2 - window.innerHeight * 0.52);
-        p = clamp((sy - startY) / (endY - startY), 0, 1);
-      }
-      if (p !== reported) {
-        reported = p;
-        latest.current.onScrollMorph?.(p);
-      }
-      morph = p;
-      const st = cv!.style;
-      if (p <= 0 || p >= 1 || !tr) {
-        if (fixed) {
-          fixed = false;
-          st.position = st.left = st.top = st.transform = st.transformOrigin = st.zIndex = st.pointerEvents = "";
-          st.width = st.height = "100%";
-          st.opacity = "";
-        }
-        st.visibility = p >= 1 ? "hidden" : "";
-        return;
-      }
-      const e = easeInOut(p);
-      const srcW = APERTURE.w * s;
-      const dstW = tr.width * AVATAR_EYE.w;
-      const sc = Math.exp(Math.log(dstW / srcW) * e);
-      const cx = lerp(wr!.left + ox + APERTURE.cx * s, tr.left + tr.width * AVATAR_EYE.cx, e);
-      const cy = lerp(wr!.top + oy + APERTURE.cy * s, tr.top + tr.height * AVATAR_EYE.cy, e);
-      if (!fixed) {
-        fixed = true;
-        st.position = "fixed";
-        st.left = st.top = "0";
-        st.width = `${W}px`;
-        st.height = `${H}px`;
-        st.transformOrigin = "0 0";
-        st.zIndex = "40";
-        st.pointerEvents = "none";
-      }
-      st.visibility = "";
-      st.transform = `translate3d(${cx - (ox + APERTURE.cx * s) * sc}px,${cy - (oy + APERTURE.cy * s) * sc}px,0) scale(${sc})`;
-      st.opacity = p < 0.92 ? "" : String(1 - (p - 0.92) / 0.08);
-    }
-
-    /**
-     * One frame, scheduled only while something moves: the intro and squint, an eased gaze or
-     * a click-squint still travelling, or a scroll. Settled and idle, it schedules nothing until
-     * the next pointermove, click, scroll or resize wakes it (WCAG 2.2.2: motion stops by itself).
-     */
     function frame(now: number) {
       raf = 0;
+      const progress = !reduced.matches && travel > 0 ? clamp((window.scrollY - start) / travel, 0, 1) : 0;
+      if (!visible && !needsDraw && previous === progress) return;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
       clock += dt;
-      const t = clock;
-      const before = morph;
-      updateMorph();
       if (!pointerSeen) {
-        // The idle wander fades out on its way to SETTLE, leaving the gaze centred.
-        const wander = 1 - smooth(SETTLE - 1.4, SETTLE, t);
-        tpx = 10 * Math.sin(t * 0.4) * wander;
-        tpy = 2.5 * Math.sin(t * 0.29) * wander;
+        const wander = 1 - smooth(SETTLE - 1.4, SETTLE, clock);
+        tpx = 10 * Math.sin(clock * 0.4) * wander;
+        tpy = 2.5 * Math.sin(clock * 0.29) * wander;
       }
-      const tx = morph > 0 ? 0 : tpx, ty = morph > 0 ? 0 : tpy;
-      const k = 1 - Math.exp(-dt * 5);
-      px += (tx - px) * k;
-      py += (ty - py) * k;
-      const busy = t < SETTLE || t - blinkAt < BLINK_LEN || Math.abs(tx - px) > REST || Math.abs(ty - py) > REST;
-      const onScreen = visible || (morph > 0 && morph < 1);
-      if (onScreen && morph < 1 && (busy || needsDraw || morph !== before)) {
-        render(t, morph > 0 ? 0 : blinkAmount(t - blinkAt));
-        needsDraw = false;
-      }
-      if (onScreen && busy) raf = requestAnimationFrame(frame);
+      const tx = progress > 0 ? 0 : tpx, ty = progress > 0 ? 0 : tpy;
+      const ease = 1 - Math.exp(-dt * 5);
+      px += (tx - px) * ease;
+      py += (ty - py) * ease;
+      const busy = !reduced.matches && (
+        clock < SETTLE || clock - blinkAt < BLINK_LEN || Math.abs(tx - px) > REST || Math.abs(ty - py) > REST
+      );
+      if (needsDraw || progress !== previous || (visible && progress < 1 && busy)) draw(progress);
+      needsDraw = false;
+      previous = progress;
+      if (visible && busy && progress < 1) wake();
       else last = 0;
     }
 
@@ -616,84 +631,55 @@ export function HalftoneEye({ className, targetAvatarRef, onScrollMorph }: Halft
       if (!raf) raf = requestAnimationFrame(frame);
     }
 
-    const onPointer = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || !visible || W < 2) return;
+    const pointer = (event: PointerEvent) => {
+      if (reduced.matches || event.pointerType !== "mouse" || !visible || previous > 0 || W < 2) return;
+      const rect = wrap.getBoundingClientRect();
       pointerSeen = true;
-      readRects();
-      const cx = wr!.left + ox + IRIS.x * s, cy = wr!.top + oy + IRIS.y * s;
-      const nx = clamp((e.clientX - cx) / (W * 0.5), -1, 1);
-      const ny = clamp((e.clientY - cy) / (H * 0.6), -1, 1);
-      tpx = nx * 34;
-      tpy = ny * 7;
+      tpx = clamp((event.clientX - rect.left - W / 2) / (W * 0.5), -1, 1) * 34;
+      tpy = clamp((event.clientY - rect.top - eyeHeight / 2) / (eyeHeight * 0.6), -1, 1) * 7;
       wake();
     };
-    const onClick = () => {
+    const click = () => {
+      if (reduced.matches || previous > 0) return;
       if (clock - blinkAt > BLINK_LEN) blinkAt = clock;
       wake();
     };
-    const onScrollOrResize = () => {
-      rectsDirty = true;
-      wake();
-    };
-
-    layout();
-    const ro = typeof ResizeObserver === "function"
-      ? new ResizeObserver(() => {
-          if (fixed) return; // the morph pins the canvas; its frame keeps the layout
-          layout();
-          if (reduced) render(99, 0);
-          else wake();
-        })
-      : null;
-    ro?.observe(wrap);
-
-    const io = !reduced && typeof IntersectionObserver === "function"
-      ? new IntersectionObserver(
-          (es) => {
-            visible = Boolean(es[0]?.isIntersecting);
-            if (visible) {
-              needsDraw = true;
-              wake();
-            }
-          },
-          { rootMargin: "120px" },
-        )
-      : null;
-    io?.observe(wrap);
-
-    if (reduced) {
-      render(99, 0);
-    } else {
-      window.addEventListener("pointermove", onPointer, { passive: true });
-      window.addEventListener("scroll", onScrollOrResize, { passive: true });
-      window.addEventListener("resize", onScrollOrResize);
-      wrap.addEventListener("click", onClick);
-      wake();
-    }
+    const intersection = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      needsDraw = visible;
+      last = 0;
+      if (visible) wake();
+    }) : null;
+    intersection?.observe(opening ?? wrap);
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    resize?.observe(wrap);
+    if (opening) resize?.observe(opening);
+    if (scene?.chatQuote.current) resize?.observe(scene.chatQuote.current);
+    if (scene?.heroQuote.current) resize?.observe(scene.heroQuote.current);
+    if (scene?.eyeSpace.current) resize?.observe(scene.eyeSpace.current);
+    if (opening) window.addEventListener("scroll", wake, { passive: true });
+    window.addEventListener("resize", measure);
+    window.addEventListener("pointermove", pointer, { passive: true });
+    reduced.addEventListener("change", measure);
+    wrap.addEventListener("click", click);
+    measure();
 
     return () => {
       cancelAnimationFrame(raf);
-      ro?.disconnect();
-      io?.disconnect();
-      window.removeEventListener("pointermove", onPointer);
-      window.removeEventListener("scroll", onScrollOrResize);
-      window.removeEventListener("resize", onScrollOrResize);
-      wrap.removeEventListener("click", onClick);
-      const st = cv.style;
-      st.position = st.left = st.top = st.transform = st.transformOrigin = st.zIndex = st.pointerEvents = "";
-      st.opacity = st.visibility = "";
-      st.width = st.height = "100%";
+      intersection?.disconnect();
+      resize?.disconnect();
+      window.removeEventListener("scroll", wake);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("pointermove", pointer);
+      reduced.removeEventListener("change", measure);
+      wrap.removeEventListener("click", click);
+      cv.style.opacity = "";
     };
-  }, []);
+  }, [scene]);
 
   return (
     <div ref={wrapRef} className={className}>
-      <canvas
-        ref={canvasRef}
-        role="img"
-        aria-label="bluff's eye: a narrow, cold glare with a crimson ringed iris under a heavy, straight lid"
-        style={{ display: "block", width: "100%", height: "100%" }}
-      />
+      <canvas ref={canvasRef} role="img" aria-label="bluff's halftone eye" />
     </div>
   );
 }
