@@ -1,6 +1,7 @@
 // The real session: Privy phone sign-in, the member's embedded Solana wallet, Bluff's signer on
-// it (useSigners), and Privy's onramp. The page never signs a transaction: after setup, Bluff's
-// server signs, under its one policy, only what a member confirms in the chat.
+// it (useSigners), and Privy's onramp. The browser only authenticates and approves Bluff's one-time
+// wallet policy during /setup; after setup, trades, bill splits, and direct P2P sends all execute
+// from that same Privy wallet after the member's confirmation in chat.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PrivyProvider, useDepositFunds, useLogin, usePrivy, useSigners } from "@privy-io/react-auth";
 import chip from "../../docs/brand/bluff-poker-face.svg";

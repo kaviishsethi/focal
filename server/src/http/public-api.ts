@@ -153,6 +153,62 @@ export interface PublicBoardResponse {
   }[];
 }
 
+export interface DemoTabBalance {
+  from: string;        // display name
+  fromHandle: string;  // demo handle id
+  to: string;          // display name
+  toHandle: string;    // demo handle id
+  amountUsd: number;
+  amountLabel: string; // formatCents output e.g. "$21"
+  days: number;        // whole days since oldestOpenAt
+  pendingUsd: number;
+}
+
+export interface DemoTabPendingSettlement {
+  id: string;
+  from: string;
+  fromHandle: string;
+  to: string;
+  toHandle: string;
+  amountUsd: number;
+  amountLabel: string;
+  rail: "demo" | "external" | "usdc";
+  purpose?: "tab" | "send";
+  status: string;
+  note: string | null;
+}
+
+export interface DemoTabExpense {
+  id: string;
+  payer: string;
+  label: string;
+  totalLabel: string;
+  status: string;
+}
+
+export interface DemoTabState {
+  balances: DemoTabBalance[];
+  pendingSettlements: DemoTabPendingSettlement[];
+  recentExpenses: DemoTabExpense[];
+}
+
+export interface DemoSettlementVerifyResponse {
+  ok: true;
+  settlement: {
+    id: string;
+    from: string;
+    to: string;
+    amountLabel: string;
+    rail: "demo" | "external" | "usdc";
+    status: string;
+    note: string | null;
+    createdAt: number;
+    settledAt: number | null;
+  };
+  provenance: "solana_usdc" | "external_confirmed" | "demo_simulated" | "pending_confirmation";
+  chainProof: "verified" | "pending" | "unavailable" | "not_applicable";
+}
+
 export interface DemoMessage {
   id: string;
   senderId: string; // "bluff" or member id
@@ -164,6 +220,15 @@ export interface DemoMessage {
   isCard?: boolean;
   offerId?: string;
   receiptUrl?: string;
+  payAction?: {
+    settlementId: string;
+    amountLabel: string;
+    payer: string;
+    payerHandle: string;
+    payee: string;
+    purpose?: "tab" | "send";
+    settled: boolean;
+  };
 }
 
 export interface DemoStateResponse {
@@ -175,6 +240,7 @@ export interface DemoStateResponse {
     events: { marketId: string; title: string; yesPriceCents: number; resolved: "yes" | "no" | null }[];
   };
   board: PublicBoardResponse;
+  tab: DemoTabState;
 }
 
 export type DemoMarketMove =
@@ -753,7 +819,8 @@ const verifyBody = z.object({
   side: z.enum(["call", "fade"]), amountUsd: z.number(), dropLeg: z.enum(["perp", "event"]).optional(),
   walletAddress: z.string().min(1).max(64).optional(),
 }).strict();
-const demoActions = new Set(["reset", "message", "react", "market"]);
+const payBody = z.object({ settlementId: z.string().min(1).max(128) }).strict();
+const demoActions = new Set(["reset", "message", "react", "market", "pay"]);
 /** Solana RPC reads a minute, across everyone: the RPC's quota is Bluff's own. */
 const rpcReadsPerMinute = 60;
 
@@ -831,6 +898,10 @@ export function createPublicApi({
         const input = reactionBody.safeParse(body);
         if (!input.success) return fail(response, 400);
         next = await sandbox.sendReaction(input.data.memberId, input.data.messageId, input.data.emoji);
+      } else if (action === "pay") {
+        const input = payBody.safeParse(body);
+        if (!input.success) return fail(response, 400);
+        next = await sandbox.paySettlement(input.data.settlementId);
       } else {
         const input = marketBody.safeParse(body);
         if (!input.success) return fail(response, 400);
@@ -942,8 +1013,17 @@ export function createPublicApi({
         return json(response, 200, markets);
       }
       if (area === "demo") {
-        if (parts.length !== 2) return fail(response, 404);
-        return await demoRoute(request, response, rawId ?? "");
+        if (parts.length === 2) return await demoRoute(request, response, rawId ?? "");
+        if (request.method === "GET" && parts.length === 4 && rawId === "settlements" && rest[0] === "verify") {
+          if (!demo) return fail(response, 404);
+          const settlementId = segment(leaf);
+          if (settlementId === undefined) return fail(response, 404);
+          const sandbox = demo.find(sessionOf(request));
+          if (!sandbox) return fail(response, 404);
+          const verified = await sandbox.verifySettlement(settlementId);
+          return verified ? json(response, 200, verified) : fail(response, 404);
+        }
+        return fail(response, 404);
       }
       const head = request.method === "HEAD";
       if (request.method !== "GET" && !head) return fail(response, 404);

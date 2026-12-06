@@ -7,7 +7,8 @@ import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
 import { createPublicApi } from "../../src/http/public-api.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { postText } from "../../src/http/x-post.ts";
-import { PHOENIX_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
+import { PHOENIX_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 import { serve, stack } from "./harness.ts";
 
 let cleanups: (() => Promise<void>)[] = [];
@@ -75,8 +76,18 @@ describe("GET /api/markets/live", () => {
       expect(event.yesCents + event.noCents).toBeGreaterThanOrEqual(100);
       expect(event.closesAt).toBeGreaterThan(Date.now());
     }
-    expect(markets.policySummary).toMatchObject({ transferRulesCount: 0, systemTransferAllowed: false, maxLeverage: 1 });
+    // Unified Privy policy: no SOL transfers, 1x max leverage, and narrow legacy SPL USDC TransferChecked for confirmed payments.
+    expect(markets.policySummary).toMatchObject({ systemTransferAllowed: false, maxLeverage: 1 });
+    expect(markets.policySummary.transferRulesCount).toBeGreaterThan(0);
+    const allowedIds = markets.policySummary.allowedPrograms.map(({ programId }: { programId: string }) => programId);
     expect(markets.policySummary.allowedPrograms).toContainEqual({ name: "phoenix", programId: PHOENIX_PROGRAM });
+    expect(markets.policySummary.allowedPrograms).toContainEqual({ name: "SPL Token", programId: TOKEN_PROGRAM });
+    expect(markets.policySummary.allowedPrograms).toContainEqual({ name: "SPL Memo", programId: MEMO_V2_PROGRAM });
+    expect(markets.policySummary.allowedPrograms.map(({ name }: { name: string }) => name)).not.toContain("program");
+    expect(allowedIds).toContain(TOKEN_PROGRAM);
+    expect(allowedIds).toContain(MEMO_V2_PROGRAM);
+    expect(allowedIds).not.toContain(SYSTEM_PROGRAM);
+    expect(allowedIds).not.toContain(TOKEN_2022_PROGRAM);
     expect((await client("GET", "/api/markets/nope")).status).toBe(404);
   });
 });
@@ -210,8 +221,23 @@ describe("POST /api/takes/:id/verify", () => {
     expect(plan.spendUsd).toBeLessThanOrEqual(20);
     expect(plan.remainderUsd).toBeCloseTo(20 - plan.spendUsd, 2);
     expect(plan.maxLossUsd).toBeLessThanOrEqual(plan.spendUsd);
-    expect(plan.checks.length).toBeGreaterThanOrEqual(6);
+    expect(plan.checks.length).toBeGreaterThanOrEqual(8);
     expect(plan.checks.every(({ passed }: { passed: boolean }) => passed)).toBe(true);
+    expect(plan.checks).toContainEqual({
+      label: "scoped usdc transfers only",
+      passed: true,
+      detail: expect.stringMatching(/baskets allow no transfers.*1 transfer rule.*legacy spl usdc TransferChecked.*no other mints/i),
+    });
+    expect(plan.checks).toContainEqual({
+      label: "no token-2022",
+      passed: true,
+      detail: "token-2022 isn't in the policy, so no token-2022 mint can move.",
+    });
+    expect(plan.checks).toContainEqual({
+      label: "no sol transfers",
+      passed: true,
+      detail: "the system program isn't in the policy, so no sol can move.",
+    });
   });
 
   it("refuses under the card's minimum, with nothing to put in", async () => {

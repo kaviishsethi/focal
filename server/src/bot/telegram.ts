@@ -1,6 +1,7 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
 // replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. The only
-// private message Bluff reads is "/start <token>" from its setup deep link. A member's Telegram first
+// private message Bluff reads is "/start <token>" from its setup deep link. In a group, "/tab" and "/tab@BluffBot" are
+// the tab's command, said to Bluff; a command for another bot is chat. A member's Telegram first
 // name is what the transport calls them (fallbackName) until Bluff's record has a name.
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
@@ -106,8 +107,17 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const photo = message.photo?.at(-1);
       const text = message.text ?? message.caption;
       if (text === undefined) return;
+      // "/tab" or "/tab@BluffBot …" is Bluff's own command; "/tab@OtherBot" is another bot's, so it's chat. Leading
+      // whitespace changes neither: the tab's parser trims it too.
+      const username = (ctx.me.username ?? "").toLowerCase();
+      const botCommand = /^\s*\/([a-z0-9_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i.exec(text);
+      const ownCommand = botCommand !== null && botCommand[1]!.toLowerCase() === "tab"
+        && (botCommand[2] === undefined || botCommand[2].toLowerCase() === username);
+      const otherBots = botCommand?.[2] !== undefined && botCommand[2].toLowerCase() !== username;
       const mention = new RegExp(`(?<![\\w@])@${ctx.me.username}(?!\\w)`, "gi");
-      const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text);
+      const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text) || ownCommand;
+      // The command keeps its "/tab"; only its "@BluffBot" goes, like a mention.
+      const directedText = ownCommand ? text.replace(/^(\s*\/[a-z0-9_]+)@[a-z0-9_]+/i, "$1").replace(mention, "") : text.replace(mention, "");
       return receive({
         kind: "message",
         eventId: `telegram:${chat.id}:${message.message_id}`,
@@ -118,12 +128,13 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         text,
         media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
         // A caption comes with media, and a forward is someone else's words.
-        original: message.text !== undefined && message.forward_origin === undefined && !message.is_automatic_forward,
+        original: message.text !== undefined && message.forward_origin === undefined && !message.is_automatic_forward && !otherBots,
         at: message.date * 1_000,
         replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
         topicId: message.is_topic_message ? message.message_thread_id : undefined,
         directed,
-        directedText: text.replace(mention, ""),
+        directedText,
+        username: from.username?.toLowerCase() ?? null,
       });
     });
 

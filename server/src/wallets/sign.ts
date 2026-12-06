@@ -19,13 +19,8 @@
 // never Token-2022 or the System program; every account a check reads comes from the message
 // itself, not a lookup table; USDC moved (counting Ember deposits, CreateOrder2 deposits and route_v2
 // inputs, decode.ts) totals at most the step's reservation.
-// No step transfers tokens: the only SPL Token instruction ever signed is the gas swap's CloseAccount of
-// the member's own wSOL account back to the member. A Transfer or TransferChecked of USDC (or any mint),
-// to anyone, is refused for every step, so Bluff's signer can never move a member's money to another
-// wallet. Every USDC that leaves the member's account goes into their own position (Ember to their own
-// PhUsd, a Jupiter order they own) or their own SOL (the gas swap). A zero
-// reservation is only ever onboarding or a close (Phoenix, a Jupiter sale or claim), and those only
-// ever a zero reservation, so a close moves no USDC out at all.
+// Basket steps refuse SPL transfers. A separate payment confirmation authorizes a checked USDC
+// transfer to one recipient's canonical ATA. Only signAndSend can use a payment confirmation.
 // Privy's idempotency key and reference ID are the reservation's stored UUID. Nothing is retried.
 // Every failure settles the reservation: refused or rejected gives the amount back, ambiguous keeps
 // it. No transaction body or key is ever logged.
@@ -39,11 +34,12 @@ import {
   getProgramDerivedAddress,
   getTransactionDecoder,
 } from "@solana/kit";
+import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 import { walletConfig } from "./config.ts";
 import { createOrder2, emberDepositAmount, phoenixCall, routeV2InAmount } from "./decode.ts";
 import {
   ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM,
-  PHOENIX_PROGRAM, PHUSD_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
+  PAYMENT_MEMO_PREFIX, PHOENIX_PROGRAM, PHUSD_MINT, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
 } from "./policy.ts";
 import type { PrivySdk } from "./privy.ts";
 import type { Reservation, WalletStorage } from "./storage.ts";
@@ -60,6 +56,8 @@ export class SignError extends Error {
 }
 
 const CLOSE_ACCOUNT = 9;
+const TRANSFER = 3;
+const TRANSFER_CHECKED = 12;
 const CREATE_IDEMPOTENT = 1;
 const SET_COMPUTE_UNIT_PRICE = 3;
 /** ComputeBudget instructions by discriminator, with their data length: heap frame, unit limit, unit price, loaded data size. */
@@ -84,6 +82,12 @@ export async function associatedTokenAccount(owner: string, mint: string): Promi
 /** The step one signature is for. */
 export interface SignStep {
   kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim";
+}
+
+export interface PaymentSignStep {
+  kind: "payment";
+  walletId: string;
+  commitment: string;
 }
 
 /** The member's own accounts the checks compare against. */
@@ -123,6 +127,64 @@ export interface Allowance {
   accounts: MemberAccounts;
 }
 
+interface PaymentAllowance {
+  kind: "payment";
+  amountMicros: bigint;
+  member: string;
+  sourceAta: string;
+  recipientAddress: string;
+  recipientAta: string;
+  commitment: string;
+  sponsor?: boolean;
+}
+
+type CompiledMessage = ReturnType<ReturnType<typeof getCompiledTransactionMessageDecoder>["decode"]>;
+
+function paymentRefusal(message: Extract<CompiledMessage, { version: "legacy" | 0 }>, allowance: PaymentAllowance): string | null {
+  const { member, recipientAddress, sourceAta, recipientAta, amountMicros, commitment } = allowance;
+  if (recipientAddress === member || recipientAta === sourceAta) return "self_pay";
+  if ("addressTableLookups" in message && message.addressTableLookups?.length) return "lookup_tables";
+  const keys = message.staticAccounts;
+  if (message.header.numSignerAccounts !== 1 || message.header.numReadonlySignerAccounts !== 0 || keys[0] !== member) {
+    return "payment_signer";
+  }
+  if (!/^[a-f0-9]{64}$/.test(commitment)) return "payment_memo";
+  let ataCreated = false;
+  let transferred = false;
+  let memoed = false;
+  for (const instruction of message.instructions) {
+    const program = keys[instruction.programAddressIndex];
+    const data = instruction.data ?? new Uint8Array();
+    const indices = instruction.accountIndices ?? [];
+    const accountsMatch = (...expected: string[]) => indices.length === expected.length
+      && indices.every((index, i) => keys[index] === expected[i]);
+    if (program === COMPUTE_BUDGET_PROGRAM) {
+      if (indices.length || COMPUTE_BUDGET_LENGTHS.get(data[0]!) !== data.length) return "compute_budget_instruction";
+      if (data[0] === SET_COMPUTE_UNIT_PRICE && u64(data, 1) > walletConfig.maxComputeUnitPriceMicroLamports) return "compute_unit_price";
+    } else if (program === ASSOCIATED_TOKEN_PROGRAM) {
+      if (allowance.sponsor) return "sponsored_ata_creation";
+      if (ataCreated || data.length !== 1 || data[0] !== CREATE_IDEMPOTENT
+        || !accountsMatch(member, recipientAta, recipientAddress, USDC_MINT, SYSTEM_PROGRAM, TOKEN_PROGRAM)) {
+        return "associated_token_instruction";
+      }
+      ataCreated = true;
+    } else if (program === TOKEN_PROGRAM) {
+      if (transferred || data.length !== 10 || data[0] !== TRANSFER_CHECKED || data[9] !== 6
+        || !accountsMatch(sourceAta, USDC_MINT, recipientAta, member)) return "token_instruction";
+      const amount = u64(data, 1);
+      if (amount <= 0n || amount > amountMicros) return "over_amount";
+      transferred = true;
+    } else if (program === MEMO_V2_PROGRAM) {
+      if (memoed || !accountsMatch(member)
+        || !Buffer.from(data).equals(Buffer.from(PAYMENT_MEMO_PREFIX + commitment))) return "payment_memo";
+      memoed = true;
+    } else {
+      return "program_not_allowed";
+    }
+  }
+  return transferred && memoed ? null : "payment_instructions";
+}
+
 /** The venue instructions each step builds, in order; "?" marks one that may be left out. */
 const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
   gas: [["swap"], ["swap", "close"]],
@@ -135,9 +197,8 @@ const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
 };
 
 /** Why a transaction can't be signed for this step, or null when it can. */
-export function refusal(transaction: Uint8Array, allowance: Allowance): string | null {
-  const { step, amountMicros, member, accounts: own } = allowance;
-  let message: ReturnType<ReturnType<typeof getCompiledTransactionMessageDecoder>["decode"]>;
+export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentAllowance): string | null {
+  let message: CompiledMessage;
   try {
     const { messageBytes } = getTransactionDecoder().decode(transaction);
     message = getCompiledTransactionMessageDecoder().decode(messageBytes);
@@ -145,10 +206,14 @@ export function refusal(transaction: Uint8Array, allowance: Allowance): string |
     return "undecodable";
   }
   if (message.version !== "legacy" && message.version !== 0) return "unsupported_version";
+  if ("kind" in allowance) return paymentRefusal(message, allowance);
+  const { step, amountMicros, member, accounts: own } = allowance;
+  const keys = message.staticAccounts;
+  if (message.instructions.some(({ programAddressIndex, data }) => keys[programAddressIndex] === TOKEN_PROGRAM
+    && (data?.[0] === TRANSFER || data?.[0] === TRANSFER_CHECKED))) return "token_instruction";
   const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close" || step.kind === "jupiter_sell"
     || step.kind === "jupiter_claim";
   if ((amountMicros === 0n) !== zeroStep) return "zero_reservation_step";
-  const keys = message.staticAccounts;
   const cross = own.traders[0];
   let usdcMicros = 0n;
   const seen: string[] = [];
@@ -350,20 +415,41 @@ export function createSigner(options: {
    * Claims, then checks everything that doesn't need Privy. The one await (deriving the member's
    * accounts) comes before the claim, so a claimed reservation goes straight on to Privy.
    */
-  async function prepare(reservationId: number, transactionBase64: string, step: SignStep) {
-    const before = storage.spending(reservationId)?.member?.address;
-    const accounts = before === undefined ? undefined : await memberAccounts(before).catch(() => undefined);
+  async function prepare(reservationId: number, transactionBase64: string, step: SignStep | PaymentSignStep, canBroadcast: boolean, sponsor = false) {
+    const before = storage.spending(reservationId);
+    const payer = before?.member?.address;
+    const recipient = before?.confirmation.recipientAddress;
+    const payment = canBroadcast && step.kind === "payment";
+    const accountLookup = payer === undefined ? undefined : payment
+      ? recipient ? Promise.all([associatedTokenAccount(payer, USDC_MINT), associatedTokenAccount(recipient, USDC_MINT)]) : undefined
+      : memberAccounts(payer);
+    const accounts = await accountLookup?.catch(() => undefined);
     const { reservation, confirmation, member } = claim(reservationId);
-    if (accounts === undefined || member.address !== before) fail(reservationId, "policy_denied", "wallet_changed");
-    // Only a basket confirmation (a call or its fold) is ever signed against.
-    if (confirmation.kind !== "basket") fail(reservationId, "policy_denied", "step_kind");
+    if (confirmation.kind !== (payment ? "payment" : "basket") || (!payment && step.kind === "payment")) {
+      fail(reservationId, "policy_denied", "step_kind");
+    }
+    if (accounts === undefined || member.address !== payer) fail(reservationId, "policy_denied", "wallet_changed");
     let bytes: Uint8Array;
     try {
       bytes = Uint8Array.from(getBase64Encoder().encode(transactionBase64));
     } catch {
       fail(reservationId, "policy_denied", "undecodable");
     }
-    const reason = refusal(bytes, { step, amountMicros: reservation.amountMicros, member: member.address, accounts });
+    let reason: string | null;
+    const amountMicros = reservation.amountMicros;
+    if (step.kind === "payment") {
+      if (member.walletId !== step.walletId || !recipient || confirmation.recipientAddress !== recipient
+        || !Array.isArray(accounts)) fail(reservationId, "policy_denied", "wallet_changed");
+      if (now() >= confirmation.expiresAt) fail(reservationId, "policy_denied", "expired");
+      const [sourceAta, recipientAta] = accounts;
+      reason = refusal(bytes, {
+        kind: "payment", amountMicros, member: member.address, sourceAta, recipientAddress: recipient,
+        recipientAta, commitment: step.commitment, sponsor,
+      });
+    } else {
+      if (Array.isArray(accounts)) fail(reservationId, "policy_denied", "step_kind");
+      reason = refusal(bytes, { step, amountMicros, member: member.address, accounts });
+    }
     if (reason) fail(reservationId, "policy_denied", reason);
     return { walletId: member.walletId, key: reservation.idempotencyKey };
   }
@@ -377,8 +463,10 @@ export function createSigner(options: {
 
   return {
     /** Signs and broadcasts through Privy. Resolves to the settled reservation with its signature. */
-    async signAndSend(reservationId: number, transactionBase64: string, { sponsor, step }: { sponsor: boolean; step: SignStep }): Promise<Reservation> {
-      const { walletId, key } = await prepare(reservationId, transactionBase64, step);
+    async signAndSend(reservationId: number, transactionBase64: string, { sponsor, step }: {
+      sponsor: boolean; step: SignStep | PaymentSignStep;
+    }): Promise<Reservation> {
+      const { walletId, key } = await prepare(reservationId, transactionBase64, step, true, sponsor);
       let hash: string;
       try {
         ({ hash } = await privy.wallets().solana().signAndSendTransaction(walletId, {
@@ -391,6 +479,7 @@ export function createSigner(options: {
       } catch (error) {
         fail(reservationId, outcomeOf(error, true), "privy");
       }
+      if (step.kind === "payment" && !hash) fail(reservationId, "ambiguous", "missing_signature");
       return storage.settle(reservationId, "sent", now(), hash);
     },
 
@@ -399,7 +488,7 @@ export function createSigner(options: {
      * so the reservation is settled as sent under the transaction's own signature.
      */
     async signOnly(reservationId: number, transactionBase64: string, step: SignStep): Promise<{ reservation: Reservation; signedTransaction: string }> {
-      const { walletId, key } = await prepare(reservationId, transactionBase64, step);
+      const { walletId, key } = await prepare(reservationId, transactionBase64, step, false);
       let signed: string;
       try {
         ({ signed_transaction: signed } = await privy.wallets().solana().signTransaction(walletId, {

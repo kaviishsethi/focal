@@ -1,6 +1,7 @@
 // What iMessage through messages.dev keeps in SQLite: the deduped, durable webhook inbox; every
 // message's GUID against its msg_ ID (and Bluff's own against the outbox item they were sent from);
-// whether each chat is a group; and the API requests made in the last hour.
+// whether each chat is a group (and whether messages.dev said so, or it was only assumed); and the API requests made
+// in the last hour.
 import type { DatabaseSync } from "node:sqlite";
 import type { ChatEvent, LineMessage, ParsedEvent } from "./events.ts";
 
@@ -50,6 +51,10 @@ export class IMessageStorage {
       CREATE TABLE IF NOT EXISTS imessage_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS imessage_requests_window ON imessage_requests (at);
     `);
+    // verified: 1 when messages.dev answered for the chat; NULL when it was assumed a group (not among its newest
+    // chats), or recorded before this column. The group's tab changes nothing until a chat is verified.
+    const chatColumns = db.prepare("SELECT name FROM pragma_table_info('imessage_chats')").all().map((c) => c.name);
+    if (!chatColumns.includes("verified")) db.exec("ALTER TABLE imessage_chats ADD COLUMN verified INTEGER");
   }
 
   /**
@@ -141,9 +146,18 @@ export class IMessageStorage {
     return row && row.is_group === 1;
   }
 
-  setGroup(chatId: string, isGroup: boolean): void {
-    this.db.prepare("INSERT INTO imessage_chats VALUES (?, ?) ON CONFLICT DO UPDATE SET is_group = excluded.is_group")
-      .run(chatId, isGroup ? 1 : 0);
+  /** Records whether a chat is a group: `verified` when messages.dev said so, not when it was assumed. */
+  setGroup(chatId: string, isGroup: boolean, verified = true): void {
+    this.db.prepare(`
+      INSERT INTO imessage_chats (chat_id, is_group, verified) VALUES (?, ?, ?)
+      ON CONFLICT DO UPDATE SET is_group = excluded.is_group, verified = excluded.verified
+    `).run(chatId, isGroup ? 1 : 0, verified ? 1 : null);
+  }
+
+  /** Whether messages.dev has said this chat is a group: true, false, or undefined while only assumed or unknown. */
+  verifiedGroup(chatId: string): boolean | undefined {
+    const row = this.db.prepare("SELECT is_group, verified FROM imessage_chats WHERE chat_id = ?").get(chatId);
+    return row && row.verified === 1 ? row.is_group === 1 : undefined;
   }
 
   /**

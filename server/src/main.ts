@@ -11,14 +11,16 @@ import { botConfig } from "./bot/config.ts";
 import { PaperExecutor } from "./bot/executor.ts";
 import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
-import type { ChatLoop, LoopDeps } from "./bot/loop.ts";
+import type { ChatLoop, LoopDeps, TabLoopDeps } from "./bot/loop.ts";
 import { createCatalystSearcher } from "./bot/lookup.ts";
 import { ChatMembers } from "./bot/members.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
+import { tabLines } from "./bot/tab-voice.ts";
 import { httpConfig } from "./http/config.ts";
 import { createDashboardApi } from "./http/dashboard-api.ts";
 import { createPageMeta } from "./http/og.ts";
+import { createPaymentsApi } from "./http/payments-api.ts";
 import { createPublicApi, groupShareToken } from "./http/public-api.ts";
 import { createHttpServer } from "./http/server.ts";
 import { createTakeStudio } from "./http/takes.ts";
@@ -32,6 +34,8 @@ import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { ExecutionStorage } from "./execution/storage.ts";
 import { createReceiptService } from "./receipts/index.ts";
+import { clusterOf, explorerUrl } from "./receipts/memo.ts";
+import { createPaymentService, createTabStore } from "./ledger/index.ts";
 import { SocialStorage } from "./social/index.ts";
 import { LockHeld, lockDatabase } from "./lock.ts";
 import { readMarkets } from "./reader/markets.ts";
@@ -43,10 +47,13 @@ import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
 import { ChatIdentities } from "./wallets/identities.ts";
 import type { ChatApp } from "./wallets/identities.ts";
-import { createPrivy, loadAuthorizationKey, signerIdsAtStartup } from "./wallets/privy.ts";
+import { createPrivy, findSent, loadAuthorizationKey, signerIdsAtStartup, usdcBalance, verifiedMemberWallet, verifiedPrivyProfile } from "./wallets/privy.ts";
+import { createSigner } from "./wallets/sign.ts";
 import { WalletStorage } from "./wallets/storage.ts";
 
 const off = (part: string, setting: string) => console.warn(`${part} is off: set ${setting}`);
+
+const PAYMENT_FINALITY_POLL_MS = 5_000;
 
 async function run(): Promise<void> {
   // grammY polling debug output can include a failed request URL.
@@ -103,6 +110,55 @@ async function run(): Promise<void> {
     }
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
+    const rpcUrl = env.SOLANA_RPC_URL?.trim() || null;
+    const tabStore = createTabStore(db);
+    // Unified Privy wallet payments: strictly opt-in via BLUFF_LIVE_PAYMENTS=1 (with live Privy wallets + signer +
+    // mainnet RPC configured) so servers running paper trades can never move real USDC by accident.
+    const paymentSigner = privy && authorizationKey && ids
+      ? createSigner({ storage: wallets, privy, authorizationKey, logger: console })
+      : null;
+    const paymentCluster = rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta";
+    const livePaymentsReady = Boolean(privy && paymentSigner && rpcUrl && paymentCluster === "mainnet-beta");
+    const livePaymentsEnabled = env.BLUFF_LIVE_PAYMENTS === "1" && livePaymentsReady;
+    if (env.BLUFF_LIVE_PAYMENTS === "1" && !livePaymentsReady) {
+      const missing = [
+        ...privy ? [] : ["PRIVY_APP_ID and PRIVY_APP_SECRET"],
+        ...authorizationKey && ids ? [] : ["Bluff's signer (npm run privy:init)"],
+        ...rpcUrl ? [] : ["SOLANA_RPC_URL"],
+        ...rpcUrl && paymentCluster !== "mainnet-beta" ? ["a mainnet SOLANA_RPC_URL"] : [],
+      ];
+      off("Live USDC payments", missing.join(", "));
+    }
+    const payments = createPaymentService({
+      store: tabStore,
+      mode: "live",
+      livePaymentsEnabled,
+      publicUrl,
+      rpcUrl,
+      cluster: paymentCluster,
+      lookupWallet: privy ? async (scope, memberHandle) => {
+        if (scope.app === "demo") return null;
+        const member = identities.member(scope.app, memberHandle);
+        if (!member) return null;
+        const stored = wallets.member(member);
+        if (!stored) return null;
+        const profile = await verifiedPrivyProfile(privy, stored.privyUserId);
+        if (profile.handle !== member || !profile.wallet) return null;
+        return { privyUserId: profile.privyUserId, address: profile.wallet.address };
+      } : undefined,
+      delegated: privy && paymentSigner ? {
+        storage: wallets,
+        signer: paymentSigner,
+        lookupWallet: async (scope, memberHandle) => {
+          if (scope.app === "demo") return null;
+          const member = identities.member(scope.app, memberHandle);
+          if (!member) return null;
+          return verifiedMemberWallet(privy, wallets, member);
+        },
+        balanceMicros: (walletId) => usdcBalance(privy, walletId),
+        findSent: (referenceId) => findSent(referenceId, env),
+      } : undefined,
+    });
     // Board links carry a key under this secret; without a set one, links last until the next restart.
     if (!env.BLUFF_SHARE_SECRET?.trim()) console.warn("Board links last only until a restart: set BLUFF_SHARE_SECRET");
     const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
@@ -119,11 +175,16 @@ async function run(): Promise<void> {
       off("Reading the chat", "OPENAI_API_KEY");
       reader = { readBeliefs: async () => [], readMarkets: async () => [] };
     }
-    const loopDeps = (transport: LoopDeps["transport"], forecastScope?: LoopDeps["forecastScope"]): LoopDeps => ({
+    const loopDeps = (
+      transport: LoopDeps["transport"],
+      forecastScope?: LoopDeps["forecastScope"],
+      tabExtras?: Pick<TabLoopDeps, "onGroupVerified">,
+    ): LoopDeps => ({
       transport, storage, members, identities, wallets, executor, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, execution, publicUrl,
       shareToken,
       forecastScope,
+      tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
     });
 
     // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
@@ -139,7 +200,7 @@ async function run(): Promise<void> {
       secret = webhookSecret();
       const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, line), imessage);
       delivered = messagesDev.delivered;
-      const loop: ChatLoop = createChatLoop(loopDeps(messagesDev.transport));
+      const loop: ChatLoop = createChatLoop(loopDeps(messagesDev.transport, undefined, { onGroupVerified: messagesDev.verifyGroup }));
       inbox = new IMessageInbox(imessage, async (event, eventId) => {
         const inbound = await messagesDev.inbound(event, eventId);
         if (inbound) await loop.receive(inbound);
@@ -162,6 +223,14 @@ async function run(): Promise<void> {
       trade: createWebTrade({ storage, members, identities, wallets, executor, catalog, social, execution }),
       wallets, identities, privy, live: choice.live,
     });
+    const paymentsApi = createPaymentsApi({
+      store: tabStore,
+      payments,
+      members,
+      identities,
+      privy,
+      cluster: rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta",
+    });
 
     const service = createHttpServer({
       storage: imessage,
@@ -173,6 +242,7 @@ async function run(): Promise<void> {
       setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       publicApi,
       dashboardApi,
+      paymentsApi,
       pageMeta: createPageMeta({ source: groupSource, takes }),
       publicUrl,
       webRoot: httpConfig.webRoot,
@@ -206,6 +276,61 @@ async function run(): Promise<void> {
     inbox?.start();
     tracker.start();
     stops.push(() => tracker.stop(), () => catalog.stop(), () => service.close());
+
+    if (livePaymentsEnabled) {
+      let paymentPollStopped = false;
+      let paymentPollInFlight: Promise<void> | undefined;
+      const pollPendingPayments = () => {
+        if (paymentPollStopped || paymentPollInFlight) return;
+        paymentPollInFlight = (async () => {
+          const settled = await payments.reconcilePendingUsdc();
+          for (const { settlement, explorerUrl: txUrl } of settled) {
+            if (settlement.status !== "settled") continue;
+            console.info("USDC payment settled on chain", {
+              settlementId: settlement.id,
+              app: settlement.app,
+              groupId: settlement.groupId,
+              signature: settlement.signature,
+            });
+            if (settlement.app !== "imessage" && settlement.app !== "telegram") continue;
+            const loop = loops.get(settlement.app);
+            if (!loop || loop.stopped) continue;
+            const nameOf = members.names(settlement.app, settlement.groupId);
+            const payer = nameOf(settlement.payerHandle);
+            const payee = nameOf(settlement.payeeHandle);
+            const remainingCents =
+              tabStore.getPairBalance(settlement, settlement.payerHandle, settlement.payeeHandle, Date.now())?.amountCents ?? 0n;
+            const text = tabLines.finalizedOnChain(
+              payer, payee, settlement.amountCents, settlement.purpose, settlement.note ?? undefined, remainingCents,
+            );
+            const link = txUrl
+              ?? (settlement.signature ? explorerUrl(settlement.signature, tabStore.loadUsdc(settlement.id)?.cluster ?? paymentCluster) : null);
+            try {
+              await loop.announce(settlement.groupId, text, settlement.replyMessageId ?? undefined);
+              if (link) await loop.announce(settlement.groupId, link);
+            } catch {
+              console.warn("Failed to post finalized USDC payment confirmation", {
+                settlementId: settlement.id,
+                groupId: settlement.groupId,
+              });
+            }
+          }
+        })().catch(() => {
+          console.warn("Reconciling pending USDC payments failed");
+        }).finally(() => {
+          paymentPollInFlight = undefined;
+        });
+      };
+      pollPendingPayments();
+      const paymentPollTimer = setInterval(pollPendingPayments, PAYMENT_FINALITY_POLL_MS);
+      paymentPollTimer.unref();
+      stops.push(async () => {
+        paymentPollStopped = true;
+        clearInterval(paymentPollTimer);
+        await paymentPollInFlight;
+      });
+      console.info("Live USDC wallet payments are on");
+    }
 
     let stopping: Promise<unknown> | undefined;
     const stop = () => {

@@ -230,7 +230,8 @@ export function isExplicitPriceTrigger(text: string): boolean {
 /**
  * Whether a message is a command on a card or a board ("call 20", "fade", "fold", "board"), so it's
  * never read as a take. "call me sam" stays in the reader's window: it tells the reader who's who.
- * A bare amount is a command only by where it lands, which the loop decides.
+ * A bare amount is a command only by where it lands, and a tab line only by whether its names are in the group, which
+ * the loop decides.
  */
 export function isCommand(text: string): boolean {
   const words = commandText(text);

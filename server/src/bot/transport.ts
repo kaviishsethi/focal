@@ -32,6 +32,11 @@ export interface InboundMessage {
   /** A mention of Bluff or a reply to one of its messages, with the mention removed from `directedText`. */
   directed: boolean;
   directedText: string;
+  /**
+   * Telegram only: the sender's @username, lowercased without its "@", or null when they have none. An "@name" on the
+   * tab resolves only against these, never against a display name. Undefined where the app has no usernames.
+   */
+  username?: string | null;
 }
 
 export interface InboundReaction {

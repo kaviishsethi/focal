@@ -85,14 +85,26 @@ export class ChatMembers {
     `);
     const columns = db.prepare("SELECT name FROM pragma_table_info('chat_calls')").all().map((c) => c.name);
     if (!columns.includes("confirmation_id")) db.exec("ALTER TABLE chat_calls ADD COLUMN confirmation_id INTEGER");
+    const memberColumns = db.prepare("SELECT name FROM pragma_table_info('chat_members')").all().map((c) => c.name);
+    if (!memberColumns.includes("username")) db.exec("ALTER TABLE chat_members ADD COLUMN username TEXT");
   }
 
-  /** A member spoke, reacted or joined. `fallback` is the transport's fallbackName: the chat app's name for them, or their digits. */
-  see(groupId: string, handle: string, fallback: string, at: number): void {
+  /**
+   * A member spoke, reacted or joined. `fallback` is the transport's fallbackName: the chat app's name for them, or their
+   * digits. `username` (InboundMessage.username) replaces the one kept when given, null included; undefined keeps it.
+   */
+  see(groupId: string, handle: string, fallback: string, at: number, username?: string | null): void {
     this.db.prepare(`
-      INSERT INTO chat_members (group_id, handle, fallback, seen_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT DO UPDATE SET fallback = excluded.fallback, seen_at = excluded.seen_at
-    `).run(groupId, handle, fallback, at);
+      INSERT INTO chat_members (group_id, handle, fallback, seen_at, username) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET fallback = excluded.fallback, seen_at = excluded.seen_at,
+        username = CASE WHEN ? THEN excluded.username ELSE username END
+    `).run(groupId, handle, fallback, at, username ?? null, username === undefined ? 0 : 1);
+  }
+
+  /** Each member's Telegram username in the group, by chat handle: only those who have one. */
+  usernames(groupId: string): Map<string, string> {
+    return new Map(this.db.prepare("SELECT handle, username FROM chat_members WHERE group_id = ? AND username IS NOT NULL")
+      .all(groupId).map(({ handle, username }) => [String(handle), String(username)]));
   }
 
   leave(groupId: string, handle: string): void {

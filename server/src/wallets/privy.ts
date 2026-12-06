@@ -5,7 +5,7 @@ import { PrivyClient } from "@privy-io/node";
 import { z } from "zod";
 import { phoneHandle } from "../imessage/handle.ts";
 import { walletConfig } from "./config.ts";
-import type { SignerState } from "./storage.ts";
+import type { MemberWallet, SignerState, WalletStorage } from "./storage.ts";
 
 /** The part of `PrivyClient` Bluff uses, so tests can stand in for it. */
 export interface PrivySdk {
@@ -196,6 +196,11 @@ export async function identify(privy: PrivySdk, accessToken: string): Promise<Id
   } catch {
     return null;
   }
+  return verifiedPrivyProfile(privy, userId);
+}
+
+/** Current profile for a server-known Privy user ID. Uses the same phone and wallet rules as session auth. */
+export async function verifiedPrivyProfile(privy: PrivySdk, userId: string): Promise<Identity> {
   const { linked_accounts: accounts } = await privy.users()._get(userId);
   const phone = accounts.map((a) => phoneAccount.safeParse(a)).find((p) => p.success)?.data;
   const number = phone?.phoneNumber ?? phone?.number;
@@ -209,6 +214,16 @@ export async function identify(privy: PrivySdk, accessToken: string): Promise<Id
     handle: number ? e164(number) : null,
     wallet: wallet ? { id: wallet.id, address: wallet.address } : null,
   };
+}
+
+/** Resolve the same embedded wallet recorded during Bluff setup. */
+export async function verifiedMemberWallet(privy: PrivySdk, storage: WalletStorage, handle: string): Promise<MemberWallet | null> {
+  const stored = storage.member(handle);
+  if (!stored) return null;
+  const profile = await verifiedPrivyProfile(privy, stored.privyUserId);
+  const current = storage.member(handle);
+  return profile.handle === handle && current?.privyUserId === profile.privyUserId
+    && profile.wallet?.id === current.walletId && profile.wallet.address === current.address ? current : null;
 }
 
 /**

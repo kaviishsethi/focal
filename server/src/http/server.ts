@@ -9,6 +9,8 @@ import { dashboardApiPrefix } from "./dashboard-api.ts";
 import type { DashboardApi } from "./dashboard-api.ts";
 import { injectMeta } from "./og.ts";
 import type { PageMetaResolver } from "./og.ts";
+import { paymentsApiPrefixes } from "./payments-api.ts";
+import type { PaymentsApi } from "./payments-api.ts";
 import { publicApiPrefixes } from "./public-api.ts";
 import type { PublicApi } from "./public-api.ts";
 import { serveStatic } from "./static.ts";
@@ -37,6 +39,8 @@ interface HttpOptions {
   publicApi?: PublicApi;
   /** /api/dashboard/: a member's portfolio, signed in or the demo's. */
   dashboardApi?: DashboardApi;
+  /** /api/tabs/ and /api/payments/: live authenticated group tabs and USDC settlement. */
+  paymentsApi?: PaymentsApi;
   /** Each page's title and link-preview tags, put into index.html; `publicUrl` makes their links absolute. */
   pageMeta?: PageMetaResolver;
   publicUrl?: string;
@@ -46,7 +50,7 @@ interface HttpOptions {
 }
 
 export function createHttpServer({
-  storage, webhookSecret: secret, onAccepted, setupApi, publicApi, dashboardApi, pageMeta, publicUrl, webRoot, logger = console,
+  storage, webhookSecret: secret, onAccepted, setupApi, publicApi, dashboardApi, paymentsApi, pageMeta, publicUrl, webRoot, logger = console,
 }: HttpOptions) {
   const server = createServer({
     requestTimeout: httpConfig.requestTimeoutMs,
@@ -76,6 +80,10 @@ export function createHttpServer({
     }
     if (dashboardApi && path?.startsWith(dashboardApiPrefix)) {
       await dashboardApi(request, response, path);
+      return;
+    }
+    if (paymentsApi && path && paymentsApiPrefixes.some((prefix) => path.startsWith(prefix))) {
+      await paymentsApi(request, response, path);
       return;
     }
     if (request.method === "POST" && path === "/messages-dev/webhook" && secret) {

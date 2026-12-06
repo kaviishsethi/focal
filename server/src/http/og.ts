@@ -73,6 +73,9 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
     } catch {
       id = undefined;
     }
+    if (route === "/demo") {
+      return { ...home, title: "bluff · live demo", description: "a group chat wired to bluff. say a take, call it, fade it, watch the board move.", path: route };
+    }
     if (route === "/dashboard") {
       return { ...home, title: "bluff · your baskets", description: "every call, fade and receipt you've got, live.", path: route };
     }

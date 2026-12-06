@@ -1,8 +1,12 @@
+// Bluff posts one link: /setup. /access is where a member pauses or removes Bluff afterwards.
+// /demo is the live playground; /pay/:id is the read-only payment receipt for a payment's payer and payee.
 import { Access } from "./screens/Access.tsx";
 import { Board } from "./screens/Board.tsx";
 import { Dashboard } from "./screens/Dashboard.tsx";
+import { Demo } from "./screens/Demo.tsx";
 import { Landing } from "./screens/Landing.tsx";
 import { Member } from "./screens/Member.tsx";
+import { Pay } from "./screens/Pay.tsx";
 import { Receipt } from "./screens/Receipt.tsx";
 import { Setup } from "./screens/Setup.tsx";
 import { Take } from "./screens/Take.tsx";
@@ -24,11 +28,14 @@ export function App({ path = window.location.pathname + window.location.search }
   // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
   if (route === "/setup") return <Setup linkToken={url.searchParams.get("t")} />;
   if (route === "/access") return <Access />;
+  if (route === "/demo") return <Demo />;
   if (route === "/dashboard") return <Dashboard />;
   const takeId = takeRoute.exec(route)?.[1];
   if (takeId) return <Take id={decode(takeId)} />;
   const receiptId = receiptRoute.exec(route)?.[1];
   if (receiptId) return <Receipt id={decode(receiptId)} />;
+  const payId = /^\/pay\/([^/]+)$/.exec(route)?.[1];
+  if (payId) return <Pay id={decode(payId)} />;
   const shareKey = url.searchParams.get("k");
   const profile = memberRoute.exec(route);
   if (profile) return <Member groupId={decode(profile[1]!)} memberId={decode(profile[2]!)} shareKey={shareKey} />;

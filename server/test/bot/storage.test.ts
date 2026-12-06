@@ -5,6 +5,8 @@ import type { Belief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { botConfig } from "../../src/bot/config.ts";
 import { BotStorage, UnknownBotSchemaError } from "../../src/bot/storage.ts";
+import { createTabStore } from "../../src/ledger/index.ts";
+import { WalletStorage } from "../../src/wallets/storage.ts";
 
 const now = Date.parse("2026-12-02T01:00:00Z");
 
@@ -309,6 +311,41 @@ it("migrates and reopens a live catalog database while rejecting an unknown cach
     expect(db.prepare("SELECT hex(payload) AS payload FROM jupiter_catalog_v1").get()).toEqual({ payload: "01" });
     db.exec("ALTER TABLE jupiter_catalog_v1 ADD COLUMN unknown TEXT");
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
+  } finally {
+    db.close();
+  }
+});
+
+it("reopens bot storage alongside tabs and migrated wallet archives", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    new BotStorage(db);
+    const tabs = createTabStore(db);
+    const scope = { app: "telegram", groupId: "group" } as const;
+    const bill = tabs.createExpense({
+      scope, eventId: "bill", payerHandle: "sam", label: "dinner", status: "open", now,
+      spec: { kind: "iou", totalCents: 2_000n, debtorHandle: "maya" },
+    });
+    expect(bill.ok).toBe(true);
+    db.exec(`
+      CREATE TABLE money_confirmations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, handle TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('basket', 'share')), ref TEXT NOT NULL,
+        amount_micros INTEGER NOT NULL, confirmed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE money_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
+        amount_micros INTEGER NOT NULL, state TEXT NOT NULL, signature TEXT, reserved_at INTEGER NOT NULL, settled_at INTEGER
+      ) STRICT;
+      INSERT INTO money_confirmations VALUES (1, 'legacy-event', '+14155552671', 'share', 'old-share', 20000000, 1, 2);
+      INSERT INTO money_reservations VALUES (1, 1, 20000000, 'sent', 'old-signature', 1, 2);
+    `);
+    new WalletStorage(db);
+
+    expect(() => new BotStorage(db)).not.toThrow();
+    expect(tabs.getPairBalance(scope, "maya", "sam")?.amountCents).toBe(2_000n);
+    expect(db.prepare("SELECT event_id FROM legacy_money_confirmations").get()).toEqual({ event_id: "legacy-event" });
+    expect(db.prepare("SELECT signature FROM legacy_money_reservations").get()).toEqual({ signature: "old-signature" });
   } finally {
     db.close();
   }

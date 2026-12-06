@@ -118,6 +118,89 @@ export interface PublicBoardResponse {
   }[];
 }
 
+export interface DemoMessage {
+  id: string;
+  senderId: string; // "bluff" or member id
+  senderName: string;
+  text: string;
+  at: number;
+  replyTo?: string;
+  reactions: { emoji: string; by: string }[];
+  isCard?: boolean;
+  offerId?: string;
+  receiptUrl?: string;
+  /** A tab payment or direct send Bluff asked to confirm in the demo: one wallet confirm button under the message. */
+  payAction?: {
+    settlementId: string;
+    amountLabel: string;
+    payer: string;
+    payerHandle: string;
+    payee: string;
+    purpose?: "tab" | "send";
+    settled: boolean;
+  };
+}
+
+// --- The group's tab in the demo (server/src/http/demo-sandbox.ts) -----------------------------------
+
+/** Who owes whom, net. Names are what the chat shows; handles are the members' chat handles. */
+export interface DemoTabBalance {
+  from: string;
+  fromHandle: string;
+  to: string;
+  toHandle: string;
+  amountUsd: number;
+  amountLabel: string;
+  /** How long the oldest part of it has been open. */
+  days: number;
+  /** What's already on its way (claimed, or paid and waiting on a confirm). */
+  pendingUsd: number;
+}
+
+export interface DemoTabPendingSettlement {
+  id: string;
+  from: string;
+  fromHandle: string;
+  to: string;
+  toHandle: string;
+  amountUsd: number;
+  amountLabel: string;
+  rail: "demo" | "external" | "usdc";
+  purpose?: "tab" | "send";
+  status: string;
+  note: string | null;
+}
+
+export interface DemoTabExpense {
+  id: string;
+  payer: string;
+  label: string;
+  totalLabel: string;
+  status: string;
+}
+
+export interface DemoTabState {
+  balances: DemoTabBalance[];
+  pendingSettlements: DemoTabPendingSettlement[];
+  recentExpenses: DemoTabExpense[];
+}
+
+export interface DemoStateResponse {
+  groupId: string;
+  members: { id: string; name: string; balanceUsd: string }[];
+  messages: DemoMessage[];
+  markets: {
+    perps: { symbol: string; markUsd: string; changePct: number }[];
+    events: { marketId: string; title: string; yesPriceCents: number; resolved: "yes" | "no" | null }[];
+  };
+  board: PublicBoardResponse;
+  tab?: DemoTabState;
+}
+
+export type DemoMarketMove =
+  | { kind: "perp"; symbol: string; deltaPct: number }
+  | { kind: "event"; marketId: string; resolve: "yes" | "no" };
+
 // --- Dashboard (server/src/http/dashboard.ts, dashboard-api.ts) -------------------------------------
 
 export type SourceKind = "imessage" | "telegram" | "web" | "x";
@@ -390,6 +473,40 @@ export interface GuardVerificationInput extends CardActionInput {
   walletAddress?: string;
 }
 
+// --- Read-only payment receipt & status (the server's /api/payments routes) -------------------------
+// Payments are confirmed and executed directly in chat from the member's Bluff Privy wallet.
+// Cents come as decimal strings ("2100"), exact past a JS number's range; the page shows only the labels.
+
+/** One payment receipt, as the signed-in payer or payee sees it. Anyone else gets a 403. */
+export interface PaymentView {
+  id: string;
+  role: "payer" | "payee";
+  from: string;
+  to: string;
+  amountCents: string;
+  amountDecimal: string;
+  amountLabel: string;
+  rail: string;
+  purpose?: "tab" | "send";
+  status: string;
+  note?: string | null;
+  /** Whether this server executes live USDC transfers from members' Privy wallets. */
+  livePaymentsEnabled: boolean;
+  expiresAt: number;
+  settledAt: number | null;
+  signature: string | null;
+  explorerUrl: string | null;
+}
+
+export interface VerifiedPayment {
+  settlementId: string;
+  status: string;
+  chainProof: unknown;
+  provenance: unknown;
+  signature: string | null;
+  explorerUrl: string | null;
+}
+
 // --- Requests ----------------------------------------------------------------------------------------
 
 /** A refused request, with the line the server said about it ("you're already in.") when it said one. */
@@ -428,6 +545,21 @@ export function fetchBoard(groupId: string, key: string | null, memberId?: strin
   return request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${query.size ? `?${query}` : ""}`);
 }
 
+export const fetchDemoState = () => request<DemoStateResponse>("GET", "/api/demo/state");
+
+export const sendDemoMessage = (input: { memberId: string; text: string; replyTo?: string }) =>
+  request<DemoStateResponse>("POST", "/api/demo/message", input);
+
+export const sendDemoReaction = (input: { memberId: string; messageId: string; emoji: string }) =>
+  request<DemoStateResponse>("POST", "/api/demo/react", input);
+
+export const moveDemoMarket = (move: DemoMarketMove) => request<DemoStateResponse>("POST", "/api/demo/market", move);
+
+/** Confirms and executes a demo wallet payment or direct send as its payer. */
+export const payDemoSettlement = (settlementId: string) => request<DemoStateResponse>("POST", "/api/demo/pay", { settlementId });
+
+export const resetDemo = () => request<DemoStateResponse>("POST", "/api/demo/reset", {});
+
 export const fetchDashboardSummary = (token: string) =>
   request<DashboardSummaryResponse>("GET", "/api/dashboard/summary", undefined, token);
 
@@ -457,3 +589,13 @@ export const fetchWalletBalance = (address: string) =>
 /** What a call or fade on a public take would put where, checked against Bluff's guards. Nothing is signed. */
 export const verifyTakePlan = (id: string, input: GuardVerificationInput) =>
   request<GuardVerificationResponse>("POST", `/api/takes/${encodeURIComponent(id)}/verify`, input);
+
+const paymentPath = (id: string, route = "") => `/api/payments/${encodeURIComponent(id)}${route}`;
+
+/** A payment receipt, for its payer or payee only (403 for anyone else, 404 when there's none). */
+export const fetchPayment = (id: string, bearerToken: string) =>
+  request<PaymentView>("GET", paymentPath(id), undefined, bearerToken);
+
+/** Reads the payment back from the chain. */
+export const verifyPayment = (id: string, bearerToken: string) =>
+  request<VerifiedPayment>("GET", paymentPath(id, "/verify"), undefined, bearerToken);

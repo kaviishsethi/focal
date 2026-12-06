@@ -4,10 +4,12 @@ import { AccountRole, address, type Instruction } from "@solana/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PerpLeg } from "../../src/basket/index.ts";
 import { closeInstructions, openInstructions } from "../../src/execution/phoenix.ts";
-import { createSigner, SignError, type SignErrorCode, type SignStep } from "../../src/wallets/sign.ts";
+import { buildUsdcTransaction } from "../../src/ledger/solana.ts";
+import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
+import { associatedTokenAccount, createSigner, SignError, type SignErrorCode, type SignStep } from "../../src/wallets/sign.ts";
 import { WalletStorage, type ConfirmationKind } from "../../src/wallets/storage.ts";
 import { walletConfig } from "../../src/wallets/config.ts";
-import { PHUSD_MINT, USDC_MINT, WSOL_MINT } from "../../src/wallets/policy.ts";
+import { PAYMENT_MEMO_PREFIX, PHUSD_MINT, TOKEN_2022_PROGRAM, USDC_MINT, WSOL_MINT } from "../../src/wallets/policy.ts";
 import { KEYS, MARKET, paired } from "../execution/fakes.ts";
 import {
   DESTINATION, fakePrivy, HANDLE, httpError, ix, MEMBER, OTHER_MINT, OWN, PAYEE, STRANGER, tx, WALLET_ID,
@@ -21,8 +23,11 @@ let storage: WalletStorage;
 let privy: ReturnType<typeof fakePrivy>;
 let logger: { warn: ReturnType<typeof vi.fn<(...args: unknown[]) => void>> };
 
-function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed, ref = `${kind}-${Math.random()}`): number {
-  const { id } = storage.recordConfirmation({ handle: HANDLE, kind, ref, amountMicros: confirmed, eventId: `e${Math.random()}`, at });
+function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed, ref = `${kind}-${Math.random()}`, recipient: string = PAYEE): number {
+  const { id } = storage.recordConfirmation({
+    handle: HANDLE, kind, recipientAddress: kind === "payment" ? recipient : null,
+    ref, amountMicros: confirmed, eventId: `e${Math.random()}`, at,
+  });
   const result = storage.reserve(id, amount, at);
   if (!result.ok) throw new Error(result.reason);
   return result.reservation.id;
@@ -224,7 +229,7 @@ describe("signAndSend", () => {
       },
     );
 
-    it("refuses a confirmation of any kind but a basket, as an older database could still hold", async () => {
+    it("archives legacy share confirmations and refuses to spend them", () => {
       // A database from before bills were removed kept the old CHECK, so a share confirmation can still be there.
       const legacy = new DatabaseSync(":memory:");
       legacy.exec(`CREATE TABLE money_confirmations (
@@ -232,12 +237,13 @@ describe("signAndSend", () => {
         kind TEXT NOT NULL CHECK (kind IN ('basket', 'share')), ref TEXT NOT NULL,
         amount_micros INTEGER NOT NULL CHECK (amount_micros > 0), confirmed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
       ) STRICT`);
-      const old = new WalletStorage(legacy);
-      old.saveMember({ handle: HANDLE, privyUserId: "did:privy:member", walletId: WALLET_ID, address: MEMBER }, at);
-      old.setSigner(HANDLE, "active", at);
       legacy.prepare(`INSERT INTO money_confirmations (event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at)
         VALUES ('legacy', ?, 'share', 'ref#1', 46000000, ?, ?)`).run(HANDLE, at, at + 3_600_000);
+      const old = new WalletStorage(legacy);
       expect(old.reserve(1, 46_000_000n, at)).toEqual({ ok: false, reason: "unknown_confirmation" });
+      expect(legacy.prepare("SELECT id, kind, event_id FROM legacy_money_confirmations").get())
+        .toMatchObject({ id: 1, kind: "share", event_id: "legacy" });
+      expect(legacy.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       legacy.close();
     });
   });
@@ -406,6 +412,104 @@ describe("signAndSend", () => {
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+});
+
+describe("payment signing", () => {
+  const amount = 5_000_000n;
+  const recipientAta = associatedTokenAccount(PAYEE, USDC_MINT);
+  const commitment = "b".repeat(64);
+  const opts = { sponsor: false, step: { kind: "payment", walletId: WALLET_ID, commitment } } as const;
+  const memo: Instruction = {
+    programAddress: address(MEMO_V2_PROGRAM),
+    accounts: [{ address: MEMBER, role: AccountRole.READONLY_SIGNER }],
+    data: Buffer.from(PAYMENT_MEMO_PREFIX + commitment),
+  };
+  const hold = () => reserve("payment", amount);
+  const transfer = async (micros = amount) => ix.transferChecked(micros, { destination: await recipientAta, reference: null });
+
+  it.each([true, false])("sends a canonical payment once with recipient ATA creation %s", async (needsAta) => {
+    const id = hold();
+    const built = await buildUsdcTransaction({
+      id: "payment", cluster: "mainnet-beta", payerAddress: MEMBER, payeeAddress: PAYEE, amountCents: amount / 10_000n,
+    }, { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n }, needsAta);
+    const settings = { ...opts, sponsor: !needsAta, step: { ...opts.step, commitment: built.commitment } };
+    const send = signer();
+    const first = await send.signAndSend(id, built.unsignedTxBase64, settings);
+    expect(first).toMatchObject({ state: "sent", signature: "5igSig" });
+    expect(await code(send.signAndSend(id, built.unsignedTxBase64, settings))).toBe("not_pending");
+    expect(privy.signAndSendTransaction).toHaveBeenCalledExactlyOnceWith(WALLET_ID, {
+      caip2: walletConfig.caip2, transaction: built.unsignedTxBase64, sponsor: !needsAta,
+      reference_id: first.idempotencyKey, idempotency_key: first.idempotencyKey,
+      authorization_context: { authorization_private_keys: [KEY] },
+    });
+    expect(first.idempotencyKey).toMatch(UUID);
+  });
+
+  it("rejects an attempt to sponsor a payment with an ATA creation instruction", async () => {
+    const built = await buildUsdcTransaction({
+      id: "payment", cluster: "mainnet-beta", payerAddress: MEMBER, payeeAddress: PAYEE, amountCents: amount / 10_000n,
+    }, { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n }, true);
+    expect(await code(signer().signAndSend(hold(), built.unsignedTxBase64, {
+      sponsor: true, step: { ...opts.step, commitment: built.commitment },
+    }))).toBe("policy_denied");
+    expect(lastReason()).toBe("sponsored_ata_creation");
+    expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
+  });
+
+  it("allows accountless compute-budget instructions within the existing price limit", async () => {
+    const budget = { ...ix.computeUnitPrice(1n), accounts: [] };
+    expect(await signer().signAndSend(hold(), tx([budget, await transfer(), memo]), opts)).toMatchObject({ state: "sent" });
+  });
+
+  it.each([
+    ["wrong destination", async (t) => [withAccount(t, 2, DESTINATION), memo], "token_instruction"],
+    ["wrong mint", async (t) => [withAccount(t, 1, OTHER_MINT), memo], "token_instruction"],
+    ["wrong source", async (t) => [withAccount(t, 0, DESTINATION), memo], "token_instruction"],
+    ["wrong authority", async () => [ix.transferChecked(amount, { authority: STRANGER, destination: await recipientAta, reference: null }), memo], "token_instruction"],
+    ["wrong decimals", async (t) => [withData(t, Uint8Array.of(...t.data!.slice(0, 9), 7)), memo], "token_instruction"],
+    ["over amount", async () => [await transfer(amount + 1n), memo], "over_amount"],
+    ["zero amount", async () => [await transfer(0n), memo], "over_amount"],
+    ["plain Transfer", async (t) => [withData(t, Uint8Array.of(3, ...u64(amount))), memo], "token_instruction"],
+    ["Token-2022", async (t) => [{ ...t, programAddress: address(TOKEN_2022_PROGRAM) }, memo], "program_not_allowed"],
+    ["System transfer", async (t) => [ix.system(), t, memo], "program_not_allowed"],
+    ["an extra venue instruction", async (t) => [ix.jupiter(), t, memo], "program_not_allowed"],
+    ["duplicate transfer", async (t) => [t, t, memo], "token_instruction"],
+    ["duplicate memo", async (t) => [t, memo, memo], "payment_memo"],
+    ["missing memo", async (t) => [t], "payment_instructions"],
+    ["mismatched memo", async (t) => [t, withData(memo, Buffer.from(PAYMENT_MEMO_PREFIX + "a".repeat(64)))], "payment_memo"],
+    ["another wallet's ATA creation", async (t) => [ix.createTokenAccount({ owner: STRANGER, account: await recipientAta }), t, memo], "associated_token_instruction"],
+    ["a second signer", async (t) => [
+      t, { ...memo, accounts: [...memo.accounts!, { address: STRANGER, role: AccountRole.READONLY_SIGNER }] },
+    ], "payment_signer"],
+  ] satisfies Array<[string, (t: Instruction) => Promise<Instruction[]>, string]>)(
+    "refuses %s", async (_name, instructions, reason) => {
+      expect(await code(signer().signAndSend(hold(), tx(await instructions(await transfer())), opts))).toBe("policy_denied");
+      expect(lastReason()).toBe(reason);
+      expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses lookup tables, self-pay, and a signer paused after the payment was reserved", async () => {
+    const instructions = [await transfer(), memo];
+    expect(await code(signer().signAndSend(hold(), tx(instructions, { lookupTable: true }), opts))).toBe("policy_denied");
+    expect(lastReason()).toBe("lookup_tables");
+    expect(await code(signer().signAndSend(reserve("payment", amount, amount, "self-pay", MEMBER), tx(instructions), opts)))
+      .toBe("policy_denied");
+    expect(lastReason()).toBe("self_pay");
+    const id = hold();
+    storage.setPaused(HANDLE, true, at);
+    expect(await code(signer().signAndSend(id, tx(instructions), opts))).toBe("policy_denied");
+    expect(lastReason()).toBe("paused_or_unknown");
+    expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not use a basket confirmation for payment or hand back a signed payment wire", async () => {
+    const wire = tx([await transfer(), memo]);
+    expect(await code(signer().signAndSend(reserve("basket", amount), wire, opts))).toBe("policy_denied");
+    expect(await code(signer().signOnly(hold(), wire, { kind: "jupiter_order" }))).toBe("policy_denied");
+    expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
+    expect(privy.signTransaction).not.toHaveBeenCalled();
   });
 });
 
