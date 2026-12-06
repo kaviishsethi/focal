@@ -6,9 +6,10 @@ import { config as basketConfig } from "../basket/index.ts";
 import type { Catalog } from "../basket/index.ts";
 import { isOpenEvent } from "../basket/event.ts";
 import { isEligiblePerp } from "../basket/perp.ts";
+import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 import {
   ASSOCIATED_TOKEN_PROGRAM, buildPolicy, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM,
-  PHOENIX_PROGRAM,
+  PHOENIX_PROGRAM, TOKEN_PROGRAM,
 } from "../wallets/policy.ts";
 
 // The JSON contract, copied verbatim into web/src/public-api.ts: change both together.
@@ -43,6 +44,8 @@ const programNames = new Map<string, string>([
   [ASSOCIATED_TOKEN_PROGRAM, "associated token"],
   [COMPUTE_BUDGET_PROGRAM, "compute budget"],
   [JUPITER_SWAP_PROGRAM, "jupiter swap (gas only)"],
+  [TOKEN_PROGRAM, "SPL Token"],
+  [MEMO_V2_PROGRAM, "SPL Memo"],
 ]);
 
 /** The policy's facts, read from the rules Privy is given. */

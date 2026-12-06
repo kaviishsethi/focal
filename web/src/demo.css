@@ -844,13 +844,54 @@
   font: 400 12px/17px var(--font-ui);
 }
 
+/* The group's tab: who owes who, with nudge and pay as quiet text actions */
+
+.dm-tab-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.dm-tab-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dm-tab-who { display: grid; gap: 2px; min-width: 0; }
+.dm-tab-name { font: 600 14px/18px var(--font-ui); overflow-wrap: anywhere; }
+.dm-tab-sub { color: var(--ink-3); font: 400 12px/16px var(--font-ui); }
+.dm-tab-amt { font: 600 14px/18px var(--font-ui); text-align: right; }
+.dm-tab-row-pending .dm-tab-name,
+.dm-tab-row-pending .dm-tab-amt { color: var(--ink-2); font-weight: 500; }
+
+.dm-tab-acts {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  gap: 14px;
+}
+
+/* A tab request's one pay button, under Bluff's message */
+
+.dm-pay {
+  margin-top: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
 /* Tablet and mobile */
 
 @media (max-width: 960px) {
   .dm-main { padding: 12px 16px 32px; }
   .dm-mobile-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
     padding: 4px;
     border-radius: 12px;

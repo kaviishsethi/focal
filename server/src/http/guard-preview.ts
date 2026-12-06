@@ -1,12 +1,14 @@
 // POST /api/takes/:id/verify: what a call on a take would put where, and whether Bluff's guards would sign it, without
 // signing anything. It sizes the take's own card the way a chat call does (sizeBasket), so the legs, the spend and the
 // max loss are the numbers execution would start from. Each policy check is read from the policy Privy holds
-// (markets-live.ts policySummary), so a check here passes only while the code still says so. A live call re-quotes
-// at execution; this preview never moves money.
+// (markets-live.ts policySummary and wallets/policy.ts buildPolicy), so a check here passes only while the code still
+// says so. A live call re-quotes at execution; this preview never moves money.
 import { fadeBasket, formatMoney, keepOnly, marksOf, minimumOf, payoff, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, Leg } from "../basket/index.ts";
 import { legWhat } from "../bot/voice.ts";
-import { EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, PHOENIX_PROGRAM } from "../wallets/policy.ts";
+import {
+  buildPolicy, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, PHOENIX_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT,
+} from "../wallets/policy.ts";
 import { usd } from "./dashboard.ts";
 import { policySummary } from "./markets-live.ts";
 
@@ -77,6 +79,82 @@ function guardLeg(leg: Leg): GuardLeg {
 
 const programsFor = (leg: Leg) => (leg.kind === "perp" ? [PHOENIX_PROGRAM, EMBER_PROGRAM] : [JUPITER_PREDICTION_PROGRAM]);
 
+type PolicyCondition = { field_source: string; field: string; operator: string; value: unknown };
+
+interface TransferPolicySummary {
+  usdcTransferRulesCount: number;
+  unscopedTransferRulesCount: number;
+  token2022Allowed: boolean;
+  systemTransferAllowed: boolean;
+}
+
+function programIdsOf(conditions: readonly PolicyCondition[]): string[] {
+  const ids: string[] = [];
+  for (const condition of conditions) {
+    if (condition.field === "programId" && (condition.operator === "eq" || condition.operator === "in")) {
+      if (Array.isArray(condition.value)) ids.push(...condition.value.map(String));
+      else ids.push(String(condition.value));
+    }
+  }
+  return ids;
+}
+
+function hasEq(conditions: readonly PolicyCondition[], field: string, value: string): boolean {
+  return conditions.some((condition) => condition.field === field && condition.operator === "eq" && condition.value === value);
+}
+
+function isTransferCondition(condition: PolicyCondition): boolean {
+  return /^Transfer(Checked)?\b/.test(condition.field) || /^Transfer(Checked)?$/.test(String(condition.value));
+}
+
+function isScopedCloseAccount(conditions: readonly PolicyCondition[], programIds: readonly string[]): boolean {
+  return programIds.length === 1
+    && hasEq(conditions, "programId", TOKEN_PROGRAM)
+    && hasEq(conditions, "instructionName", "CloseAccount")
+    && hasEq(conditions, "CloseAccount.destination", "{{wallet.address}}")
+    && hasEq(conditions, "CloseAccount.authority", "{{wallet.address}}");
+}
+
+function isScopedUsdcTransferChecked(method: string, conditions: readonly PolicyCondition[], programIds: readonly string[]): boolean {
+  return method === "signAndSendTransaction"
+    && programIds.length === 1
+    && hasEq(conditions, "programId", TOKEN_PROGRAM)
+    && hasEq(conditions, "instructionName", "TransferChecked")
+    && hasEq(conditions, "TransferChecked.mint", USDC_MINT)
+    && hasEq(conditions, "TransferChecked.authority", "{{wallet.address}}");
+}
+
+/** Reads Bluff's live Privy policy directly so transfer and program checks reflect the exact rules Privy holds. */
+function inspectTransferPolicy(): TransferPolicySummary {
+  const { rules } = buildPolicy();
+  let usdcTransferRulesCount = 0;
+  let unscopedTransferRulesCount = 0;
+  let token2022Allowed = false;
+  let systemTransferAllowed = false;
+
+  for (const rule of rules) {
+    if (rule.action !== "ALLOW") continue;
+    const conditions = rule.conditions as readonly PolicyCondition[];
+    const programIds = programIdsOf(conditions);
+    if (programIds.length === 0) {
+      unscopedTransferRulesCount += 1;
+      continue;
+    }
+    if (programIds.includes(SYSTEM_PROGRAM)) systemTransferAllowed = true;
+    if (programIds.includes(TOKEN_2022_PROGRAM)) token2022Allowed = true;
+
+    const touchesTokenProgram = programIds.includes(TOKEN_PROGRAM) || programIds.includes(TOKEN_2022_PROGRAM);
+    const touchesTransfer = conditions.some(isTransferCondition);
+    if (!touchesTokenProgram && !touchesTransfer) continue;
+
+    if (isScopedCloseAccount(conditions, programIds)) continue;
+    if (isScopedUsdcTransferChecked(rule.method, conditions, programIds)) usdcTransferRulesCount += 1;
+    else unscopedTransferRulesCount += 1;
+  }
+
+  return { usdcTransferRulesCount, unscopedTransferRulesCount, token2022Allowed, systemTransferAllowed };
+}
+
 /** The basket a call or fade at `input` would size: the card, its other side, or one kind of its legs. */
 function sideOf(card: Basket, input: GuardInput, fresh: Catalog, now: number): Basket {
   let basket = card;
@@ -140,16 +218,34 @@ export function previewGuards(card: Basket, input: GuardInput, fresh: Catalog, n
       },
     );
   }
+  const transfers = inspectTransferPolicy();
+  const solBlocked = !policy.systemTransferAllowed && !transfers.systemTransferAllowed;
+  const scopedUsdcOnly = transfers.unscopedTransferRulesCount === 0 && !transfers.token2022Allowed;
   checks.push(
     {
-      label: "no token transfers", passed: policy.transferRulesCount === 0,
-      detail: policy.transferRulesCount === 0
-        ? "the policy has no transfer rule: no usdc or other token can be sent to any wallet."
-        : `the policy has ${policy.transferRulesCount} transfer ${policy.transferRulesCount === 1 ? "rule" : "rules"}.`,
+      label: "scoped usdc transfers only",
+      passed: scopedUsdcOnly,
+      detail: scopedUsdcOnly
+        ? transfers.usdcTransferRulesCount === 0
+          ? "the policy has no token transfer rules: no usdc or other token can be sent to any wallet."
+          : `baskets allow no transfers; the policy's ${transfers.usdcTransferRulesCount} transfer ${transfers.usdcTransferRulesCount === 1 ? "rule is" : "rules are"} scoped to legacy spl usdc TransferChecked for chat-confirmed payments (no other mints).`
+        : transfers.token2022Allowed
+          ? "the policy allows token-2022."
+          : `the policy has ${transfers.unscopedTransferRulesCount} unscoped token transfer ${transfers.unscopedTransferRulesCount === 1 ? "rule" : "rules"}.`,
     },
     {
-      label: "no sol transfers", passed: !policy.systemTransferAllowed,
-      detail: policy.systemTransferAllowed ? "the policy allows the system program." : "the system program isn't in the policy, so no sol can move.",
+      label: "no token-2022",
+      passed: !transfers.token2022Allowed,
+      detail: transfers.token2022Allowed
+        ? "the policy allows token-2022."
+        : "token-2022 isn't in the policy, so no token-2022 mint can move.",
+    },
+    {
+      label: "no sol transfers",
+      passed: solBlocked,
+      detail: solBlocked
+        ? "the system program isn't in the policy, so no sol can move."
+        : "the policy allows the system program.",
     },
   );
   if (input.walletUsdcMicros !== undefined && sized.kind === "sized") {

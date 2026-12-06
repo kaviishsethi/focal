@@ -64,9 +64,11 @@ const legacyOfferColumns = "id beliefId groupId memberId kind key side offeredAt
 const sharedTables = new Set([
   "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_chats", "imessage_requests",
   "member_wallets", "money_confirmations", "money_reservations",
+  "legacy_money_confirmations", "legacy_money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
   "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts",
+  "tab_expenses", "tab_shares", "tab_settlements", "tab_nudges", "tab_bank_quips",
   // Left in older databases by bills and loser-pays bets, which are gone: tolerated, never read or written.
   "splits", "payment_requests", "posted_messages", "share_events", "loser_pays_wagers",
 ]);

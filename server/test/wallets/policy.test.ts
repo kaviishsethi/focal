@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildPolicy, JUPITER_SWAP_PROGRAM, PROGRAMS, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
-
-const SYSTEM_PROGRAM = "11111111111111111111111111111111";
+import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
+import { buildPolicy, JUPITER_SWAP_PROGRAM, PROGRAMS, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 
 describe("buildPolicy", () => {
   const policy = buildPolicy();
@@ -36,10 +35,25 @@ describe("buildPolicy", () => {
         {
           name: "signAndSendTransaction close own token account", method: "signAndSendTransaction", action: "ALLOW",
           conditions: [
+            { field_source: "solana_program_instruction", field: "programId", operator: "eq", value: TOKEN_PROGRAM },
             { field_source: "solana_token_program_instruction", field: "instructionName", operator: "eq", value: "CloseAccount" },
             { field_source: "solana_token_program_instruction", field: "CloseAccount.destination", operator: "eq", value: "{{wallet.address}}" },
             { field_source: "solana_token_program_instruction", field: "CloseAccount.authority", operator: "eq", value: "{{wallet.address}}" },
           ],
+        },
+        {
+          name: "signAndSendTransaction USDC payment", method: "signAndSendTransaction", action: "ALLOW",
+          conditions: [
+            { field_source: "solana_program_instruction", field: "programId", operator: "eq", value: TOKEN_PROGRAM },
+            { field_source: "solana_token_program_instruction", field: "instructionName", operator: "eq", value: "TransferChecked" },
+            { field_source: "solana_token_program_instruction", field: "TransferChecked.mint", operator: "eq", value: USDC_MINT },
+            { field_source: "solana_token_program_instruction", field: "TransferChecked.authority", operator: "eq", value: "{{wallet.address}}" },
+            { field_source: "solana_token_program_instruction", field: "TransferChecked.amount", operator: "lte", value: "500000000" },
+          ],
+        },
+        {
+          name: "signAndSendTransaction payment memo", method: "signAndSendTransaction", action: "ALLOW",
+          conditions: [{ field_source: "solana_program_instruction", field: "programId", operator: "eq", value: MEMO_V2_PROGRAM }],
         },
       ],
     });
@@ -70,22 +84,24 @@ describe("buildPolicy", () => {
     expect(PROGRAMS).toHaveLength(5);
   });
 
-  it("has no token-transfer rule at all: no TransferChecked or Transfer of USDC or any mint, to anyone", () => {
-    const token = conditions.filter((c) => c.field_source === "solana_token_program_instruction");
-    // The only SPL Token instruction any rule names is CloseAccount, pinned back to the signing wallet.
-    expect(token.filter((c) => c.field === "instructionName").map((c) => c.value)).toEqual(["CloseAccount"]);
-    expect(token.every((c) => c.field === "instructionName" || c.field.startsWith("CloseAccount."))).toBe(true);
-    expect(JSON.stringify(policy)).not.toMatch(/Transfer/);
-    expect(JSON.stringify(policy)).not.toContain(USDC_MINT);
-    expect(JSON.stringify(policy)).not.toMatch(/amount|lamports/i);
-  });
-
-  it("never allows the whole SPL Token program, the System program or a SOL transfer", () => {
-    expect(PROGRAMS).not.toContain(TOKEN_PROGRAM);
-    expect(PROGRAMS).not.toContain(SYSTEM_PROGRAM);
-    expect(conditions.some((c) => c.field_source === "solana_system_program_instruction")).toBe(false);
-    expect(JSON.stringify(policy)).not.toContain(TOKEN_PROGRAM);
-    expect(JSON.stringify(policy)).not.toContain(SYSTEM_PROGRAM);
-    expect(rules.some((r) => r.method === ("*" as string))).toBe(false);
+  it.each([
+    [TOKEN_PROGRAM, "TransferChecked", USDC_MINT, "500000000", true],
+    [TOKEN_PROGRAM, "TransferChecked", USDC_MINT, "500000001", false],
+    [TOKEN_PROGRAM, "TransferChecked", "other mint", "500000000", false],
+    [TOKEN_PROGRAM, "Transfer", USDC_MINT, "500000000", false],
+    [TOKEN_2022_PROGRAM, "TransferChecked", USDC_MINT, "500000000", false],
+    [SYSTEM_PROGRAM, "Transfer", "", "500000000", false],
+  ] as const)("evaluates payment instruction %s %s %s at %s as %s", (programId, instructionName, mint, amount, allowed) => {
+    const fields: Record<string, string> = {
+      programId, instructionName, "TransferChecked.mint": mint, "TransferChecked.authority": "{{wallet.address}}",
+      "TransferChecked.amount": amount,
+    };
+    const accepts = rules.some((rule) => rule.method === "signAndSendTransaction"
+      && rule.conditions.every(({ field, operator, value }) => {
+        if (operator === "in") return Array.isArray(value) && value.some((entry) => entry === fields[field]);
+        if (operator === "lte") return typeof value === "string" && BigInt(fields[field]!) <= BigInt(value);
+        return value === fields[field];
+      }));
+    expect(accepts).toBe(allowed);
   });
 });

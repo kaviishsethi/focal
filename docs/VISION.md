@@ -9,8 +9,20 @@ Bluff). Updated on 2 Dec 2026 with the founder's decisions:
 - Privy pays network fees
 - on-chain receipts
 
-Updated on 4 Dec 2026: bill splitting and loser-pays bets are out. No money ever moves between members: Bluff can't
-transfer anyone's USDC.
+Updated on 4 Dec 2026: loser-pays bets are out. (That day Bluff's signer could transfer no one's USDC; the "one wallet
+for everything" update below adds exactly one kind of transfer, a payment its payer confirms in the chat.)
+
+Updated on 5 Dec 2026: **Bluff keeps the group's tab.** "split 84 with sam maya", "dev owes me 40", "tabs", "nudge
+dev": Bluff keeps who owes whom, pair by pair, and members pay each other. A debt paid any other way is settled by the
+creditor's word. Tabs never touch the board, the all-talk board, the recap, rivalries or the belief receipts. (This
+update first had payers sign on-chain payments themselves from a link, with no token transfer allowed to Bluff's
+signer; the next update replaced both.)
+
+Updated later on 5 Dec 2026: **one wallet for everything.** A member deposits dollars once into their Privy wallet,
+and that same wallet backs their calls (Phoenix, Ember, Jupiter), pays their tabs ("pay sam") and sends money to anyone
+in the group ("send sam $20 for coffee"), all in the chat. No link to sign on: Bluff reads the payment back and the
+payer's own 👍 sends it. Bluff's signer may now make that one transfer, within the limits in §6, and a basket
+confirmation still allows no token transfer of any kind.
 
 Updated later on 4 Dec 2026: **scoreboard first, money as the dare.** Most people in a group chat won't fund a wallet,
 but everyone will get roasted. So Bluff is the group chat's receipts first: every take is stamped on Solana and scored
@@ -34,6 +46,8 @@ Jupiter prediction position when one matches) that stays in the conversation as 
 the entry.
 
 There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down.
+One wallet does it all: a member funds it once, and the same dollars back their calls, pay what they owe on the tab and
+send money to friends in the group.
 
 ### The goal
 
@@ -102,8 +116,8 @@ anyone who's sure calls it with one reply.
 3. **Fade and rivalries.** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
 4. **One-time setup.** A member without a wallet gets a setup link right after the card for their own take, or when
    they first call a card. The member signs in with their phone number (Privy), which creates their non-custodial
-   Solana wallet, and lets Bluff act for them on their calls. They add money with Apple Pay or a USDC transfer. After
-   that, everything happens in the chat.
+   Solana wallet, and lets Bluff act for them on what they confirm in the chat: their calls, and the payments they 👍.
+   They add money with Apple Pay or a USDC transfer, once. After that, everything happens in the chat.
    - A member whose chat account isn't their phone number (Telegram, or iMessage by email) gets the link privately,
      and the setup page asks them to confirm which chat account it links before anything is linked.
 5. **Holds and tracks.** The member owns the basket in their own wallet and holds it. Bluff tracks how it's doing and
@@ -153,9 +167,37 @@ taken mid-conversation is worth doing.
   wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
 - **Bluff acts only on a confirmation, for the amount confirmed.**
   - Each member authorises Bluff once, at setup. After that, Bluff moves their money only when they confirm in the chat
-    ("call", "call 20", "fade 20", "fold", or a 👍), and only for the amount that confirmation covers.
-  - Privy's policies restrict which programs Bluff can touch at all, and allow no token transfer of any kind.
+    ("call", "call 20", "fade 20", "fold", or a 👍; for a payment, their own 👍 or "confirm" on Bluff's readback), and
+    only for the amount that confirmation covers.
+  - **What Privy's policy enforces** (`policy.ts`, on every member's wallet, whatever Bluff's server asks): Bluff's
+    signer may call only the trading venues (Phoenix, Ember, Jupiter), the Associated Token and Compute Budget
+    programs, Jupiter's swap for the gas swap, a close of the member's own token account back to them, and one kind of
+    token move: a legacy SPL Token USDC `TransferChecked` whose authority is the member's own wallet, at most $500,
+    alongside a Memo instruction. No SOL transfers (the System program isn't allowed), no Token-2022, no other mint.
+    The policy can't pin the recipient or the memo's text.
+  - **What Bluff's server signer enforces** (`sign.ts`, before anything reaches Privy): a transfer is signed only under
+    a payment confirmation, never a basket one. That transaction is exactly one USDC transfer of at most the amount read
+    back, from the member's own USDC account to the canonical USDC account of the one group member the readback named,
+    whose Bluff wallet is verified; one memo carrying Bluff's commitment to that payment; and, only if the recipient has
+    no USDC account yet, the instruction that creates it. Nothing else, and never to a typed address. Bluff's payment
+    service also refuses any payment over the $500 single-send cap before it's read back and again at the 👍.
   - Members can pause Bluff or revoke it at any time.
+- **Bluff keeps the tab; members pay each other from the same wallet.**
+  - Bluff records bills and IOUs in the group as pairwise balances, read back in the chat with every amount from code.
+    Whoever posts a bill paid it, and an odd cent lands on them.
+  - "pay sam 21" settles what the payer owes; "send sam $20 for coffee" (or "send $20 to sam") is money owed or not,
+    and never touches the tab. Both are read back ("maya, $21 to sam from your bluff wallet. 👍 to send.") and go only
+    on the payer's own 👍, "confirm" or "send it", in USDC from their Bluff wallet. Anyone else's 👍 does nothing.
+  - Before keeping a payment, Bluff checks both members have a Bluff wallet, neither paused, and the amount is within
+    the single-send cap ($500). A typed address is refused; a name is only ever someone in this group.
+  - If the payee has no USDC account yet, the payer's wallet pays the rent to create it (about 0.002 SOL, from the
+    payer's own SOL), on top of the amount sent.
+  - A paid payment's Solscan link is posted in the chat, so anyone there can tie both wallet addresses to the members
+    named in the readback.
+  - A debt paid any other way is settled by the creditor: their "maya paid me", or their 👍 or "got it" on the
+    debtor's "paid sam 21 on venmo".
+  - Tabs stay off the scoreboard. The only crossover is the nudge: a debtor who called a basket since the tab opened
+    hears about it.
 - **Fees and receipts.** Privy pays members' network fees where it can. Phoenix's account setup and Jupiter's event
   orders need a little SOL of the member's own. So a member's first trade starts by swapping about $1.10 of their
   USDC into SOL, inside the amount they called; the SOL stays theirs. Bluff's own small key signs only the on-chain

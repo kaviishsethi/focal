@@ -6,7 +6,7 @@ import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { walletConfig } from "../../src/wallets/config.ts";
 import { WalletStorage, type ConfirmationKind, type Outcome } from "../../src/wallets/storage.ts";
-import { HANDLE, MEMBER, WALLET_ID } from "./helpers.ts";
+import { HANDLE, MEMBER, PAYEE, STRANGER, WALLET_ID } from "./helpers.ts";
 
 const at = Date.parse("2026-12-02T18:00:00Z");
 const window = walletConfig.confirmationWindowMs;
@@ -107,10 +107,35 @@ describe("inside a caller's transaction", () => {
 });
 
 describe("confirmations", () => {
-  it("holds only a call on a basket: nothing a member confirms can pay anyone", () => {
+  it("rejects retired confirmation kinds", () => {
     const kind = "share" as unknown as ConfirmationKind;
     expect(() => storage.recordConfirmation({ handle: HANDLE, kind, ref: "ref#1", amountMicros: 46_000_000n, eventId: "evt-share", at }))
       .toThrow(/CHECK/);
+  });
+
+  it("requires a recipient for payments and rejects recipients on baskets at the SQLite boundary", () => {
+    const insert = db.prepare(`
+      INSERT INTO money_confirmations (event_id, handle, kind, recipient_address, ref, amount_micros, confirmed_at, expires_at)
+      VALUES ('event', ?, ?, ?, 'ref', 10000, ?, ?)
+    `);
+    expect(() => insert.run(HANDLE, "payment", null, at, at + window)).toThrow(/CHECK/);
+    expect(() => insert.run(HANDLE, "basket", PAYEE, at, at + window)).toThrow(/CHECK/);
+  });
+
+  it("binds a confirmation to one recipient and takes its exact amount only once", () => {
+    const input = {
+      handle: HANDLE, kind: "payment", recipientAddress: PAYEE, ref: "direct", eventId: "confirm", amountMicros: 10_000n, at,
+    } as const;
+    const { id } = storage.recordConfirmation(input);
+    expect(storage.recordConfirmation(input)).toMatchObject({ id, recipientAddress: PAYEE });
+    expect(() => storage.recordConfirmation({ ...input, recipientAddress: STRANGER })).toThrow(/different confirmation/);
+    expect(storage.reserve(id, 0n, at)).toMatchObject({ ok: false, reason: "over_amount" });
+    expect(storage.reserve(id, 9_999n, at)).toMatchObject({ ok: false, reason: "over_amount" });
+    const held = storage.reserve(id, 10_000n, at);
+    if (!held.ok) throw new Error(held.reason);
+    settle(held.reservation.id, "rejected");
+    const retry = storage.recordConfirmation({ ...input, eventId: "another-confirm", at: at + 1 });
+    expect(storage.reserve(retry.id, 10_000n, at + 1)).toMatchObject({ ok: false, reason: "over_amount" });
   });
 
   it("stores one row per chat event, and a redelivered event returns the same row", () => {

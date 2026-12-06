@@ -30,7 +30,7 @@ export function tapbackFor(emoji: string): Tapback {
 
 export function createIMessageTransport(
   client: Pick<MessagesDevClient, "sendMessage" | "sendReaction" | "typing" | "outboxStatus" | "isGroup">,
-  storage: Pick<IMessageStorage, "sentMessage" | "lineMessage" | "isGroup" | "setGroup">,
+  storage: Pick<IMessageStorage, "sentMessage" | "lineMessage" | "isGroup" | "setGroup" | "verifiedGroup">,
 ) {
   /** Sends waiting for their message.sent, by outbox item. */
   const waiting = new Map<string, () => void>();
@@ -111,10 +111,24 @@ export function createIMessageTransport(
   async function isGroup(chatId: string): Promise<boolean> {
     const known = storage.isGroup(chatId);
     if (known !== undefined) return known;
-    // A chat missing from the newest ones is taken as a group, the way an unknown one always was.
-    const group = (await client.isGroup(chatId)) ?? true;
-    storage.setGroup(chatId, group);
+    // A chat missing from the newest ones is taken as a group, the way an unknown one always was, but not verified.
+    const answered = await client.isGroup(chatId);
+    const group = answered ?? true;
+    storage.setGroup(chatId, group, answered !== undefined);
     return group;
+  }
+
+  /**
+   * Whether messages.dev positively says a chat is a group, asked again while it's only assumed: the group's tab
+   * (TabLoopDeps.onGroupVerified) changes nothing in a chat that may be a 1:1. False when it can't tell.
+   */
+  async function verifyGroup(chatId: string): Promise<boolean> {
+    const known = storage.verifiedGroup(chatId);
+    if (known !== undefined) return known;
+    const answered = await client.isGroup(chatId).catch(() => undefined);
+    if (answered === undefined) return false;
+    storage.setGroup(chatId, answered, true);
+    return answered;
   }
 
   /** The loop's view of a stored event. Group chats only. */
@@ -146,5 +160,5 @@ export function createIMessageTransport(
     }
   }
 
-  return { transport, inbound, delivered };
+  return { transport, inbound, delivered, verifyGroup };
 }

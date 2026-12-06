@@ -6,8 +6,8 @@
 //      gets a random UUID when it's made, stored on its row: Privy's idempotency key and reference ID
 //      for anything signed against it, so no two reservations can ever share a key.
 //   3. claim moves a reservation from pending to signing, once, before anything reaches Privy.
-//   4. settle records what happened to a signing reservation. Only "rejected" (definitely not sent)
-//      gives the amount back.
+//   4. settle records what happened to a signing reservation. A rejected basket reservation
+//      gives the amount back. A rejected payment requires a fresh request.
 //   5. resolve, for reconciling only, settles a reservation left signing or ambiguous: as sent on
 //      proof it landed, as rejected on proof it never can. Without proof it stays as it is.
 //
@@ -15,7 +15,7 @@
 // reserved against, so "call 20" then "call 5" leaves 5 as the cap.
 // The limit belongs to the basket (handle, kind, ref), not to one message: reservations under every
 // confirmation of the same basket count against the confirmation being spent, so a second "call"
-// never doubles a basket. Every confirmation is a basket's: there is no transfer to anyone to confirm.
+// never doubles a basket. A payment takes one full reservation for its confirmed recipient.
 // A basket confirmation may hold one zero reservation, once: Phoenix onboarding, which moves no USDC.
 // The signer then refuses any transaction that moves more than 0 (sign.ts refusal).
 // Money is integer micro-USD (USDC base units) as bigint.
@@ -36,7 +36,7 @@ declare module "node:sqlite" {
 }
 
 export type SignerState = "none" | "active" | "mismatch";
-export type ConfirmationKind = "basket";
+export type ConfirmationKind = "basket" | "payment";
 export type ReservationState = "pending" | "signing" | "sent" | "rejected" | "ambiguous";
 export type Outcome = Exclude<ReservationState, "pending" | "signing">;
 export type ReserveRefusal =
@@ -64,6 +64,7 @@ export interface Confirmation {
   id: number;
   handle: string;
   kind: ConfirmationKind;
+  recipientAddress: string | null;
   ref: string;
   amountMicros: bigint;
   eventId: string;
@@ -102,6 +103,7 @@ const confirmation = (row: Row): Confirmation => ({
   id: Number(row.id),
   handle: String(row.handle),
   kind: row.kind as ConfirmationKind,
+  recipientAddress: row.recipient_address == null ? null : String(row.recipient_address),
   ref: String(row.ref),
   amountMicros: BigInt(row.amount_micros as bigint),
   eventId: String(row.event_id),
@@ -120,11 +122,27 @@ const reservation = (row: Row): Reservation => ({
   settledAt: row.settled_at === null ? null : Number(row.settled_at),
 });
 
-function reservationsTable(name: string, ifNotExists: string): string {
+function confirmationsTable(name: string, ifNotExists: string): string {
   return `
     CREATE TABLE ${ifNotExists}${name} (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      confirmation_id INTEGER NOT NULL REFERENCES money_confirmations(id),
+      event_id TEXT NOT NULL UNIQUE,
+      handle TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      recipient_address TEXT,
+      ref TEXT NOT NULL,
+      amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
+      confirmed_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      CHECK ((kind = 'basket' AND recipient_address IS NULL) OR (kind = 'payment' AND recipient_address IS NOT NULL))
+    ) STRICT;`;
+}
+
+function reservationsTable(name: string, ifNotExists: string, confirmations = "money_confirmations"): string {
+  return `
+    CREATE TABLE ${ifNotExists}${name} (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      confirmation_id INTEGER NOT NULL REFERENCES ${confirmations}(id),
       amount_micros INTEGER NOT NULL CHECK (amount_micros >= 0),
       state TEXT NOT NULL CHECK (state IN ('pending', 'signing', 'sent', 'rejected', 'ambiguous')),
       signature TEXT,
@@ -141,7 +159,8 @@ export class WalletStorage {
     // node:sqlite's isTransaction (Node 22.16+) is how a method knows to join a caller's transaction.
     if (typeof db.isTransaction !== "boolean") throw new Error("WalletStorage needs Node 22.16 or later");
     this.db = db;
-    db.exec(`
+    this.transaction(() => {
+      db.exec(`
       CREATE TABLE IF NOT EXISTS member_wallets (
         handle TEXT PRIMARY KEY,
         privy_user_id TEXT NOT NULL,
@@ -151,24 +170,55 @@ export class WalletStorage {
         paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
         updated_at INTEGER NOT NULL
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS money_confirmations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        event_id TEXT NOT NULL UNIQUE,
-        handle TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind = 'basket'),
-        ref TEXT NOT NULL,
-        amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
-        confirmed_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS money_confirmations_target ON money_confirmations (handle, kind, ref);
+      ${confirmationsTable("money_confirmations", "IF NOT EXISTS ")}
       ${reservationsTable("money_reservations", "IF NOT EXISTS ")}
+      `);
+      const hasColumn = (table: string, column: string) =>
+        db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column) !== undefined;
+      if (!hasColumn("member_wallets", "display_name")) db.exec("ALTER TABLE member_wallets ADD COLUMN display_name TEXT");
+      if (!hasColumn("money_reservations", "idempotency_key")) this.upgradeReservations();
+      if (!hasColumn("money_confirmations", "recipient_address")) this.upgradeConfirmations();
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS money_confirmations_target ON money_confirmations (handle, kind, ref);
+        CREATE INDEX IF NOT EXISTS money_reservations_confirmation ON money_reservations (confirmation_id);
+      `);
+    });
+  }
+
+  /** Replace the old kind CHECK with foreign keys enabled. Archive any retired share records. */
+  private upgradeConfirmations(): void {
+    const db = this.db;
+    if (db.prepare("SELECT 1 FROM money_confirmations WHERE kind <> 'basket' LIMIT 1").get()) {
+      db.exec(`
+        CREATE TABLE legacy_money_confirmations AS SELECT * FROM money_confirmations WHERE kind <> 'basket';
+        CREATE TABLE legacy_money_reservations AS SELECT r.* FROM money_reservations r
+          JOIN legacy_money_confirmations c ON c.id = r.confirmation_id;
+      `);
+    }
+    db.exec(`
+      ${confirmationsTable("money_confirmations_upgrade", "")}
+      ${reservationsTable("money_reservations_upgrade", "", "money_confirmations_upgrade")}
+      INSERT INTO money_confirmations_upgrade (id, event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at)
+        SELECT id, event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at
+        FROM money_confirmations WHERE kind = 'basket';
+      INSERT INTO money_reservations_upgrade
+        SELECT r.* FROM money_reservations r JOIN money_confirmations_upgrade c ON c.id = r.confirmation_id;
     `);
-    const columns = db.prepare("SELECT name FROM pragma_table_info('member_wallets')").all().map((c) => c.name);
-    if (!columns.includes("display_name")) db.exec("ALTER TABLE member_wallets ADD COLUMN display_name TEXT");
-    const held = db.prepare("SELECT name FROM pragma_table_info('money_reservations')").all().map((c) => c.name);
-    if (!held.includes("idempotency_key")) this.transaction(() => this.upgradeReservations());
-    db.exec("CREATE INDEX IF NOT EXISTS money_reservations_confirmation ON money_reservations (confirmation_id)");
+    const sequences = db.prepare("SELECT name, seq FROM sqlite_sequence WHERE name IN ('money_confirmations', 'money_reservations')")
+      .all();
+    const preserve = db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)");
+    const clear = db.prepare("DELETE FROM sqlite_sequence WHERE name = ?");
+    for (const { name, seq } of sequences) {
+      const upgraded = `${name}_upgrade`;
+      clear.run(upgraded);
+      preserve.run(upgraded, seq!);
+    }
+    db.exec(`
+      DROP TABLE money_reservations;
+      DROP TABLE money_confirmations;
+      ALTER TABLE money_confirmations_upgrade RENAME TO money_confirmations;
+      ALTER TABLE money_reservations_upgrade RENAME TO money_reservations;
+    `);
   }
 
   /**
@@ -177,7 +227,9 @@ export class WalletStorage {
    */
   private upgradeReservations(): void {
     this.db.exec(reservationsTable("money_reservations_upgrade", ""));
-    const rows = this.db.prepare("SELECT * FROM money_reservations ORDER BY id").all();
+    const select = this.db.prepare("SELECT * FROM money_reservations ORDER BY id");
+    select.setReadBigInts(true);
+    const rows = select.all();
     const insert = this.db.prepare(`
       INSERT INTO money_reservations_upgrade
         (id, confirmation_id, amount_micros, state, signature, idempotency_key, reserved_at, settled_at)
@@ -246,6 +298,7 @@ export class WalletStorage {
   recordConfirmation(input: {
     handle: string;
     kind: ConfirmationKind;
+    recipientAddress?: string | null;
     ref: string;
     amountMicros: bigint;
     eventId: string;
@@ -253,16 +306,19 @@ export class WalletStorage {
   }): Confirmation {
     if (input.amountMicros <= 0n) throw new Error("A confirmation needs a positive amount");
     if (!input.ref || !input.eventId) throw new Error("A confirmation needs a ref and an event ID");
+    const recipient = input.recipientAddress ?? null;
+    if (input.kind === "payment" ? !recipient : recipient !== null) throw new Error("Invalid confirmation recipient");
     const select = this.db.prepare("SELECT * FROM money_confirmations WHERE event_id = ?");
     select.setReadBigInts(true);
     return this.transaction(() => {
       this.db.prepare(`
-        INSERT INTO money_confirmations (event_id, handle, kind, ref, amount_micros, confirmed_at, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING
-      `).run(input.eventId, input.handle, input.kind, input.ref, input.amountMicros, input.at,
+        INSERT INTO money_confirmations (event_id, handle, kind, recipient_address, ref, amount_micros, confirmed_at, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING
+      `).run(input.eventId, input.handle, input.kind, recipient, input.ref, input.amountMicros, input.at,
         input.at + walletConfig.confirmationWindowMs);
       const stored = confirmation(select.get(input.eventId)!);
-      if (stored.handle !== input.handle || stored.kind !== input.kind || stored.ref !== input.ref || stored.amountMicros !== input.amountMicros) {
+      if (stored.handle !== input.handle || stored.kind !== input.kind || stored.recipientAddress !== recipient
+        || stored.ref !== input.ref || stored.amountMicros !== input.amountMicros) {
         throw new Error("This event ID already holds a different confirmation");
       }
       return stored;
@@ -283,8 +339,7 @@ export class WalletStorage {
       `);
       select.setReadBigInts(true);
       const row = select.get(confirmationId);
-      // Only a basket's confirmation is ever reserved against (an older database may hold others).
-      if (!row || row.kind !== "basket") return { ok: false, reason: "unknown_confirmation" };
+      if (!row) return { ok: false, reason: "unknown_confirmation" };
       const confirmed = confirmation(row);
       if (Number(row.paused) === 1) return { ok: false, reason: "paused" };
       if (row.signer !== "active") return { ok: false, reason: "signer_inactive" };
@@ -294,11 +349,11 @@ export class WalletStorage {
         AND (confirmed_at > ? OR (confirmed_at = ? AND id > ?)) LIMIT 1
       `).get(confirmed.handle, confirmed.kind, confirmed.ref, confirmed.confirmedAt, confirmed.confirmedAt, confirmed.id);
       if (newer) return { ok: false, reason: "superseded" };
-
+      if (confirmed.kind === "payment" && amountMicros !== confirmed.amountMicros) return { ok: false, reason: "over_amount" };
       const held = this.db.prepare(`
         SELECT COALESCE(SUM(r.amount_micros), 0) AS held FROM money_reservations r
         JOIN money_confirmations c ON c.id = r.confirmation_id
-        WHERE c.handle = ? AND c.kind = ? AND c.ref = ? AND r.state != 'rejected'
+        WHERE c.handle = ? AND c.kind = ? AND c.ref = ? AND (c.kind = 'payment' OR r.state != 'rejected')
       `);
       held.setReadBigInts(true);
       const heldMicros = BigInt(held.get(confirmed.handle, confirmed.kind, confirmed.ref)!.held as bigint);
@@ -326,6 +381,15 @@ export class WalletStorage {
     const { changes } = this.db.prepare(`
       UPDATE money_reservations SET state = 'signing' WHERE id = ? AND state = 'pending'
     `).run(reservationId);
+    return changes === 1;
+  }
+
+  /** A never-claimed payment can be abandoned after its prepared blockhash expires. */
+  cancelPendingPayment(reservationId: number, at: number): boolean {
+    const { changes } = this.db.prepare(`
+      UPDATE money_reservations SET state = 'rejected', settled_at = ?
+      WHERE id = ? AND state = 'pending' AND confirmation_id IN (SELECT id FROM money_confirmations WHERE kind = 'payment')
+    `).run(at, reservationId);
     return changes === 1;
   }
 

@@ -29,9 +29,13 @@ import { createChatLoop } from "../bot/loop.ts";
 import type { ChatLoop } from "../bot/loop.ts";
 import { ChatMembers } from "../bot/members.ts";
 import { BotStorage } from "../bot/storage.ts";
+import { isTabCommand } from "../bot/tab-commands.ts";
+import { daysSince, tabLines } from "../bot/tab-voice.ts";
 import type { ChatTransport, InboundMessage, InboundReaction, SendOptions } from "../bot/transport.ts";
 import { ExecutionStorage } from "../execution/storage.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
+import { createPaymentService, createTabStore, formatCents } from "../ledger/index.ts";
+import type { TabScope } from "../ledger/index.ts";
 import { createReceiptService } from "../receipts/index.ts";
 import { readMarkets as modelReadMarkets } from "../reader/markets.ts";
 import { readBeliefs as modelReadBeliefs, toBeliefs } from "../reader/reader.ts";
@@ -50,7 +54,8 @@ import {
   buildBoard, buildBoardCard, buildReceipt, buildReceiptCard, buildRivalryCard, demoGroupId, DemoError, shortHash,
 } from "./public-api.ts";
 import type {
-  DemoMarketMove, DemoMessage, DemoStateResponse, GroupSource, PublicBoardResponse, PublicReceiptResponse,
+  DemoMarketMove, DemoMessage, DemoSettlementVerifyResponse, DemoStateResponse, DemoTabState, GroupSource,
+  PublicBoardResponse, PublicReceiptResponse,
 } from "./public-api.ts";
 
 const groupLabel = "harbor crew";
@@ -329,7 +334,7 @@ function tellOf(original: string): string | null {
 /** Whether a message is a command, which the loop never sends to a reader. */
 function isCommand(text: string): boolean {
   return Boolean(parseCall(text) || parseCallOption(text) || parseFade(text) || parseFold(text) || parseSocialCommand(text)
-    || parseCallMe(text));
+    || parseCallMe(text) || isTabCommand(text));
 }
 
 /** The demo's reading of one message, as the model's raw output, for the reader's own checks (toBeliefs). */
@@ -428,6 +433,8 @@ export interface DemoSandbox {
   sendMessage(memberId: string, text: string, replyTo?: string): Promise<DemoStateResponse>;
   sendReaction(memberId: string, messageId: string, emoji: string): Promise<DemoStateResponse>;
   moveMarket(action: DemoMarketMove): Promise<DemoStateResponse>;
+  paySettlement(settlementId: string): Promise<DemoStateResponse>;
+  verifySettlement(settlementId: string): Promise<DemoSettlementVerifyResponse | undefined>;
   reset(): Promise<DemoStateResponse>;
   receipt(idOrHash: string): Promise<PublicReceiptResponse | undefined>;
   board(): PublicBoardResponse;
@@ -494,6 +501,37 @@ function createWorld(generation: number) {
   const receipts = createReceiptService({ db, env: {}, logger: quiet });
   const catalog = new DemoCatalog(startedAt);
   const executor = new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps });
+  const tabScope: TabScope = { app: "demo", groupId: demoGroupId };
+  const tabStore = createTabStore(db);
+  const basePayments = createPaymentService({ store: tabStore, mode: "demo", livePaymentsEnabled: false });
+  // Unified demo wallet: check payer's live demo cash before executing any demo-rail payment or direct send.
+  const payments = {
+    ...basePayments,
+    async executePayment(input: Parameters<typeof basePayments.executePayment>[0]) {
+      const settlement = tabStore.getSettlement(input.settlementId);
+      if (
+        settlement
+        && settlement.app === input.scope.app
+        && settlement.groupId === input.scope.groupId
+        && settlement.rail === "demo"
+        && settlement.status === "requested"
+        && settlement.payerHandle === input.actorHandle
+      ) {
+        const available = balances().get(settlement.payerHandle) ?? 0n;
+        const needed = settlement.amountCents * MICRO_PER_CENT;
+        if (available < needed) {
+          return {
+            ok: false as const,
+            code: "insufficient_balance" as const,
+            message: `not enough in your bluff wallet (have $${usd(available)}, need ${formatCents(settlement.amountCents)}).`,
+          };
+        }
+      }
+      return basePayments.executePayment(input);
+    },
+  };
+  /** Message IDs of Bluff's payment readback lines, mapped to their settlement ID. */
+  const payMessages = new Map<string, string>();
 
   // With an OpenAI key, a message the demo's reader doesn't know still gets a real read; without one it's chatter.
   const client = process.env.OPENAI_API_KEY ? new OpenAI({ logLevel: "off", maxRetries: 0 }) : undefined;
@@ -516,6 +554,15 @@ function createWorld(generation: number) {
   const loop: ChatLoop = createChatLoop({
     transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets, logger: quiet,
     random: () => 0, receipts, social, execution, publicUrl: "", instant: true,
+    tabs: {
+      store: tabStore,
+      payments,
+      app: "demo",
+      onGroupVerified: async (groupId) => groupId === demoGroupId,
+      onPayMessage: ({ messageId, settlementId }) => {
+        payMessages.set(messageId, settlementId);
+      },
+    },
   });
   const tracker: Tracker = createTracker({
     db, members, quotes: catalog.quotes(), posters: (chatApp) => (chatApp === app ? loop : undefined), logger: quiet,
@@ -537,8 +584,10 @@ function createWorld(generation: number) {
   };
 
   /**
-   * Each member's cash: $250, less what their baskets' legs actually put in (what a call leaves unspent "stays in your
-   * wallet"), plus what folds paid back and what resolved. So cash plus what's held is always $250 plus their P&L.
+   * Each member's unified Bluff wallet cash: $250, less what their baskets' legs actually put in (what a call leaves
+   * unspent "stays in your wallet"), plus what folds paid back and what resolved, plus net settled demo-rail wallet
+   * transfers (tab settlements and direct sends). So cash plus what's held is always $250 + trading P&L + net wallet
+   * transfers, and total group pool across all four members equals 4 * $250 + sum(trading P&L).
    */
   function balances(): Map<string, bigint> {
     const cash = new Map<string, bigint>(demoMembers.map((member) => [member.handle, startingBalanceMicros]));
@@ -558,6 +607,14 @@ function createWorld(generation: number) {
         const state = leg.kind === "event" ? resolved.get(leg.marketId) : undefined;
         if (leg.kind === "event" && state) add(position.handle, eventValue(leg, state) ?? 0n);
       }
+    }
+    // Settled demo-rail payments & direct sends move dollars directly between the two members' same wallets.
+    // External claims (Venmo/cash) settle off-wallet and never touch Bluff wallet balances.
+    for (const settlement of tabStore.getSnapshot(tabScope, Date.now()).settlements) {
+      if (settlement.rail !== "demo" || settlement.status !== "settled") continue;
+      const transferMicros = settlement.amountCents * MICRO_PER_CENT;
+      add(settlement.payerHandle, -transferMicros);
+      add(settlement.payeeHandle, transferMicros);
     }
     return cash;
   }
@@ -661,19 +718,142 @@ function createWorld(generation: number) {
     return links;
   }
 
+  const demoIdOf = (handle: string) =>
+    demoMembers.find((member) => member.handle === handle)?.id
+    ?? [...guests.values()].find((guest) => guest.handle === handle)?.id
+    ?? handle;
+
   function messages(): DemoMessage[] {
     const links = receiptLinks();
+    const nameOf = members.names(app, demoGroupId);
     return log.slice(-shownMessages).map((message) => {
       const card = message.senderId === "bluff" ? storage.card(demoGroupId, message.id) : undefined;
       const receiptUrl = links.get(message.id);
+      const settlementId = payMessages.get(message.id);
+      const settlement = settlementId ? tabStore.getSettlement(settlementId) : undefined;
       return {
         id: message.id, senderId: message.senderId, senderName: message.senderName, text: message.text, at: message.at,
         ...(message.replyTo === undefined ? {} : { replyTo: message.replyTo }),
         reactions: message.reactions.map((reaction) => ({ ...reaction })),
         ...(card ? { isCard: true, offerId: card.offerId } : {}),
         ...(receiptUrl === undefined ? {} : { receiptUrl }),
+        ...(settlement ? {
+          payAction: {
+            settlementId: settlement.id,
+            amountLabel: formatCents(settlement.amountCents),
+            payer: nameOf(settlement.payerHandle),
+            payerHandle: demoIdOf(settlement.payerHandle),
+            payee: nameOf(settlement.payeeHandle),
+            purpose: settlement.purpose,
+            settled: settlement.status === "settled",
+          },
+        } : {}),
       };
     });
+  }
+
+  function tabState(): DemoTabState {
+    const now = Date.now();
+    const snapshot = tabStore.getSnapshot(tabScope, now);
+    const nameOf = members.names(app, demoGroupId);
+    return {
+      balances: snapshot.balances.map((balance) => ({
+        from: nameOf(balance.fromHandle),
+        fromHandle: demoIdOf(balance.fromHandle),
+        to: nameOf(balance.toHandle),
+        toHandle: demoIdOf(balance.toHandle),
+        amountUsd: Number(balance.amountCents) / 100,
+        amountLabel: formatCents(balance.amountCents),
+        days: daysSince(balance.oldestOpenAt, now),
+        pendingUsd: Number(balance.pendingCents) / 100,
+      })),
+      pendingSettlements: snapshot.settlements
+        .filter((settlement) =>
+          (settlement.status === "requested" && now <= settlement.expiresAt)
+          || settlement.status === "prepared"
+          || settlement.status === "submitted")
+        .map((settlement) => ({
+          id: settlement.id,
+          from: nameOf(settlement.payerHandle),
+          fromHandle: demoIdOf(settlement.payerHandle),
+          to: nameOf(settlement.payeeHandle),
+          toHandle: demoIdOf(settlement.payeeHandle),
+          amountUsd: Number(settlement.amountCents) / 100,
+          amountLabel: formatCents(settlement.amountCents),
+          rail: settlement.rail,
+          purpose: settlement.purpose,
+          status: settlement.status,
+          note: settlement.note,
+        })),
+      recentExpenses: snapshot.expenses.slice(-10).reverse().map((expense) => ({
+        id: expense.id,
+        payer: nameOf(expense.payerHandle),
+        label: expense.label,
+        totalLabel: formatCents(expense.totalCents),
+        status: expense.status,
+      })),
+    };
+  }
+
+  async function paySettlement(settlementId: string): Promise<void> {
+    const settlement = tabStore.getSettlement(settlementId);
+    if (!settlement || settlement.app !== "demo" || settlement.groupId !== demoGroupId) {
+      throw new DemoError(404, "no such payment");
+    }
+    if (settlement.rail !== "demo") throw new DemoError(409, "that payment isn't a wallet payment");
+    if (settlement.status === "settled") throw new DemoError(409, "that payment is already settled");
+    if (settlement.status !== "requested") throw new DemoError(409, "that payment is closed");
+    const now = Date.now();
+    const result = await payments.executePayment({
+      scope: tabScope,
+      settlementId: settlement.id,
+      actorHandle: settlement.payerHandle,
+      confirmEventId: `${nextId("m")}:demo-pay`,
+      now,
+    });
+    if (!result.ok) throw new DemoError(result.code === "not_found" ? 404 : 409, result.message);
+    if (result.alreadySettled) throw new DemoError(409, "that payment is already settled");
+    const nameOf = members.names(app, demoGroupId);
+    const payer = nameOf(result.settlement.payerHandle);
+    const payee = nameOf(result.settlement.payeeHandle);
+    const text = result.settlement.purpose === "send"
+      ? tabLines.sent(payer, payee, result.settlement.amountCents, result.settlement.note ?? undefined, false)
+      : tabLines.settled(payer, payee, result.remainingCents);
+    const at = await nextAt();
+    log.push({
+      id: nextId("b"),
+      senderId: "bluff",
+      senderName: "bluff",
+      text,
+      at,
+      ...(result.settlement.replyMessageId ? { replyTo: result.settlement.replyMessageId } : {}),
+      reactions: [],
+    });
+    transport.lastPostAt = at + 1;
+  }
+
+  async function verifySettlement(settlementId: string): Promise<DemoSettlementVerifyResponse | undefined> {
+    const settlement = tabStore.getSettlement(settlementId);
+    if (!settlement || settlement.app !== "demo" || settlement.groupId !== demoGroupId) return undefined;
+    const verified = await payments.verifyPayment(settlementId);
+    if (!verified.ok) return undefined;
+    const nameOf = members.names(app, demoGroupId);
+    return {
+      ok: true,
+      settlement: {
+        id: verified.settlement.id,
+        from: nameOf(verified.settlement.payerHandle),
+        to: nameOf(verified.settlement.payeeHandle),
+        amountLabel: formatCents(verified.settlement.amountCents),
+        rail: verified.settlement.rail,
+        status: verified.settlement.status,
+        note: verified.settlement.note,
+        createdAt: verified.settlement.createdAt,
+        settledAt: verified.settlement.settledAt,
+      },
+      provenance: verified.provenance,
+      chainProof: verified.chainProof,
+    };
   }
 
   function board(): PublicBoardResponse {
@@ -706,6 +886,7 @@ function createWorld(generation: number) {
         })),
       },
       board: board(),
+      tab: tabState(),
     };
   }
 
@@ -734,6 +915,19 @@ function createWorld(generation: number) {
         await say(memberById(step.member), step.text, card.messageId);
       }
     }
+    // Opening tab: an aged 9-day $40 gas IOU from dev to sam, plus sam splitting $84 for dinner 4 ways.
+    const sam = memberById("sam");
+    const dev = memberById("dev");
+    tabStore.createExpense({
+      scope: tabScope,
+      eventId: `g${generation}-seed-gas-iou`,
+      payerHandle: sam.handle,
+      label: "gas",
+      spec: { kind: "iou", totalCents: 4000n, debtorHandle: dev.handle },
+      status: "open",
+      now: Date.now() - 9 * day,
+    });
+    await say(sam, "split 84 with maya dev jo for dinner");
   }
 
   const account = memberById(demoAccount.id);
@@ -804,7 +998,7 @@ function createWorld(generation: number) {
   }
 
   return {
-    seed, state, sendMessage, sendReaction, moveMarket, board, source, dashboard, act, fold, importTake,
+    seed, state, sendMessage, sendReaction, moveMarket, paySettlement, verifySettlement, board, source, dashboard, act, fold, importTake,
     async stop(): Promise<void> {
       await Promise.allSettled([loop.stop(), tracker.stop()]);
       db.close();
@@ -842,6 +1036,11 @@ export async function createDemoSandbox(): Promise<DemoSandbox> {
       await world.moveMarket(action);
       return world.state();
     }),
+    paySettlement: (settlementId) => serial(async () => {
+      await world.paySettlement(settlementId);
+      return world.state();
+    }),
+    verifySettlement: (settlementId) => world.verifySettlement(settlementId),
     reset: () => serial(async () => {
       const old = world;
       world = createWorld(++generation);

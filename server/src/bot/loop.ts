@@ -57,11 +57,52 @@ import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
 import type { Ask, BotStorage, Card, GroupMessage } from "./storage.ts";
 import { ChatSendError } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
+import type {
+  ExecutePaymentResult, PairBalance, PaymentService, SettlementPurpose, SplitSpec, TabApp, TabExpense, TabScope, TabSettlement,
+  TabStore,
+} from "../ledger/index.ts";
+import { parseTabCommand } from "./tab-commands.ts";
+import type { ParsedTab, TabCommand, TabEntry } from "./tab-commands.ts";
+import { bankQuip, daysSince, iouLine, myTabLine, nudgeLine, splitLine, tabLines, tabsLine, waysReadback } from "./tab-voice.ts";
+import type { BalanceLine, RecentTrade, ShareLine } from "./tab-voice.ts";
+import { handleFallback } from "./transport.ts";
+import type { ChatApp } from "../wallets/identities.ts";
 import {
   belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, noOfferLine,
   nudgeLines, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
 } from "./voice.ts";
 import type { SetupLines } from "./voice.ts";
+
+/**
+ * The group's tab: Bluff keeps who owes whom, members pay each other. Optional; without it tab lines are only kept out
+ * of the reader. It never touches the trading boards or the belief receipts.
+ */
+export interface TabLoopDeps {
+  store: TabStore;
+  payments: PaymentService;
+  /** The tab's own app: "demo" for the sandbox, whatever the transport is. */
+  app: TabApp;
+  publicUrl?: string;
+  /** The debtor's newest call in this group since `sinceMs`, for the nudge's roast. Read from the bot's calls when absent. */
+  recentTradeOf?: (groupId: string, memberHandle: string, sinceMs: number) => { asset: string; amountUsd: number; dayLabel: string } | null;
+  /**
+   * A payment readback Bluff posted, waiting on its payer's 👍, so the web can show it (the demo's one-tap confirm).
+   * `payUrl` is the payment's receipt page when the server has one, never a page to sign on.
+   */
+  onPayMessage?: (info: {
+    groupId: string;
+    messageId: string;
+    settlementId: string;
+    payUrl: string | null;
+    amountCents: bigint;
+    payerHandle: string;
+    payeeHandle: string;
+    /** "tab" for "pay sam", "send" for "send sam $20". */
+    purpose?: SettlementPurpose;
+  }) => void;
+  /** Whether a chat is positively a group (iMessage): nothing on the tab changes until it is. */
+  onGroupVerified?: (groupId: string) => Promise<boolean>;
+}
 
 /** Messages before a triggered take ("bluff that") that the reader sees with it. */
 const triggerContext = 4;
@@ -96,12 +137,14 @@ export interface LoopDeps {
   lookupCatalyst?: CatalystLookup;
   /** The demo sandbox: every read and every line at once, with no lull, delay or typing. Off in production. */
   instant?: boolean;
+  /** The group's tab (TabLoopDeps). */
+  tabs?: TabLoopDeps;
 }
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, execution, publicUrl, shareToken, lookupCatalyst,
-  instant = false,
+  instant = false, tabs,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
@@ -133,6 +176,38 @@ export function createChatLoop({
     void answer(groupId, texts[0]?.[1].topicId, texts).catch(() => {
       if (!pacing.stopped) logger.warn("reply failed", { groupId });
     });
+  }
+
+  const tabFlow = tabs && createTabFlow({
+    tabs, chatApp: app, members, logger, answer,
+    recentTrade: tabs.recentTradeOf ?? recentCall,
+    setup: (groupId, topicId, replyTo, handle, say) => setupTexts(groupId, topicId, replyTo, handle, say),
+  });
+
+  /**
+   * The member's newest call in this group since `sinceMs`: what it was on, its amount and the weekday, for the nudge's
+   * roast. Fades and legs count; folds don't. Null when there's none or it can't be read.
+   */
+  function recentCall(groupId: string, handle: string, sinceMs: number): { asset: string; amountUsd: number; dayLabel: string } | null {
+    try {
+      const member = identities.member(app, handle) ?? handle;
+      const row = storage.db.prepare(`
+        SELECT c.offer_id, c.at, m.amount_micros FROM chat_calls c
+        JOIN money_confirmations m ON m.id = c.confirmation_id JOIN offers o ON o.id = c.offer_id
+        WHERE o.groupId = ? AND c.handle = ? AND c.at >= ? AND c.outcome IN ('done', 'ambiguous')
+        ORDER BY c.at DESC, c.rowid DESC LIMIT 1
+      `).get(groupId, member, sinceMs);
+      const basket = row && storage.basket(String(row.offer_id));
+      if (!row || !basket) return null;
+      const subject = basketSubject(basket);
+      return {
+        asset: "ticker" in subject ? subject.ticker : subject.bet,
+        amountUsd: Number(row.amount_micros) / 1_000_000,
+        dayLabel: new Date(Number(row.at)).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase(),
+      };
+    } catch {
+      return null;
+    }
   }
 
   const offerDeps: OfferDeps = {
@@ -737,11 +812,31 @@ export function createChatLoop({
   }
 
   /**
-   * Whether a member's typed message stays out of the reader: a command, or a bare amount that may be about a card (a
-   * reply to the card or to its how-much line, or one hintCard finds). Read from what's stored, so a restart agrees.
+   * A line the group's tab takes, or null for chat. "said to Bluff" counts a Telegram mention (`mentioned`). Without a
+   * tab, every tab line is still kept out of the reader. With one, a line not said to Bluff whose names aren't in the
+   * group ("pay lee") stays chat.
    */
-  function isTypedCommand(groupId: string, message: { messageId: string; text: string; at: number; replyTo?: string }): boolean {
-    if (isCommand(message.text)) return true;
+  function tabLine(groupId: string, handle: string, text: string, replyTo: string | undefined, mentioned: boolean): ParsedTab | null {
+    // "not me" or "got it" is a tab line only as a reply.
+    const parsed = parseTabCommand(text, { hasReply: replyTo !== undefined });
+    if (!parsed) return null;
+    const tab = { ...parsed, addressed: parsed.addressed || mentioned };
+    return !tabFlow || tabFlow.claims(groupId, handle, tab, replyTo) ? tab : null;
+  }
+
+  /** What's stored for a tab line: as said to Bluff, with "bluff, " for a Telegram mention its words no longer show. */
+  const tabText = (said: string, replyTo: string | undefined, mentioned: boolean) =>
+    mentioned && !parseTabCommand(said, { hasReply: replyTo !== undefined })?.addressed ? `bluff, ${said.trim()}` : said;
+
+  /**
+   * Whether a member's typed message stays out of the reader: a command, a tab line the tab takes (tabLine), or a bare
+   * amount that may be about a card (a reply to the card or to its how-much line, or one hintCard finds). Read from
+   * what's stored, so a restart agrees.
+   */
+  function isTypedCommand(
+    groupId: string, message: { messageId: string; memberId: string; text: string; at: number; replyTo?: string },
+  ): boolean {
+    if (isCommand(message.text) || tabLine(groupId, message.memberId, message.text, message.replyTo, false)) return true;
     if (!parseAmount(commandText(message.text))) return false;
     const { replyTo } = message;
     return (replyTo !== undefined && Boolean(storage.card(groupId, replyTo) ?? storage.ask(groupId, replyTo)))
@@ -943,31 +1038,36 @@ export function createChatLoop({
     const folding = executor.closeBasket ? parseFold(words) : undefined;
     const command = parseSocialCommand(words);
     const callMe = parseCallMe(words);
-    const amount = parseAmount(words);
     // "bluff that" or "@bluff …" (Telegram takes its own @mention out of directedText, so what's left was said to Bluff).
     const said = event.directed ? event.directedText : event.text;
     const mentioned = event.directed && said !== event.text;
-    const trigger = !event.original || call || callOption || fade || folding || command || callMe || amount ? undefined
+    // The group's tab, after the card and board words and before any lookup, trigger or read: a bill is never a take.
+    const tab = tabFlow && event.original && !call && !callOption && !fade && !folding && !command && !callMe
+      ? tabLine(groupId, handle, said, replyTo, mentioned) : null;
+    const amount = tab ? undefined : parseAmount(words);
+    const trigger = !event.original || call || callOption || fade || folding || command || callMe || amount || tab ? undefined
       : parseTrigger(said) ?? (mentioned ? { take: said.trim() } : undefined);
     const stockTarget = trigger?.take || event.directedText;
     const isStock = event.directed && stockLine(stockTarget) !== undefined;
     // Neutral factual lookups ("@bluff why is nvda dumping?", "@bluff nvda price") run only when Bluff is directly
     // addressed, never on explicit pricing triggers ("bluff that") and never ahead of deadpan opinion refusals.
     const lookup = !event.original || !event.directed || isExplicitPriceTrigger(said) || isStock
-      || call || callOption || fade || folding || command || callMe || amount
+      || call || callOption || fade || folding || command || callMe || amount || tab
       ? undefined
       : parseLookup(trigger ? trigger.take : words);
     const recent = event.at >= now - botConfig.read.windowMs;
     // A command is never a belief: "board" and "fade 20" stay out of the reader, and so does an amount on a card. A
     // trigger or directed lookup is handled on its own, now.
     const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe && !trigger && !lookup
-      && !(amount && isTypedCommand(groupId, { ...event, text: words }));
+      && !tab && !(amount && isTypedCommand(groupId, { ...event, memberId: handle, text: words }));
+    // A tab line is kept as it was said to Bluff (tabText), so reading it back from storage still finds it a tab line.
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
-      messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
+      messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: tab ? tabText(said, replyTo, mentioned) : event.text,
+      at: event.at,
       replyTo: event.replyTo, topicId: event.topicId, original: event.original,
     }, forReader ? app : undefined);
     if (fresh && forReader) cadence.message(groupId);
-
+    if (fresh) tabFlow?.heard(groupId, handle, event.at);
 
     if (callMe) {
       members.setName(app, handle, callMe, now);
@@ -984,6 +1084,10 @@ export function createChatLoop({
     if (folding) return fold(event, folding.symbol);
     if (command) {
       if (fresh && recent) answerCommand(event, command);
+      return;
+    }
+    if (tab && tabFlow) {
+      if (fresh && recent) await tabFlow.message(event, tab);
       return;
     }
     if (amount) return bareAmount(event, amount, fresh && recent);
@@ -1008,6 +1112,8 @@ export function createChatLoop({
 
   async function reaction(event: InboundReaction): Promise<void> {
     if (!event.added || !isThumbsUp(event.emoji)) return;
+    // A 👍 on a tab line Bluff is waiting on: a payer's split readback, or a payment claim.
+    if (tabFlow && await tabFlow.reaction(event)) return;
     await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
   }
 
@@ -1046,7 +1152,7 @@ export function createChatLoop({
         else members.leave(event.groupId, event.handle);
         return;
       }
-      members.see(event.groupId, event.handle, event.fallbackName, Date.now());
+      members.see(event.groupId, event.handle, event.fallbackName, Date.now(), event.kind === "message" ? event.username : undefined);
       if (event.kind === "message") await message(event);
       else await reaction(event);
     },
@@ -1095,3 +1201,632 @@ export function createChatLoop({
 }
 
 export type ChatLoop = ReturnType<typeof createChatLoop>;
+
+// ── The group's tab ──────────────────────────────────────────────────────────────────────────────────────────────────
+// Bluff keeps who owes whom in the group, pairwise. Money on chain moves only from the payer's own Bluff wallet, the
+// same one their calls trade from, and only after the payer's own 👍 (or "confirm") on Bluff's readback of exactly who
+// and how much: "pay sam" settles a tab, "send sam $20" is money owed or not. One paid any other way is settled by the
+// creditor's word (their "x paid me", or their 👍 on the debtor's claim). Names are resolved only against the group's own roster and fail closed: an
+// unknown or ambiguous name is answered, never guessed, and someone who never spoke there is never on a bill. An "@name"
+// is only ever a Telegram username a member of the group has. An iMessage chat shows or changes nothing on its tab until
+// it's positively known to be a group. Tabs never
+// touch the trading boards or the belief receipts; the one bridge is the nudge's roast of a call made since the tab opened.
+
+const tabDay = 24 * 3_600_000;
+/** Who's spoken lately, for "split 84 4 ways". */
+const speakerWindowMs = tabDay;
+
+interface TabFlowDeps {
+  tabs: TabLoopDeps;
+  chatApp: ChatApp;
+  members: ChatMembers;
+  logger: Pick<Console, "warn">;
+  answer: (groupId: string, topicId: number | undefined, texts: readonly (readonly [string, SendOptions])[]) => Promise<string>;
+  recentTrade: (groupId: string, memberHandle: string, sinceMs: number) => RecentTrade | null;
+  /** The setup line and link for a member with no wallet (setupTexts), in reply to `replyTo`. */
+  setup: (
+    groupId: string, topicId: number | undefined, replyTo: string, handle: string, say: SetupLines,
+  ) => Promise<(readonly [string, SendOptions])[]>;
+}
+
+/** One person in the group, as the tab resolves names against them. */
+interface RosterEntry {
+  handle: string;
+  /** How Bluff names them in this chat: "maya", or "maya …1234" when two read alike. */
+  name: string;
+  /** Lowercased, without the digits that tell two alike apart. */
+  base: string;
+  digits: string;
+  /** Their Telegram username, lowercased without its "@". */
+  username?: string;
+}
+
+type Resolved = { handles: string[] } | { line: string; unknown: boolean };
+
+/** A demo payment's short code: the ID's start, through its first digit so "confirm <code>" always reads as one. */
+export function settlementCode(id: string): string {
+  const digit = id.search(/\d/);
+  return id.slice(0, Math.max(6, digit + 1)).toLowerCase();
+}
+
+function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, setup }: TabFlowDeps) {
+  const { store, payments } = tabs;
+  const scopeOf = (groupId: string): TabScope => ({ app: tabs.app, groupId });
+  /** Who spoke in each group in the last day, by handle, oldest first. */
+  const speakers = new Map<string, Map<string, number>>();
+  const verifiedGroups = new Set<string>();
+
+  function heard(groupId: string, handle: string, at: number): void {
+    const group = speakers.get(groupId) ?? new Map<string, number>();
+    group.delete(handle);
+    group.set(handle, at);
+    speakers.set(groupId, group);
+  }
+
+  function recentSpeakers(groupId: string, now: number): string[] {
+    const group = speakers.get(groupId);
+    if (!group) return [];
+    for (const [handle, at] of group) if (now - at > speakerWindowMs) group.delete(handle);
+    return [...group.keys()];
+  }
+
+  /**
+   * Nothing on the tab is shown or changed in a chat not known to be a group. Only a positive answer is kept, and an
+   * iMessage chat with no way to ask is never one.
+   */
+  async function verified(groupId: string): Promise<boolean> {
+    if (verifiedGroups.has(groupId)) return true;
+    if (!tabs.onGroupVerified) return chatApp !== "imessage" && tabs.app !== "imessage";
+    const ok = await tabs.onGroupVerified(groupId).catch(() => false);
+    if (ok) verifiedGroups.add(groupId);
+    return ok;
+  }
+
+  function roster(groupId: string): RosterEntry[] {
+    const usernames = members.usernames(groupId);
+    return members.list(chatApp, groupId).map(({ handle, name }) => ({
+      handle, name, base: name.replace(/ …\d{4}$/u, "").toLowerCase(), digits: handleFallback(handle),
+      ...usernames.has(handle) && { username: usernames.get(handle) },
+    }));
+  }
+
+  /** "who's jo?", but never an "@name": that's raw text from the chat, so it isn't repeated. */
+  const unknown = (phrase: string) =>
+    ({ line: phrase.includes("@") ? tabLines.unknownMention : tabLines.unknownName(phrase), unknown: true });
+
+  /**
+   * Name words to people, longest name first ("mary jane" before "mary"): "me" is the speaker, "@maya" the one member
+   * here with that Telegram username, anyone else one person in this group's roster by name or by "…1234".
+   */
+  function resolve(people: readonly RosterEntry[], actor: string, words: readonly string[]): Resolved {
+    const handles: string[] = [];
+    for (let i = 0; i < words.length;) {
+      const word = words[i]!;
+      if (word === "me" || word === "myself") {
+        handles.push(actor);
+        i++;
+        continue;
+      }
+      if (word.startsWith("@")) {
+        const found = people.filter((person) => person.username === word.slice(1));
+        if (found.length !== 1) return unknown(word);
+        handles.push(found[0]!.handle);
+        i++;
+        continue;
+      }
+      let matched = false;
+      for (let size = Math.min(3, words.length - i); size >= 1 && !matched; size--) {
+        if (words.slice(i, i + size).some((part) => part.startsWith("@"))) continue;
+        const phrase = words.slice(i, i + size).join(" ").replace(/^\.\.\./, "…");
+        const found = people.filter((person) => person.base === phrase || person.name.toLowerCase() === phrase || person.digits === phrase);
+        if (found.length > 1) return { line: tabLines.ambiguous(phrase, found.map((person) => person.name)), unknown: false };
+        if (found.length === 1) {
+          handles.push(found[0]!.handle);
+          i += size;
+          matched = true;
+        }
+      }
+      if (!matched) return unknown(word);
+    }
+    return { handles };
+  }
+
+  /** One person from name words, or why not. */
+  function resolveOne(people: readonly RosterEntry[], actor: string, words: readonly string[]): { handle: string } | { line: string; unknown: boolean } {
+    const resolved = resolve(people, actor, words);
+    if ("line" in resolved) return resolved;
+    const unique = [...new Set(resolved.handles)];
+    return unique.length === 1 ? { handle: unique[0]! } : unknown(words.join(" "));
+  }
+
+  /** A payment on chain or on paper hanging on `replyTo`, still waiting on its payer. */
+  function awaitingPayer(groupId: string, replyTo: string | undefined): TabSettlement | undefined {
+    if (replyTo === undefined) return undefined;
+    const pending = store.findPendingByReply(scopeOf(groupId), replyTo);
+    return pending?.kind === "settlement" && pending.settlement.rail !== "external" ? pending.settlement : undefined;
+  }
+
+  /**
+   * Whether the tab takes a line: anything said to Bluff, and any line whose one named person is in the group. A line
+   * not said to Bluff naming nobody here ("pay lee", "pay attention") is chat, so it goes on to the reader. A bare
+   * "confirm" or "send it" is taken only in reply to a payment waiting on its payer: anywhere else it's chat.
+   */
+  function claims(groupId: string, actor: string, { command, addressed }: ParsedTab, replyTo?: string): boolean {
+    if (command.kind === "confirm" && command.id === undefined) return awaitingPayer(groupId, replyTo) !== undefined;
+    const named = command.kind === "iou" ? command.debtor
+      : command.kind === "pay" || command.kind === "send" || command.kind === "paid_claim" ? command.to
+      : command.kind === "paid_me" ? command.from
+      : command.kind === "nudge" ? command.who
+      : undefined;
+    if (addressed || !named) return true;
+    const found = resolveOne(roster(groupId), actor, named);
+    return !("line" in found && found.unknown);
+  }
+
+  const balanceLine = (nameOf: (handle: string) => string) => (balance: PairBalance): BalanceLine => ({
+    from: nameOf(balance.fromHandle), to: nameOf(balance.toHandle), amountCents: balance.amountCents, since: balance.oldestOpenAt,
+  });
+  const owing = (balances: readonly PairBalance[]) => balances.filter((balance) => balance.amountCents > 0n);
+  const labelOf = (expense: TabExpense) => expense.label || undefined;
+
+  /** A bill line from its stored shares. */
+  function billLine(expense: TabExpense, nameOf: (handle: string) => string, remainderCents: bigint): string {
+    const others: ShareLine[] = expense.shares.filter((share) => share.memberHandle !== expense.payerHandle)
+      .map((share) => ({ name: nameOf(share.memberHandle), cents: share.shareCents }));
+    if (expense.shares.length === 1 && others.length === 1) {
+      return iouLine(others[0]!.name, nameOf(expense.payerHandle), expense.totalCents, labelOf(expense));
+    }
+    return splitLine(expense.totalCents, labelOf(expense), nameOf(expense.payerHandle), others, remainderCents);
+  }
+
+  /**
+   * A tab command, already known to be fresh and recent. Every answer is a reply to it; an unknown name in a line not
+   * said to Bluff ("pay attention") stays chat.
+   */
+  async function message(event: InboundMessage, { command, addressed }: ParsedTab): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const scope = scopeOf(groupId);
+    const now = Date.now();
+    const nameOf = members.names(chatApp, groupId);
+    const replyOptions: SendOptions = { replyTo: event.messageId, topicId };
+    const say = async (...texts: string[]) => answer(groupId, topicId, texts.map((text, index) =>
+      [text, index === 0 ? replyOptions : { topicId }] as const));
+    const reply = (...texts: string[]) => void say(...texts).catch(() => logger.warn("tab reply failed", { groupId }));
+    // Not even a balance in a chat that may be a 1:1.
+    if (!(await verified(groupId))) return;
+    const people = roster(groupId);
+    /** A name that didn't resolve: answered when it's plainly a tab line, quiet when it may be chat. */
+    const refuse = (failed: { line: string; unknown: boolean }, quietIfUnknown: boolean) => {
+      if (failed.unknown && quietIfUnknown && !addressed) return;
+      reply(failed.line);
+    };
+
+    switch (command.kind) {
+      case "group_tabs":
+        return reply(tabsLine(owing(store.getSnapshot(scope, now).balances).map(balanceLine(nameOf)), now));
+      case "my_tab": {
+        const mine = owing(store.getMemberBalances(scope, actor, now));
+        return reply(myTabLine(nameOf(actor), mine.filter((b) => b.fromHandle === actor).map(balanceLine(nameOf)),
+          mine.filter((b) => b.toHandle === actor).map(balanceLine(nameOf)), now));
+      }
+      case "too_big": return reply(tabLines.typo);
+      case "raw_address_refusal": return reply(tabLines.rawAddress);
+      case "split_who": return reply(tabLines.waysMismatch(command.amountCents));
+    }
+
+    switch (command.kind) {
+      case "split": {
+        const spec = splitSpec(command, people, actor);
+        if ("line" in spec) return refuse(spec, false);
+        return logBill(event, spec.spec, command.label, nameOf);
+      }
+      case "iou": {
+        const debtor = resolveOne(people, actor, command.debtor);
+        if ("line" in debtor) return refuse(debtor, true);
+        if (debtor.handle === actor) return reply(tabLines.selfOnly);
+        return logBill(event, { kind: "iou", totalCents: command.amountCents, debtorHandle: debtor.handle }, command.label, nameOf);
+      }
+      case "split_ways": {
+        const inChat = recentSpeakers(groupId, now);
+        const everyone = [actor, ...inChat.filter((handle) => handle !== actor)];
+        if (everyone.length !== command.ways) return reply(tabLines.waysMismatch(command.amountCents));
+        const created = store.createExpense({
+          scope, eventId: event.eventId, payerHandle: actor, label: command.label ?? "", now, status: "pending",
+          spec: { kind: "equal", totalCents: command.amountCents, participantHandles: everyone },
+        });
+        if (!created.ok) return reply(tabLines.typo);
+        if (created.duplicate) return;
+        const each = created.expense.shares.find((share) => share.memberHandle !== actor)?.shareCents ?? 0n;
+        const posted = await say(waysReadback(command.amountCents, command.label, command.ways, nameOf(actor),
+          everyone.map(nameOf), each, created.remainderCents)).catch(() => undefined);
+        if (posted) store.attachExpenseReply(created.expense.id, posted);
+        return;
+      }
+      case "nudge": return nudge(event, command, people, nameOf, addressed);
+      case "pay": return pay(event, command, people, nameOf, addressed);
+      case "send": return send(event, command, people, nameOf, addressed);
+      case "paid_claim": {
+        const creditor = resolveOne(people, actor, command.to);
+        if ("line" in creditor) return refuse(creditor, true);
+        if (creditor.handle === actor) return reply(tabLines.selfOnly);
+        const owed = store.getPairBalance(scope, actor, creditor.handle, now)?.amountCents ?? 0n;
+        if (owed <= 0n) return reply(tabLines.youOweNothing(nameOf(creditor.handle)));
+        const amountCents = command.amountCents ?? owed;
+        if (amountCents > owed) return reply(tabLines.overOwed(nameOf(actor), owed));
+        const result = store.createSettlement({
+          scope, requestEventId: event.eventId, payerHandle: actor, payeeHandle: creditor.handle, amountCents,
+          rail: "external", note: command.rail ?? null, now,
+        });
+        if (!result.ok) return reply(result.code === "overpayment" ? tabLines.inFlight : tabLines.typo);
+        if (result.duplicate) return;
+        const posted = await say(tabLines.claim(nameOf(actor), nameOf(creditor.handle), amountCents, command.rail))
+          .catch(() => undefined);
+        if (posted) store.attachSettlementReply(result.settlement.id, posted);
+        return;
+      }
+      case "paid_me": {
+        const debtor = resolveOne(people, actor, command.from);
+        if ("line" in debtor) return refuse(debtor, true);
+        if (debtor.handle === actor) return reply(tabLines.selfOnly);
+        const owed = store.getPairBalance(scope, debtor.handle, actor, now)?.amountCents ?? 0n;
+        if (owed <= 0n) return reply(tabLines.owesNothing(nameOf(debtor.handle), "you"));
+        const amountCents = command.amountCents ?? owed;
+        if (amountCents > owed) return reply(tabLines.overOwed(nameOf(debtor.handle), owed));
+        // The creditor's own word: settled at once, under this message.
+        const result = store.createSettlement({
+          scope, requestEventId: event.eventId, payerHandle: debtor.handle, payeeHandle: actor, amountCents,
+          rail: "external", note: command.rail ?? null, now, immediate: true, confirmEventId: event.eventId,
+        });
+        if (!result.ok) return reply(result.code === "overpayment" ? tabLines.inFlight : tabLines.typo);
+        if (result.duplicate) return;
+        return reply(tabLines.settled(nameOf(debtor.handle), nameOf(actor), result.remainingCents));
+      }
+      case "received": {
+        const settlement = command.id === undefined
+          ? event.replyTo === undefined ? undefined : store.findSettlementByReply(scope, event.replyTo)
+          : byCode(scope, command.id, ["external"]);
+        if (!settlement || settlement.rail !== "external") return addressed && command.id !== undefined ? reply(tabLines.noConfirm) : undefined;
+        return confirmExternal(event, settlement, nameOf);
+      }
+      case "confirm": {
+        const settlement = command.id === undefined ? awaitingPayer(groupId, event.replyTo) : byCode(scope, command.id, ["demo", "usdc"]);
+        if (!settlement) return addressed && command.id !== undefined ? reply(tabLines.noConfirm) : undefined;
+        return confirmPayment(event, settlement, nameOf);
+      }
+      case "undo": return undo(event, nameOf, addressed);
+      case "dispute": {
+        const expense = event.replyTo === undefined ? undefined : store.findExpenseByReply(scope, event.replyTo);
+        if (!expense || expense.status === "void") return;
+        const result = store.disputeExpense(scope, actor, event.replyTo!, now);
+        if (!result.ok) return result.code === "already_settling" ? reply(tabLines.tooLateSettled) : undefined;
+        return reply(tabLines.disputed(nameOf(actor), nameOf(expense.payerHandle)));
+      }
+    }
+  }
+
+  /**
+   * A split's people and values to the ledger's spec, checked the way the chat would say it's wrong: the payer is
+   * always in an even or weighted split, gets what's left of a custom one, and percentages add up to 100.
+   */
+  function splitSpec(
+    command: Extract<TabCommand, { kind: "split" }>, people: readonly RosterEntry[], actor: string,
+  ): { spec: SplitSpec } | { line: string; unknown: boolean } {
+    const listed: { handle: string; value?: TabEntry["value"] }[] = [];
+    for (const entry of command.entries) {
+      const resolved = resolve(people, actor, entry.words);
+      if ("line" in resolved) return resolved;
+      resolved.handles.forEach((handle, index) =>
+        listed.push({ handle, ...index === resolved.handles.length - 1 && entry.value ? { value: entry.value } : {} }));
+    }
+    const typo = { line: tabLines.typo, unknown: false };
+    const self = { line: tabLines.selfOnly, unknown: false };
+    const totalCents = command.amountCents;
+    if (!listed.some((person) => person.handle !== actor)) return self;
+    const kind = listed.find((person) => person.value)?.value?.kind;
+    if (kind === undefined) {
+      return { spec: { kind: "equal", totalCents, participantHandles: [...new Set([actor, ...listed.map((person) => person.handle)])] } };
+    }
+    if (new Set(listed.map((person) => person.handle)).size !== listed.length) return typo;
+    if (kind === "cents") {
+      const amounts = listed.flatMap((person) => (person.value?.kind === "cents" ? [{ handle: person.handle, cents: person.value.cents }] : []));
+      // Only the payer may go without an amount: they get what's left.
+      if (listed.some((person) => !person.value && person.handle !== actor)) return typo;
+      const payerIncluded = amounts.some((amount) => amount.handle === actor);
+      const sum = amounts.reduce((total, amount) => total + amount.cents, 0n);
+      if (sum > totalCents || (payerIncluded && sum !== totalCents)) return { line: tabLines.overTotal(sum, totalCents), unknown: false };
+      return { spec: { kind: "custom", totalCents, amounts, payerIncluded } };
+    }
+    if (kind === "weight") {
+      const weights = listed.map((person) => ({ handle: person.handle, weight: person.value?.kind === "weight" ? person.value.weight : 1 }));
+      if (!weights.some((weight) => weight.handle === actor)) weights.unshift({ handle: actor, weight: 1 });
+      return { spec: { kind: "weights", totalCents, weights } };
+    }
+    if (listed.some((person) => !person.value)) return typo;
+    const weights = listed.map((person) => ({ handle: person.handle, weight: person.value?.kind === "percent" ? person.value.basisPoints : 0 }));
+    const basisPoints = weights.reduce((total, weight) => total + weight.weight, 0);
+    if (basisPoints !== 10_000) return { line: tabLines.percentOff(basisPoints), unknown: false };
+    return { spec: { kind: "weights", totalCents, weights } };
+  }
+
+  /** Logs a bill under its message and reads it back: "i keep the tab." the first time, the bank quip on a streak. */
+  async function logBill(
+    event: InboundMessage, spec: SplitSpec, label: string | undefined, nameOf: (handle: string) => string,
+  ): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const scope = scopeOf(groupId);
+    const now = Date.now();
+    const created = store.createExpense({ scope, eventId: event.eventId, payerHandle: actor, label: label ?? "", spec, status: "open", now });
+    const replyOptions: SendOptions = { replyTo: event.messageId, topicId };
+    if (!created.ok) {
+      const line = created.code === "no_others" || created.code === "self_iou" ? tabLines.selfOnly : tabLines.typo;
+      return void answer(groupId, topicId, [[line, replyOptions]]).catch(() => logger.warn("tab reply failed", { groupId }));
+    }
+    if (created.duplicate) return;
+    const texts: (readonly [string, SendOptions])[] = [
+      ...created.firstInGroup ? [[tabLines.firstTab, replyOptions] as const] : [],
+      [billLine(created.expense, nameOf, created.remainderCents), created.firstInGroup ? { topicId } : replyOptions],
+    ];
+    const posted = await answer(groupId, topicId, texts).catch(() => undefined);
+    if (posted) store.attachExpenseReply(created.expense.id, posted);
+    if (created.bankQuipAllowed) {
+      store.markBankQuipSent(scope, actor, now);
+      void answer(groupId, topicId, [[bankQuip(nameOf(actor), created.payerStreak), { topicId }]]).catch(() => {});
+    }
+  }
+
+  /** The debtor's biggest tab, or the one they owe the nudger, by the age of what's owed. Once a day per debtor. */
+  async function nudge(
+    event: InboundMessage, command: Extract<TabCommand, { kind: "nudge" }>, people: readonly RosterEntry[],
+    nameOf: (handle: string) => string, addressed: boolean,
+  ): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const scope = scopeOf(groupId);
+    const now = Date.now();
+    const say = (text: string) => void answer(groupId, topicId, [[text, { replyTo: event.messageId, topicId }]])
+      .catch(() => logger.warn("tab reply failed", { groupId }));
+    const who = resolveOne(people, actor, command.who);
+    if ("line" in who) return who.unknown && !addressed ? undefined : say(who.line);
+    const owes = owing(store.getMemberBalances(scope, who.handle, now)).filter((balance) => balance.fromHandle === who.handle);
+    if (!owes.length) return say(tabLines.square(nameOf(who.handle)));
+    const target = owes.find((balance) => balance.toHandle === actor)
+      ?? owes.reduce((most, balance) => (balance.amountCents > most.amountCents ? balance : most));
+    if (!store.claimNudgeCooldown(scope, who.handle, now)) return say(tabLines.alreadyNudged(nameOf(who.handle)));
+    const days = daysSince(target.oldestOpenAt, now);
+    const trade = days >= 3 && days <= 7 ? recentTrade(groupId, who.handle, target.oldestOpenAt) : null;
+    say(nudgeLine(nameOf(who.handle), nameOf(target.toHandle), target.amountCents, target.oldestOpenAt, now, trade));
+  }
+
+  /**
+   * "pay sam 21": what the payer owes sam, all of it when no amount is said, never more. Read back for the payer's 👍
+   * (requestPayment).
+   */
+  async function pay(
+    event: InboundMessage, command: Extract<TabCommand, { kind: "pay" }>, people: readonly RosterEntry[],
+    nameOf: (handle: string) => string, addressed: boolean,
+  ): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const now = Date.now();
+    const say = (text: string) => void answer(groupId, topicId, [[text, { replyTo: event.messageId, topicId }]])
+      .catch(() => logger.warn("tab reply failed", { groupId }));
+    const creditor = resolveOne(people, actor, command.to);
+    if ("line" in creditor) return creditor.unknown && !addressed ? undefined : say(creditor.line);
+    if (creditor.handle === actor) return say(tabLines.selfOnly);
+    const owed = store.getPairBalance(scopeOf(groupId), actor, creditor.handle, now)?.amountCents ?? 0n;
+    if (owed <= 0n) return say(tabLines.youOweNothing(nameOf(creditor.handle)));
+    const amountCents = command.amountCents ?? owed;
+    if (amountCents > owed) return say(tabLines.overOwed(nameOf(actor), owed));
+    return requestPayment(event, creditor.handle, amountCents, "tab", undefined, nameOf);
+  }
+
+  /** "send sam $20 for coffee": money to a member of this group, owed or not. It never touches the tab. */
+  async function send(
+    event: InboundMessage, command: Extract<TabCommand, { kind: "send" }>, people: readonly RosterEntry[],
+    nameOf: (handle: string) => string, addressed: boolean,
+  ): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const say = (text: string) => void answer(groupId, topicId, [[text, { replyTo: event.messageId, topicId }]])
+      .catch(() => logger.warn("tab reply failed", { groupId }));
+    const payee = resolveOne(people, actor, command.to);
+    if ("line" in payee) return payee.unknown && !addressed ? undefined : say(payee.line);
+    if (payee.handle === actor) return say(tabLines.selfOnly);
+    return requestPayment(event, payee.handle, command.amountCents, "send", command.label, nameOf);
+  }
+
+  /**
+   * A payment kept and read back for its payer's 👍, never sent on the asking alone. Live, everything the send needs is
+   * checked first, so none is left waiting that can't go: on-chain sends on, the payer's own Bluff wallet (else the
+   * setup link) and the payee's, neither paused, and the single-send cap. In the demo it's paper. No link to sign on: the 👍 is the go.
+   */
+  async function requestPayment(
+    event: InboundMessage, payeeHandle: string, amountCents: bigint, purpose: SettlementPurpose, label: string | undefined,
+    nameOf: (handle: string) => string,
+  ): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const scope = scopeOf(groupId);
+    const replyOptions: SendOptions = { replyTo: event.messageId, topicId };
+    const say = (text: string) => void answer(groupId, topicId, [[text, replyOptions]]).catch(() => logger.warn("tab reply failed", { groupId }));
+    const payee = nameOf(payeeHandle);
+    const isSend = purpose === "send";
+    const live = payments.mode !== "demo";
+    if (live) {
+      if (!payments.canCreateLivePay) return say(tabLines.liveOff(payee, isSend));
+      const payerWallet = await payments.walletStatusFor(scope, actor);
+      if (payerWallet === "paused") return say(tabLines.paused);
+      if (payerWallet === "missing") return sendToSetup(groupId, topicId, event.messageId, actor);
+      const payeeWallet = await payments.walletStatusFor(scope, payeeHandle);
+      if (payeeWallet === "paused") return say(tabLines.payeePaused(payee));
+      if (payeeWallet === "missing") return say(tabLines.payeeNoWallet(payee, isSend));
+      if (amountCents > payments.maxLiveTransferCents) return say(tabLines.overLimit(payments.maxLiveTransferCents));
+    }
+    const result = payments.createSettlement({
+      scope, requestEventId: event.eventId, payerHandle: actor, payeeHandle, amountCents, rail: live ? "usdc" : "demo",
+      purpose, note: label ?? null, now: Date.now(),
+    });
+    if (!result.ok) {
+      if (result.code === "payment_limit") return say(tabLines.overLimit(payments.maxLiveTransferCents));
+      return say(result.code === "overpayment" ? tabLines.inFlight : tabLines.typo);
+    }
+    if (result.duplicate) return;
+    const { settlement } = result;
+    const readback = live
+      ? tabLines.payReadback(nameOf(actor), payee, amountCents, label)
+      : tabLines.demoReadback(nameOf(actor), payee, amountCents, settlementCode(settlement.id), label);
+    const posted = await answer(groupId, topicId, [[readback, replyOptions]]).catch(() => undefined);
+    if (!posted) return;
+    store.attachSettlementReply(settlement.id, posted);
+    tabs.onPayMessage?.({
+      groupId, messageId: posted, settlementId: settlement.id, payUrl: payments.payUrlFor(settlement.id), amountCents,
+      payerHandle: actor, payeeHandle, purpose,
+    });
+  }
+
+  /** The payer has no Bluff wallet: the setup line and, where there is one, the link. Never throws. */
+  async function sendToSetup(groupId: string, topicId: number | undefined, replyTo: string, handle: string): Promise<void> {
+    const texts = await setup(groupId, topicId, replyTo, handle, tabLines.walletSetup).catch(() => []);
+    if (texts.length) void answer(groupId, topicId, texts).catch(() => logger.warn("tab reply failed", { groupId }));
+  }
+
+  /** A requested payment on one of these rails in the group, by its code (settlementCode) or whole ID. */
+  function byCode(scope: TabScope, code: string, rails: readonly TabSettlement["rail"][]): TabSettlement | undefined {
+    const wanted = code.toLowerCase();
+    const found = store.getSnapshot(scope).settlements
+      .filter((settlement) => rails.includes(settlement.rail) && settlement.status === "requested" && settlement.id.toLowerCase().startsWith(wanted));
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  /** The creditor confirms a claim: "got it", "received" or a 👍. Only theirs counts; anyone else's is quiet. */
+  async function confirmExternal(event: InboundMessage | InboundReaction, settlement: TabSettlement, nameOf: (handle: string) => string): Promise<void> {
+    const { groupId } = event;
+    const result = store.confirmExternalSettlement(scopeOf(groupId), event.handle, {
+      settlementId: settlement.id, confirmEventId: event.eventId, now: Date.now(),
+    });
+    if (!result.ok || result.duplicate) return;
+    settledReply(event, result.settlement, result.remainingCents, nameOf);
+  }
+
+  /** Payments being sent right now, so a 👍 and a "confirm" together run one send and get one answer. */
+  const sending = new Set<string>();
+
+  /**
+   * The payer's go on a readback (a 👍, "confirm", "send it" or "confirm <code>"): the payment leaves their own Bluff
+   * wallet, or moves on paper in the demo. Only the payer's go counts; anyone else's is quiet.
+   */
+  async function confirmPayment(event: InboundMessage | InboundReaction, settlement: TabSettlement, nameOf: (handle: string) => string): Promise<void> {
+    if (event.handle !== settlement.payerHandle || sending.has(settlement.id)) return;
+    sending.add(settlement.id);
+    let result: ExecutePaymentResult;
+    try {
+      result = await payments.executePayment({
+        scope: scopeOf(event.groupId), settlementId: settlement.id, actorHandle: event.handle, confirmEventId: event.eventId,
+        now: Date.now(),
+      });
+    } catch {
+      result = { ok: false, code: "relay_failed", message: "the payment failed." };
+    } finally {
+      sending.delete(settlement.id);
+    }
+    const topicId = event.kind === "message" ? event.topicId : undefined;
+    if (!result.ok && result.code === "no_payer_wallet") return sendToSetup(event.groupId, topicId, event.messageId, event.handle);
+    const texts = paymentAnswer(settlement, result, nameOf);
+    if (!texts.length) return;
+    void answer(event.groupId, topicId, texts.map(([text, link], index) =>
+      [text, link ? { link: true, topicId } : index === 0 ? { replyTo: event.messageId, topicId } : { topicId }] as const))
+      .catch(() => logger.warn("tab reply failed", { groupId: event.groupId }));
+  }
+
+  /** What the group hears after a payer's go: [text, isLink] lines, none for a go that wasn't theirs or already done. */
+  function paymentAnswer(asked: TabSettlement, result: ExecutePaymentResult, nameOf: (handle: string) => string): [string, boolean][] {
+    const payee = nameOf(asked.payeeHandle);
+    const isSend = asked.purpose === "send";
+    if (!result.ok) {
+      switch (result.code) {
+        case "insufficient_balance": return [[tabLines.notEnough, false]];
+        case "insufficient_sol": return [[tabLines.notEnoughSol, false]];
+        case "balance_changed": return [[isSend ? tabLines.expired : tabLines.tabChanged(payee), false]];
+        case "signer_paused": return [[tabLines.paused, false]];
+        case "payee_paused": return [[tabLines.payeePaused(payee), false]];
+        case "expired": return [[tabLines.expired, false]];
+        case "over_cap": return [[tabLines.overLimit(payments.maxLiveTransferCents), false]];
+        case "live_payments_disabled": return [[tabLines.liveOff(payee, isSend), false]];
+        case "no_payee_wallet": return [[tabLines.payeeNoWallet(payee, isSend), false]];
+        case "relay_failed": return [[tabLines.relayFailed(isSend), false]];
+        default: return [];
+      }
+    }
+    if (result.alreadySettled) return [];
+    const { settlement, remainingCents } = result;
+    const payer = nameOf(settlement.payerHandle);
+    const label = settlement.note ?? undefined;
+    if (settlement.rail !== "usdc") {
+      return [[isSend ? tabLines.sent(payer, payee, settlement.amountCents, label, false)
+        : tabLines.settled(payer, payee, remainingCents), false]];
+    }
+    const link: [string, boolean][] = result.explorerUrl ? [[result.explorerUrl, true]] : [];
+    if (settlement.status !== "settled") return [[tabLines.finalizing(payer, payee, settlement.amountCents), false], ...link];
+    return [[isSend ? tabLines.sent(payer, payee, settlement.amountCents, label, true)
+      : tabLines.paidOnChain(payer, payee, settlement.amountCents, remainingCents), false], ...link];
+  }
+
+  function settledReply(event: InboundMessage | InboundReaction, settlement: TabSettlement, remainingCents: bigint, nameOf: (handle: string) => string): void {
+    const topicId = event.kind === "message" ? event.topicId : undefined;
+    void answer(event.groupId, topicId, [[
+      tabLines.settled(nameOf(settlement.payerHandle), nameOf(settlement.payeeHandle), remainingCents), { replyTo: event.messageId, topicId },
+    ]]).catch(() => logger.warn("tab reply failed", { groupId: event.groupId }));
+  }
+
+  /**
+   * "undo" or "drop it": the bill replied to, else the speaker's newest within a day, even one whose readback never
+   * posted. Only its payer drops it.
+   */
+  async function undo(event: InboundMessage, nameOf: (handle: string) => string, addressed: boolean): Promise<void> {
+    const { groupId, topicId, handle: actor } = event;
+    const scope = scopeOf(groupId);
+    const now = Date.now();
+    const say = (text: string) => void answer(groupId, topicId, [[text, { replyTo: event.messageId, topicId }]])
+      .catch(() => logger.warn("tab reply failed", { groupId }));
+    const replied = event.replyTo === undefined ? undefined : store.findExpenseByReply(scope, event.replyTo);
+    const expense = replied ?? (event.replyTo === undefined
+      ? store.getSnapshot(scope, now).expenses.filter((candidate) => candidate.payerHandle === actor
+        && (candidate.status === "open" || candidate.status === "pending" || candidate.status === "disputed")
+        && now - candidate.createdAt <= tabDay).at(-1)
+      : undefined);
+    if (!expense || expense.status === "void") return addressed || replied ? say(tabLines.nothingToDrop) : undefined;
+    // The ledger finds a bill by the message it hangs on. One whose readback never posted hangs on this undo, its payer's
+    // first line to name it since.
+    if (expense.replyMessageId === null) store.attachExpenseReply(expense.id, event.messageId);
+    const anchor = store.getExpense(expense.id)?.replyMessageId;
+    if (!anchor) return;
+    const result = store.undoExpense(scope, actor, anchor, now);
+    if (!result.ok) {
+      if (result.code === "forbidden") return say(tabLines.onlyPayer(nameOf(expense.payerHandle)));
+      if (result.code === "already_settling") return say(tabLines.tooLateSettled);
+      if (result.code === "too_late") return say(tabLines.tooOld);
+      return;
+    }
+    say(tabLines.dropped(expense.totalCents, labelOf(expense)));
+  }
+
+  /** A 👍 on a line the tab waits on; true when it was one, so it's never taken as a call on a card. */
+  async function reaction(event: InboundReaction): Promise<boolean> {
+    const scope = scopeOf(event.groupId);
+    const pending = store.findPendingByReply(scope, event.messageId);
+    if (!pending) return false;
+    if (!(await verified(event.groupId))) return true;
+    const nameOf = members.names(chatApp, event.groupId);
+    if (pending.kind === "expense") {
+      const result = store.confirmPendingExpense(scope, event.handle, event.messageId, Date.now());
+      if (!result.ok) return true;
+      const expense = store.getExpense(result.expense.id) ?? result.expense;
+      const remainder = expense.shares.find((share) => share.memberHandle === expense.payerHandle)?.shareCents ?? 0n;
+      const each = expense.shares.find((share) => share.memberHandle !== expense.payerHandle)?.shareCents ?? 0n;
+      void answer(event.groupId, undefined, [[billLine(expense, nameOf, remainder > each ? remainder - each : 0n), { replyTo: event.messageId }]])
+        .catch(() => logger.warn("tab reply failed", { groupId: event.groupId }));
+      return true;
+    }
+    if (pending.settlement.rail === "external") await confirmExternal(event, pending.settlement, nameOf);
+    else await confirmPayment(event, pending.settlement, nameOf);
+    return true;
+  }
+
+  return { heard, claims, message, reaction };
+}

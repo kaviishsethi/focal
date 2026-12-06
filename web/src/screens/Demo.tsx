@@ -1,4 +1,4 @@
-// /demo: live playable group chat (left) beside the live scoreboard, rivalries, and market nudges (right).
+// /demo: live playable group chat (left) beside the live scoreboard, rivalries, market nudges, and the group's tab (right).
 // Everything shown comes back from the server sandbox; nothing is fabricated in the browser.
 import { useEffect, useRef, useState } from "react";
 import avatar from "../../../docs/brand/bluff-avatar.svg";
@@ -8,24 +8,35 @@ import { ConvictionTicket, type TicketLeg } from "../components/ConvictionTicket
 import {
   fetchDemoState,
   moveDemoMarket,
+  payDemoSettlement,
+  PublicApiError,
   resetDemo,
   sendDemoMessage,
   sendDemoReaction,
   type DemoMarketMove,
   type DemoMessage,
   type DemoStateResponse,
+  type DemoTabBalance,
+  type DemoTabPendingSettlement,
+  type DemoTabState,
   type PublicBoardResponse,
 } from "../public-api.ts";
 import "../demo.css";
 
 type Pane = "chat" | "side";
-type SideTab = "board" | "markets" | "receipts";
+type SideTab = "board" | "markets" | "receipts" | "tabs";
+type DemoMember = DemoStateResponse["members"][number];
 
-const QUICK_TAKES = [
+const QUICK_LINES = [
   "sol rips past 250 this week",
   "the fed cuts in december",
-  "btc dumps this week, i'm short",
+  "split 84 4 ways for dinner",
+  "send jo $15 for coffee",
+  "tabs",
 ] as const;
+
+/** The side views, in the mobile bar's order after chat. */
+const MOBILE_SIDE_TABS = ["board", "markets", "receipts", "tabs"] as const;
 
 const NUDGE_SYMBOLS = ["NVDA", "BTC", "SOL"] as const;
 
@@ -83,12 +94,15 @@ export function Demo() {
     }
   }
 
-  async function send(text: string, replyToId?: string) {
-    if (!member || busy) return;
+  /** Sends as the selected friend, or as `as` (who then becomes the selected friend). */
+  async function send(text: string, replyToId?: string, as?: DemoMember) {
+    const speaker = as ?? member;
+    if (!speaker || busy) return;
     const body = text.trim();
     if (!body) return;
+    if (as) setSelectedId(as.id);
     const sent = await run(() =>
-      sendDemoMessage({ memberId: member.id, text: body, ...(replyToId ? { replyTo: replyToId } : {}) }),
+      sendDemoMessage({ memberId: speaker.id, text: body, ...(replyToId ? { replyTo: replyToId } : {}) }),
     );
     if (sent) {
       setDraft("");
@@ -102,6 +116,8 @@ export function Demo() {
   };
 
   const move = (action: DemoMarketMove) => void run(() => moveDemoMarket(action));
+
+  const pay = (settlementId: string) => void run(() => payDemoSettlement(settlementId));
 
   return (
     <div className="dm brand">
@@ -144,39 +160,20 @@ export function Demo() {
               <button type="button" role="tab" aria-selected={pane === "chat"} onClick={() => setPane("chat")}>
                 chat
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pane === "side" && tab === "board"}
-                onClick={() => {
-                  setTab("board");
-                  setPane("side");
-                }}
-              >
-                board
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pane === "side" && tab === "markets"}
-                onClick={() => {
-                  setTab("markets");
-                  setPane("side");
-                }}
-              >
-                markets
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pane === "side" && tab === "receipts"}
-                onClick={() => {
-                  setTab("receipts");
-                  setPane("side");
-                }}
-              >
-                receipts
-              </button>
+              {MOBILE_SIDE_TABS.map((id) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={id}
+                  aria-selected={pane === "side" && tab === id}
+                  onClick={() => {
+                    setTab(id);
+                    setPane("side");
+                  }}
+                >
+                  {id}
+                </button>
+              ))}
             </div>
 
             <div className="dm-shell" data-pane={pane}>
@@ -187,12 +184,12 @@ export function Demo() {
                       <img src={avatar} alt="" width={32} height={32} />
                       <div>
                         <h1 className="dm-chat-title">harbor crew</h1>
-                        <p className="dm-chat-sub">pick a friend, drop a take, or call/fade any card.</p>
+                        <p className="dm-chat-sub">one bluff wallet per friend — trade takes, split tabs, or send dollars in chat.</p>
                       </div>
                     </div>
                   </div>
                   <div className="dm-who" role="group" aria-label="talking as">
-                    <span className="dm-who-label">talking as:</span>
+                    <span className="dm-who-label">wallet:</span>
                     {data.members.map((option) => (
                       <button
                         type="button"
@@ -202,7 +199,7 @@ export function Demo() {
                         onClick={() => setSelectedId(option.id)}
                       >
                         <span>{option.name}</span>
-                        <span className="dm-member-bal num">${Math.round(Number(option.balanceUsd))}</span>
+                        <span className="dm-member-bal num">{formatWalletBalance(option.balanceUsd)}</span>
                       </button>
                     ))}
                   </div>
@@ -231,6 +228,7 @@ export function Demo() {
                           input.current?.focus();
                         }}
                         onAction={(text) => void send(text, message.id)}
+                        onPay={pay}
                       />
                     );
                   })}
@@ -254,8 +252,8 @@ export function Demo() {
                       </button>
                     </div>
                   )}
-                  <div className="dm-quick-row" aria-label="example takes">
-                    {QUICK_TAKES.map((take) => (
+                  <div className="dm-quick-row" aria-label="examples">
+                    {QUICK_LINES.map((take) => (
                       <button
                         type="button"
                         key={take}
@@ -291,6 +289,7 @@ export function Demo() {
                       { id: "board", label: "live board" },
                       { id: "markets", label: "markets" },
                       { id: "receipts", label: `receipts (${data.board.receipts.length})` },
+                      { id: "tabs", label: "tabs" },
                     ] as const
                   ).map((item) => (
                     <button
@@ -309,6 +308,15 @@ export function Demo() {
                 {tab === "board" && <LiveBoard data={data} busy={busy} onMove={move} />}
                 {tab === "markets" && <MarketsTab data={data} busy={busy} onMove={move} />}
                 {tab === "receipts" && <ReceiptsTab board={data.board} />}
+                {tab === "tabs" && (
+                  <TabsTab
+                    tab={data.tab}
+                    members={data.members}
+                    speaker={member}
+                    busy={busy}
+                    onSend={(text, as) => void send(text, undefined, as)}
+                  />
+                )}
               </aside>
             </div>
           </>
@@ -384,6 +392,7 @@ function ChatItem(props: {
   onReact: (emoji: string) => void;
   onReply: () => void;
   onAction: (text: string) => void;
+  onPay: (settlementId: string) => void;
 }) {
   const { message, mine, first, last, memberId, replyTo, busy } = props;
   const bluff = message.senderId === "bluff";
@@ -467,6 +476,22 @@ function ChatItem(props: {
             </a>
           )}
         </div>
+        {bluff && message.payAction && (
+          <button
+            type="button"
+            className="btn btn-ink dm-pay"
+            disabled={busy || message.payAction.settled}
+            onClick={() => props.onPay(message.payAction!.settlementId)}
+          >
+            {message.payAction.purpose === "send"
+              ? (message.payAction.settled
+                ? <>sent <span className="num">{message.payAction.amountLabel}</span></>
+                : <>👍 send <span className="num">{message.payAction.amountLabel}</span> from wallet</>)
+              : (message.payAction.settled
+                ? <>paid <span className="num">{message.payAction.amountLabel}</span></>
+                : <>👍 confirm <span className="num">{message.payAction.amountLabel}</span> (wallet)</>)}
+          </button>
+        )}
         {(last || groups.length > 0) && (
           <div className="dm-meta-row">
             {groups.map((group) => (
@@ -746,6 +771,105 @@ function ReceiptsTab({ board }: { board: PublicBoardResponse }) {
   );
 }
 
+/** A friend by a tab row's name or handle. */
+function memberFor(members: DemoMember[], name: string, handle: string): DemoMember | undefined {
+  return members.find((m) => m.id === handle) ?? members.find((m) => m.name === name);
+}
+
+function TabsTab(props: {
+  tab: DemoTabState | undefined;
+  members: DemoMember[];
+  speaker: DemoMember | null;
+  busy: boolean;
+  onSend: (text: string, as?: DemoMember) => void;
+}) {
+  const { tab, members, speaker, busy, onSend } = props;
+  const balances = tab?.balances ?? [];
+  const pending = tab?.pendingSettlements ?? [];
+
+  // Each button says it as whoever can: the debtor pays, the one owed nudges or says they were paid.
+  const nudge = (b: DemoTabBalance) => {
+    const debtor = memberFor(members, b.from, b.fromHandle);
+    const owed = memberFor(members, b.to, b.toHandle);
+    onSend(`nudge ${b.from}`, speaker && speaker.id === debtor?.id ? owed : undefined);
+  };
+  const pay = (b: DemoTabBalance) => {
+    const debtor = memberFor(members, b.from, b.fromHandle);
+    const owed = memberFor(members, b.to, b.toHandle);
+    if (speaker && speaker.id === owed?.id) onSend(`${b.from} paid me`);
+    else onSend(`pay ${b.to}`, speaker && speaker.id === debtor?.id ? undefined : debtor);
+  };
+
+  return (
+    <div className="dm-side-body">
+      <section className="dm-block" aria-labelledby="dm-tab-title">
+        <div className="dm-block-head">
+          <h2 id="dm-tab-title" className="dm-h2">who owes who</h2>
+          {balances.length > 0 && <span className="dm-count num">{balances.length} open</span>}
+        </div>
+        <p className="dm-hint">split a bill in the chat. bluff keeps the tab and nets it down.</p>
+        {!tab ? (
+          <p className="dm-empty">the tab isn't on this server yet.</p>
+        ) : balances.length === 0 && pending.length === 0 ? (
+          <p className="dm-empty">everyone's square.</p>
+        ) : (
+          <ul className="dm-tab-list">
+            {balances.map((b) => (
+              <li key={`${b.fromHandle}-${b.toHandle}`} className="dm-tab-row">
+                <span className="dm-tab-who">
+                  <span className="dm-tab-name">
+                    {b.from} owes {b.to}
+                  </span>
+                  {b.days >= 3 && <span className="dm-tab-sub num">{b.days} days</span>}
+                </span>
+                <span className="dm-tab-amt num">{b.amountLabel}</span>
+                <span className="dm-tab-acts">
+                  <button type="button" className="dm-text-btn" disabled={busy} aria-label={`nudge ${b.from}`} onClick={() => nudge(b)}>
+                    nudge
+                  </button>
+                  <button type="button" className="dm-text-btn" disabled={busy} aria-label={`pay: ${b.from} owes ${b.to}`} onClick={() => pay(b)}>
+                    pay
+                  </button>
+                </span>
+              </li>
+            ))}
+            {pending.map((p) => (
+              <li key={p.id} className="dm-tab-row dm-tab-row-pending">
+                <span className="dm-tab-who">
+                  <span className="dm-tab-name">
+                    {p.from} → {p.to}
+                  </span>
+                  <span className="dm-tab-sub">{pendingLine(p)}</span>
+                </span>
+                <span className="dm-tab-amt num">{p.amountLabel}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** "venmo claim, waiting on sam" / "wallet payment, waiting on maya" / "usdc, submitted". */
+function pendingLine(p: DemoTabPendingSettlement): string {
+  if (p.rail === "external") return `${p.note ? `${p.note} claim` : "claimed"}, waiting on ${p.to}`;
+  if (p.rail === "demo") {
+    const kind = p.purpose === "send" ? "wallet send" : "wallet payment";
+    return `${kind}, ${p.status === "requested" ? `waiting on ${p.from}` : p.status}`;
+  }
+  return `usdc, ${p.status}`;
+}
+
+function formatWalletBalance(balanceUsd: string): string {
+  const value = Number(balanceUsd.replace(/,/g, ""));
+  if (!Number.isFinite(value)) return `$${balanceUsd}`;
+  const rounded = Math.round(value * 100) / 100;
+  const sign = rounded < 0 ? "−" : "";
+  const abs = Math.abs(rounded);
+  return `${sign}$${Number.isInteger(abs) ? abs.toLocaleString("en-US") : abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function groupReactions(reactions: DemoMessage["reactions"]): { emoji: string; by: string[] }[] {
   const groups: { emoji: string; by: string[] }[] = [];
   for (const r of reactions) {
@@ -757,6 +881,7 @@ function groupReactions(reactions: DemoMessage["reactions"]): { emoji: string; b
 }
 
 function problem(e: unknown): string {
+  if (e instanceof PublicApiError && e.reason) return e.reason;
   if (e instanceof ApiError) {
     if (e.status === 404) return "the demo isn't on this server yet.";
     if (e.status === 400) return "bluff couldn't read that one.";
