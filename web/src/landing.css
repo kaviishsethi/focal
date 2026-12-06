@@ -12,7 +12,7 @@ html:has(.lp) { background: #0b0c0e; }
 
 .lp :where(a, button, input) { -webkit-tap-highlight-color: transparent; }
 .lp :where(a, button) { touch-action: manipulation; }
-.lp main > section[id] { scroll-margin-top: 84px; }
+.lp main > section[id] { scroll-margin-top: 24px; }
 
 .lp-wrap {
   width: min(calc(100% - 2 * var(--lp-gutter)), 1120px);
@@ -108,7 +108,7 @@ html:has(.lp) { background: #0b0c0e; }
 
 /* Hero */
 
-.lp-hero { padding-top: 64px; text-align: center; }
+.lp-hero { text-align: center; }
 
 .lp-eye {
   width: min(100%, 1440px);

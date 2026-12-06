@@ -225,7 +225,16 @@
 
 .bh-action:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bone)); }
 
-.bh-landing { background: var(--obsidian); }
+.bh-landing {
+  position: relative;
+  inset: auto;
+  background: var(--obsidian);
+}
+
+.bh-landing.bh-raised {
+  background: var(--obsidian);
+  box-shadow: none;
+}
 
 .bh-landing .bh-inner {
   display: grid;
