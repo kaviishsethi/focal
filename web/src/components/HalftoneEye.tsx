@@ -143,9 +143,13 @@ const GLINTS = [
 const BOX = { u0: 109, u1: 809, v0: 320, v1: 600 };
 /** Bounds of the eye opening, used to shade the white toward both corners. */
 const APERTURE = { cx: (OUT_X + IN_X) / 2, cy: 480, w: IN_X - OUT_X };
-const NARROW = 0.3; // how far the squint closes the aperture
+const NARROW = 0.78; // how far the squint closes the aperture: 1 meets the lower lid, which reads as a slab
 const BLINK_AT = 2.4;
 const BLINK_LEN = 1.25;
+/** Seconds between idle blinks while the hero eye is on screen and the page is unscrolled. */
+const BLINK_EVERY = [6, 9] as const;
+/** The eye fades in over this window (seconds on screen), so the first blink reads as it waking. */
+const RISE = [0.3, 1.7] as const;
 /** After this (seconds on screen) the idle wander has faded and nothing moves unless the viewer does. */
 const SETTLE = 4;
 /** Below this width the grid tightens and iris dots keep a gap, so the pupil never fills in. */
@@ -282,8 +286,8 @@ export function HalftoneEye({ className, scene }: { className?: string; scene?: 
         if (blink <= 0) continue;
         const kl = ci * NB + B_LID, kd = ci * NB + B_LOWER;
         const open = colBot[kl]! < colTop[kd]! ? colTop[kd]! - colBot[kl]! : 0;
-        const dl = blink * NARROW * open;
         const bump = u > OUT_X && u < IN_X ? Math.sin((Math.PI * (u - OUT_X)) / (IN_X - OUT_X)) : 0;
+        const dl = blink * NARROW * Math.max(0, open - 8 * bump);
         colBot[kl] = colBot[kl]! + dl;
         colTop[kl] = colTop[kl]! + dl * 0.5;
         colTop[kd] = colTop[kd]! - blink * 8 * bump;
@@ -575,7 +579,8 @@ export function HalftoneEye({ className, scene }: { className?: string; scene?: 
         stage.style.setProperty("--lp-portal-scale", String((1.24 - endZ) / (1.24 - camZ)));
       }
 
-      cv!.style.opacity = String(alpha);
+      const rise = reduced.matches || progress > 0 ? 1 : smooth(RISE[0], RISE[1], clock);
+      cv!.style.opacity = String(alpha * rise);
       if (alpha <= 0) return;
       const hole = smooth(3.60, 3.94, t);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -639,11 +644,19 @@ export function HalftoneEye({ className, scene }: { className?: string; scene?: 
       tpy = clamp((event.clientY - rect.top - eyeHeight / 2) / (eyeHeight * 0.6), -1, 1) * 7;
       wake();
     };
-    const click = () => {
+    const blinkNow = () => {
       if (reduced.matches || previous > 0) return;
       if (clock - blinkAt > BLINK_LEN) blinkAt = clock;
       wake();
     };
+    let idle = 0;
+    const scheduleBlink = () => {
+      idle = window.setTimeout(() => {
+        if (visible && !document.hidden) blinkNow();
+        scheduleBlink();
+      }, 1000 * lerp(BLINK_EVERY[0], BLINK_EVERY[1], Math.random()));
+    };
+    idle = window.setTimeout(scheduleBlink, 1000 * BLINK_AT);
     const intersection = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
       visible = Boolean(entry?.isIntersecting);
       needsDraw = visible;
@@ -661,7 +674,7 @@ export function HalftoneEye({ className, scene }: { className?: string; scene?: 
     window.addEventListener("resize", measure);
     window.addEventListener("pointermove", pointer, { passive: true });
     reduced.addEventListener("change", measure);
-    wrap.addEventListener("click", click);
+    wrap.addEventListener("click", blinkNow);
     measure();
 
     return () => {
@@ -672,7 +685,8 @@ export function HalftoneEye({ className, scene }: { className?: string; scene?: 
       window.removeEventListener("resize", measure);
       window.removeEventListener("pointermove", pointer);
       reduced.removeEventListener("change", measure);
-      wrap.removeEventListener("click", click);
+      wrap.removeEventListener("click", blinkNow);
+      window.clearTimeout(idle);
       cv.style.opacity = "";
     };
   }, [scene]);
