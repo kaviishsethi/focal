@@ -1,12 +1,7 @@
 // The Take Studio and the Live Arena: a take typed on the web (or pasted from X) goes through the same intake as a
 // chat's (sources/intake.ts): the same reader, the same basket, the same payoff, a stamped receipt. Takes live in
-// their own table, in their own database file, and only takes submitted here (and Bluff's curated ones) are ever in
-// it: nothing from a group chat is ever read into the arena.
-//
-// A take here is a card nobody can put real money on from the web: Bluff is a chat account, and a live call belongs
-// in a group chat, where it's confirmed and tracked. A visitor calls or fades it in their own /demo session instead
-// (POST /api/takes/:id/act), where it lands as a position on their demo /dashboard, or previews what a call would put
-// where and whether the guards would sign it (POST /api/takes/:id/verify, guard-preview.ts).
+// their own database. Private chat takes do not appear here. Members confirm calls in their group chat.
+// POST /api/takes/:id/verify checks a proposed order against the guards.
 //
 // A link to a post on X (in `text` or `url`) is read through X's oEmbed (x-post.ts) and goes through the same intake.
 import { randomBytes } from "node:crypto";
@@ -111,7 +106,7 @@ const seededCounts = new Map(curatedTakes.map(({ text, callers, faders }) => [te
 export interface TakeStudioDeps {
   /** Its own database: the bot's guards its schema, so the arena keeps a file of its own. */
   db: DatabaseSync;
-  /** The catalog to price with right now: the live one while it's fresh, else the demo's. */
+  /** The catalog to price with right now. */
   catalog: () => CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: (belief: Extract<Belief, { kind: "event" }>, candidates: readonly EventMarket[], now: number) => Promise<MarketRelation[]>;
@@ -122,13 +117,15 @@ export interface TakeStudioDeps {
   /** Reads a post on X (x-post.ts); a test's stand-in for X's oEmbed. */
   fetch?: typeof fetch;
   logger?: Pick<Console, "warn">;
+  /** Includes seeded takes and sandbox action counts in isolated tests. */
+  includeSeeded?: boolean;
 }
 
 /** A refused submission: 429 when the studio is busy. */
 export class TakeLimitError extends Error {}
 
 export function createTakeStudio({
-  db, catalog, readBeliefs, readMarkets, receipts, members, now = Date.now, fetch: fetchImpl = fetch, logger = console,
+  db, catalog, readBeliefs, readMarkets, receipts, members, now = Date.now, fetch: fetchImpl = fetch, logger = console, includeSeeded = false,
 }: TakeStudioDeps) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS public_takes (
@@ -209,6 +206,7 @@ export function createTakeStudio({
 
   function read(row: Record<string, unknown>): PublicTakeResponse {
     const take = JSON.parse(String(row.body)) as PublicTakeResponse;
+    if (!includeSeeded) return { ...take, callersCount: 0, fadersCount: 0 };
     const seeded = row.curated === 1 ? seededCounts.get(take.quote) : undefined;
     return {
       ...take, callersCount: Number(row.callers) + (seeded?.callers ?? 0), fadersCount: Number(row.faders) + (seeded?.faders ?? 0),
@@ -217,7 +215,7 @@ export function createTakeStudio({
   }
 
   function get(id: string): PublicTakeResponse | undefined {
-    const row = db.prepare("SELECT body, curated, callers, faders FROM public_takes WHERE id = ?").get(id);
+    const row = db.prepare("SELECT body, curated, callers, faders FROM public_takes WHERE id = ? AND (curated = 0 OR ?)").get(id, Number(includeSeeded));
     return row ? read(row) : undefined;
   }
 
@@ -258,15 +256,15 @@ export function createTakeStudio({
       recent.push(at);
       const ready = await words(input);
       // The curated takes go in first, so a submission is always newer than them.
-      await seed();
+      if (includeSeeded) await seed();
       return evaluate(ready, false);
     },
 
     /** The arena: the newest takes, curated and submitted. */
     async list(): Promise<PublicTakesResponse> {
-      await seed();
-      const rows = db.prepare("SELECT body, curated, callers, faders FROM public_takes ORDER BY created_at DESC, rowid DESC LIMIT ?")
-        .all(listed);
+      if (includeSeeded) await seed();
+      const rows = db.prepare("SELECT body, curated, callers, faders FROM public_takes WHERE curated = 0 OR ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+        .all(Number(includeSeeded), listed);
       return { takes: rows.map(read) };
     },
 

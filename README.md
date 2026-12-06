@@ -30,7 +30,7 @@ Planning lives in Notion under **Bluff HQ**.
 | Part | What it does | Where |
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
-| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market (YES, or the NO of the opposite question) when one fits; up to three beliefs from one message make one thesis basket. It never sizes: a call's amount is split by code (sizeBasket), and the card's payoff preview is code too (payoff.ts) | `server/src/basket/` |
+| **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market (YES, or the NO of the opposite question) when one fits; up to three beliefs from one message make one thesis basket. It never sizes: a call's amount is split by code (sizeBasket), and the card's payoff estimate is code too (payoff.ts) | `server/src/basket/` |
 | **Take intake** | One take from any source (iMessage, Telegram, the web, X) read and priced the same way: beliefs, basket, payoff | `server/src/sources/` |
 | **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "bluff that" or "@bluff", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
 | **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
@@ -43,18 +43,18 @@ Planning lives in Notion under **Bluff HQ**.
 | **Fade and rivalries** | "fade" or "fade 20" takes the other side of a card as its own basket, and every card becomes a call vs. fade matchup | `server/src/basket/fade.ts`, `server/src/social/` |
 | **Social game** | "bags", "board", "all talk", "rivalries", "recap" and "dashboard", and a blunt roast for every take once the market answers it, money down or not | `server/src/social/` |
 | **Belief receipts** | Each belief is hashed (SHA-256) and stamped on Solana with SPL Memo v2 by Bluff's own receipt key, which never touches funds; `/r/:id` checks the hash and the transaction | `server/src/receipts/` |
-| **Cards and demo** | 1200×630 PNG receipt, rivalry and board cards (`@resvg/resvg-js`), a group's board at `/g/:groupId`, and `/demo`, a playground group chat that needs no keys | `server/src/cards/`, `server/src/http/`, `web/src/screens/` |
+| **Cards and boards** | 1200×630 PNG receipt, rivalry and board cards (`@resvg/resvg-js`), a group's board at `/g/:groupId` | `server/src/cards/`, `server/src/http/`, `web/src/screens/` |
 
 Two rules hold everywhere:
 - **The model reads; code decides.** Sizes, caps, matches, sides, orders, payoffs and outcomes come from deterministic code.
 - **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only for the
   amount they confirmed.
 
-Try it locally, no keys needed:
+Run the web app locally:
 
 ```sh
 npm ci && npm run build -w web && npm run start -w server
-open http://127.0.0.1:3000/demo
+open http://127.0.0.1:3000/
 ```
 
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
@@ -67,7 +67,7 @@ The iMessage loop runs on messages.dev with `MESSAGES_DEV_API_KEY`, `MESSAGES_DE
 webhook at `POST /messages-dev/webhook` with `message.received`, `message.sent`, `reaction.added` and
 `reaction.removed`; Bluff learns what each of its sends became from `message.sent`.
 `npm run imessage:replay -w server <fixture-dir>` plays recorded messages.dev webhooks through the whole loop, with no
-account (`server/test/fixtures/imessage/demo/` is the demo thread).
+account. Recorded threads are in `server/test/fixtures/imessage/`.
 
 ## Success criterion
 

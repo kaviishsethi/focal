@@ -77,6 +77,8 @@ export type InboundEvent = InboundMessage | InboundReaction | InboundMembership 
 export interface SendOptions {
   /** Posts as a reply to (a thread reply on iMessage) this message. */
   replyTo?: string;
+  /** Telegram refuses delivery if the reply target is unavailable. */
+  requireReply?: boolean;
   /** Telegram only: the reply quotes these exact words of `replyTo`, a strict part of it. iMessage ignores it. */
   quote?: string;
   topicId?: number;

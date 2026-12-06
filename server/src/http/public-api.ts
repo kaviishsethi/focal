@@ -1,10 +1,10 @@
 // The public pages' API: a stamped belief receipt (/r/:id), a group's board (/g/:groupId), their
 // share cards as PNGs, and the /demo sandbox. Anyone with a link can read these, so nothing here
 // ever carries a phone number, a raw member ID or a hash anyone could rebuild from one: members
-// appear by display name only, two alike told apart by number and never by digits (publicNames).
-// Only a v2 receipt is ever served, its group and member hashes salted with a salt that never leaves
-// Bluff. A v1 receipt is missing on every route: its fields and its commitment would let a sweep of
-// phone numbers find who said it.
+// appear by display name and group-scoped HMAC ID only, two alike told apart by number and never by
+// digits (publicNames). Only a v2 or v3 receipt is ever served, its group and member hashes salted
+// with a salt that never leaves Bluff. A v1 receipt is missing on every route: its fields and its
+// commitment would let a sweep of phone numbers find who said it.
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
 // BLUFF_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
@@ -12,7 +12,7 @@
 //
 // Every figure comes from the same code the chat answers from (readGroupState), so a number on a
 // page is the number Bluff says in the group. The shapes are web/src/public-api.ts, verbatim.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -30,7 +30,7 @@ import type { ExecutionStorage } from "../execution/storage.ts";
 import { canonicalJson, commitmentHash, formatMemo } from "../receipts/index.ts";
 import type { BeliefReceipt, ReceiptService } from "../receipts/index.ts";
 import { centsRounded, clip, signedMoney } from "../social/voice.ts";
-import type { LegSpend, Rivalry, SocialStorage } from "../social/index.ts";
+import type { ForecastVerdict, FrozenForecast, LegSpend, Rivalry, SocialStorage } from "../social/index.ts";
 import { legSpend } from "../tracking/holdings.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { formatMoney } from "../basket/money.ts";
@@ -46,9 +46,31 @@ import { isSolanaAddress, publicRpcUrl, readWalletBalance, RpcReadError, usdcBas
 import { PostReadError } from "./x-post.ts";
 
 // The JSON contract, copied verbatim from web/src/public-api.ts (the web app's client): change both together.
+export interface PublicForecastVerdict {
+  status: "pending" | "right" | "wrong";
+  marketId: string;
+  title: string;
+  side: "yes" | "no";
+  cutoffAt: number;
+  ruleVersion: 1;
+  result?: "yes" | "no";
+  gradedAt?: number;
+}
+
+export interface PublicStandingRow {
+  memberId: string;
+  name: string;
+  wins: number;
+  losses: number;
+  accuracyPct: number | null;
+  streak: number;
+}
+
 export interface PublicReceiptResponse {
   beliefId: string;
   groupId: string;
+  /** Group-scoped opaque HMAC ID matching board standings and receipt summaries; never a raw handle. */
+  memberId?: string;
   memberName: string;
   quote: string;
   kind: "price" | "event";
@@ -68,14 +90,17 @@ export interface PublicReceiptResponse {
   stampedAt: number | null;
   hashValid: boolean;
   onChainVerified: boolean | null;
-  /** The exact bytes the commitment hashes, for a v2 receipt; null for an older (v1) one. */
+  /** The exact bytes the commitment hashes, for a v2 or v3 receipt; null for an older (v1) one. */
   canonicalPayloadJson: string | null;
   cardPngUrl: string;
+  verdict?: PublicForecastVerdict;
+  telegramUrl?: string;
   trade?: {
     status: "open" | "won" | "lost" | "closed" | "all_talk";
     legs: { label: string; amountLabel: string }[];
     pnlLabel: string | null;
     pnlDirection: "up" | "down" | "flat";
+    paper?: boolean;
   };
 }
 
@@ -84,8 +109,11 @@ export interface PublicBoardResponse {
   groupLabel: string;
   updatedAt: number;
   cardPngUrl: string;
+  standings?: PublicStandingRow[];
+  telegramUrl?: string;
   leaderboard: {
     name: string;
+    mode?: "live" | "paper" | "mixed";
     pnlLabel: string;
     pnlDirection: "up" | "down" | "flat";
     volumeLabel: string;
@@ -114,12 +142,14 @@ export interface PublicBoardResponse {
   receipts: {
     beliefId: string;
     shortHash: string;
+    memberId?: string;
     memberName: string;
     quote: string;
     status: "stamped" | "local" | "failed";
     explorerUrl: string | null;
     beliefAt: number;
     url: string;
+    verdict?: PublicForecastVerdict;
   }[];
 }
 
@@ -235,7 +265,7 @@ export interface GroupSource {
   catalog: Pick<CatalogProvider, "forTime">;
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
   social?: SocialStorage;
-  receipts: Pick<ReceiptService, "get" | "byGroup"> & Partial<Pick<ReceiptService, "verify">>;
+  receipts: Pick<ReceiptService, "get" | "byGroup"> & Partial<Pick<ReceiptService, "verify" | "storage">>;
   identities?: { member(app: ChatApp, handle: string): string | undefined };
   /** The source's clock; the demo sandbox keeps its own. */
   now?: () => number;
@@ -245,9 +275,14 @@ export interface GroupSource {
   groupLabel?: (groupId: string) => string;
   /** Every basket here is paper (the demo). */
   paperOnly?: boolean;
+  /** Secret behind group-scoped opaque member IDs; falls back to a process-local key when omitted. */
+  shareSecret?: string;
 }
 
 const nowOf = (source: GroupSource) => (source.now ?? Date.now)();
+
+/** Process-local fallback HMAC key when a caller (such as /demo) does not inject shareSecret. */
+const fallbackMemberSecret = randomBytes(32).toString("hex");
 
 /** The /demo sandbox's synthetic group: its board is public, with no share key. */
 export const demoGroupId = "demo-harbor-crew";
@@ -255,6 +290,40 @@ export const demoGroupId = "demo-harbor-crew";
 /** A real group's board key: 16 base64url characters of HMAC-SHA256 over the group ID. */
 export function groupShareToken(groupId: string, secret: string): string {
   return createHmac("sha256", secret).update(`bluff:board:${groupId}`).digest("base64url").slice(0, 16);
+}
+
+/**
+ * A member's group-scoped public ID: 16 lowercase hex characters of HMAC-SHA256 over the group ID
+ * and the member's canonical person key. Stable across board standings and receipts in the same
+ * group, distinct across groups, and never reversible to a handle or phone number without the secret.
+ */
+export function publicMemberId(groupId: string, personKey: string, secret: string): string {
+  return createHmac("sha256", secret).update(`bluff:member:${groupId}\0${personKey}`).digest("hex").slice(0, 16);
+}
+
+const telegramSupergroupPattern = /^-100(\d{10,})$/;
+const telegramMessageIdPattern = /^[1-9]\d{0,17}$/;
+
+/**
+ * A Telegram supergroup's `t.me/c/` deep link to an actual original message (including its forum
+ * topic when present). Undefined for non-Telegram chats, basic groups, private chats, or missing /
+ * non-numeric message IDs: never fabricates an invite, bot link, or token.
+ */
+export function telegramMessageUrl(
+  app: ChatApp | undefined,
+  groupId: string,
+  messageId: string | null | undefined,
+  topicId?: number | null,
+): string | undefined {
+  if (app !== "telegram" || !messageId || !telegramMessageIdPattern.test(messageId)) return undefined;
+  const match = telegramSupergroupPattern.exec(groupId);
+  if (!match) return undefined;
+  const channelId = BigInt(match[1]!);
+  if (channelId <= 0n) return undefined;
+  const topic = topicId !== null && topicId !== undefined && Number.isSafeInteger(topicId) && topicId > 0
+    ? `${topicId}/`
+    : "";
+  return `https://t.me/c/${channelId.toString()}/${topic}${messageId}`;
 }
 
 /** The short commitment-hash prefix a receipt's link carries (ReceiptStorage.get takes 12 or more). */
@@ -280,16 +349,10 @@ function recordOrder(db: DatabaseSync, groupId: string): string[] {
   `).all(groupId, groupId).map((row) => String(row.handle));
 }
 
-/**
- * What the public pages call each member of a group, by either of their handles: the name the group knows them by,
- * never a handle or its digits ("member" when the digits are all the name there is). Members whose names read the
- * same are "sam", "sam 2", "sam 3", numbered in the order they went on the group's record (recordOrder; anyone not on
- * it comes after, in the order Bluff first saw them there), skipping a number another member's name already has, so
- * each keeps their label on every page, card and refresh. Every member's name on a page or card comes from here.
- */
-export function publicNames(
-  source: Pick<GroupSource, "db" | "members">, group: Pick<GroupState, "app" | "groupId">,
-): (handle: string) => string {
+function publicPeople(
+  source: Pick<GroupSource, "db" | "members" | "shareSecret">,
+  group: Pick<GroupState, "app" | "groupId">,
+): { name: (handle: string) => string; memberId: (handle: string) => string } {
   const { people, of } = source.members.roster(group.app, group.groupId, recordOrder(source.db, group.groupId));
   const shown = (name: string) => (isHandleFallback(name) ? "member" : cleanChatText(name).trim() || "member");
   // Every member's name is taken, and each number once it's given, so no label is ever two people's.
@@ -314,20 +377,38 @@ export function publicNames(
     taken.add(label);
     labels.set(person.key, label);
   }
-  return (handle) => {
-    const person = of(handle);
-    const name = shown(person.name);
-    // Anyone outside the group and off its record (no page has cause to name them) gets the next number free, unkept.
-    return labels.get(person.key) ?? (taken.has(name) ? numbered(name).label : name);
+  const secret = source.shareSecret ?? fallbackMemberSecret;
+  return {
+    name: (handle) => {
+      const person = of(handle);
+      const name = shown(person.name);
+      // Anyone outside the group and off its record (no page has cause to name them) gets the next number free, unkept.
+      return labels.get(person.key) ?? (taken.has(name) ? numbered(name).label : name);
+    },
+    memberId: (handle) => publicMemberId(group.groupId, group.app === "telegram" ? handle : of(handle).key, secret),
   };
 }
 
 /**
- * Whether a receipt can be served at all: only a v2 one. A v1 receipt's member hash has only a fixed prefix, so its
- * other fields and its commitment would let a sweep of phone numbers find who said it; every public route treats it as
- * missing.
+ * What the public pages call each member of a group, by either of their handles: the name the group knows them by,
+ * never a handle or its digits ("member" when the digits are all the name there is). Members whose names read the
+ * same are "sam", "sam 2", "sam 3", numbered in the order they went on the group's record (recordOrder; anyone not on
+ * it comes after, in the order Bluff first saw them there), skipping a number another member's name already has, so
+ * each keeps their label on every page, card and refresh. Every member's name on a page or card comes from here.
  */
-const isPublicReceipt = (receipt: BeliefReceipt | undefined): receipt is BeliefReceipt => receipt?.payload.version === 2;
+export function publicNames(
+  source: Pick<GroupSource, "db" | "members">, group: Pick<GroupState, "app" | "groupId">,
+): (handle: string) => string {
+  return publicPeople(source, group).name;
+}
+
+/**
+ * Whether a receipt can be served at all: only a v2 or v3 one. A v1 receipt's member hash has only a fixed prefix, so
+ * its other fields and its commitment would let a sweep of phone numbers find who said it; every public route treats it
+ * as missing.
+ */
+const isPublicReceipt = (receipt: BeliefReceipt | undefined): receipt is BeliefReceipt =>
+  receipt?.payload.version === 2 || receipt?.payload.version === 3;
 
 const direction = (pnl: bigint): "up" | "down" | "flat" => {
   const shown = centsRounded(pnl);
@@ -354,13 +435,114 @@ function stateOf(source: GroupSource, groupId: string, now = nowOf(source)): Gro
   });
 }
 
-/** A group Bluff has read, or one with receipts. Anything else is a 404. */
+/** A group Bluff has read, or one with receipts or frozen forecasts. Anything else is a 404. */
 function knownGroup(source: GroupSource, groupId: string): boolean {
   try {
-    return groupApp(source.db, groupId) !== undefined || source.receipts.byGroup(groupId, 1).length > 0;
+    return groupApp(source.db, groupId) !== undefined
+      || source.receipts.byGroup(groupId, 1).length > 0
+      || (source.social?.forecastsForGroup(groupId).length ?? 0) > 0;
   } catch {
     return false;
   }
+}
+
+function formatVerdict(forecast: FrozenForecast, verdict?: ForecastVerdict): PublicForecastVerdict {
+  if (verdict) {
+    return {
+      status: verdict.result === verdict.side ? "right" : "wrong",
+      marketId: verdict.marketId,
+      title: verdict.marketTitle,
+      side: verdict.side,
+      cutoffAt: verdict.cutoffAt,
+      ruleVersion: verdict.ruleVersion,
+      result: verdict.result,
+      gradedAt: verdict.gradedAt,
+    };
+  }
+  return {
+    status: "pending",
+    marketId: forecast.marketId,
+    title: forecast.marketTitle,
+    side: forecast.side,
+    cutoffAt: forecast.cutoffAt,
+    ruleVersion: forecast.ruleVersion,
+  };
+}
+
+function receiptVerdict(source: GroupSource, receipt: BeliefReceipt): PublicForecastVerdict | undefined {
+  const verdict = source.social?.verdict(receipt.beliefId);
+  if (verdict) return formatVerdict(verdict, verdict);
+  const forecast = source.social?.forecast(receipt.beliefId);
+  if (forecast) return formatVerdict(forecast);
+  if (receipt.payload.version === 3 && receipt.payload.forecast) {
+    const terms = receipt.payload.forecast;
+    return {
+      status: "pending",
+      marketId: terms.marketId,
+      title: terms.marketTitle,
+      side: terms.side,
+      cutoffAt: terms.cutoffAt,
+      ruleVersion: terms.ruleVersion,
+    };
+  }
+  return undefined;
+}
+
+function messageTopic(db: DatabaseSync, groupId: string, messageId: string): number | undefined {
+  try {
+    const row = db.prepare("SELECT topicId FROM messages WHERE groupId = ? AND messageId = ?").get(groupId, messageId);
+    return row && row.topicId !== null && row.topicId !== undefined ? Number(row.topicId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function receiptTelegramUrl(
+  source: GroupSource,
+  state: Pick<GroupState, "app" | "groupId">,
+  receipt: BeliefReceipt,
+): string | undefined {
+  if (state.app !== "telegram") return undefined;
+  const forecast = source.social?.forecast(receipt.beliefId);
+  if (forecast) return telegramMessageUrl(state.app, state.groupId, forecast.messageId, forecast.topicId);
+  try {
+    const row = source.db.prepare(
+      "SELECT json_extract(messageIds, '$[0]') AS messageId FROM beliefs WHERE id = ? AND groupId = ?",
+    ).get(receipt.beliefId, state.groupId);
+    const messageId = row && row.messageId !== null && row.messageId !== undefined ? String(row.messageId) : undefined;
+    if (!messageId) return undefined;
+    return telegramMessageUrl(state.app, state.groupId, messageId, messageTopic(source.db, state.groupId, messageId));
+  } catch {
+    return undefined;
+  }
+}
+
+function boardTelegramUrl(source: GroupSource, state: GroupState): string | undefined {
+  if (state.app !== "telegram" || !telegramSupergroupPattern.test(state.groupId)) return undefined;
+  const forecasts = source.social?.forecastsForGroup(state.groupId) ?? [];
+  for (let i = forecasts.length - 1; i >= 0; i -= 1) {
+    const forecast = forecasts[i]!;
+    const url = telegramMessageUrl(state.app, state.groupId, forecast.messageId, forecast.topicId);
+    if (url) return url;
+  }
+  for (const receipt of state.receipts) {
+    if (!isPublicReceipt(receipt)) continue;
+    const url = receiptTelegramUrl(source, state, receipt);
+    if (url) return url;
+  }
+  try {
+    const rows = source.db.prepare(
+      "SELECT messageId, topicId FROM messages WHERE groupId = ? ORDER BY at DESC, rowid DESC LIMIT 20",
+    ).all(state.groupId);
+    for (const row of rows) {
+      const topicId = row.topicId === null || row.topicId === undefined ? undefined : Number(row.topicId);
+      const url = telegramMessageUrl(state.app, state.groupId, String(row.messageId), topicId);
+      if (url) return url;
+    }
+  } catch {
+    // Minimal test DB without messages table: never fabricate a link.
+  }
+  return undefined;
 }
 
 /** Each leg that went in, with what went into it; the card's basket names its event legs. */
@@ -403,7 +585,7 @@ function beliefTrade(source: GroupSource, state: GroupState, receipt: BeliefRece
   return {
     status: centsRounded(pnl) > 0n ? "won" : centsRounded(pnl) < 0n ? "lost" : "closed",
     legs: basket ? legLabels(basket, closed.legs ?? []) : [], pnlLabel: pnlLabel(pnl, closed.spentMicros), pnlDirection: direction(pnl),
-    paper: Boolean(source.paperOnly) || !source.execution?.closedPositions().some((position) => position.handle === author),
+    paper: Boolean(source.paperOnly) || (closed.paper ?? !source.execution?.closedPositions().some((position) => position.handle === author)),
   };
 }
 
@@ -412,6 +594,7 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
   const receipt = source.receipts.get(idOrHash);
   if (!isPublicReceipt(receipt)) return undefined;
   const state = stateOf(source, receipt.groupId);
+  const people = publicPeople(source, state);
   const hash = commitmentHash(receipt.payload);
   const hashValid = hash === receipt.commitmentHash && formatMemo(receipt.payload, hash) === receipt.memoText;
   let onChainVerified: boolean | null = null;
@@ -421,11 +604,14 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
       onChainVerified = verified.onChain.ok;
     }
   }
-  const { paper: _paper, ...trade } = beliefTrade(source, state, receipt);
+  const trade = beliefTrade(source, state, receipt);
+  const verdict = receiptVerdict(source, receipt);
+  const telegramUrl = receiptTelegramUrl(source, state, receipt);
   return {
     beliefId: receipt.beliefId,
     groupId: receipt.groupId,
-    memberName: publicNames(source, state)(receipt.memberId),
+    memberId: people.memberId(receipt.memberId),
+    memberName: people.name(receipt.memberId),
     quote: receipt.quote,
     kind: receipt.kind,
     subject: receipt.subject,
@@ -444,8 +630,10 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
     stampedAt: receipt.stampedAt,
     hashValid,
     onChainVerified,
-    canonicalPayloadJson: receipt.payload.version === 2 ? canonicalJson(receipt.payload) : null,
+    canonicalPayloadJson: receipt.payload.version === 2 || receipt.payload.version === 3 ? canonicalJson(receipt.payload) : null,
     cardPngUrl: receiptCardUrl(receipt),
+    ...(verdict !== undefined && { verdict }),
+    ...(telegramUrl !== undefined && { telegramUrl }),
     trade,
   };
 }
@@ -455,6 +643,7 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string): Receipt
   if (!isPublicReceipt(receipt)) return undefined;
   const state = stateOf(source, receipt.groupId);
   const trade = beliefTrade(source, state, receipt);
+  const verdict = receiptVerdict(source, receipt);
   return {
     memberName: publicNames(source, state)(receipt.memberId),
     quote: receipt.quote,
@@ -466,6 +655,7 @@ export function buildReceiptCard(source: GroupSource, idOrHash: string): Receipt
     receiptHash: displayHash(receipt.commitmentHash),
     onChainSignature: receipt.status === "stamped" ? receipt.signature : null,
     paperMode: trade.paper,
+    ...(verdict !== undefined && { verdict }),
   };
 }
 
@@ -489,18 +679,42 @@ export function publicRivalry(rivalry: Rivalry, name: (handle: string) => string
 }
 
 /** The board as /g/:groupId shows it. Undefined for a group Bluff doesn't know. */
-export function buildBoard(source: GroupSource, groupId: string): PublicBoardResponse | undefined {
+export function buildBoard(source: GroupSource, groupId: string, profileId?: string): PublicBoardResponse | undefined {
   if (!knownGroup(source, groupId)) return undefined;
   const now = nowOf(source);
   const state = stateOf(source, groupId, now);
-  const name = publicNames(source, state);
+  const people = publicPeople(source, state);
+  const { name, memberId } = people;
+  const telegramUrl = boardTelegramUrl(source, state);
+  const receiptStore = source.receipts.storage;
+  const receipts = profileId === undefined ? state.receipts : receiptStore
+    ? receiptStore.authorsInGroup(groupId).filter((author) => memberId(author) === profileId)
+      .flatMap((author) => receiptStore.byGroupAuthor(groupId, author))
+      .sort((a, b) => b.createdAt - a.createdAt || a.beliefId.localeCompare(b.beliefId)).slice(0, 50)
+    : state.receipts.filter((receipt) => memberId(receipt.memberId) === profileId);
+  const modes = new Map<string, "live" | "paper" | "mixed">();
+  for (const trade of state.trades) {
+    const mode = trade.paper ? "paper" : "live";
+    const previous = modes.get(trade.handle);
+    modes.set(trade.handle, previous && previous !== mode ? "mixed" : mode);
+  }
   return {
     groupId,
     groupLabel: source.groupLabel?.(groupId) ?? "group chat",
     updatedAt: now,
     cardPngUrl: `/api/groups/${encodeURIComponent(groupId)}/card.png`,
+    standings: state.standings.map((row) => ({
+      memberId: memberId(row.handle),
+      name: name(row.handle),
+      wins: row.wins,
+      losses: row.losses,
+      accuracyPct: row.accuracyPct,
+      streak: row.streak,
+    })),
+    ...(telegramUrl !== undefined && { telegramUrl }),
     leaderboard: state.leaderboard.filter((row) => row.totalVolumeMicros > 0n).map((row) => ({
       name: name(row.handle),
+      mode: modes.get(row.handle),
       pnlLabel: signedMoney(row.totalPnlMicros),
       pnlDirection: direction(row.totalPnlMicros),
       volumeLabel: formatMoney(row.totalVolumeMicros),
@@ -517,16 +731,21 @@ export function buildBoard(source: GroupSource, groupId: string): PublicBoardRes
       latestAt: row.latestAt,
     })),
     rivalries: state.rivalries.map((rivalry) => publicRivalry(rivalry, name)),
-    receipts: state.receipts.filter(isPublicReceipt).map((receipt) => ({
-      beliefId: receipt.beliefId,
-      shortHash: shortHash(receipt),
-      memberName: name(receipt.memberId),
-      quote: receipt.quote,
-      status: receipt.status,
-      explorerUrl: receipt.explorerUrl,
-      beliefAt: receipt.beliefAt,
-      url: receiptPath(receipt),
-    })),
+    receipts: receipts.filter(isPublicReceipt).map((receipt) => {
+      const verdict = receiptVerdict(source, receipt);
+      return {
+        beliefId: receipt.beliefId,
+        shortHash: shortHash(receipt),
+        memberId: memberId(receipt.memberId),
+        memberName: name(receipt.memberId),
+        quote: receipt.quote,
+        status: receipt.status,
+        explorerUrl: receipt.explorerUrl,
+        beliefAt: receipt.beliefAt,
+        url: receiptPath(receipt),
+        ...(verdict !== undefined && { verdict }),
+      };
+    }),
   };
 }
 
@@ -536,6 +755,7 @@ export function buildBoardCard(source: GroupSource, groupId: string): BoardCardD
   return {
     groupLabel: board.groupLabel,
     dateLabel: dateLabel(board.updatedAt),
+    standings: board.standings,
     topCallers: board.leaderboard.slice(0, 5).map((row, index) => ({
       rank: index + 1, name: row.name, pnlLabel: row.pnlLabel, hitRateLabel: hitRateLabel(row.hitRatePct),
     })),
@@ -612,7 +832,7 @@ export interface PublicApiDeps extends GroupSource {
   /** The key behind real groups' board links (groupShareToken). */
   shareSecret: string;
   /** What /api/markets/live lists: the live venues while fresh, else the demo's; without it that route is 404. */
-  liveMarkets?: () => { catalog: Catalog; source: LiveMarketsResponse["source"] };
+  liveMarkets?: () => { catalog: Catalog; source: LiveMarketsResponse["source"] } | undefined;
   /** The Solana RPC wallet reads go through (SOLANA_RPC_URL); public mainnet without one. */
   rpcUrl?: string | null;
   /** The RPC's fetch; a test's stand-in. */
@@ -627,8 +847,9 @@ export async function demoReadSandbox(demo: DemoSessionPool | undefined, request
 }
 
 export function createPublicApi({
-  demo, takes, shareSecret, liveMarkets, rpcUrl, rpcFetch = fetch, logger = console, ...source
+  demo, takes, shareSecret, liveMarkets, rpcUrl, rpcFetch = fetch, logger = console, ...restSource
 }: PublicApiDeps): PublicApi {
+  const source: GroupSource = { ...restSource, shareSecret };
   const rpc = rpcUrl?.trim() || publicRpcUrl;
   const rpcReads: number[] = [];
   /** Whether another RPC read fits in this minute's budget; counts it when it does. */
@@ -649,9 +870,9 @@ export function createPublicApi({
   }
 
   /** A real group's board, only with its key; its card link carries the key on. */
-  function realBoard(groupId: string, key: string | null): PublicBoardResponse | undefined {
+  function realBoard(groupId: string, key: string | null, memberId?: string): PublicBoardResponse | undefined {
     if (!keyFits(groupId, key)) return undefined;
-    const board = buildBoard(source, groupId);
+    const board = buildBoard(source, groupId, memberId);
     return board && { ...board, cardPngUrl: `${board.cardPngUrl}?k=${encodeURIComponent(key!)}` };
   }
 
@@ -737,12 +958,11 @@ export function createPublicApi({
         throw error;
       }
     }
-    if (rest[1] !== "act" || request.method !== "POST") return fail(response, 404);
+    if (!demo || rest[1] !== "act" || request.method !== "POST") return fail(response, 404);
     const input = actBody.safeParse(await readJson(request));
     const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
     if (!input.success || amount === undefined) return fail(response, 400, "say an amount, like 20.");
     if (bearerOf(request)) return fail(response, 409, "call it from your group chat: that's where your money moves.");
-    if (!demo) return fail(response, 404);
     const { sessionId, sandbox, created } = await demo.acquire(sessionOf(request));
     if (created) keepSession(response, sessionId);
     const offerId = await sandbox.importTake({ id: take.id, quote: take.quote, authorName: take.authorName });
@@ -784,8 +1004,13 @@ export function createPublicApi({
         if (request.method !== "GET" || parts.length !== 2) return fail(response, 404);
         if (area === "wallet") return rawId === "balance" ? await walletRoute(request, response) : fail(response, 404);
         if (rawId !== "live" || !liveMarkets) return fail(response, 404);
-        const { catalog, source: venues } = liveMarkets();
-        return json(response, 200, buildLiveMarkets(catalog, venues, Date.now()));
+        const venues = liveMarkets();
+        if (!venues) return fail(response, 503, "market prices are unavailable right now.");
+        const markets = buildLiveMarkets(venues.catalog, venues.source, Date.now());
+        if (markets.featuredPerps.length === 0 && markets.featuredEvents.length === 0) {
+          return fail(response, 503, "market prices are unavailable right now.");
+        }
+        return json(response, 200, markets);
       }
       if (area === "demo") {
         if (parts.length === 2) return await demoRoute(request, response, rawId ?? "");
@@ -804,7 +1029,8 @@ export function createPublicApi({
       if (request.method !== "GET" && !head) return fail(response, 404);
       const id = segment(rawId);
       if (id === undefined || rest.length) return fail(response, 404);
-      const key = new URL(request.url ?? "/", "http://localhost").searchParams.get("k");
+      const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+      const key = query.get("k");
       const isDemoGroup = demo !== undefined && id === demoGroupId;
       if (area === "receipts" && leaf === undefined) {
         const found = (await buildReceipt(source, id)) ?? await (await demoReadSandbox(demo, request))?.receipt(id);
@@ -815,7 +1041,9 @@ export function createPublicApi({
         return data ? png(response, renderReceiptCardPng(data), head) : fail(response, 404);
       }
       if (area === "groups" && leaf === "board") {
-        const found = isDemoGroup ? (await demoReadSandbox(demo, request))?.board() : realBoard(id, key);
+        const member = query.get("member") ?? undefined;
+        if (member !== undefined && !/^[0-9a-f]{16}$/.test(member)) return fail(response, 404);
+        const found = isDemoGroup ? (await demoReadSandbox(demo, request))?.board(member) : realBoard(id, key, member);
         return found ? json(response, 200, found) : fail(response, 404);
       }
       if (area === "groups" && leaf === "card.png") {

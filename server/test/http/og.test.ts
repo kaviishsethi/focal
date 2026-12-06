@@ -71,7 +71,15 @@ describe("pages", () => {
   it("gives a real board's card only with the link's key, and the cover otherwise", async () => {
     expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://bluff.example/api/groups/g1/card.png?k=abc");
     expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
-    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/api/groups/demo-harbor-crew/card.png");
+    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
+  });
+
+  it("serves the app for a direct profile link with generic preview metadata", async () => {
+    const profile = await get("GET", "/g/g1/member/opaque-id?k=abc");
+    expect(profile.status).toBe(200);
+    expect(profile.text).toContain('<div id="root"></div>');
+    expect(tag(profile.text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(profile.text).not.toContain("k=abc");
   });
 
   it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {

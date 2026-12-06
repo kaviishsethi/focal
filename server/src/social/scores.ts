@@ -1,7 +1,9 @@
 // What the group's beliefs and baskets have actually done. Every figure is integer arithmetic: a move
 // as a whole percent off the entry mark, a hit rate as a whole percent of the beliefs scored, profit
 // as micro-USD. No model and no floating point: the same rows always give the same board.
-import type { BeliefSnapshot, LeaderboardRow, MemberIdentity, TradeRecord } from "./types.ts";
+import type {
+  BeliefSnapshot, ForecastVerdict, FrozenForecast, LeaderboardRow, MemberIdentity, StandingRow, TradeRecord,
+} from "./types.ts";
 
 export const scoring = {
   /** A belief is settled once it has moved this far from its entry, or its horizon is up. */
@@ -167,4 +169,88 @@ function compareRows(a: LeaderboardRow, b: LeaderboardRow): number {
   }
   if (a.totalVolumeMicros !== b.totalVolumeMicros) return a.totalVolumeMicros > b.totalVolumeMicros ? -1 : 1;
   return a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0;
+}
+
+export interface StandingsInput {
+  members: readonly MemberIdentity[];
+  verdicts: readonly ForecastVerdict[];
+  /** Optional frozen forecasts (including pending ones) so members with ungraded calls sit last. */
+  forecasts?: readonly FrozenForecast[];
+  groupId?: string;
+}
+
+function compareVerdictOrder(a: ForecastVerdict, b: ForecastVerdict): number {
+  if (a.gradedAt !== b.gradedAt) return a.gradedAt - b.gradedAt;
+  if (a.lockedAt !== b.lockedAt) return a.lockedAt - b.lockedAt;
+  return a.beliefId < b.beliefId ? -1 : a.beliefId > b.beliefId ? 1 : 0;
+}
+
+function signedStreak(ordered: readonly ForecastVerdict[]): number {
+  if (ordered.length === 0) return 0;
+  const lastRight = ordered[ordered.length - 1]!.result === ordered[ordered.length - 1]!.side;
+  let run = 0;
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    const verdict = ordered[i]!;
+    if ((verdict.result === verdict.side) !== lastRight) break;
+    run += 1;
+  }
+  return lastRight ? run : -run;
+}
+
+function compareStandings(a: StandingRow, b: StandingRow): number {
+  const aTotal = a.wins + a.losses;
+  const bTotal = b.wins + b.losses;
+  if (aTotal === 0 && bTotal > 0) return 1;
+  if (aTotal > 0 && bTotal === 0) return -1;
+  if (aTotal > 0 && bTotal > 0) {
+    const aAcc = BigInt(a.wins) * BigInt(bTotal);
+    const bAcc = BigInt(b.wins) * BigInt(aTotal);
+    if (aAcc !== bAcc) return bAcc > aAcc ? 1 : -1;
+    if (aTotal !== bTotal) return bTotal - aTotal;
+  }
+  const aName = a.name.toLowerCase();
+  const bName = b.name.toLowerCase();
+  if (aName !== bName) return aName < bName ? -1 : 1;
+  return a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0;
+}
+
+/**
+ * Walletless forecast accuracy standings: ranked by accuracy DESC, then sample size DESC, then
+ * stable name/handle, with ungraded members last. Only frozen forecasts and their immutable
+ * verdicts count; trades and historical belief snapshots never move this board.
+ */
+export function computeStandings({
+  members, verdicts, forecasts = [], groupId,
+}: StandingsInput): StandingRow[] {
+  const groupVerdicts = inGroup(verdicts, groupId);
+  const groupForecasts = inGroup(forecasts, groupId);
+  const names = new Map(members.map((member) => [member.handle, member.name]));
+  const byMember = new Map<string, ForecastVerdict[]>();
+  for (const forecast of groupForecasts) {
+    if (!byMember.has(forecast.memberId)) byMember.set(forecast.memberId, []);
+  }
+  for (const verdict of groupVerdicts) {
+    const list = byMember.get(verdict.memberId);
+    if (list) list.push(verdict);
+    else byMember.set(verdict.memberId, [verdict]);
+  }
+  const rows: StandingRow[] = [];
+  for (const [handle, list] of byMember) {
+    const ordered = [...list].sort(compareVerdictOrder);
+    let wins = 0;
+    let losses = 0;
+    for (const verdict of ordered) {
+      if (verdict.result === verdict.side) wins += 1;
+      else losses += 1;
+    }
+    rows.push({
+      handle,
+      name: names.get(handle) ?? handle,
+      wins,
+      losses,
+      accuracyPct: hitRatePct(wins, wins + losses),
+      streak: signedStreak(ordered),
+    });
+  }
+  return rows.sort(compareStandings);
 }

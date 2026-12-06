@@ -151,7 +151,7 @@ day, and when an event market resolves. Nothing between 11pm and 9am.
 
 ## 8. Sample threads
 
-The demo's spine, from the `/demo` seed: the score first, the money as the dare.
+Lead with the call and its verdict.
 
 > **dev:** fed cuts rates in december, lock it
 > **bluff:** back it then

@@ -46,7 +46,7 @@
     const idle = reply?.querySelector("svg") && getComputedStyle(reply.querySelector("svg")).color;
     if (idle) host.style.setProperty("--idle", idle);
     const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = `<style>${buttonCss}</style><button type="button" aria-label="call or fade this on bluff" title="bluff">${glyph}</button>`;
+    root.innerHTML = `<style>${buttonCss}</style><button type="button" aria-label="price this take on bluff" title="bluff">${glyph}</button>`;
     const button = root.querySelector("button");
     // The post reads its link from a click anywhere in it, so the click stops here.
     host.addEventListener("click", (event) => {
@@ -314,7 +314,7 @@
       shell.classList.toggle("dark", xIsDark());
       shell.hidden = false;
       const mine = ++generation;
-      state = { post, phase: "loading", take: null, amount: 20, acting: null, said: null, actError: null, copied: false };
+      state = { post, phase: "loading", take: null, amount: 20, copied: false };
       render();
       sheet.focus();
       origin = (await send({ type: "origin" })).origin ?? origin;
@@ -399,20 +399,9 @@
       const minimum = take.minCallUsd ?? 0;
       const keys = presets.map((n) => `<button type="button" class="preset" data-action="amount" data-amount="${n}"
         aria-pressed="${n === state.amount}" ${n < minimum ? "disabled" : ""}>${whole(n)}</button>`).join("");
-      const amount = whole(state.amount);
-      const action = state.said
-        ? `<p class="said">${esc(state.said)}</p>
-           <button type="button" class="text-button strong" data-action="dashboard">see it on your dashboard</button>`
-        : `<div class="pair">
-             <button type="button" class="primary" data-action="act" data-side="call" ${state.acting ? "disabled" : ""}>
-               ${state.acting === "call" ? "calling…" : `call ${amount}`}</button>
-             <button type="button" class="secondary" data-action="act" data-side="fade" ${state.acting ? "disabled" : ""}>
-               ${state.acting === "fade" ? "fading…" : `fade ${amount}`}</button>
-           </div>
-           ${state.actError ? `<p class="inline-error" role="alert">${esc(state.actError)}</p>` : ""}
-           ${minimum ? `<div class="minimum">min ${whole(minimum)}</div>` : ""}`;
       return `<div class="presets" style="--count:${presets.length}" role="group" aria-label="amount">${keys}</div>
-        ${outcomes(take)}${action}`;
+        ${outcomes(take)}
+        ${minimum ? `<div class="minimum">min ${whole(minimum)}</div>` : ""}`;
     }
 
     function problem() {
@@ -455,20 +444,6 @@
       if (ticketNode && tear) ticketNode.style.setProperty("--tear", `${tear.offsetTop}px`);
     }
 
-    async function act(side) {
-      const take = state.take;
-      if (!take || state.acting) return;
-      const mine = generation;
-      state = { ...state, acting: side, actError: null };
-      render();
-      const reply = await send({ type: "act", id: take.id, side, amountUsd: state.amount });
-      if (mine !== generation) return;
-      state = reply.ok
-        ? { ...state, acting: null, said: reply.data.message }
-        : { ...state, acting: null, actError: reply.kind === "unreachable" ? `${reply.error} is the server still running?` : reply.error };
-      render();
-    }
-
     async function copy() {
       const take = state.take;
       if (!take) return;
@@ -503,11 +478,9 @@
       if (action === "close") close();
       else if (action === "retry") open(state.post, opener);
       else if (action === "amount") {
-        state = { ...state, amount: Number(target.dataset.amount), actError: null };
+        state = { ...state, amount: Number(target.dataset.amount) };
         render();
-      } else if (action === "act") act(target.dataset.side);
-      else if (action === "card") send({ type: "open", path: `/t/${encodeURIComponent(state.take.id)}` });
-      else if (action === "dashboard") send({ type: "open", path: "/dashboard" });
+      } else if (action === "card") send({ type: "open", path: `/t/${encodeURIComponent(state.take.id)}` });
       else if (action === "copy") copy();
     });
     // X has single-key shortcuts (l likes, r replies): keys pressed in the drawer stay in the drawer.

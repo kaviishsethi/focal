@@ -1,12 +1,7 @@
-// /t/:id: what a card link opens. The conviction card at full size, the call-vs-fade split, the payoff at any amount,
-// and the receipt. Call and Fade play in the visitor's own /demo session (the server never takes real money from the
-// web), so the position lands on their demo /dashboard. Under the payoff, "verify before signing" asks the server what
-// that call or fade would put where and runs Bluff's guards on it (POST /api/takes/:id/verify): nothing is signed, and
-// a connected browser wallet adds a check of its own USDC. BRAND_KIT.md §8.
 import { useEffect, useRef, useState } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { BrandHeader } from "../components/BrandHeader.tsx";
-import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
+import { ConvictionTicket } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { WalletConnect } from "../components/WalletConnect.tsx";
@@ -14,7 +9,6 @@ import { ago, describeFor, legDetail, NO_OFFER, readOf } from "../lib/cards.ts";
 import { curveAt, legShares, usd } from "../lib/payoff.ts";
 import { shortAddress, useSolanaWallet } from "../lib/solana-wallet.ts";
 import {
-  actOnPublicTake,
   fetchPublicTake,
   PublicApiError,
   verifyTakePlan,
@@ -51,7 +45,7 @@ export function Take({ id }: { id: string }) {
 
   return (
     <div className="tk brand">
-      <BrandHeader links={[{ label: "demo", href: "/demo" }]} />
+      <BrandHeader />
       <main className="tk-main">
         {!take && !error && (
           <p className="tk-note" aria-busy="true">
@@ -82,10 +76,6 @@ function defaultAmount(take: PublicTakeResponse): number {
 function TakeCard({ take }: { take: PublicTakeResponse }) {
   const [amount, setAmount] = useState(() => defaultAmount(take));
   const [drop, setDrop] = useState<Drop>("none");
-  const [acting, setActing] = useState<"call" | "fade" | null>(null);
-  const [actError, setActError] = useState<string | null>(null);
-  const [acted, setActed] = useState<string | null>(null);
-  const [counts, setCounts] = useState({ callers: take.callersCount, faders: take.fadersCount });
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -95,21 +85,6 @@ function TakeCard({ take }: { take: PublicTakeResponse }) {
   const shares = drop === "none" ? legShares(take, amount) : null;
   const curve = drop === "none" ? curveAt(take, amount) : null;
   const kept = take.legs.find((l) => l.kind !== drop);
-
-  async function act(side: "call" | "fade") {
-    setActError(null);
-    setActed(null);
-    setActing(side);
-    try {
-      const done = await actOnPublicTake(take.id, { side, amountUsd: amount, ...(side === "call" && drop !== "none" ? { dropLeg: drop } : {}) });
-      setActed(done.message);
-      setCounts((c) => (side === "call" ? { ...c, callers: c.callers + 1 } : { ...c, faders: c.faders + 1 }));
-    } catch (e) {
-      setActError(e instanceof PublicApiError && e.reason ? e.reason : "didn't go through. nothing moved.");
-    } finally {
-      setActing(null);
-    }
-  }
 
   async function copyLink() {
     try {
@@ -152,43 +127,13 @@ function TakeCard({ take }: { take: PublicTakeResponse }) {
                   onChange={setDrop}
                 />
               )}
-              <div className="ticket-actions">
-                <button type="button" className="btn btn-call" disabled={acting !== null} aria-busy={acting === "call"} onClick={() => void act("call")}>
-                  call {usd(amount)}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-fade"
-                  disabled={acting !== null || drop !== "none"}
-                  aria-busy={acting === "fade"}
-                  onClick={() => void act("fade")}
-                >
-                  fade {usd(amount)}
-                </button>
-              </div>
-              {acted ? (
-                <p className="ticket-note" role="status">
-                  {acted}{" "}
-                  <a className="b-link" href="/dashboard">
-                    view in dashboard
-                  </a>
-                </p>
-              ) : actError ? (
-                <p className="ticket-note db-error" role="alert">
-                  {actError}
-                </p>
-              ) : (
-                <p className="ticket-note">
-                  {drop !== "none" ? "a fade takes the whole card. " : ""}
-                  {min > 0 ? `min ${usd(min)} · ` : ""}demo, no real money.
-                </p>
-              )}
+              <p className="ticket-note">
+                {min > 0 ? `min ${usd(min)} · ` : ""}call or fade in your group chat.
+              </p>
             </div>
           )
         }
       />
-
-      <ConvictionSplit callers={counts.callers} faders={counts.faders} />
 
       {take.legs.length > 0 && (
         <section className="tk-payoff" aria-label="what it pays">
@@ -263,7 +208,7 @@ function Verify({ takeId, amount, drop }: { takeId: string; amount: number; drop
           verify before signing
         </h2>
         <Segmented
-          label="preview side"
+          label="order side"
           options={[
             { value: "call", label: "call" },
             { value: "fade", label: "fade" },

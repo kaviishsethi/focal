@@ -1,5 +1,5 @@
 /* Bluff's consumer UI system (docs/brand/BRAND_KIT.md §4–§7). Tokens are scoped to .brand so the older pages that
-   still run on styles.css (/setup, /access, /demo, /g, /r) keep their own until they move over. */
+   still run on styles.css (/setup, /access, /g, /r) keep their own until they move over. */
 
 .brand {
   --bone: #f7f4ee;

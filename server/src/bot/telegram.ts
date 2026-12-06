@@ -46,13 +46,13 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     app: "telegram",
     cardFormat: "html",
     limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
-    async send(groupId, text, { replyTo, topicId, html, quote }, signal) {
+    async send(groupId, text, { replyTo, requireReply, topicId, html, quote }, signal) {
       const post = async (quoted: string | undefined) => (await bot.api.sendMessage(groupId, text, {
         message_thread_id: topicId,
         // A card shows no preview; a bare link shows its own.
         ...html && { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
         ...replyTo !== undefined && { reply_parameters: {
-          message_id: Number(replyTo), allow_sending_without_reply: true, ...quoted !== undefined && { quote: quoted },
+          message_id: Number(replyTo), allow_sending_without_reply: !requireReply, ...quoted !== undefined && { quote: quoted },
         } },
       }, telegramSignal(signal))).message_id;
       try {

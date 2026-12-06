@@ -58,7 +58,7 @@ describe("the demo dashboard", () => {
     const called = await visitor("POST", "/api/dashboard/demo/action", { offerId: card.offerId, side: "call", amountUsd: 20 });
     expect(called.status).toBe(200);
     expect(called.body.summary.positions).toHaveLength(summary.positions.length + 1);
-    expect(called.body.summary.openCards).toHaveLength(0);
+    expect(called.body.summary.openCards.some((offer: { offerId: string }) => offer.offerId === card.offerId)).toBe(false);
     expect(called.body.message).toMatch(/\S/);
     const chat = (await visitor("GET", "/api/demo/state")).body;
     expect(chat.messages.some(({ senderId, text, replyTo }: { senderId: string; text: string; replyTo?: string }) =>

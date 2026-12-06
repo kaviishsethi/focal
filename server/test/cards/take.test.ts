@@ -1,5 +1,5 @@
-// The Tell's cards: a take's conviction card and a receipt are torn tickets (bone notches on the tear), escape what
-// people typed, and render to 1200×630 PNGs for link previews.
+// The Tell's cards: a take's conviction card (bone) and a receipt (obsidian) are torn tickets with notches the colour
+// of the page they sit on, escape what people typed, and render to 1200×630 PNGs for link previews.
 import { describe, expect, it } from "vitest";
 import {
   renderReceiptCardPng, renderReceiptCardSvg, renderTakeCardPng, renderTakeCardSvg,
@@ -18,7 +18,8 @@ const receipt: ReceiptCardData = {
   legs: [{ label: "long nvda", amountLabel: "$12.00" }], pnlLabel: "+$4.20 (+21%)", pnlDirection: "up",
   receiptHash: "a3f9c2...81d0", onChainSignature: null, paperMode: true,
 };
-const notches = (svg: string) => (svg.match(/<circle cx="(?:26|1174)" cy="\d+(?:\.\d+)?" r="16" fill="#F7F4EE"\/>/g) ?? []).length;
+const notches = (svg: string, page = "#F7F4EE") =>
+  (svg.match(new RegExp(`<circle cx="(?:26|1174)" cy="\\d+(?:\\.\\d+)?" r="16" fill="${page}"/>`, "g")) ?? []).length;
 
 describe("the take card", () => {
   it("is a torn ticket that escapes the quote and shows the call and fade counts", () => {
@@ -41,9 +42,9 @@ describe("the take card", () => {
 });
 
 describe("the receipt card", () => {
-  it("tears above a felt stamp", () => {
+  it("tears above a felt stamp, on obsidian", () => {
     const svg = renderReceiptCardSvg(receipt);
-    expect(notches(svg)).toBe(2);
+    expect(notches(svg, "#0B0C0E")).toBe(2);
     expect(svg).toContain("#0E3B2E");
     expect(svg).toContain("PAPER MODE");
   });

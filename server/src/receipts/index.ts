@@ -5,7 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { KeyPairSigner } from "@solana/kit";
 import type { Belief } from "../basket/types.ts";
-import { canonicalPayload, commitmentHash, formatMemo, receiptSalt } from "./hash.ts";
+import { canonicalPayload, commitmentHash, formatMemo, receiptSalt, type ReceiptForecastTerms } from "./hash.ts";
 import { clusterOf, explorerUrl, loadReceiptSigner, stampMemoOnChain, verifyOnChainMemo, type MemoVerification } from "./memo.ts";
 import { ReceiptStorage, type BeliefReceipt } from "./storage.ts";
 
@@ -24,7 +24,7 @@ export type ReceiptVerification =
   };
 
 export interface ReceiptService {
-  stamp(belief: Belief): Promise<BeliefReceipt>;
+  stamp(belief: Belief, forecast?: ReceiptForecastTerms): Promise<BeliefReceipt>;
   get(idOrHash: string): BeliefReceipt | undefined;
   verify(idOrHash: string): Promise<ReceiptVerification>;
   byGroup(groupId: string, limit?: number): BeliefReceipt[];
@@ -72,12 +72,12 @@ export function createReceiptService(options: {
     return storage.get(receipt.beliefId)!;
   }
 
-  function stamp(belief: Belief): Promise<BeliefReceipt> {
+  function stamp(belief: Belief, forecast?: ReceiptForecastTerms): Promise<BeliefReceipt> {
     const running = inFlight.get(belief.id);
     if (running) return running;
     const run = (async () => {
       const salt = receiptSalt();
-      const payload = canonicalPayload(belief, salt);
+      const payload = canonicalPayload(belief, salt, forecast);
       const hash = commitmentHash(payload);
       const receipt = storage.record({ belief, payload, salt, commitmentHash: hash, memoText: formatMemo(payload, hash), at: now() });
       return stampOnChain(receipt);

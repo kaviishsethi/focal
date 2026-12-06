@@ -1,15 +1,14 @@
 // Serves the built web app (web/dist) on the same origin as the API, so Funnel exposes one host.
-// /setup, /access, /demo, /dashboard, /t/:id (a take), /r/:id (a receipt), /g/:groupId (a board) and /pay/:id (a
-// payment) are single-page routes: all get index.html, with the page's own title and link-preview tags when `page` is
-// given (og.ts).
+// Setup, access, the demo, dashboard, takes, receipts, boards, member profiles and payments (/pay/:id) are
+// single-page routes: all get index.html, with the page's own title and link-preview tags when `page` is given (og.ts).
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 
 const pages = new Set(["/", "/setup", "/access", "/demo", "/dashboard"]);
-/** /t/<id>, /r/<id>, /g/<id> and /pay/<id>: one segment that isn't a file name. */
-const pageRoute = /^\/(?:[trg]|pay)\/[^/]+$/;
+/** A take, receipt, payment, board, or a member on a board. */
+const pageRoute = /^(?:\/(?:[tr]|pay)\/[^/]+|\/g\/[^/]+(?:\/member\/[^/]+)?)$/;
 const fileName = /\.(?:html|js|css|svg|png|ico|json|woff2|webmanifest|map|txt)$/i;
 
 const types: Record<string, string> = {
