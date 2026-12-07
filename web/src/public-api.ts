@@ -223,11 +223,11 @@ export type VenueKind = "perp" | "event" | "spot";
 /** One leg of a card, before anyone's in. */
 export interface CardLeg {
   kind: VenueKind;
-  /** "long nvda", "yes on nvda closes above $150 on dec 31", "hold sol" */
+  /** "long nvda", "yes on nvda closes above $150 on dec 31", "buy sol spot" */
   label: string;
   /** The perp's Phoenix symbol, the event's Jupiter market ID, or the spot token's symbol. */
   symbol: string;
-  side: "long" | "short" | "yes" | "no";
+  side: "long" | "short" | "yes" | "no" | "buy";
   /** What the leg does for the take. */
   reason: string;
 }
@@ -440,7 +440,7 @@ export interface PortfolioHolding {
   symbol: string;
   name: string;
   venueKind: VenueKind;
-  side: "long" | "short" | "yes" | "no";
+  side: "long" | "short" | "yes" | "no" | "buy";
   /** Its share of the portfolio in basis points; every holding's sum to 10,000. */
   targetBps: number;
   /** One plain line on why it fits the belief. */
@@ -520,6 +520,10 @@ export type GuardLeg =
   | {
     kind: "event"; venue: "jupiter"; label: string; marketId: string; outcome: "yes" | "no";
     depositUsd: number; averagePriceCents: number; estimatedContracts: number; maxPayoutUsd: number;
+  }
+  | {
+    kind: "spot"; venue: "jupiter_spot"; label: string; symbol: string; mint: string;
+    spendUsd: number; priceUsd: number; estimatedTokens: number;
   };
 
 export interface GuardCheck {

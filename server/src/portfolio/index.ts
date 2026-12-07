@@ -8,6 +8,7 @@
 import OpenAI from "openai";
 import { formatMoney } from "../basket/money.ts";
 import { previewLine } from "../basket/render.ts";
+import { isPricedSpot } from "../basket/spot.ts";
 import type { Catalog } from "../basket/types.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import { buildPortfolio, deterministicProposal, portfolioMinimum, sizePortfolio } from "./builder.ts";
@@ -62,7 +63,10 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
   const now = input.now ?? Date.now();
   const thesis = input.text.replace(/\s+/g, " ").trim().slice(0, maxThesisChars);
   const constraints = parseConstraints(thesis, catalog);
-  const spot = input.spot ?? [];
+  const spot: readonly SpotToken[] = input.spot
+    ?? (catalog.spots?.filter(isPricedSpot).map((token) => ({
+      symbol: token.symbol, name: token.name, mint: token.mint, tradable: true,
+    })) ?? []);
   const shortlist = buildShortlist({
     theme: constraints.theme || withoutExclusions(thesis), named: constraints.named,
     excluded: new Set(constraints.excludedSymbols), catalog, spot, preferSpot: input.preferSpot === true,

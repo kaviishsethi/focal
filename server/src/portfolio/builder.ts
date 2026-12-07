@@ -9,6 +9,7 @@ import { words } from "../basket/claims.ts";
 import { inWindow, quoteClaim } from "../basket/event.ts";
 import { divideUp } from "../basket/money.ts";
 import { quotePerp } from "../basket/perp.ts";
+import { isPricedSpot, quoteSpot } from "../basket/spot.ts";
 import { minimumOf, sizeBasket } from "../basket/size.ts";
 import type { SizedBasket } from "../basket/size.ts";
 import type { Basket, Catalog, EventBelief, EventMarket, Instrument, Leg, PriceBelief, ThesisPart } from "../basket/types.ts";
@@ -115,7 +116,13 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
     }
     const rationale = cleanRationale(pick.rationale) || info?.blurb || `Tracks ${name}.`;
     if (where.status === "spot") {
-      drafts.push({ symbol: where.spot!.symbol, name: where.spot!.name, venueKind: "spot", side: "long", rationale, leg: null, instrument: null, market: null });
+      const spotMarket = catalog.spots?.find((candidate) => candidate.symbol === where.spot!.symbol && isPricedSpot(candidate));
+      const leg = spotMarket && isPricedSpot(spotMarket) ? quoteSpot(spotMarket) : null;
+      const spotInstrument = leg ? { symbol: spotMarket!.symbol, name: spotMarket!.name, assetClass: "crypto" as const } : null;
+      drafts.push({
+        symbol: where.spot!.symbol, name: where.spot!.name, venueKind: "spot", side: "long", rationale,
+        leg, instrument: spotInstrument, market: null,
+      });
       continue;
     }
     const market = catalog.perps.find((perp) => perp.symbol === instrument!.symbol);
@@ -232,7 +239,7 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
   const holdings: PortfolioHolding[] = drafts.map((draft, index) => ({
     symbol: draft.symbol, name: draft.name, venueKind: draft.venueKind, side: draft.side, targetBps: bps[index]!,
     rationale: draft.rationale,
-    leg: basket?.legs.find((leg) => (leg.kind === "perp" ? leg.symbol : leg.marketId) === draft.symbol) ?? null,
+    leg: basket?.legs.find((leg) => (leg.kind === "event" ? leg.marketId : leg.symbol) === draft.symbol) ?? null,
   }));
   return { ...base, holdings, ...shortfall && { shortfall }, basket };
 }

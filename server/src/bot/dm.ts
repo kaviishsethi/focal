@@ -9,8 +9,10 @@
 // The portfolio. A DM's take is priced by a PortfolioBuilder. Building is async (the reader, market reads); deciding
 // is not, so the loop decides on the history at that moment and reserves the offer with no await in between, as a
 // group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
-import { config } from "../basket/index.ts";
+import { config, marksOf, minimumOf, offerKeys, partsOf, previewAmount } from "../basket/index.ts";
 import type { Belief, NoOfferReason, PastOffer } from "../basket/index.ts";
+import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt } from "../portfolio/index.ts";
+import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
@@ -74,7 +76,79 @@ export interface PortfolioPlan {
 
 export type PortfolioBuilder = (request: PortfolioRequest) => Promise<PortfolioPlan>;
 
-/** The group's pipeline as a PortfolioBuilder: the reader's beliefs, then prepareOffers and decideTakes (combineThesis). */
+/**
+ * The DM portfolio builder: broad investing beliefs ("AI infra + Solana DeFi, no TSLA") go through the researched
+ * Solana portfolio engine (spot + 1x perps + prediction markets) with plain-English reasoning and left-out items;
+ * single-asset takes fall back cleanly to Bluff's standard belief pipeline (beliefPortfolio).
+ */
+export function dmPortfolioBuilder(
+  deps: Omit<OfferDeps, "history"> & {
+    readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
+    portfolioClient?: BeliefClient | null;
+    logger?: Pick<Console, "warn">;
+  },
+): PortfolioBuilder {
+  const fallback = beliefPortfolio(deps);
+  return async (request) => {
+    const { window, messageId, memberId, now, history } = request;
+    const message = window.messages.find((item) => item.messageId === messageId) ?? window.messages[window.messages.length - 1];
+    const text = message?.text.trim() ?? "";
+    const current = deps.catalog.forTime(now);
+    if (text && isPortfolioPrompt(text, current)) {
+      const proposal = await buildPortfolioFromBelief({
+        text,
+        catalog: current,
+        openai: deps.portfolioClient ?? null,
+        now,
+        preferSpot: true,
+        origin: { groupId: window.groupId, memberId, messageId },
+        logger: deps.logger,
+      });
+      if (proposal.basket) {
+        const basket = proposal.basket;
+        const beliefs = partsOf(basket).map(({ belief }) => belief);
+        const amountMicros = previewAmount(minimumOf(basket));
+        const cardLines = formatPortfolioCard(proposal, amountMicros, marksOf(current)).split("\n").filter(Boolean);
+        return {
+          beliefs,
+          decide(at) {
+            const past = history(memberId);
+            if (past.filter((offer) => offer.offeredAt > at - config.dailyWindowMs).length >= config.dailyCap) {
+              return { offer: null, reason: "daily_cap" };
+            }
+            const fresh = { ...basket, offeredAt: at };
+            const keys = offerKeys(fresh);
+            const active = (offer: PastOffer) =>
+              offer.status === "called" || (offer.status === "open" && at - offer.offeredAt < config.offerLifetimeMs);
+            const repeated = keys.some((key) => past.some((offer) => offer.keys.some((prior) =>
+              (key.kind === "price" && prior.kind === "price" && prior.symbol === key.symbol
+                && (prior.direction === key.direction || active(offer)))
+              || (key.kind === "event" && prior.kind === "event" && prior.eventId === key.eventId
+                && (prior.outcome === key.outcome || active(offer))))));
+            if (repeated) return { offer: null, reason: "repeat" };
+            const kinds = new Set(fresh.legs.map((leg) => leg.kind));
+            return {
+              offer: {
+                beliefs,
+                basket: fresh,
+                text: {
+                  chatLines: [],
+                  card: {
+                    lines: [`“${text}”`, ...cardLines],
+                    amountMicros,
+                    ...(kinds.has("perp") && kinds.has("event") && !kinds.has("spot") ? { drop: "event" as const } : {}),
+                  },
+                },
+              },
+              reason: null,
+            };
+          },
+        };
+      }
+    }
+    return fallback(request);
+  };
+}
 export function beliefPortfolio(
   deps: Omit<OfferDeps, "history"> & { readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]> },
 ): PortfolioBuilder {

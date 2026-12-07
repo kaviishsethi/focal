@@ -209,7 +209,7 @@ export function createTakeStudio({
     const current = catalog().forTime(at);
     if (mode === "auto" && !isPortfolioPrompt(text, current)) return undefined;
     try {
-      return await buildPortfolioFromBelief({ text, catalog: current, openai: portfolioClient, now: at, origin, logger });
+      return await buildPortfolioFromBelief({ text, catalog: current, openai: portfolioClient, now: at, preferSpot: true, origin, logger });
     } catch (error) {
       if (mode === "always") throw error;
       logger.warn("take portfolio failed");

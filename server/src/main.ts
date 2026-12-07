@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import debug from "debug";
 import OpenAI from "openai";
 import { botConfig } from "./bot/config.ts";
+import { dmPortfolioBuilder } from "./bot/dm.ts";
 import { PaperExecutor } from "./bot/executor.ts";
 import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
@@ -186,6 +187,7 @@ async function run(): Promise<void> {
       shareToken,
       // A DM's "balance": the wallet's USDC, read the way the dashboard reads it.
       ...privy && { balance: (walletId: string) => usdcBalance(privy, walletId).catch(() => null) },
+      portfolioBuilder: dmPortfolioBuilder({ catalog, ...reader, portfolioClient, logger: console }),
       forecastScope,
       tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
     });

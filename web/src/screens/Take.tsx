@@ -238,12 +238,12 @@ function Verify({ takeId, amount, drop }: { takeId: string; amount: number; drop
           {plan.legs.length > 0 && (
             <ul className="tk-verify-legs">
               {plan.legs.map((leg) => (
-                <li key={leg.kind === "perp" ? `perp-${leg.symbol}` : `event-${leg.marketId}`}>
+                <li key={leg.kind === "perp" ? `perp-${leg.symbol}` : leg.kind === "spot" ? `spot-${leg.symbol}` : `event-${leg.marketId}`}>
                   <span className="tk-verify-leg">
                     <span className="tk-verify-label">{leg.label}</span>
                     <span className="tk-verify-detail num">{legLine(leg)}</span>
                   </span>
-                  <span className="tk-verify-amount num">{usd(leg.kind === "perp" ? leg.collateralUsd : leg.depositUsd, true)}</span>
+                  <span className="tk-verify-amount num">{usd(leg.kind === "perp" ? leg.collateralUsd : leg.kind === "spot" ? leg.spendUsd : leg.depositUsd, true)}</span>
                 </li>
               ))}
             </ul>
@@ -290,6 +290,12 @@ function legLine(leg: GuardLeg): string {
     const digits = leg.markUsd >= 1_000 ? 0 : 2;
     const mark = `$${leg.markUsd.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
     return `phoenix · ${leg.lots} ${leg.lots === 1 ? "lot" : "lots"} at ${mark} · ${leg.leverage}x isolated`;
+  }
+  if (leg.kind === "spot") {
+    const digits = leg.priceUsd >= 1_000 ? 0 : leg.priceUsd < 0.01 ? 6 : 2;
+    const price = `$${leg.priceUsd.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+    const tokens = leg.estimatedTokens.toLocaleString("en-US", { maximumFractionDigits: 4 });
+    return `jupiter spot · about ${tokens} ${leg.symbol} at ${price} · 1x spot`;
   }
   const contracts = leg.estimatedContracts.toLocaleString("en-US", { maximumFractionDigits: 1 });
   return `jupiter · about ${contracts} contracts at ${leg.averagePriceCents}¢ · pays up to ${usd(leg.maxPayoutUsd, true)}`;
