@@ -91,7 +91,7 @@ describe("landing page", () => {
     );
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
+      ["focal", "/"], ["Get started", "/setup"],
     ]);
     const hero = screen.getByRole("region", { name: "One contact for all your money." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");

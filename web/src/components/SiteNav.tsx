@@ -1,16 +1,9 @@
-// The one nav every page shares: the lockup left; Dashboard, Access and the pale-sage "Text focal" right. Borderless
-// over the page at the top, then the canvas with a hairline once the page scrolls. The page it's on is marked current,
-// and /setup drops the action that would only link back to itself.
+// Minimal top nav: the focal lockup on the left and a single Get started CTA on the right (or Dashboard while on /setup).
 import { useEffect, useState } from "react";
 import mark from "../../../docs/brand/focal-mark-mid.svg";
 import "./brand.css";
 
 export type NavPage = "/dashboard" | "/access" | "/setup";
-
-const LINKS: readonly { label: string; href: NavPage }[] = [
-  { label: "Dashboard", href: "/dashboard" },
-  { label: "Access", href: "/access" },
-];
 
 export function SiteNav({ current }: { current?: NavPage }) {
   const [scrolled, setScrolled] = useState(false);
@@ -42,14 +35,13 @@ export function SiteNav({ current }: { current?: NavPage }) {
           <span>focal</span>
         </a>
         <div className="nav-links">
-          {LINKS.map((l) => (
-            <a key={l.href} className="nav-link" href={l.href} aria-current={current === l.href ? "page" : undefined}>
-              {l.label}
+          {current === "/setup" ? (
+            <a className="nav-link" href="/dashboard">
+              Dashboard
             </a>
-          ))}
-          {current !== "/setup" && (
+          ) : (
             <a className="btn-primary btn-sm" href="/setup">
-              Text focal
+              Get started
             </a>
           )}
         </div>
