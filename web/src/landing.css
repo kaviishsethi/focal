@@ -31,7 +31,6 @@
 .lp[data-paused] :is(
   .odo > *,
   .vi-roll > *,
-  .vi-lock-ring,
   .vi-matrix circle,
   .access-ripple,
   .access-knob-face,
@@ -584,23 +583,9 @@
 .vi-spot-line { fill: none; stroke: var(--gain); stroke-width: 1.5; stroke-linejoin: round; stroke-opacity: 0.9; }
 .vi-spot-glow { fill: none; stroke: var(--gain); stroke-width: 7; stroke-linejoin: round; stroke-opacity: 0.16; filter: blur(3px); }
 
-/* Long or short: exposure grows as a wave; the coral floor (max loss) never moves. */
-.vi-perp-read { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 16px; }
+/* Long or short: exposure grows as a wave with the leverage. */
 .vi-perp-read > div { display: grid; gap: 4px; }
-.vi-lock { position: relative; justify-items: end; text-align: right; }
-/* Each step up in leverage: a protective ring blooms around the locked max loss and dims. Exposure grew; this didn't. */
-.vi-lock-ring {
-  --ping: 1;
-  position: absolute;
-  inset: -9px -11px -7px;
-  border: 1.5px solid rgba(127, 224, 160, calc(0.75 * (1 - var(--ping))));
-  border-radius: 14px;
-  background: rgba(127, 224, 160, calc(0.07 * (1 - var(--ping))));
-  pointer-events: none;
-  animation: guard-pulse 900ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
 .vi-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font: 500 0.8125rem/1.2 var(--font-ui); }
-.vi-lock .vi-label svg { color: var(--loss); }
 .vi-wave { display: block; align-self: end; width: 100%; height: auto; overflow: visible; }
 /* Exposure springs: a dot turning on pops up from its resting 70% on an overshoot, column by column, bottom row first. */
 .vi-wave circle {
@@ -611,8 +596,6 @@
 }
 .vi-w-off { fill: rgba(28, 27, 27, 0.11); transform: scale(0.7); }
 .vi-w-on { fill: var(--gain); }
-.vi-w-floor { fill: var(--loss); }
-.vi-w-limit { stroke: var(--loss); stroke-width: 1; stroke-dasharray: 3 3; stroke-opacity: 0.7; }
 .vi-lev {
   position: relative;
   display: grid;
@@ -1034,10 +1017,6 @@
   from { --ping: 0; transform: scale(1); }
   to { --ping: 1; transform: scale(2.2); }
 }
-@keyframes guard-pulse {
-  from { --ping: 0; transform: scale(0.96); }
-  to { --ping: 1; transform: scale(1.08); }
-}
 @keyframes odds-ripple-a { 45% { transform: scale(1.5); } }
 @keyframes odds-ripple-b { 45% { transform: scale(1.5); } }
 @keyframes check-pop {
@@ -1139,7 +1118,7 @@
   .odo { transition: none; }
   .odo-in, .odo-out, .vi-roll-in, .vi-roll-out, .vault-print[data-printed] .vault-receipt, .vault-checks li[data-state="done"] .vault-glyph svg { animation: none; }
   .odo-out, .vi-roll-out { display: none; }
-  .day-pulse, .day-guide, .day-comet, .vi-lock-ring, .access-ripple, .vault-checks li[data-state="done"] .vault-glyph::after { display: none; }
+  .day-pulse, .day-guide, .day-comet, .access-ripple, .vault-checks li[data-state="done"] .vault-glyph::after { display: none; }
   .day-plot { cursor: auto; }
   .day-guide { transition: none; }
   .vi-wave circle, .vi-matrix circle, .vi-more-body, .vi-more-toggle svg, .vault-bar-fill, .vault-bar-head, .vault-bar-head::before,

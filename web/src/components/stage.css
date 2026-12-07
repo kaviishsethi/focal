@@ -33,17 +33,14 @@
   .stage { background: var(--stage); }
 }
 
-/* --- The switcher: a glass track with one sliding pill (motion layoutId) -------------------------------------- */
+/* --- The switcher: plain text tabs on the slab's top edge, one underline sliding between them (motion layoutId).
+   No tray and no pill: the slab is the only box. */
 
-.stage-bar { padding: 8px 8px 0; }
+.stage-bar { padding: 4px 12px 0; border-bottom: 1px solid var(--line); }
 .stage-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--raised);
 }
 .stage-tab {
   position: relative;
@@ -58,24 +55,23 @@
 }
 .stage-tab:hover { color: var(--ink); }
 .stage-tab[aria-selected="true"] { color: var(--ink); }
-.stage-tab:focus-visible { outline-offset: 1px; border-radius: 14px; }
+.stage-tab:focus-visible { outline-offset: -4px; border-radius: 10px; }
 .stage-tab-label { position: relative; z-index: 1; }
+/* The active tab's underline, sitting on the bar's hairline. */
 .stage-pill {
   position: absolute;
-  inset: 0;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
   overflow: hidden;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgba(28, 27, 27, 0.1), 0 0 0 1px rgba(28, 27, 27, 0.05);
+  border-radius: 1px;
+  background: var(--ink);
 }
-/* While the stage loops, the active scene's time runs out along the pill's bottom edge. */
+/* While the stage loops, the active scene's time runs out along the underline in green. */
 .stage-progress {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 5px;
-  height: 2px;
-  border-radius: 1px;
+  inset: 0;
   background: var(--focal-light);
   transform-origin: left;
   animation: stage-progress linear both;
@@ -100,9 +96,6 @@
 .thread-title { color: var(--ink); font: 600 0.9375rem/1.2 var(--font-ui); letter-spacing: -0.01em; }
 .thread-chip {
   margin-left: auto;
-  padding: 4px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
   color: var(--ink-2);
   font: 500 0.8125rem/1 var(--font-ui);
 }
@@ -427,10 +420,6 @@
 :root[data-theme="dark"] .stage::before {
   background: linear-gradient(90deg, transparent, rgba(153, 179, 131, 0.35) 50%, transparent);
 }
-:root[data-theme="dark"] .stage-pill {
-  background: #1f1f1f;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.6);
-}
 :root[data-theme="dark"] .msg-in .bubble { background: #1c1c1e; color: #fcfcfc; }
 :root[data-theme="dark"] .msg-wide .bubble { background: #111111; border-color: #242424; box-shadow: none; }
 :root[data-theme="dark"] .tapback { border-color: #0a0a0a; background: #262629; color: #fcfcfc; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65); }
@@ -442,7 +431,7 @@
 
 @media (max-width: 640px) {
   .stage { height: 560px; border-radius: 26px; }
-  .stage-bar { padding: 8px 8px 0; }
+  .stage-bar { padding: 2px 6px 0; }
   .thread { padding: 10px 14px 14px; }
   .msg { max-width: 86%; }
   .msg-wide { width: min(86%, 300px); }

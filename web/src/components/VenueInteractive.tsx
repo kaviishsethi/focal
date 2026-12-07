@@ -1,8 +1,7 @@
 // The venue triptych: three glass instruments, one per way to invest, each a small working model in focal's dots.
 //   Own it        a SOL dot horizon you can scrub by day (pointer, touch or arrow keys); a highlight wave runs the
 //                 columns while a mouse rests on the card, and a luminous beacon glides from day to day
-//   Long / short  a leverage control from 1x to 20x: exposure springs up as a wave and its figure rolls, while max loss
-//                 stays locked at $20 and pulses a protective ring each time the leverage climbs
+//   Long / short  a leverage control from 1x to 20x: exposure springs up as a wave and its figure rolls
 //   Real odds     a 10×10 matrix at 62¢: pick YES or NO and a diagonal ripple runs the dots to that side, with its
 //                 payout rolling to the new figure
 // Cards tilt toward a mouse (≤ 4°, spring settle) under a specular top edge that tracks it, and open a short "how it
@@ -265,13 +264,6 @@ function PerpCard() {
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
   const dragging = useRef(false);
   const lev = LEVERAGE[idx]!;
-  // Each step up in leverage pulses a protective ring around the locked max loss: more exposure, the same loss.
-  const [guard, setGuard] = useState(0);
-  const was = useRef(idx);
-  useEffect(() => {
-    if (idx > was.current) setGuard((g) => g + 1);
-    was.current = idx;
-  }, [idx]);
 
   function idxAt(clientX: number) {
     const box = track.current?.getBoundingClientRect();
@@ -299,18 +291,6 @@ function PerpCard() {
             </span>
             <span className="vi-sub">SOL long · ${COLLATERAL} at {lev}x</span>
           </div>
-          <div className="vi-lock" data-guard={guard || undefined}>
-            {guard > 0 && <span key={guard} className="vi-lock-ring" aria-hidden="true" />}
-            <span className="vi-label">
-              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                <rect x="2" y="5.5" width="8" height="5.5" rx="1.4" fill="currentColor" />
-                <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              </svg>
-              Max loss
-            </span>
-            <span className="vi-figure vi-locked">$20.00</span>
-            <span className="vi-sub">isolated</span>
-          </div>
         </div>
         <svg className="vi-wave" viewBox={`0 0 ${WAVE_COLS * 10} ${WAVE_ROWS * 10 + 14}`} aria-hidden="true">
           {Array.from({ length: WAVE_COLS }, (_, c) => {
@@ -320,7 +300,7 @@ function PerpCard() {
                 {Array.from({ length: WAVE_ROWS }, (_, r) => (
                   <circle
                     key={r}
-                    className={r === 0 ? "vi-w-floor" : r <= lit ? "vi-w-on" : "vi-w-off"}
+                    className={r <= lit ? "vi-w-on" : "vi-w-off"}
                     cx={5 + c * 10}
                     cy={WAVE_ROWS * 10 + 9 - r * 10}
                     r={3}
@@ -330,7 +310,6 @@ function PerpCard() {
               </g>
             );
           })}
-          <line className="vi-w-limit" x1={0} x2={WAVE_COLS * 10} y1={WAVE_ROWS * 10 + 3} y2={WAVE_ROWS * 10 + 3} />
         </svg>
         <div
           ref={track}
@@ -373,7 +352,7 @@ function PerpCard() {
       <h3 className="lp-h3">Trade RWAs &amp; perps</h3>
       <p className="vi-copy">Long or short NVDA, TSLA, SPY, gold, FX, and BTC on isolated margin.</p>
       <p className="venue-fact">1x by default, up to 20x isolated where the market allows (stocks up to 10x).</p>
-      <HowItWorks>Phoenix isolated margin: a position can only ever lose the collateral you confirm, whatever the leverage. Caps are set per market.</HowItWorks>
+      <HowItWorks>Phoenix isolated margin: each position keeps its own collateral, separate from the rest of your wallet. Leverage caps are set per market.</HowItWorks>
     </TiltCard>
   );
 }

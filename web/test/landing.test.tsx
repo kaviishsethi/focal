@@ -291,7 +291,7 @@ describe("landing page", () => {
     await user.keyboard("{Home}");
     expect(sol.getAttribute("aria-valuetext")).toBe("Nov 7: $162.40");
 
-    // Leverage grows the exposure; the max loss never moves.
+    // Leverage grows the exposure, and the card makes no promise about losses.
     const lev = within(venues).getByRole("radiogroup", { name: "leverage preview" });
     expect(within(lev).getAllByRole("radio").map((r) => r.textContent)).toEqual(["1x", "2x", "5x", "10x", "20x"]);
     expect(within(lev).getByRole("radio", { name: "1x" }).getAttribute("aria-checked")).toBe("true");
@@ -299,7 +299,7 @@ describe("landing page", () => {
     expect(perp.querySelector(".vi-exposure")!.textContent).toBe("$20");
     await user.click(within(lev).getByRole("radio", { name: "20x" }));
     expect(perp.querySelector(".vi-exposure")!.textContent).toBe("$400");
-    expect(perp.querySelector(".vi-locked")!.textContent).toBe("$20.00");
+    expect(perp.textContent).not.toMatch(/max loss/i);
 
     // The odds matrix holds 62 YES dots; choosing NO shows its own payout.
     const matrix = within(venues).getByRole("img", { name: "Example: 62 in 100 odds" });
@@ -359,23 +359,13 @@ describe("landing page", () => {
     await user.click(within(day).getByRole("button", { name: "Event settled 6:04 PM" }));
     expect(day.querySelectorAll(".day-note")).toHaveLength(1);
 
-    // Leverage up: the exposure rolls to its new figure (the leaving one is an attribute, never text) and the locked
-    // max loss pulses its guard. Stepping down guards nothing new; stepping up again pulses again.
+    // Leverage up: the exposure rolls to its new figure (the leaving one is an attribute, never text).
     const lev = screen.getByRole("radiogroup", { name: "leverage preview" });
     const perp = lev.closest("article")!;
-    const lock = perp.querySelector(".vi-lock")!;
-    expect(lock.hasAttribute("data-guard")).toBe(false);
     await user.click(within(lev).getByRole("radio", { name: "20x" }));
     expect(perp.querySelector(".vi-exposure")!.textContent).toBe("$400");
     const leaving = perp.querySelector(".vi-exposure .vi-roll-out")!;
     expect([leaving.getAttribute("data-v"), leaving.getAttribute("aria-hidden"), leaving.textContent]).toEqual(["$20", "true", ""]);
-    expect(lock.getAttribute("data-guard")).toBe("1");
-    expect(lock.querySelector(".vi-lock-ring")!.getAttribute("aria-hidden")).toBe("true");
-    expect(perp.querySelector(".vi-locked")!.textContent).toBe("$20.00");
-    await user.click(within(lev).getByRole("radio", { name: "5x" }));
-    expect(lock.getAttribute("data-guard")).toBe("1");
-    await user.click(within(lev).getByRole("radio", { name: "10x" }));
-    expect(lock.getAttribute("data-guard")).toBe("2");
 
     // A change of side runs one ripple across the odds, and the payout rolls to a figure that reads whole.
     const matrix = screen.getByRole("img", { name: "Example: 62 in 100 odds" });
