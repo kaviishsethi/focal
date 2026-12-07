@@ -419,11 +419,52 @@ export interface LiveMarketsResponse {
   eventCount: number;
   /** Curated Solana spot tokens with a fresh price. */
   spotCount: number;
-  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean; maxLeverage: number }[];
+  featuredPerps: {
+    symbol: string;
+    name: string;
+    assetClass: string;
+    markUsd: number;
+    tickSize: number;
+    isolatedOnly: boolean;
+    maxLeverage: number;
+    logoUri?: string;
+    description?: string;
+    displayColor?: string;
+    earningsDates?: string[];
+    circulatingSupply?: number;
+  }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
   /** Every priced spot token, in the registry's order. */
-  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number }[];
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; logoUri?: string }[];
   policySummary: PolicySummary;
+}
+
+export type ChartRange = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
+
+export interface ChartPoint {
+  t: number;
+  price: number;
+}
+
+export interface MarketChartResponse {
+  symbol: string;
+  range: ChartRange;
+  points: ChartPoint[];
+  currentPrice: number | null;
+  prevClose: number | null;
+  changePct: number | null;
+  high: number | null;
+  low: number | null;
+}
+
+export interface SparklineItem {
+  prices: number[];
+  price: number | null;
+  changePct: number | null;
+}
+
+export interface MarketSparklinesResponse {
+  sparklines: Record<string, SparklineItem>;
 }
 
 export interface DashboardBuyInput {
@@ -697,6 +738,12 @@ export const fetchPublicTake = (id: string) => request<PublicTakeResponse>("GET"
 
 /** The live markets strip: what Bluff can put a call into now, and the signing policy's facts. */
 export const fetchLiveMarkets = () => request<LiveMarketsResponse>("GET", "/api/markets/live");
+
+export const fetchMarketChart = (symbol: string, range: ChartRange = "1M") =>
+  request<MarketChartResponse>("GET", `/api/markets/chart?symbol=${encodeURIComponent(symbol)}&range=${encodeURIComponent(range)}`);
+
+export const fetchMarketSparklines = (symbols: readonly string[]) =>
+  request<MarketSparklinesResponse>("GET", `/api/markets/sparklines?symbols=${encodeURIComponent(symbols.join(","))}`);
 
 /** A Solana wallet's SOL and USDC, read-only; 400 for an address that isn't one, 502 when the RPC is down. */
 export const fetchWalletBalance = (address: string) =>

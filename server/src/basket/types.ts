@@ -54,6 +54,11 @@ export interface Instrument {
   symbol: string;
   name: string | null;
   assetClass: AssetClass;
+  logoUri?: string;
+  description?: string;
+  displayColor?: string;
+  earningsDates?: string[];
+  circulatingSupply?: number;
 }
 
 export interface PerpMarket {

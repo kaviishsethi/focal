@@ -37,6 +37,8 @@ import type { MarketState } from "../tracking/value.ts";
 import { formatMoney } from "../basket/money.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { GuardPlanError } from "./guard-preview.ts";
+import { createMarketChartService, isValidChartSymbol, parseChartRange } from "./market-chart.ts";
+import type { MarketChartService } from "./market-chart.ts";
 import { buildLiveMarkets } from "./markets-live.ts";
 import type { LiveMarketsResponse } from "./markets-live.ts";
 import { allowCors, amountMicros, fail, json, png, readJson, segment } from "./respond.ts";
@@ -716,13 +718,16 @@ export interface PublicApiDeps extends GroupSource {
   rpcUrl?: string | null;
   /** The RPC's fetch; a test's stand-in. */
   rpcFetch?: typeof fetch;
+  /** Historical chart & sparkline proxy (/api/markets/chart and /api/markets/sparklines). */
+  marketCharts?: MarketChartService;
   logger?: Pick<Console, "warn">;
 }
 
 export function createPublicApi({
-  takes, shareSecret, liveMarkets, rpcUrl, rpcFetch = fetch, logger = console, ...restSource
+  takes, shareSecret, liveMarkets, rpcUrl, rpcFetch = fetch, marketCharts, logger = console, ...restSource
 }: PublicApiDeps): PublicApi {
   const source: GroupSource = { ...restSource, shareSecret };
+  const charts = marketCharts ?? createMarketChartService();
   const rpc = rpcUrl?.trim() || publicRpcUrl;
   const rpcReads: number[] = [];
   /** Whether another RPC read fits in this minute's budget; counts it when it does. */
@@ -850,6 +855,20 @@ export function createPublicApi({
       if (area === "markets" || area === "wallet") {
         if (request.method !== "GET" || parts.length !== 2) return fail(response, 404);
         if (area === "wallet") return rawId === "balance" ? await walletRoute(request, response) : fail(response, 404);
+        if (rawId === "chart") {
+          const params = new URL(request.url ?? "/", "http://localhost").searchParams;
+          const symbol = params.get("symbol")?.trim() ?? "";
+          if (!isValidChartSymbol(symbol)) return fail(response, 400, "provide a valid market symbol.");
+          const range = parseChartRange(params.get("range"));
+          return json(response, 200, await charts.chart(symbol, range));
+        }
+        if (rawId === "sparklines") {
+          const params = new URL(request.url ?? "/", "http://localhost").searchParams;
+          const raw = params.get("symbols") ?? "";
+          const symbols = raw.split(",").map((s) => s.trim()).filter(Boolean);
+          if (symbols.length === 0) return json(response, 200, { sparklines: {} });
+          return json(response, 200, await charts.sparklines(symbols));
+        }
         if (rawId !== "live" || !liveMarkets) return fail(response, 404);
         const venues = liveMarkets();
         if (!venues) return fail(response, 503, "market prices are unavailable right now.");

@@ -11,6 +11,11 @@ const phoenixIdentity = z.object({
     name: z.string().min(1).nullish(),
     // Phoenix leaves FX markets (EURUSD, GBPUSD, USDJPY) without a class.
     assetClass: z.string().nullish(),
+    logoUri: z.string().url().nullish(),
+    description: z.string().min(1).nullish(),
+    displayColor: z.string().min(1).nullish(),
+    earningsDates: z.array(z.string()).nullish(),
+    circulatingSupply: z.number().nonnegative().nullish(),
   }),
 });
 
@@ -43,7 +48,16 @@ export function parsePhoenixMarkets(
     const { symbol, metadata } = identity.data;
     const assetClass = metadata.assetClass == null ? "fx" : assetClasses[metadata.assetClass];
     if (assetClass === undefined || instruments.some((instrument) => instrument.symbol === symbol)) continue;
-    instruments.push({ symbol, name: metadata.name ?? null, assetClass });
+    instruments.push({
+      symbol,
+      name: metadata.name ?? null,
+      assetClass,
+      ...(metadata.logoUri ? { logoUri: metadata.logoUri } : {}),
+      ...(metadata.description ? { description: metadata.description } : {}),
+      ...(metadata.displayColor ? { displayColor: metadata.displayColor } : {}),
+      ...(metadata.earningsDates?.length ? { earningsDates: metadata.earningsDates } : {}),
+      ...(metadata.circulatingSupply != null ? { circulatingSupply: metadata.circulatingSupply } : {}),
+    });
 
     const market = phoenixMarket.safeParse(row);
     if (!market.success) continue;

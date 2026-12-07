@@ -34,10 +34,23 @@ export interface LiveMarketsResponse {
   eventCount: number;
   /** Curated Solana spot tokens with a fresh price. */
   spotCount: number;
-  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean; maxLeverage: number }[];
+  featuredPerps: {
+    symbol: string;
+    name: string;
+    assetClass: string;
+    markUsd: number;
+    tickSize: number;
+    isolatedOnly: boolean;
+    maxLeverage: number;
+    logoUri?: string;
+    description?: string;
+    displayColor?: string;
+    earningsDates?: string[];
+    circulatingSupply?: number;
+  }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
   /** Every priced spot token, in the registry's order. */
-  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number }[];
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; logoUri?: string }[];
   policySummary: PolicySummary;
 }
 
@@ -97,10 +110,23 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
   const featuredPerps = [...tradable]
     .sort((a, b) => rank(a.symbol) - rank(b.symbol) || a.symbol.localeCompare(b.symbol))
     .slice(0, featuredPerpCount)
-    .map((perp) => ({
-      symbol: perp.symbol, name: names.get(perp.symbol)?.name ?? perp.symbol, assetClass: names.get(perp.symbol)?.assetClass ?? "other",
-      markUsd: dollars(perp.mark), tickSize: perp.tickSize, isolatedOnly: perp.isolatedOnly, maxLeverage: marketMaxLeverage(perp),
-    }));
+    .map((perp) => {
+      const info = names.get(perp.symbol);
+      return {
+        symbol: perp.symbol,
+        name: info?.name ?? perp.symbol,
+        assetClass: info?.assetClass ?? "other",
+        markUsd: dollars(perp.mark),
+        tickSize: perp.tickSize,
+        isolatedOnly: perp.isolatedOnly,
+        maxLeverage: marketMaxLeverage(perp),
+        ...(info?.logoUri ? { logoUri: info.logoUri } : {}),
+        ...(info?.description ? { description: info.description } : {}),
+        ...(info?.displayColor ? { displayColor: info.displayColor } : {}),
+        ...(info?.earningsDates?.length ? { earningsDates: info.earningsDates } : {}),
+        ...(info?.circulatingSupply != null ? { circulatingSupply: info.circulatingSupply } : {}),
+      };
+    });
   const open = catalog.events.filter((market) => isOpenEvent(market, now));
   const priced = open.filter((market) => market.buyYesPriceUsd !== null && market.buyNoPriceUsd !== null);
   // Prefer markets inside Bluff's tradable odds band (15¢–85¢) so 1¢ novelty markets never crowd out real ones.
@@ -114,9 +140,16 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
       marketId: market.marketId, eventTitle: market.eventTitle, title: market.title,
       yesCents: centsOf(market.buyYesPriceUsd!), noCents: centsOf(market.buyNoPriceUsd!), volumeUsd: market.volume, closesAt: market.closesAt,
     }));
-  const featuredSpots = (catalog.spots ?? []).filter((spot) => spot.mint !== "" && isPricedSpot(spot)).map((spot) => ({
-    symbol: spot.symbol, name: spot.name, mint: spot.mint, markUsd: dollars(spot.priceMicros!),
-  }));
+  const featuredSpots = (catalog.spots ?? []).filter((spot) => spot.mint !== "" && isPricedSpot(spot)).map((spot) => {
+    const logoUri = names.get(spot.symbol)?.logoUri ?? names.get(`k${spot.symbol}`)?.logoUri;
+    return {
+      symbol: spot.symbol,
+      name: spot.name,
+      mint: spot.mint,
+      markUsd: dollars(spot.priceMicros!),
+      ...(logoUri ? { logoUri } : {}),
+    };
+  });
   return {
     asOf: catalog.asOf, source, perpCount: tradable.length, eventCount: open.length, spotCount: featuredSpots.length,
     featuredPerps, featuredEvents, featuredSpots, policySummary: policySummary(),

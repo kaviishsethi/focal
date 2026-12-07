@@ -15,6 +15,7 @@ import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { apportion, DotRow, OddsGrid } from "../components/Dots.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
+import { AssetLogo, PriceAreaChart, Sparkline } from "../components/MarketChart.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { Segmented } from "../components/Segmented.tsx";
@@ -32,10 +33,14 @@ import {
   fetchDashboardAgents,
   fetchDashboardSummary,
   fetchLiveMarkets,
+  fetchMarketChart,
+  fetchMarketSparklines,
   fetchWalletBalance,
   foldDashboardPosition,
   PublicApiError,
   setDashboardAgentStatus,
+  type ChartPoint,
+  type ChartRange,
   type DashboardAgent,
   type DashboardAgentsResponse,
   type DashboardBuyInput,
@@ -45,7 +50,9 @@ import {
   type DashboardSettledItem,
   type DashboardSummaryResponse,
   type LiveMarketsResponse,
+  type MarketChartResponse,
   type SourceKind,
+  type SparklineItem,
   type WalletBalanceResponse,
 } from "../public-api.ts";
 import { SessionContext, type Session } from "../session.ts";
@@ -205,6 +212,54 @@ function useMarkets(enabled: boolean): { markets: Markets; retry: () => void } {
   return { markets, retry: () => setReads((n) => n + 1) };
 }
 
+type SparkMap = Record<string, SparklineItem>;
+
+/** Batch-fetches 30D sparklines + 24h changes for the visible price symbols; degrades silently if offline. */
+function useSparklines(symbols: readonly string[]): SparkMap {
+  const key = [...new Set(symbols.map((s) => s.toUpperCase()).filter(Boolean))].sort().slice(0, 24).join(",");
+  const [map, setMap] = useState<SparkMap>({});
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    fetchMarketSparklines(key.split(",")).then(
+      (res) => {
+        if (live && res?.sparklines) setMap(res.sparklines);
+      },
+      () => {
+        // Sparklines are progressive enhancement; keep tables instant without them.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return map;
+}
+
+const CHART_RANGES: readonly ChartRange[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
+
+/** Fetches historical OHLCV close series for a price asset on its detail page; returns null when offline. */
+function useMarketChart(symbol: string | null, range: ChartRange): { chart: MarketChartResponse | null; loading: boolean } {
+  const [state, setState] = useState<{ key: string; chart: MarketChartResponse | null }>({ key: "", chart: null });
+  const reqKey = symbol ? `${symbol.toUpperCase()}:${range}` : "";
+  useEffect(() => {
+    if (!symbol) return;
+    let live = true;
+    fetchMarketChart(symbol, range).then(
+      (res) => {
+        if (live) setState({ key: reqKey, chart: res });
+      },
+      () => {
+        if (live) setState({ key: reqKey, chart: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [symbol, range, reqKey]);
+  return { chart: state.key === reqKey ? state.chart : null, loading: Boolean(reqKey) && state.key !== reqKey };
+}
+
 function DashboardAccount({ session }: { session: Session }) {
   const token: Token = async () => {
     const bearer = await session.accessToken();
@@ -223,6 +278,21 @@ function DashboardAccount({ session }: { session: Session }) {
   const [agents, setAgents] = useState<Agents>({ state: "loading" });
   const [agentReads, setAgentReads] = useState(0);
   const { markets, retry: retryMarkets } = useMarkets(data !== null);
+  const sparkSymbols = useMemo(() => {
+    if (markets.state !== "ready") return [];
+    const out: string[] = [];
+    if (data) {
+      for (const pos of data.positions) {
+        const sym = primaryOf(pos);
+        if (sym && pos.legs.some((l) => l.kind !== "event" && sameSymbol(l.symbol, sym))) out.push(sym);
+      }
+    }
+    for (const a of featured(markets.assets)) {
+      if (a.kind === "price") out.push(a.symbol);
+    }
+    return out.slice(0, 24);
+  }, [data, markets]);
+  const sparklines = useSparklines(sparkSymbols);
 
   useEffect(() => {
     let live = true;
@@ -364,10 +434,10 @@ function DashboardAccount({ session }: { session: Session }) {
               ) : (
                 <>
                   {page === "home" && (
-                    <HomeView data={data} markets={markets} retryMarkets={retryMarkets} agents={agents} go={go} openAsset={openAsset} onFund={fund} onBuild={startBuild} />
+                    <HomeView data={data} markets={markets} sparklines={sparklines} retryMarkets={retryMarkets} agents={agents} go={go} openAsset={openAsset} onFund={fund} onBuild={startBuild} />
                   )}
-                  {page === "explore" && <ExploreView markets={markets} retry={retryMarkets} openAsset={openAsset} />}
-                  {page === "portfolio" && <PortfolioView data={data} wallet={wallet} token={token} landed={landed} openAsset={openAsset} onFund={fund} onBuild={startBuild} />}
+                  {page === "explore" && <ExploreView markets={markets} sparklines={sparklines} retry={retryMarkets} openAsset={openAsset} />}
+                  {page === "portfolio" && <PortfolioView data={data} sparklines={sparklines} wallet={wallet} token={token} landed={landed} openAsset={openAsset} onFund={fund} onBuild={startBuild} />}
                   {page === "agents" && (
                     <AgentsView
                       agents={agents}
@@ -474,12 +544,37 @@ function Sidebar(props: { view: View; data: DashboardSummaryResponse | null; gro
           ))}
         </ul>
       </nav>
+      {data && (
+        <div className="ws-group" aria-label="Money">
+          <p className="ws-group-head">Money</p>
+          <ul className="ws-subnav">
+            <li>
+              <button type="button" className="ws-link ws-link-btn" onClick={props.onFund}>
+                <svg className="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <line x1="2" y1="10" x2="22" y2="10" />
+                </svg>
+                <span className="ws-label">Cash &amp; Deposits</span>
+              </button>
+            </li>
+            <li>
+              <a className="ws-link" href="/access">
+                <svg className="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span className="ws-label">Wallet &amp; Access</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      )}
       {data && <Account member={data.member} onFund={props.onFund} />}
     </header>
   );
 }
 
-/** The sidebar's foot: who's signed in and whether focal can trade, the focal wallet, Add money, Text focal. */
+/** The sidebar's foot: primary Add money button, then member profile, address copy, and Text focal link (zero green dots). */
 function Account({ member, onFund }: { member: DashboardSummaryResponse["member"]; onFund: () => void }) {
   const signer = signerOf(member);
   const address = member.walletAddress;
@@ -503,24 +598,30 @@ function Account({ member, onFund }: { member: DashboardSummaryResponse["member"
 
   return (
     <div className="ws-foot" aria-label="wallet and access" role="group">
-      <a className="db-status" href={signer.href}>
-        <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
-        <span className="db-status-name">{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
-      </a>
-      {address && (
-        <p className="ws-addr">
-          <span className="addr num" title={address}>
-            {shortAddress(address)}
-          </span>
-          <button type="button" className="calm-link" aria-label={copied ? "Address copied" : "Copy address"} onClick={() => void copy()}>
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </p>
-      )}
+      <button type="button" className="btn-primary ws-deposit" onClick={onFund}>
+        Add money
+      </button>
+      <div className="ws-profile">
+        <span className="ws-avatar" aria-hidden="true">
+          {(member.displayName.trim().charAt(0) || "f").toUpperCase()}
+        </span>
+        <div className="ws-profile-meta">
+          <a className="db-status" href={signer.href}>
+            <span className="db-status-name">{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
+          </a>
+          {address && (
+            <p className="ws-addr">
+              <span className="addr num" title={address}>
+                {shortAddress(address)}
+              </span>
+              <button type="button" className="calm-link" aria-label={copied ? "Address copied" : "Copy address"} onClick={() => void copy()}>
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </p>
+          )}
+        </div>
+      </div>
       <div className="ws-actions">
-        <button type="button" className="calm-btn calm-btn-sm" onClick={onFund}>
-          Add money
-        </button>
         <a className="calm-link ws-text" href="/setup">
           Text focal
         </a>
@@ -588,8 +689,13 @@ function Performance({ data }: { data: DashboardSummaryResponse }) {
     setAt(Math.round(nx * last));
   }
 
+  const invested = metrics.totalDeployedUsd;
+  const cash = member.balanceUsd ?? 0;
+  const totalMakeup = invested + cash;
+  const investedPct = totalMakeup > 0 ? Math.round((invested / totalMakeup) * 100) : 0;
+
   return (
-    <section className="db-perf" aria-labelledby="db-perf-title">
+    <section className="db-perf db-surface" aria-labelledby="db-perf-title">
       <div className="db-head">
         <h1 id="db-perf-title" className="db-label">
           Portfolio value
@@ -632,6 +738,12 @@ function Performance({ data }: { data: DashboardSummaryResponse }) {
           label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`}
         />
       </div>
+      {totalMakeup > 0 && (
+        <div className="db-makeup-bar" aria-hidden="true">
+          {investedPct > 0 && <span className="db-makeup-inv" style={{ width: `${investedPct}%` }} />}
+          {investedPct < 100 && <span className="db-makeup-cash" style={{ width: `${100 - investedPct}%` }} />}
+        </div>
+      )}
       <Kpis data={data} />
     </section>
   );
@@ -738,6 +850,7 @@ const RowGo = () => (
 function HomeView(props: {
   data: DashboardSummaryResponse;
   markets: Markets;
+  sparklines: SparkMap;
   retryMarkets: () => void;
   agents: Agents;
   go: (view: View) => void;
@@ -752,12 +865,12 @@ function HomeView(props: {
       <Performance data={data} />
       <section className="db-section" aria-labelledby={`${base}-holdings`}>
         <SectionHead id={`${base}-holdings`} title="Holdings" action={data.positions.length > 0 && <GoLink onClick={() => props.go("portfolio")}>View all</GoLink>} />
-        {data.positions.length === 0 ? <GetStarted data={data} onFund={props.onFund} onBuild={props.onBuild} /> : <Snapshot data={data} openAsset={props.openAsset} />}
+        {data.positions.length === 0 ? <GetStarted data={data} onFund={props.onFund} onBuild={props.onBuild} /> : <Snapshot data={data} sparklines={props.sparklines} openAsset={props.openAsset} />}
       </section>
       <div className="db-strips">
         <section className="db-section" aria-labelledby={`${base}-watch`}>
           <SectionHead id={`${base}-watch`} title="Markets to watch" action={<GoLink onClick={() => props.go("explore")}>Explore all</GoLink>} />
-          <Watchlist markets={props.markets} retry={props.retryMarkets} openAsset={props.openAsset} />
+          <Watchlist markets={props.markets} sparklines={props.sparklines} retry={props.retryMarkets} openAsset={props.openAsset} />
         </section>
         <section className="db-section" aria-labelledby={`${base}-agents`}>
           <SectionHead
@@ -768,14 +881,14 @@ function HomeView(props: {
           <AgentStrip agents={props.agents} onAgents={() => props.go("agents")} />
         </section>
       </div>
-      <section className="db-banner" aria-labelledby={`${base}-build`}>
+      <section className="db-banner db-composer" aria-labelledby={`${base}-build`}>
         <p className="db-banner-copy">
           <span id={`${base}-build`} className="db-banner-title">
             Have a market thesis?
           </span>{" "}
           <span className="db-quiet">Build a portfolio from any belief.</span>
         </p>
-        <button type="button" className="calm-btn calm-btn-sm" onClick={props.onBuild}>
+        <button type="button" className="btn-primary db-composer-btn" onClick={props.onBuild}>
           Build portfolio
         </button>
       </section>
@@ -786,8 +899,8 @@ function HomeView(props: {
 /** How many holdings Home shows before View all. */
 const SNAPSHOT = 4;
 
-/** The biggest holdings by value, then cash: name, value, and return. Each opens its asset's page. */
-function Snapshot({ data, openAsset }: { data: DashboardSummaryResponse; openAsset: Open }) {
+/** The biggest holdings by value, then cash: logo, name, sparkline, value, and return. Each opens its asset's page. */
+function Snapshot({ data, sparklines, openAsset }: { data: DashboardSummaryResponse; sparklines: SparkMap; openAsset: Open }) {
   const top = [...data.positions].sort((a, b) => b.currentValueUsd - a.currentValueUsd).slice(0, SNAPSHOT);
   const cash = data.member.balanceUsd;
   return (
@@ -795,12 +908,18 @@ function Snapshot({ data, openAsset }: { data: DashboardSummaryResponse; openAss
       {top.map((pos) => {
         const pnl = signedUsd(pos.pnlUsd);
         const symbol = primaryOf(pos);
+        const isEvent = pos.legs.length > 0 && pos.legs.every((l) => l.kind === "event");
+        const spark = symbol && !isEvent ? sparklines[symbol.toUpperCase()] : undefined;
         const cells = (
           <>
-            <span className="db-snap-main">
-              <span className="db-asset">{holdingName(pos.legs, pos.quote)}</span>
-              <span className="db-meta">{SOURCE_NAME[pos.source]}</span>
+            <span className="db-asset-cell">
+              <AssetLogo symbol={symbol ?? "F"} kind={isEvent ? "event" : "price"} size={34} />
+              <span className="db-snap-main">
+                <span className="db-asset">{holdingName(pos.legs, pos.quote)}</span>
+                <span className="db-meta">{SOURCE_NAME[pos.source]}</span>
+              </span>
             </span>
+            <span className="db-snap-spark">{spark ? <Sparkline prices={spark.prices} positive={pos.pnlUsd >= 0} width={68} height={22} /> : null}</span>
             <span className="db-figure db-end num">{usd(pos.currentValueUsd, true)}</span>
             <span className={`db-figure db-end num tone-${pnl.tone}`}>{pnl.text}</span>
             {symbol ? <RowGo /> : <span />}
@@ -820,10 +939,14 @@ function Snapshot({ data, openAsset }: { data: DashboardSummaryResponse; openAss
       })}
       <li>
         <div className="db-snap-grid">
-          <span className="db-snap-main">
-            <span className="db-asset">Cash</span>
-            <span className="db-meta">USDC</span>
+          <span className="db-asset-cell">
+            <AssetLogo symbol="USDC" kind="cash" size={34} />
+            <span className="db-snap-main">
+              <span className="db-asset">Cash</span>
+              <span className="db-meta">USDC</span>
+            </span>
           </span>
+          <span className="db-snap-spark" />
           <span className="db-figure db-end num">{cash === null ? "—" : usd(cash, true)}</span>
           <span />
           <span />
@@ -837,24 +960,35 @@ function Snapshot({ data, openAsset }: { data: DashboardSummaryResponse; openAss
 const WATCH = 5;
 
 /** The feed's lead names on Home: each opens its asset's page. */
-function Watchlist(props: { markets: Markets; retry: () => void; openAsset: Open }) {
+function Watchlist(props: { markets: Markets; sparklines: SparkMap; retry: () => void; openAsset: Open }) {
   if (props.markets.state !== "ready") return <MarketsState markets={props.markets} retry={props.retry} />;
   const lead = featured(props.markets.assets).slice(0, WATCH);
   if (lead.length === 0) return <p className="db-empty">No markets are open right now.</p>;
   return (
     <ul className="db-rows" aria-label="markets to watch">
-      {lead.map((asset) => (
-        <li key={asset.key}>
-          <AssetLink className="db-watch db-row-link" symbol={asset.symbol} openAsset={props.openAsset}>
-            <span className="db-snap-main">
-              <span className="db-asset">{titleOf(asset)}</span>
-              <span className="db-meta">{subOf(asset)}</span>
-            </span>
-            <span className="db-figure num">{quoteOf(asset)}</span>
-            <RowGo />
-          </AssetLink>
-        </li>
-      ))}
+      {lead.map((asset) => {
+        const spark = asset.kind === "price" ? props.sparklines[asset.symbol.toUpperCase()] : undefined;
+        const pct = spark?.changePct ?? null;
+        return (
+          <li key={asset.key}>
+            <AssetLink className="db-watch db-row-link" symbol={asset.symbol} openAsset={props.openAsset}>
+              <span className="db-asset-cell">
+                <AssetLogo symbol={asset.symbol} logoUri={asset.kind === "price" ? asset.logoUri : undefined} kind={asset.kind} size={32} />
+                <span className="db-snap-main">
+                  <span className="db-asset">{titleOf(asset)}</span>
+                  <span className="db-meta">{subOf(asset)}</span>
+                </span>
+              </span>
+              <span className="db-watch-spark">{spark ? <Sparkline prices={spark.prices} positive={(pct ?? 0) >= 0} width={56} height={22} /> : null}</span>
+              <span className="db-watch-price db-end">
+                <span className="db-figure num">{quoteOf(asset)}</span>
+                {pct !== null && <span className={`db-watch-pct num tone-${pct >= 0 ? "gain" : "loss"}`}>{signedPct(pct)}</span>}
+              </span>
+              <RowGo />
+            </AssetLink>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -900,17 +1034,14 @@ function AgentStrip({ agents, onAgents }: { agents: Agents; onAgents: () => void
   );
 }
 
-/** One agent in a short list: its name, its status dot, and what it reads right now. */
+/** One agent in a short list: its name, quiet status label (no green dot), and live readout. */
 function AgentLine({ agent }: { agent: DashboardAgent }) {
   const readout = agentReadout(agent);
   return (
     <li className="db-strip-agent">
       <span className="db-agent-head">
         <span className="db-asset">{agent.name}</span>
-        <span className={`db-agent-state db-agent-${agent.status}`}>
-          <span className="db-dot" aria-hidden="true" />
-          {AGENT_STATUS[agent.status]}
-        </span>
+        <span className="db-tag">{AGENT_STATUS[agent.status]}</span>
       </span>
       {readout && <span className="db-agent-read num">{readout}</span>}
     </li>
@@ -927,15 +1058,18 @@ const SHELVES: readonly { key: Shelf; label: string }[] = [
 /** A market's class, said once in its row or on its page. */
 const SHELF_NAME: Record<Shelf, string> = { stocks: "Stock", crypto: "Crypto", macro: "Commodities & FX", events: "Event" };
 
-/** Explore: every live market by asset class, each opening its page; then the builder that turns a belief into a portfolio. */
-function ExploreView(props: { markets: Markets; retry: () => void; openAsset: Open }) {
+/** Explore: featured movers, flush markets table with logos & 30D sparklines, event cards, and belief builder. */
+function ExploreView(props: { markets: Markets; sparklines: SparkMap; retry: () => void; openAsset: Open }) {
   const base = useId();
   const [query, setQuery] = useState("");
   const [shelf, setShelf] = useState<Shelf | "all">("all");
   const assets = props.markets.state === "ready" ? props.markets.assets : [];
   const stocked = SHELVES.filter((s) => s.key === shelf || assets.some((a) => shelfOf(a) === s.key));
   const q = query.trim().toLowerCase();
-  const shown = featured(assets).filter((a) => (shelf === "all" || shelfOf(a) === shelf) && (!q || matches(a, q)));
+  const allFeatured = featured(assets);
+  const shown = allFeatured.filter((a) => (shelf === "all" || shelfOf(a) === shelf) && (!q || matches(a, q)));
+  const movers = !q && shelf === "all" ? allFeatured.filter((a): a is PriceAsset => a.kind === "price").slice(0, 4) : [];
+  const events = !q && shelf === "all" ? allFeatured.filter((a): a is EventAsset => a.kind === "event").slice(0, 4) : [];
 
   return (
     <>
@@ -956,6 +1090,29 @@ function ExploreView(props: { markets: Markets; retry: () => void; openAsset: Op
           )}
         </div>
       </PageHead>
+      {movers.length > 0 && (
+        <div className="db-movers" aria-label="featured movers">
+          {movers.map((asset) => {
+            const spark = props.sparklines[asset.symbol.toUpperCase()];
+            const pct = spark?.changePct ?? null;
+            return (
+              <AssetLink key={asset.key} className="db-surface db-mover" symbol={asset.symbol} openAsset={props.openAsset}>
+                <div className="db-mover-top">
+                  <span className="db-asset-cell">
+                    <AssetLogo symbol={asset.symbol} logoUri={asset.logoUri} size={30} />
+                    <span className="db-asset">{asset.symbol}</span>
+                  </span>
+                  {pct !== null && <span className={`num db-mover-pct tone-${pct >= 0 ? "gain" : "loss"}`}>{signedPct(pct)}</span>}
+                </div>
+                <div className="db-mover-foot">
+                  <span className="db-mover-price num">{quoteOf(asset)}</span>
+                  {spark && <Sparkline prices={spark.prices} positive={(pct ?? 0) >= 0} width={68} height={24} />}
+                </div>
+              </AssetLink>
+            );
+          })}
+        </div>
+      )}
       {props.markets.state !== "ready" ? (
         <MarketsState markets={props.markets} retry={props.retry} />
       ) : shown.length === 0 ? (
@@ -965,27 +1122,62 @@ function ExploreView(props: { markets: Markets; retry: () => void; openAsset: Op
           <div className="db-thead db-mkt-grid" aria-hidden="true">
             <span>Asset</span>
             <span className="db-mkt-class">Class</span>
+            <span className="db-mkt-trend">30D Trend</span>
             <span className="db-end">Price / Odds</span>
             <span className="db-end db-mkt-lev">Max lev</span>
             <span />
           </div>
           <ul className="db-rows" aria-label="markets">
-            {shown.map((asset) => (
-              <li key={asset.key}>
-                <AssetLink className="db-mkt-grid db-mkt db-row-link" symbol={asset.symbol} openAsset={props.openAsset}>
-                  <span className="db-snap-main">
-                    <span className="db-asset">{titleOf(asset)}</span>
-                    <span className="db-meta">{subOf(asset)}</span>
-                  </span>
-                  <span className="db-mkt-class db-meta">{shelfName(asset)}</span>
-                  <span className="db-mkt-price db-figure db-end num">{quoteOf(asset)}</span>
-                  <span className="db-mkt-lev db-end db-meta num">{asset.kind === "price" && asset.perp ? `${asset.perp.maxLeverage}x` : "—"}</span>
-                  <RowGo />
-                </AssetLink>
-              </li>
-            ))}
+            {shown.map((asset) => {
+              const spark = asset.kind === "price" ? props.sparklines[asset.symbol.toUpperCase()] : undefined;
+              const pct = spark?.changePct ?? null;
+              return (
+                <li key={asset.key}>
+                  <AssetLink className="db-mkt-grid db-mkt db-row-link" symbol={asset.symbol} openAsset={props.openAsset}>
+                    <span className="db-asset-cell">
+                      <AssetLogo symbol={asset.symbol} logoUri={asset.kind === "price" ? asset.logoUri : undefined} kind={asset.kind} size={34} />
+                      <span className="db-snap-main">
+                        <span className="db-asset">{titleOf(asset)}</span>
+                        <span className="db-meta">{subOf(asset)}</span>
+                      </span>
+                    </span>
+                    <span className="db-mkt-class db-meta">{shelfName(asset)}</span>
+                    <span className="db-mkt-trend">{spark ? <Sparkline prices={spark.prices} positive={(pct ?? 0) >= 0} width={74} height={24} /> : null}</span>
+                    <span className="db-mkt-price db-end">
+                      <span className="db-figure num">{quoteOf(asset)}</span>
+                      {pct !== null && <span className={`db-watch-pct num tone-${pct >= 0 ? "gain" : "loss"}`}>{signedPct(pct)}</span>}
+                    </span>
+                    <span className="db-mkt-lev db-end db-meta num">{asset.kind === "price" && asset.perp ? `${asset.perp.maxLeverage}x` : "—"}</span>
+                    <RowGo />
+                  </AssetLink>
+                </li>
+              );
+            })}
           </ul>
         </>
+      )}
+      {events.length > 0 && (
+        <section className="db-section" aria-labelledby={`${base}-events`}>
+          <SectionHead id={`${base}-events`} title="Live event markets" action={<span className="db-meta">Settle to $1 or $0 on-chain</span>} />
+          <div className="db-event-cards">
+            {events.map((ev) => (
+              <AssetLink key={ev.key} className="db-surface db-event-card" symbol={ev.symbol} openAsset={props.openAsset}>
+                <div className="db-event-card-body">
+                  <OddsGrid className="db-event-mini-grid" filled={ev.yesCents} label={`${ev.yesCents}¢ Yes`} />
+                  <div className="db-snap-main">
+                    <span className="db-asset">{ev.name}</span>
+                    <span className="db-meta">{ev.closesAt !== null ? `Closes ${day(ev.closesAt)}` : "Event odds"}</span>
+                    <span className="db-event-quotes num">
+                      <span className="tone-gain">Yes {ev.yesCents}¢</span>
+                      <span className="db-meta">No {ev.noCents}¢</span>
+                    </span>
+                  </div>
+                </div>
+                <span className="db-go">Open</span>
+              </AssetLink>
+            ))}
+          </div>
+        </section>
       )}
       <section id={BUILD_ID} className="db-section db-build" aria-labelledby={`${base}-build`}>
         <SectionHead id={`${base}-build`} title="Build a portfolio from a belief" />
@@ -996,9 +1188,12 @@ function ExploreView(props: { markets: Markets; retry: () => void; openAsset: Op
   );
 }
 
-/** Portfolio: the whole holdings table, cash its last row, then any browser wallet read from mainnet. */
+const ALLOC_PALETTE = ["#cfe3bf", "#8dc6a0", "#7ea8be", "#e2977c", "#b8b5ad"] as const;
+
+/** Portfolio: boxed Allocation summary by asset, then the flush holdings table, cash last, then external wallet. */
 function PortfolioView(props: {
   data: DashboardSummaryResponse;
+  sparklines: SparkMap;
   wallet: WalletState;
   token: Token;
   landed: Landed;
@@ -1006,7 +1201,20 @@ function PortfolioView(props: {
   onFund: () => void;
   onBuild: () => void;
 }) {
-  const { metrics, member } = props.data;
+  const { metrics, member, positions } = props.data;
+  const weights = weightsOf(positions, member.balanceUsd);
+  const unreal = signedUsd(metrics.unrealizedPnlUsd);
+  const [whole, cents] = equityParts(metrics.totalEquityUsd);
+  const segments = [
+    ...positions.map((pos, i) => ({
+      key: pos.id,
+      label: primaryOf(pos) ?? holdingName(pos.legs, pos.quote),
+      pct: weights.positions[i] ?? 0,
+      color: ALLOC_PALETTE[i % ALLOC_PALETTE.length]!,
+    })),
+    ...(weights.cash > 0 ? [{ key: "cash", label: "Cash", pct: weights.cash, color: "#3c413d" }] : []),
+  ].filter((s) => s.pct > 0);
+
   return (
     <>
       <PageHead
@@ -1017,7 +1225,34 @@ function PortfolioView(props: {
           </span>
         }
       />
-      <Positions data={props.data} token={props.token} landed={props.landed} openAsset={props.openAsset} onFund={props.onFund} onBuild={props.onBuild} />
+      {segments.length > 0 && (
+        <section className="db-surface db-alloc" aria-label="portfolio allocation">
+          <div className="db-alloc-top">
+            <div className="db-alloc-val">
+              <span className="db-alloc-big num">
+                {whole}
+                <span className="db-cents">{cents}</span>
+              </span>
+              <span className={`num tone-${unreal.tone}`}>{unreal.text} unrealized</span>
+            </div>
+            <span className="db-meta num">{member.balanceUsd === null ? "—" : `${usd(member.balanceUsd, true)} cash (${weights.cash}%)`}</span>
+          </div>
+          <div className="db-alloc-bar" aria-hidden="true">
+            {segments.map((seg) => (
+              <span key={seg.key} style={{ width: `${seg.pct}%`, background: seg.color }} />
+            ))}
+          </div>
+          <div className="db-alloc-legend">
+            {segments.map((seg) => (
+              <span key={seg.key} className="db-alloc-item">
+                <span className="db-alloc-swatch" style={{ background: seg.color }} aria-hidden="true" />
+                {seg.label} {seg.pct}%
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+      <Positions data={props.data} sparklines={props.sparklines} token={props.token} landed={props.landed} openAsset={props.openAsset} onFund={props.onFund} onBuild={props.onBuild} />
       <ExternalWallet wallet={props.wallet} />
     </>
   );
@@ -1071,7 +1306,7 @@ function Weight({ pct, value }: { pct: number; value: number }) {
   );
 }
 
-function Positions(props: { data: DashboardSummaryResponse; token: Token; landed: Landed; openAsset: Open; onFund: () => void; onBuild: () => void }) {
+function Positions(props: { data: DashboardSummaryResponse; sparklines: SparkMap; token: Token; landed: Landed; openAsset: Open; onFund: () => void; onBuild: () => void }) {
   const { data } = props;
   const [source, setSource] = useState<Source>("all");
   // Only sources with something open (and the one picked); no filter at all when one source has it all.
@@ -1105,6 +1340,7 @@ function Positions(props: { data: DashboardSummaryResponse; token: Token; landed
           <PositionRow
             key={pos.id}
             pos={pos}
+            sparklines={props.sparklines}
             weight={weightOf(pos)}
             rivalry={rivalryCue(pos, data.rivalries, data.member.displayName)}
             token={props.token}
@@ -1114,9 +1350,12 @@ function Positions(props: { data: DashboardSummaryResponse; token: Token; landed
         ))}
         {source === "all" && (
           <li className="db-pos-grid db-cash" aria-label="cash">
-            <span className="db-pos-main">
-              <span className="db-asset">Cash</span>
-              <span className="db-meta">USDC · ready to trade</span>
+            <span className="db-asset-cell">
+              <AssetLogo symbol="USDC" kind="cash" size={34} />
+              <span className="db-pos-main">
+                <span className="db-asset">Cash</span>
+                <span className="db-meta">USDC · ready to trade</span>
+              </span>
             </span>
             {cash === null ? <span className="db-pos-wt db-end num">—</span> : <Weight pct={weights.cash} value={cash} />}
             <span className="db-pos-val db-end num">
@@ -1320,7 +1559,7 @@ function ProofLinks({ pos }: { pos: DashboardPosition }) {
   );
 }
 
-function PositionRow(props: { pos: DashboardPosition; weight: number; rivalry: string | null; token: Token; landed: Landed; openAsset: Open }) {
+function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weight: number; rivalry: string | null; token: Token; landed: Landed; openAsset: Open }) {
   const { pos } = props;
   const panel = useId();
   const [open, setOpen] = useState(false);
@@ -1328,21 +1567,31 @@ function PositionRow(props: { pos: DashboardPosition; weight: number; rivalry: s
   const pnl = signedUsd(pos.pnlUsd);
   const name = holdingName(pos.legs, pos.quote);
   const symbol = primaryOf(pos);
+  const isEvent = pos.legs.length > 0 && pos.legs.every((l) => l.kind === "event");
+  const spark = symbol && !isEvent ? props.sparklines[symbol.toUpperCase()] : undefined;
 
   return (
     <li className={`db-pos${open ? " db-pos-open" : ""}`}>
       <div className="db-pos-grid db-pos-row">
-        <span className="db-pos-main">
-          {symbol ? (
-            <AssetLink className="db-asset db-pos-link" symbol={symbol} openAsset={props.openAsset}>
-              {name}
-            </AssetLink>
-          ) : (
-            <span className="db-asset">{name}</span>
-          )}
-          <span className="db-meta">
-            “{pos.quote}” · {SOURCE_NAME[pos.source]}
-            {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}
+        <span className="db-asset-cell">
+          <AssetLogo symbol={symbol ?? "F"} kind={isEvent ? "event" : "price"} size={34} />
+          <span className="db-pos-main">
+            {symbol ? (
+              <AssetLink className="db-asset db-pos-link" symbol={symbol} openAsset={props.openAsset}>
+                {name}
+              </AssetLink>
+            ) : (
+              <span className="db-asset">{name}</span>
+            )}
+            <span className="db-meta">
+              “{pos.quote}” · {SOURCE_NAME[pos.source]}
+              {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}
+              {spark && (
+                <span className="db-inline-spark">
+                  <Sparkline prices={spark.prices} positive={pos.pnlUsd >= 0} width={52} height={16} />
+                </span>
+              )}
+            </span>
           </span>
         </span>
         <Weight pct={props.weight} value={pos.currentValueUsd} />
@@ -1770,52 +2019,72 @@ function AgentRow(props: { agent: DashboardAgent; token: Token; onList: (list: D
     }
   }
 
+  const sym = agent.trigger?.symbol ?? agent.symbols[0] ?? null;
+  const isEventTrigger = agent.trigger?.kind === "odds";
+  const progressPct = (() => {
+    const t = agent.trigger;
+    if (!t || t.currentValue == null || t.targetValue <= 0) return null;
+    const ratio = t.direction === "below" ? t.targetValue / t.currentValue : t.currentValue / t.targetValue;
+    return Math.max(8, Math.min(100, Math.round(ratio * 100)));
+  })();
+
   return (
-    <li className="db-agent">
-      <div className="db-agent-what">
-        <p className="db-agent-head">
-          <span className="db-asset">{agent.name}</span>
-          <span className={`db-agent-state db-agent-${agent.status}`}>
-            <span className="db-dot" aria-hidden="true" />
-            {AGENT_STATUS[agent.status]}
-          </span>
-          <span className="db-tag">{agent.kind === "analyst" ? "Analyst" : "Trigger"}</span>
+    <li className="db-surface db-agent">
+      <div className="db-agent-top">
+        <div className="db-asset-cell">
+          {sym && <AssetLogo symbol={sym} kind={isEventTrigger ? "event" : "price"} size={34} />}
+          <div className="db-agent-titles">
+            <p className="db-agent-head">
+              <span className="db-asset">{agent.name}</span>
+              <span className={`db-tag db-agent-${agent.status}`}>{AGENT_STATUS[agent.status]}</span>
+              <span className="db-tag">{agent.kind === "analyst" ? "Analyst" : "Trigger"}</span>
+            </p>
+            <p className="db-agent-focus">{agent.focus}</p>
+          </div>
+        </div>
+        <div className="db-agent-act">
+          <button
+            type="button"
+            className="calm-btn calm-btn-sm"
+            aria-label={`${toggle} ${agent.name}`}
+            disabled={busy !== null}
+            aria-busy={busy === "status"}
+            onClick={() => void run("status", (bearer) => setDashboardAgentStatus(agent.id, agent.status === "live" ? "paused" : "live", bearer))}
+          >
+            {toggle}
+          </button>
+          <button
+            type="button"
+            className="calm-btn calm-btn-sm"
+            aria-label={`Remove ${agent.name}`}
+            disabled={busy !== null}
+            aria-busy={busy === "remove"}
+            onClick={() => void run("remove", (bearer) => deleteDashboardAgent(agent.id, bearer))}
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+      {(readout || agent.lastAlertText) && (
+        <div className="db-agent-body">
+          {readout && <p className="db-agent-read num">{readout}</p>}
+          {progressPct !== null && (
+            <div className="db-trigger-bar" aria-hidden="true">
+              <span style={{ width: `${progressPct}%` }} />
+            </div>
+          )}
+          {agent.lastAlertText && (
+            <p className="db-meta">
+              Last text{agent.lastAlertAt ? ` · ${since(agent.lastAlertAt)}` : ""} · “{agent.lastAlertText}”
+            </p>
+          )}
+        </div>
+      )}
+      {error && (
+        <p className="db-error" role="alert">
+          {error}
         </p>
-        <p className="db-agent-focus">{agent.focus}</p>
-        {readout && <p className="db-agent-read num">{readout}</p>}
-        {agent.lastAlertText && (
-          <p className="db-meta">
-            Last text{agent.lastAlertAt ? ` · ${since(agent.lastAlertAt)}` : ""} · “{agent.lastAlertText}”
-          </p>
-        )}
-        {error && (
-          <p className="db-error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-      <div className="db-agent-act">
-        <button
-          type="button"
-          className="calm-btn calm-btn-sm"
-          aria-label={`${toggle} ${agent.name}`}
-          disabled={busy !== null}
-          aria-busy={busy === "status"}
-          onClick={() => void run("status", (bearer) => setDashboardAgentStatus(agent.id, agent.status === "live" ? "paused" : "live", bearer))}
-        >
-          {toggle}
-        </button>
-        <button
-          type="button"
-          className="calm-btn calm-btn-sm"
-          aria-label={`Remove ${agent.name}`}
-          disabled={busy !== null}
-          aria-busy={busy === "remove"}
-          onClick={() => void run("remove", (bearer) => deleteDashboardAgent(agent.id, bearer))}
-        >
-          Remove
-        </button>
-      </div>
+      )}
     </li>
   );
 }
@@ -2042,7 +2311,7 @@ const sameSymbol = (a: string, b: string) => a.toUpperCase() === b.toUpperCase()
 /** How an asset is said in a sentence: its ticker, or an event's claim. */
 const refOf = (asset: Asset) => (asset.kind === "event" ? asset.name : asset.symbol);
 
-/** One asset: its price or odds, what the order could do, the member's position, who's watching, and its ticket. */
+/** One asset: its price or odds, real historical price chart, the member's position, stats & bio, watchers, and its ticket. */
 function AssetPage(props: {
   asset: Asset;
   spot: Spot;
@@ -2058,52 +2327,126 @@ function AssetPage(props: {
   const { asset, data } = props;
   const base = useId();
   const [pick, setPick] = useState<OrderPick>({ wanted: asset.kind === "event" ? "yes" : "buy", leverage: 1, amount: 20, custom: "" });
+  const [range, setRange] = useState<ChartRange>("1M");
+  const [hovered, setHovered] = useState<ChartPoint | null>(null);
+  const { chart, loading: chartLoading } = useMarketChart(asset.kind === "price" ? asset.symbol : null, range);
   const order = priceOrder(asset, pick);
   const held = data.positions.filter((p) => p.legs.some((l) => sameSymbol(l.symbol, asset.symbol)));
   return (
     <article className="db-asset-page" aria-labelledby={`${base}-title`}>
       <div className="db-asset-head">
         <BackLink from={props.spot.from} onBack={props.back} />
-        <AssetHeader asset={asset} id={`${base}-title`} />
-        {asset.kind === "event" ? <OddsView asset={asset} side={order.side} /> : <Scenarios asset={asset} order={order} />}
+        <AssetHeader
+          asset={asset}
+          id={`${base}-title`}
+          range={range}
+          onRange={setRange}
+          chart={chart}
+          hovered={hovered}
+        />
+        {asset.kind === "event" ? (
+          <OddsView asset={asset} side={order.side} />
+        ) : (
+          <PriceHistory asset={asset} order={order} range={range} chart={chart} loading={chartLoading} onHover={setHovered} />
+        )}
       </div>
       <OrderTicket asset={asset} member={data.member} token={props.token} traded={props.traded} pick={pick} setPick={setPick} order={order} />
       <div className="db-asset-rest">
         {held.length > 0 && (
           <section className="db-section" aria-labelledby={`${base}-held`}>
             <SectionHead id={`${base}-held`} title={`Your position on ${refOf(asset)}`} />
-            <ul className="db-rows" aria-label="your position">
+            <ul className="db-held-list" aria-label="your position">
               {held.map((pos) => (
                 <HeldRow key={pos.id} pos={pos} symbol={asset.symbol} token={props.token} landed={props.landed} />
               ))}
             </ul>
           </section>
         )}
-        <Watchers asset={asset} agents={props.agents} token={props.token} onAgents={props.onAgents} />
         <Specs asset={asset} order={order} />
+        {asset.kind === "price" && asset.description && (
+          <section className="db-section" aria-labelledby={`${base}-about`}>
+            <SectionHead id={`${base}-about`} title={`About ${asset.name}`} />
+            <p className="db-about-copy">{asset.description}</p>
+          </section>
+        )}
+        <Watchers asset={asset} agents={props.agents} token={props.token} onAgents={props.onAgents} />
       </div>
     </article>
   );
 }
 
-/** The ticker, the name, the class, and the price, or the odds of Yes. */
-function AssetHeader({ asset, id }: { asset: Asset; id: string }) {
+/** The logo, ticker, name, class, timeframe switcher, and live price (or hover-scrubbed historical price). */
+function AssetHeader(props: {
+  asset: Asset;
+  id: string;
+  range: ChartRange;
+  onRange: (r: ChartRange) => void;
+  chart: MarketChartResponse | null;
+  hovered: ChartPoint | null;
+}) {
+  const { asset, id, chart, hovered } = props;
   const shelf = shelfName(asset);
+  const liveMark = asset.kind === "price" ? markOf(asset) : 0;
+  const displayPrice = hovered?.price ?? liveMark;
+  const changePct = chart?.changePct ?? null;
   return (
     <header className="db-asset-header">
-      <div className="db-asset-title">
-        <h1 id={id} className="db-asset-sym">
-          {titleOf(asset)}
-        </h1>
-        {asset.kind === "price" && asset.name !== asset.symbol && <span className="db-asset-name">{asset.name}</span>}
-        {shelf && <span className="db-tag">{shelf}</span>}
+      <div className="db-asset-top">
+        <div className="db-asset-title">
+          <AssetLogo symbol={asset.symbol} logoUri={asset.kind === "price" ? asset.logoUri : undefined} kind={asset.kind} size={44} />
+          <div className="db-asset-id">
+            <div className="db-asset-id-line">
+              <h1 id={id} className="db-asset-sym">
+                {titleOf(asset)}
+              </h1>
+              {asset.kind === "price" && asset.name !== asset.symbol && <span className="db-asset-name">{asset.name}</span>}
+              {shelf && <span className="db-tag">{shelf}</span>}
+            </div>
+            {asset.kind === "price" && asset.perp && (
+              <span className="db-meta">Up to {asset.perp.maxLeverage}x isolated margin</span>
+            )}
+          </div>
+        </div>
+        {asset.kind === "price" && (
+          <div className="db-tf-bar" role="group" aria-label="chart timeframe">
+            {CHART_RANGES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`db-tf-btn${props.range === r ? " db-tf-on" : ""}`}
+                aria-pressed={props.range === r}
+                onClick={() => props.onRange(r)}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {asset.kind === "event" ? (
         <p className="db-asset-price num">
           {asset.yesCents}¢ <span className="db-asset-unit">Yes</span>
         </p>
       ) : (
-        <p className="db-asset-price num">{price(markOf(asset))}</p>
+        <div className="db-asset-price-row">
+          <p className="db-asset-price num">{price(displayPrice)}</p>
+          {hovered ? (
+            <span className="db-meta num">{new Date(hovered.t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+          ) : (
+            <>
+              {changePct !== null && (
+                <span className={`num db-asset-chg tone-${changePct >= 0 ? "gain" : "loss"}`}>
+                  {signedPct(changePct)} {props.range}
+                </span>
+              )}
+              {chart && chart.low !== null && chart.high !== null && (
+                <span className="db-meta num">
+                  {props.range} range {price(chart.low)} – {price(chart.high)}
+                </span>
+              )}
+            </>
+          )}
+        </div>
       )}
     </header>
   );
@@ -2111,8 +2454,6 @@ function AssetHeader({ asset, id }: { asset: Asset; id: string }) {
 
 /** The price moves the scenario strip reads, as the price itself moves. */
 const SCENARIOS = [-20, -10, 10, 20] as const;
-/** The scrubber's axis, along the order's own way: −40% against it to +60% its way. */
-const AXIS = Array.from({ length: 101 }, (_, i) => i - 40);
 
 /**
  * P&L on `stake` at `leverage` when the price moves `wayPct` the order's way (a long's way is up, a short's down).
@@ -2124,37 +2465,50 @@ export function scenarioPnl(leverage: number, stake: number, wayPct: number): nu
   return Math.max(-stake, (stake * leverage * wayPct) / 100);
 }
 
-/** What the order could make or lose: a scrubber along its own way, and the strip at four price moves. */
-function Scenarios({ asset, order }: { asset: PriceAsset; order: Priced }) {
+/** Real historical price chart above the fold, followed by the compact 4-move order payoff strip. */
+function PriceHistory(props: {
+  asset: PriceAsset;
+  order: Priced;
+  range: ChartRange;
+  chart: MarketChartResponse | null;
+  loading: boolean;
+  onHover: (point: ChartPoint | null) => void;
+}) {
+  const { asset, order, chart, loading, range } = props;
   const { stake, exposure } = order;
   const short = order.side === "short";
-  const curve = useMemo(() => ({ kind: "moves" as const, points: AXIS.map((m) => ({ movePct: m, pnlUsd: scenarioPnl(exposure, stake, m) })) }), [exposure, stake]);
-  if (stake <= 0) return <p className="db-empty">Say an amount to see what it could make or lose.</p>;
-  const describe = (m: number) => {
-    const move = short ? -m : m;
-    return move === 0 ? `if ${asset.symbol} doesn't move` : `if ${asset.symbol} ${move > 0 ? "rises" : "falls"} ${Math.abs(move)}%`;
-  };
+  const hasPoints = Boolean(chart && chart.points.length >= 2);
+  const positive = (chart?.changePct ?? 0) >= 0;
   return (
     <div className="db-scenarios">
-      <PayoffScrubber curve={curve} maxLossUsd={stake} describe={describe} />
-      <div className="payoff-axis num db-scen-axis" aria-hidden="true">
-        <span>−40% against you</span>
-        <span className="payoff-axis-zero">no move</span>
-        <span>+60% your way</span>
+      <div className="db-price-chart-wrap">
+        {hasPoints ? (
+          <PriceAreaChart
+            points={chart!.points}
+            range={range}
+            positive={positive}
+            label={`${asset.symbol} ${range} price history`}
+            onHover={props.onHover}
+          />
+        ) : (
+          <p className="db-chart-empty">{loading ? `Loading ${range} chart…` : `Live mark ${price(markOf(asset))} · ${range} price history unavailable.`}</p>
+        )}
       </div>
-      <dl className="db-scen" aria-label="scenarios">
-        {SCENARIOS.map((move) => {
-          const pnl = signedUsd(scenarioPnl(exposure, stake, short ? -move : move));
-          return (
-            <div key={move} className="db-scen-cell">
-              <dt className="num">
-                {asset.symbol} {signedPct(move)}
-              </dt>
-              <dd className={`num tone-${pnl.tone}`}>{pnl.text}</dd>
-            </div>
-          );
-        })}
-      </dl>
+      {stake > 0 && (
+        <dl className="db-scen" aria-label="scenarios">
+          {SCENARIOS.map((move) => {
+            const pnl = signedUsd(scenarioPnl(exposure, stake, short ? -move : move));
+            return (
+              <div key={move} className="db-scen-cell">
+                <dt className="num">
+                  {asset.symbol} {signedPct(move)}
+                </dt>
+                <dd className={`num tone-${pnl.tone}`}>{pnl.text}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
     </div>
   );
 }
@@ -2190,7 +2544,7 @@ function HeldRow({ pos, symbol, token, landed }: { pos: DashboardPosition; symbo
   const pnl = signedUsd(pos.pnlUsd);
   const name = holdingName(pos.legs, pos.quote);
   return (
-    <li className="db-held">
+    <li className="db-surface db-held">
       <div className="db-held-top">
         <span className="db-snap-main">
           <span className="db-asset">{name}</span>
@@ -2265,14 +2619,7 @@ function Watchers(props: { asset: Asset; agents: Agents; token: Token; onAgents:
       <SectionHead
         id={`${base}-watch`}
         title={`Agents watching ${ref}`}
-        action={
-          analyst && (
-            <span className="db-agent-state db-agent-live">
-              <span className="db-dot" aria-hidden="true" />
-              Watching
-            </span>
-          )
-        }
+        action={analyst && <span className="db-tag">Watching</span>}
       />
       {agents.state === "loading" ? (
         <p className="db-empty">Loading your agents…</p>
@@ -2314,10 +2661,20 @@ function executionOf(order: Priced): string {
   return `Isolated perp · ${route.side === "short" ? "Short" : "Long"} ${order.lev}x`;
 }
 
-/** The market's terms as hairline rows: its class, how the order fills, its leverage cap, and the loss limit. */
+/** Format large share/token supplies cleanly: "24.1B", "520M". */
+function formatSupply(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  return n.toLocaleString("en-US");
+}
+
+/** The market's key stats as a crisp 4-column grid: class, execution, leverage cap, risk limit, plus Phoenix metadata. */
 function Specs({ asset, order }: { asset: Asset; order: Priced }) {
   const base = useId();
   const shelf = shelfName(asset);
+  const nextEarnings = asset.kind === "price" && asset.earningsDates?.length
+    ? asset.earningsDates.find((d) => new Date(d).getTime() >= Date.now()) ?? asset.earningsDates[0]
+    : undefined;
   const rows: [string, string][] =
     asset.kind === "event"
       ? [
@@ -2332,6 +2689,10 @@ function Specs({ asset, order }: { asset: Asset; order: Priced }) {
           ["Execution", executionOf(order)],
           ["Max isolated leverage", asset.perp ? `${asset.perp.maxLeverage}x` : "Spot only, no leverage"],
           ["Risk limit", "Max loss capped at confirmed collateral"],
+          ...(nextEarnings ? [["Next earnings", day(new Date(nextEarnings).getTime())] as [string, string]] : []),
+          ...(asset.circulatingSupply ? [["Circulating supply", formatSupply(asset.circulatingSupply)] as [string, string]] : []),
+          ...(asset.perp && asset.circulatingSupply ? [["Implied market cap", `$${formatSupply(asset.perp.markUsd * asset.circulatingSupply)}`] as [string, string]] : []),
+          ["Settlement", "USDC on-chain"],
         ];
   return (
     <section className="db-section" aria-labelledby={`${base}-specs`}>
@@ -2512,7 +2873,6 @@ function OrderTicket(props: {
         )}
         {done && (
           <p className="db-done" role="status">
-            <span className="db-dot db-dot-on" aria-hidden="true" />
             <span>{done}</span>
           </p>
         )}
@@ -2536,6 +2896,11 @@ export interface PriceAsset {
   shelf: Exclude<Shelf, "events"> | null;
   spot: { markUsd: number } | null;
   perp: { markUsd: number; maxLeverage: number } | null;
+  logoUri?: string;
+  description?: string;
+  displayColor?: string;
+  earningsDates?: string[];
+  circulatingSupply?: number;
 }
 export interface EventAsset {
   kind: "event";
@@ -2598,7 +2963,16 @@ export function assetsOf(live: Feed): Asset[] {
   for (const s of listOf(live?.featuredSpots)) {
     if (!s || !text(s.symbol) || !finite(s.markUsd) || s.markUsd <= 0) continue;
     const symbol = s.symbol.toUpperCase();
-    prices.set(symbol, { kind: "price", key: symbol, symbol, name: text(s.name) ? s.name : symbol, shelf: "crypto", spot: { markUsd: s.markUsd }, perp: null });
+    prices.set(symbol, {
+      kind: "price",
+      key: symbol,
+      symbol,
+      name: text(s.name) ? s.name : symbol,
+      shelf: "crypto",
+      spot: { markUsd: s.markUsd },
+      perp: null,
+      ...(text(s.logoUri) ? { logoUri: s.logoUri } : {}),
+    });
   }
   for (const p of listOf(live?.featuredPerps)) {
     if (!p || !text(p.symbol) || !finite(p.markUsd) || p.markUsd <= 0) continue;
@@ -2606,11 +2980,18 @@ export function assetsOf(live: Feed): Asset[] {
     const perp = { markUsd: p.markUsd, maxLeverage: Math.max(1, Math.floor(finite(p.maxLeverage) ? p.maxLeverage : DEFAULT_MAX_LEVERAGE)) };
     const shelf = SHELF_OF_CLASS[String(p.assetClass ?? "").toLowerCase()];
     const had = prices.get(symbol);
+    const meta = {
+      ...(text(p.logoUri) ? { logoUri: p.logoUri } : had?.logoUri ? { logoUri: had.logoUri } : {}),
+      ...(text(p.description) ? { description: p.description } : {}),
+      ...(text(p.displayColor) ? { displayColor: p.displayColor } : {}),
+      ...(Array.isArray(p.earningsDates) && p.earningsDates.length ? { earningsDates: p.earningsDates } : {}),
+      ...(finite(p.circulatingSupply) ? { circulatingSupply: p.circulatingSupply } : {}),
+    };
     prices.set(
       symbol,
       had
-        ? { ...had, shelf: shelf ?? had.shelf, perp }
-        : { kind: "price", key: symbol, symbol, name: text(p.name) ? p.name : symbol, shelf: shelf ?? "crypto", spot: null, perp },
+        ? { ...had, shelf: shelf ?? had.shelf, perp, ...meta }
+        : { kind: "price", key: symbol, symbol, name: text(p.name) ? p.name : symbol, shelf: shelf ?? "crypto", spot: null, perp, ...meta },
     );
   }
   const events: EventAsset[] = listOf(live?.featuredEvents)
