@@ -4,6 +4,7 @@
 // from that same Privy wallet after the member's confirmation in chat.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PrivyProvider, useDepositFunds, useLogin, usePrivy, useSigners } from "@privy-io/react-auth";
+import { useImportWallet } from "@privy-io/react-auth/solana";
 import logo from "../../docs/brand/focal-avatar.svg";
 import { bounded } from "./contract.ts";
 import { USDC_MINT } from "./money.ts";
@@ -40,6 +41,7 @@ export function PrivySession(props: { appId: string; children: ReactNode }) {
 function PrivyBridge(props: { children: ReactNode }) {
   const { ready, authenticated, user, getAccessToken } = usePrivy();
   const { addSigners, removeSigners } = useSigners();
+  const { importWallet } = useImportWallet();
   const { depositFunds } = useDepositFunds();
 
   const embedded = user?.linkedAccounts.find(
@@ -67,12 +69,12 @@ function PrivyBridge(props: { children: ReactNode }) {
     }
   }, [signIns, address, ready, authenticated, login]);
 
-  const latest = useRef({ address, getAccessToken, addSigners, removeSigners, depositFunds });
-  latest.current = { address, getAccessToken, addSigners, removeSigners, depositFunds };
+  const latest = useRef({ address, getAccessToken, addSigners, removeSigners, importWallet, depositFunds });
+  latest.current = { address, getAccessToken, addSigners, removeSigners, importWallet, depositFunds };
 
   const session = useMemo<Session>(() => {
-    const owner = () => {
-      const a = latest.current.address;
+    const owner = (override?: string) => {
+      const a = override || latest.current.address;
       if (!a) throw new Error("not signed in");
       return a;
     };
@@ -89,17 +91,23 @@ function PrivyBridge(props: { children: ReactNode }) {
         });
       },
       accessToken: () => latest.current.getAccessToken(),
-      async addSigners(signers) {
+      async addSigners(signers, targetAddress) {
         // An empty policy list would make focal's signer unlimited.
         if (!bounded(signers)) throw new Error("refusing a signer without a policy");
-        await latest.current.addSigners({ address: owner(), signers });
+        await latest.current.addSigners({ address: owner(targetAddress), signers });
       },
-      async removeSigners() {
-        await latest.current.removeSigners({ address: owner() });
+      async removeSigners(targetAddress) {
+        await latest.current.removeSigners({ address: owner(targetAddress) });
       },
-      async applePay(amountUsd) {
+      async importWallet(privateKey) {
+        // Never pass additionalSigners here: on-device Privy mode rejects it; focal attaches its
+        // policy-bounded signer in the normal approve step right after switching wallets.
+        const imported = await latest.current.importWallet({ privateKey });
+        return imported.address;
+      },
+      async applePay(amountUsd, targetAddress) {
         await latest.current.depositFunds({
-          destination: { asset: USDC_MINT, chain: SOLANA_MAINNET, wallet: owner() },
+          destination: { asset: USDC_MINT, chain: SOLANA_MAINNET, wallet: owner(targetAddress) },
           fiat: { source: { assets: ["usd"], defaultAsset: "usd" }, environment: "production", defaultAmount: amountUsd },
         });
       },

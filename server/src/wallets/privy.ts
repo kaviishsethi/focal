@@ -174,13 +174,22 @@ const embeddedSolana = z.object({
   id: z.string().min(1),
   address: z.string().min(32),
   wallet_index: z.number().optional(),
+  imported: z.boolean().optional(),
 });
+
+export interface PrivyWallet {
+  id: string;
+  address: string;
+  imported: boolean;
+}
 
 export interface Identity {
   privyUserId: string;
   /** The verified phone number in E.164 form: the member's iMessage handle. */
   handle: string | null;
   wallet: { id: string; address: string } | null;
+  /** Every Privy-managed embedded Solana wallet on this account (created or imported). */
+  wallets?: readonly PrivyWallet[];
 }
 
 /** Privy shows numbers like "+1 4155552671"; the handle is the E.164 form. */
@@ -207,23 +216,26 @@ export async function verifiedPrivyProfile(privy: PrivySdk, userId: string): Pro
   const wallets = accounts.flatMap((a) => {
     const parsed = embeddedSolana.safeParse(a);
     return parsed.success ? [parsed.data] : [];
-  }).sort((a, b) => (a.wallet_index ?? 0) - (b.wallet_index ?? 0));
-  const wallet = wallets[0];
+  }).sort((a, b) => Number(Boolean(a.imported)) - Number(Boolean(b.imported)) || (a.wallet_index ?? 0) - (b.wallet_index ?? 0));
+  const refs: PrivyWallet[] = wallets.map((w) => ({ id: w.id, address: w.address, imported: Boolean(w.imported) }));
+  const wallet = refs[0];
   return {
     privyUserId: userId,
     handle: number ? e164(number) : null,
     wallet: wallet ? { id: wallet.id, address: wallet.address } : null,
+    wallets: refs,
   };
 }
 
-/** Resolve the same embedded wallet recorded during Bluff setup. */
+/** Resolve the same embedded (or imported) wallet recorded during Bluff setup. */
 export async function verifiedMemberWallet(privy: PrivySdk, storage: WalletStorage, handle: string): Promise<MemberWallet | null> {
   const stored = storage.member(handle);
   if (!stored) return null;
   const profile = await verifiedPrivyProfile(privy, stored.privyUserId);
   const current = storage.member(handle);
-  return profile.handle === handle && current?.privyUserId === profile.privyUserId
-    && profile.wallet?.id === current.walletId && profile.wallet.address === current.address ? current : null;
+  const available = profile.wallets ?? (profile.wallet ? [{ ...profile.wallet, imported: false }] : []);
+  const matched = current ? available.some((w) => w.id === current.walletId && w.address === current.address) : false;
+  return profile.handle === handle && current?.privyUserId === profile.privyUserId && matched ? current : null;
 }
 
 /**

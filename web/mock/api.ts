@@ -2,8 +2,10 @@
 // in memory. The mock wallet (mock/wallet.tsx) changes the wallet's signers the way Privy does,
 // and the mock API checks them the way the server does. Tests and `npm run dev` without a Privy
 // app ID both reach it through a fetch stub, so nothing here talks to Privy or the network.
-import { displayName, type SetupState, type Signer, type SignerGrant } from "../src/contract.ts";
+import { displayName, type SetupContact, type SetupState, type Signer, type SignerGrant } from "../src/contract.ts";
 import { GRANTS, MEMBER_ADDRESS, PRESETS, type PresetName } from "./fixtures.ts";
+
+export const IMPORTED_ADDRESS = "9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo";
 
 export interface MockRequest {
   method: string;
@@ -17,13 +19,24 @@ export type MockBackend = ReturnType<typeof createMockBackend>;
 export function createMockBackend(name: PresetName = "new") {
   const preset = structuredClone(PRESETS[name]);
   const wallet = { signers: preset.walletSigners, balanceUsd: preset.balanceUsd };
+  const wallets = new Map<string, { address: string; imported: boolean; signers: SignerGrant[]; balanceUsd: string }>([
+    [MEMBER_ADDRESS, { address: MEMBER_ADDRESS, imported: false, signers: wallet.signers, balanceUsd: wallet.balanceUsd }],
+  ]);
+  let activeAddress = MEMBER_ADDRESS;
+  const contact: SetupContact = {
+    imessage: { enabled: true, handle: "+14155550199" },
+    telegram: { enabled: true, username: "focal_bot" },
+  };
   const agent = { ready: preset.ready, paused: preset.paused, signer: "none" as Signer, signers: preset.signers, name: preset.displayName };
   /** Setup-link tokens already spent. "expired-…" tokens never work. */
   const spent = new Set<string>();
 
+  const active = () => wallets.get(activeAddress)!;
+
   // Same rule as the server's verifySigner: focal's key quorum, under exactly its one policy.
-  const check = (): Signer => {
-    const ours = wallet.signers.filter((s) => s.signerId === GRANTS[0]!.signerId);
+  const check = (addr = activeAddress): Signer => {
+    const target = wallets.get(addr)!;
+    const ours = target.signers.filter((s) => s.signerId === GRANTS[0]!.signerId);
     if (ours.length === 0) return "none";
     return ours.every((s) => s.policyIds.length === 1 && s.policyIds[0] === GRANTS[0]!.policyIds[0]) ? "active" : "mismatch";
   };
@@ -31,16 +44,18 @@ export function createMockBackend(name: PresetName = "new") {
 
   const state = (): SetupState => ({
     status: "ready",
-    walletAddress: MEMBER_ADDRESS,
+    walletAddress: activeAddress,
+    wallets: [...wallets.values()].map((w) => ({ address: w.address, imported: w.imported })),
     displayName: agent.name,
     signer: agent.signer,
     paused: agent.paused,
-    balanceUsd: wallet.balanceUsd,
+    balanceUsd: active().balanceUsd,
     signers: agent.signers,
   });
 
   function api({ method, path, authorization, body }: MockRequest): { status: number; body: unknown } {
     const route = `${method} ${path.replace(/^\/api\/setup\//, "")}`;
+    if (route === "GET contact") return { status: 200, body: contact };
     if (!agent.ready) return route === "GET state" ? { status: 200, body: { status: "not_ready" } } : { status: 503, body: { error: "not_ready" } };
     if (!/^Bearer \S+$/.test(authorization ?? "")) return { status: 401, body: { error: "sign_in" } };
     switch (route) {
@@ -50,6 +65,14 @@ export function createMockBackend(name: PresetName = "new") {
         const name = displayName(String((body as { name?: unknown } | null)?.name ?? ""));
         if (!name) return { status: 400, body: { error: "invalid_name" } };
         agent.name = name;
+        return { status: 200, body: state() };
+      }
+      case "POST wallet": {
+        const address = String((body as { address?: unknown } | null)?.address ?? "").trim();
+        if (!address) return { status: 400, body: { error: "invalid_wallet" } };
+        if (!wallets.has(address)) return { status: 404, body: { error: "unknown_wallet" } };
+        activeAddress = address;
+        agent.signer = check(address);
         return { status: 200, body: state() };
       }
       case "POST signer":
@@ -100,16 +123,29 @@ export function createMockBackend(name: PresetName = "new") {
   return {
     preset,
     wallet,
+    contact,
     fetch,
     /** Privy's addSigners appends to the wallet's signers; removeSigners clears them all. */
-    addSigners(signers: SignerGrant[]) {
-      wallet.signers = [...wallet.signers, ...structuredClone(signers)];
+    addSigners(signers: SignerGrant[], address = activeAddress) {
+      const target = wallets.get(address) ?? active();
+      target.signers = [...target.signers, ...structuredClone(signers)];
+      if (target.address === MEMBER_ADDRESS) wallet.signers = target.signers;
     },
-    removeSigners() {
-      wallet.signers = [];
+    removeSigners(address = activeAddress) {
+      const target = wallets.get(address) ?? active();
+      target.signers = [];
+      if (target.address === MEMBER_ADDRESS) wallet.signers = target.signers;
     },
-    deposit(amountUsd: string) {
-      wallet.balanceUsd = (Number(wallet.balanceUsd) + Number(amountUsd)).toFixed(2);
+    importWallet(address = IMPORTED_ADDRESS) {
+      if (!wallets.has(address)) {
+        wallets.set(address, { address, imported: true, signers: [], balanceUsd: "0.00" });
+      }
+      return address;
+    },
+    deposit(amountUsd: string, address = activeAddress) {
+      const target = wallets.get(address) ?? active();
+      target.balanceUsd = (Number(target.balanceUsd) + Number(amountUsd)).toFixed(2);
+      if (target.address === MEMBER_ADDRESS) wallet.balanceUsd = target.balanceUsd;
     },
   };
 }

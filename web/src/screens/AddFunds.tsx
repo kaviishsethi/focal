@@ -23,8 +23,19 @@ export function press(amount: string, key: string): string {
   return whole.length >= 5 ? amount : amount + key;
 }
 
-export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: string; onClose: () => void; onSkip?: () => void }) {
+export function AddFunds({
+  initialAmount,
+  walletAddress,
+  onClose,
+  onSkip,
+}: {
+  initialAmount: string;
+  walletAddress?: string | null;
+  onClose: () => void;
+  onSkip?: () => void;
+}) {
   const session = useSession();
+  const targetAddress = walletAddress ?? session.address;
   const [method, setMethod] = useState<Method>("apple-pay");
   const [picking, setPicking] = useState(false);
   const [amount, setAmount] = useState(initialAmount);
@@ -39,7 +50,7 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
     setError(null);
     setBusy(true);
     try {
-      await session.applePay(clean);
+      await session.applePay(clean, targetAddress ?? undefined);
       onClose();
     } catch {
       setError("apple pay didn't finish.");
@@ -49,9 +60,9 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
   }
 
   async function copy() {
-    if (!session.address) return;
+    if (!targetAddress) return;
     try {
-      await navigator.clipboard.writeText(session.address);
+      await navigator.clipboard.writeText(targetAddress);
       setCopied(true);
     } catch {
       setError("couldn't copy. press and hold the address instead.");
@@ -107,7 +118,7 @@ export function AddFunds({ initialAmount, onClose, onSkip }: { initialAmount: st
       ) : (
         <>
           <MethodPill method={method} onPress={() => setPicking(true)} />
-          {session.address && <Receive address={session.address} />}
+          {targetAddress && <Receive address={targetAddress} />}
           <ActionBar label={copied ? "copied" : "copy address"} onPress={copy} error={error}>
             {onSkip && <Skip onPress={onSkip} label={copied ? "done" : "skip for now"} />}
           </ActionBar>

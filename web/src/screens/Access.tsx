@@ -3,6 +3,7 @@
 // saying what the state means, the switch on the right. Pausing and resuming are the switch. Removing asks first in an
 // iOS-style action sheet, then calls Privy's removeSigners, then has the server check that focal's signer is gone.
 import { useState } from "react";
+import { WalletControl } from "../components/WalletImportSheet.tsx";
 import type { ReadyState, SetupState } from "../contract.ts";
 import { useSession } from "../session.ts";
 import { ActionBar, Hero, problem, SignIn, useApi, useSetupState } from "../ui.tsx";
@@ -48,7 +49,7 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
   const remove = () => {
     setConfirming(false);
     return run(async () => {
-      await session.removeSigners();
+      await session.removeSigners(state.walletAddress ?? undefined);
       return api.revoked();
     });
   };
@@ -84,6 +85,8 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
         </div>
       </div>
       <p className="card-note">focal only acts on trades and payments you confirm. It never spends past the amount you type.</p>
+
+      <WalletControl state={state} onChange={onChange} />
 
       {state.signer === "none" ? (
         <a className="text-link" href="/setup">

@@ -460,6 +460,7 @@ function DashboardAccount({ session }: { session: Session }) {
       {funding && (
         <AddFunds
           initialAmount="25"
+          walletAddress={data?.member.walletAddress ?? null}
           onClose={() => {
             setFunding(false);
             setLoads((n) => n + 1);

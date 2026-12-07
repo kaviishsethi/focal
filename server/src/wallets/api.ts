@@ -19,14 +19,25 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleFallback } from "../bot/transport.ts";
 import type { ChatIdentities } from "./identities.ts";
-import { identify, usdcBalance, verifySigner, type Identity, type PrivySdk, type SignerIds } from "./privy.ts";
+import { identify, usdcBalance, verifySigner, type Identity, type PrivySdk, type PrivyWallet, type SignerIds } from "./privy.ts";
 import type { MemberWallet, SignerState, WalletStorage } from "./storage.ts";
+
+export interface SetupContact {
+  imessage: { enabled: boolean; handle: string | null };
+  telegram: { enabled: boolean; username: string | null };
+}
+
+export interface WalletOption {
+  address: string;
+  imported: boolean;
+}
 
 export type SetupState =
   | { status: "not_ready" }
   | {
     status: "ready";
     walletAddress: string | null;
+    wallets?: WalletOption[];
     displayName: string | null;
     signer: SignerState;
     paused: boolean;
@@ -55,8 +66,8 @@ const MAX_BODY_BYTES = 1024;
 /** 128 bits, base64url, as ChatIdentities.issue makes them. */
 const linkToken = /^[A-Za-z0-9_-]{22}$/;
 
-/** One field of a small JSON body ({"name": …} or {"token": …}), or undefined if it's too big or not JSON. */
-async function bodyField(request: IncomingMessage, field: "name" | "token"): Promise<unknown> {
+/** One field of a small JSON body ({"name": …}, {"token": …} or {"address": …}), or undefined if it's too big or not JSON. */
+async function bodyField(request: IncomingMessage, field: "name" | "token" | "address"): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -82,20 +93,24 @@ export function createSetupApi(options: {
   identities: ChatIdentities;
   privy: PrivySdk | null;
   ids: SignerIds | null;
+  contact?: () => SetupContact;
   now?: () => number;
   logger?: Pick<Console, "warn">;
 }) {
-  const { storage, identities, privy, ids, now = Date.now, logger = console } = options;
+  const { storage, identities, privy, ids, contact, now = Date.now, logger = console } = options;
 
   function send(response: ServerResponse, status: number, body: unknown): void {
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
     response.end(JSON.stringify(body));
   }
 
-  async function state(privy: PrivySdk, ids: SignerIds, member: MemberWallet | undefined): Promise<SetupState> {
+  async function state(
+    privy: PrivySdk, ids: SignerIds, member: MemberWallet | undefined, available: readonly PrivyWallet[],
+  ): Promise<SetupState> {
     return {
       status: "ready",
       walletAddress: member?.address ?? null,
+      ...available.length > 0 && { wallets: available.map((w) => ({ address: w.address, imported: w.imported })) },
       displayName: member?.displayName ?? null,
       signer: member?.signer ?? "none",
       paused: member?.paused ?? false,
@@ -105,10 +120,19 @@ export function createSetupApi(options: {
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, route: string): Promise<void> {
-    // Only the name and link routes have a body; read it before anything else so the request is drained.
+    if (route === "GET contact") {
+      request.resume();
+      const info: SetupContact = contact?.() ?? {
+        imessage: { enabled: false, handle: null },
+        telegram: { enabled: false, username: null },
+      };
+      return send(response, 200, info);
+    }
+    // Only the name, link and wallet routes have a body; read it before anything else so the request is drained.
     let body: unknown;
     if (route === "POST name") body = await bodyField(request, "name");
     else if (route === "POST link" || route === "POST link/preview") body = await bodyField(request, "token");
+    else if (route === "POST wallet") body = await bodyField(request, "address");
     else request.resume();
     if (!privy || !ids) {
       if (route === "GET state") send(response, 200, { status: "not_ready" } satisfies SetupState);
@@ -122,10 +146,25 @@ export function createSetupApi(options: {
     const { handle } = identity;
     storage.retireOtherHandles(identity.privyUserId, handle, now(), (old) => identities.retire(old));
 
-    let member = identity.wallet
-      ? storage.saveMember({ handle, privyUserId: identity.privyUserId, walletId: identity.wallet.id, address: identity.wallet.address }, now())
+    const available: readonly PrivyWallet[] = identity.wallets ?? (identity.wallet ? [{ ...identity.wallet, imported: false }] : []);
+    if (route === "POST wallet") {
+      if (typeof body !== "string" || !body.trim()) return send(response, 400, { error: "invalid_wallet" });
+      const chosen = available.find((w) => w.address === body.trim());
+      if (!chosen) return send(response, 404, { error: "unknown_wallet" });
+      let selected = storage.saveMember({ handle, privyUserId: identity.privyUserId, walletId: chosen.id, address: chosen.address }, now());
+      const signer = await verifySigner(privy, ids, selected.walletId);
+      storage.setSigner(handle, signer, now());
+      selected = storage.member(handle)!;
+      return send(response, 200, await state(privy, ids, selected, available));
+    }
+
+    const stored = storage.member(handle);
+    const active = (stored && available.find((w) => w.id === stored.walletId && w.address === stored.address))
+      ?? available[0];
+    let member = active
+      ? storage.saveMember({ handle, privyUserId: identity.privyUserId, walletId: active.id, address: active.address }, now())
       : undefined;
-    if (route === "GET state") return send(response, 200, await state(privy, ids, member));
+    if (route === "GET state") return send(response, 200, await state(privy, ids, member, available));
     // A binding is to the phone handle, so it doesn't wait for the wallet.
     if (route === "POST link/preview") {
       if (typeof body !== "string" || !linkToken.test(body)) return send(response, 400, { error: "invalid_token" });
@@ -136,7 +175,7 @@ export function createSetupApi(options: {
     if (route === "POST link") {
       if (typeof body !== "string" || !linkToken.test(body)) return send(response, 400, { error: "invalid_token" });
       if (!identities.link(body, handle, now())) return send(response, 410, { error: "link_expired" });
-      return send(response, 200, await state(privy, ids, member));
+      return send(response, 200, await state(privy, ids, member, available));
     }
     if (!member) return send(response, 409, { error: "no_wallet" });
 
@@ -158,11 +197,11 @@ export function createSetupApi(options: {
       storage.setPaused(handle, route === "POST pause", now());
       member = storage.member(handle)!;
     }
-    send(response, 200, await state(privy, ids, member));
+    send(response, 200, await state(privy, ids, member, available));
   }
 
   const routes = new Set([
-    "GET state", "POST name", "POST signer", "POST pause", "POST resume", "POST revoked", "POST link", "POST link/preview",
+    "GET contact", "GET state", "POST name", "POST signer", "POST wallet", "POST pause", "POST resume", "POST revoked", "POST link", "POST link/preview",
   ]);
 
   /** Answers a request under /api/setup/. */

@@ -13,6 +13,7 @@ export function MockWalletProvider(props: {
   onSignIn?: () => boolean;
   onAddSigners?: (signers: SignerGrant[]) => void;
   onRemoveSigners?: () => void;
+  onImportWallet?: (privateKey: string) => void;
   onApplePay?: (amountUsd: string) => void;
 }) {
   const [address, setAddress] = useState<string | null>(props.backend.preset.signedIn ? MEMBER_ADDRESS : null);
@@ -31,17 +32,21 @@ export function MockWalletProvider(props: {
         return MEMBER_ADDRESS;
       },
       accessToken: async () => (signedIn.current ? "mock-access-token" : null),
-      async addSigners(signers) {
+      async addSigners(signers, targetAddress) {
         handlers.current.onAddSigners?.(signers);
-        handlers.current.backend.addSigners(signers);
+        handlers.current.backend.addSigners(signers, targetAddress);
       },
-      async removeSigners() {
+      async removeSigners(targetAddress) {
         handlers.current.onRemoveSigners?.();
-        handlers.current.backend.removeSigners();
+        handlers.current.backend.removeSigners(targetAddress);
       },
-      async applePay(amountUsd) {
+      async importWallet(privateKey) {
+        handlers.current.onImportWallet?.(privateKey);
+        return handlers.current.backend.importWallet();
+      },
+      async applePay(amountUsd, targetAddress) {
         handlers.current.onApplePay?.(amountUsd);
-        handlers.current.backend.deposit(amountUsd);
+        handlers.current.backend.deposit(amountUsd, targetAddress);
       },
     }),
     [address],

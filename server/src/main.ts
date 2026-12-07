@@ -142,8 +142,10 @@ async function run(): Promise<void> {
         const stored = wallets.member(member);
         if (!stored) return null;
         const profile = await verifiedPrivyProfile(privy, stored.privyUserId);
-        if (profile.handle !== member || !profile.wallet) return null;
-        return { privyUserId: profile.privyUserId, address: profile.wallet.address };
+        const available = profile.wallets ?? (profile.wallet ? [{ ...profile.wallet, imported: false }] : []);
+        const active = available.find((w) => w.id === stored.walletId && w.address === stored.address) ?? profile.wallet;
+        if (profile.handle !== member || !active) return null;
+        return { privyUserId: profile.privyUserId, address: active.address };
       } : undefined,
       delegated: privy && paymentSigner ? {
         storage: wallets,
@@ -247,9 +249,20 @@ async function run(): Promise<void> {
       cluster: rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta",
     });
 
+    const imessageHandle = env.FOCAL_IMESSAGE_HANDLE?.trim() || env.IMESSAGE_HANDLE?.trim() || null;
+    let telegramUsername: string | null = env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") || null;
     const service = createHttpServer({
       storage: imessage,
-      setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
+      setupApi: createSetupApi({
+        storage: wallets,
+        identities,
+        privy,
+        ids,
+        contact: () => ({
+          imessage: { enabled: loops.has("imessage"), handle: imessageHandle },
+          telegram: { enabled: loops.has("telegram"), username: telegramUsername },
+        }),
+      }),
       publicApi,
       dashboardApi,
       paymentsApi,
@@ -270,9 +283,10 @@ async function run(): Promise<void> {
         startup.abort();
         await bot.stop();
       });
-      telegram = bot.init(telegramSignal(startup.signal)).then(() => startup.signal.aborted
-        ? undefined
-        : bot.start({ allowed_updates: [...telegramUpdates] })).catch(() => {
+      telegram = bot.init(telegramSignal(startup.signal)).then(() => {
+        if (bot.botInfo?.username) telegramUsername = bot.botInfo.username;
+        return startup.signal.aborted ? undefined : bot.start({ allowed_updates: [...telegramUpdates] });
+      }).catch(() => {
         if (!startup.signal.aborted) console.warn("Telegram stopped after a startup or polling failure");
       });
     }

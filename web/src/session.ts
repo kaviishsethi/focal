@@ -11,12 +11,14 @@ export interface Session {
   /** Opens phone sign-in when needed. Resolves to the wallet address, or null if the member backs out. */
   signIn(): Promise<string | null>;
   accessToken(): Promise<string | null>;
-  /** Adds focal's signer to the member's wallet, exactly as given. */
-  addSigners(signers: SignerGrant[]): Promise<void>;
-  /** Removes every signer from the member's wallet. */
-  removeSigners(): Promise<void>;
+  /** Adds focal's signer to the member's wallet (or a specific embedded/imported wallet address), exactly as given. */
+  addSigners(signers: SignerGrant[], address?: string): Promise<void>;
+  /** Removes every signer from the member's wallet (or a specific embedded/imported wallet address). */
+  removeSigners(address?: string): Promise<void>;
+  /** Imports an existing Solana wallet via its base58 private key directly into Privy; returns its address. */
+  importWallet?(privateKey: string): Promise<string>;
   /** Opens Privy's card and Apple Pay onramp into the member's wallet, as USDC. */
-  applePay(amountUsd: string): Promise<void>;
+  applePay(amountUsd: string, address?: string): Promise<void>;
 }
 
 export const SessionContext = createContext<Session | null>(null);

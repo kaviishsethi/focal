@@ -9,11 +9,22 @@ export interface SignerGrant {
   policyIds: string[];
 }
 
+export interface SetupContact {
+  imessage: { enabled: boolean; handle: string | null };
+  telegram: { enabled: boolean; username: string | null };
+}
+
+export interface WalletOption {
+  address: string;
+  imported: boolean;
+}
+
 export type SetupState =
   | { status: "not_ready" }
   | {
       status: "ready";
       walletAddress: string | null;
+      wallets?: WalletOption[];
       /** What focal calls the member in the chat; null until they've said. */
       displayName: string | null;
       signer: Signer;

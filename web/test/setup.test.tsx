@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMockBackend } from "../mock/api.ts";
+import { createMockBackend, IMPORTED_ADDRESS } from "../mock/api.ts";
 import { GRANTS, MEMBER_ADDRESS } from "../mock/fixtures.ts";
 import { MockWalletProvider } from "../mock/wallet.tsx";
 import { bounded, displayName, type ReadyState } from "../src/contract.ts";
+import { normalizeSolanaPrivateKey } from "../src/lib/solana-key.ts";
 import { Name } from "../src/screens/Setup.tsx";
 import { renderApp } from "./helpers.tsx";
 
@@ -48,8 +49,44 @@ describe("/setup", () => {
 
     await heading("You’re set.");
     expect(screen.getByText("Back to the chat.")).toBeTruthy();
-    // A first visit ends on the chat: no link in the page (the shared nav sits above it).
-    expect(within(document.getElementById("main")!).queryByRole("link")).toBeNull();
+    expect(within(document.getElementById("main")!).getByRole("link", { name: "Open dashboard" }).getAttribute("href")).toBe("/dashboard");
+  });
+
+  it("shows the two-step text-first + Privy flow on bare /setup, and skips straight to Privy with ?t=", async () => {
+    renderApp("/setup", "new");
+    await heading("Set up focal");
+    const imsg = await screen.findByRole("link", { name: /Text focal on iMessage/i });
+    expect(imsg.getAttribute("href")).toBe("sms:%2B14155550199?&body=setup");
+    const tg = screen.getByRole("link", { name: /Open Telegram/i });
+    expect(tg.getAttribute("href")).toBe("https://t.me/focal_bot?start=setup");
+  });
+
+  it("lets a member import an existing Solana wallet and approve focal on it", async () => {
+    const onImportWallet = vi.fn();
+    const { user, requests } = renderApp("/setup", "named", { onImportWallet });
+    await heading("focal moves money only when you say so");
+
+    await user.click(screen.getByRole("button", { name: "Import wallet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import Solana wallet" });
+    const input = within(dialog).getByLabelText("Solana private key");
+    const submit = within(dialog).getByRole("button", { name: "Import and use wallet" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+
+    const fakeBase58Key = "5MaiiCavjCmn9Hs1o3eznqDEhRwxo7pXiAYez7keQUviUkauRiTMD8DrESdrNjN8zd9mTmVhRvBJeg5vhyvgrAhG";
+    await user.type(input, fakeBase58Key);
+    expect(submit.disabled).toBe(false);
+    await user.click(submit);
+
+    expect(onImportWallet).toHaveBeenCalledWith(fakeBase58Key);
+    expect(requests.find((r) => r.path === "/api/setup/wallet")).toMatchObject({
+      method: "POST",
+      body: { address: IMPORTED_ADDRESS },
+    });
+    expect(screen.queryByRole("dialog", { name: "Import Solana wallet" })).toBeNull();
+    // Stays on Approve until the imported wallet grants focal's policy-bounded signer.
+    await heading("focal moves money only when you say so");
+    await user.click(screen.getByRole("button", { name: "Let focal act on my calls" }));
+    await screen.findByRole("dialog", { name: "add money" });
   });
 
   it("never links a chat silently: it says whose chat it is and links only on the member's tap", async () => {
@@ -229,6 +266,20 @@ describe("display names", () => {
     expect(displayName("  Mary-Jo ")).toBe("mary-jo");
     expect(displayName("Ana Lucía")).toBe("ana lucía");
     for (const bad of ["", "  ", "-", "sam2", "sam!", "abcdefghijklmnopqrstu"]) expect(displayName(bad)).toBeNull();
+  });
+});
+
+describe("solana private key normalization", () => {
+  it("accepts base58 private keys and 64-byte JSON arrays, and rejects invalid input", () => {
+    const base58 = "5MaiiCavjCmn9Hs1o3eznqDEhRwxo7pXiAYez7keQUviUkauRiTMD8DrESdrNjN8zd9mTmVhRvBJeg5vhyvgrAhG";
+    expect(normalizeSolanaPrivateKey(`  ${base58}  `)).toBe(base58);
+    const jsonBytes = JSON.stringify(Array.from({ length: 64 }, (_, i) => i + 1));
+    const encoded = normalizeSolanaPrivateKey(jsonBytes);
+    expect(encoded).toBeTruthy();
+    expect(encoded).toMatch(/^[1-9A-HJ-NP-Za-km-z]+$/);
+    for (const bad of ["", "short", "0OIl".repeat(16), "[1,2,3]", JSON.stringify(Array(64).fill(300))]) {
+      expect(normalizeSolanaPrivateKey(bad)).toBeNull();
+    }
   });
 });
 

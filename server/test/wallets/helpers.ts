@@ -201,7 +201,8 @@ export function tx(instructions: Instruction[], { lookupTable = false } = {}): s
 export interface FakeUser {
   userId: string;
   phone?: string;
-  wallet?: { id: string; address: string } | null;
+  wallet?: { id: string; address: string; imported?: boolean } | null;
+  wallets?: { id: string; address: string; imported?: boolean }[];
 }
 
 /** Stands in for `PrivyClient`. Tokens map to users; each wallet's signers can be set directly. */
@@ -217,12 +218,13 @@ export function fakePrivy(users: Record<string, FakeUser> = {}) {
     const user = Object.values(users).find((u) => u.userId === userId)!;
     const accounts: unknown[] = [{ type: "email", address: "someone@example.com" }];
     if (user.phone) accounts.push({ type: "phone", phoneNumber: user.phone, verified_at: 1 });
-    if (user.wallet) {
+    const userWallets = user.wallets ?? (user.wallet ? [user.wallet] : []);
+    userWallets.forEach((w, index) => {
       accounts.push({
         type: "wallet", chain_type: "solana", wallet_client_type: "privy", connector_type: "embedded",
-        id: user.wallet.id, address: user.wallet.address, wallet_index: 0, delegated: false,
+        id: w.id, address: w.address, wallet_index: index, imported: Boolean(w.imported), delegated: false,
       });
-    }
+    });
     return { linked_accounts: accounts };
   });
   const getWallet = vi.fn(async (walletId: string) => ({ additional_signers: signers.get(walletId) ?? [] }));

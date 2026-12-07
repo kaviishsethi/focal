@@ -6,11 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHttpServer } from "../../src/http/server.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
-import { createSetupApi, displayName, microsToUsd } from "../../src/wallets/api.ts";
+import { createSetupApi, displayName, microsToUsd, type SetupContact } from "../../src/wallets/api.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
-import { e164, loadAuthorizationKey, loadSignerIds, privyOptions, type SignerIds } from "../../src/wallets/privy.ts";
+import { e164, loadAuthorizationKey, loadSignerIds, privyOptions, verifiedMemberWallet, type SignerIds } from "../../src/wallets/privy.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
-import { fakePrivy, IDS, MEMBER, WALLET_ID } from "./helpers.ts";
+import { fakePrivy, IDS, MEMBER, PAYEE, STRANGER, WALLET_ID } from "./helpers.ts";
 
 const users = {
   "token-maya": { userId: "did:privy:maya", phone: "+1 4155552671", wallet: { id: WALLET_ID, address: MEMBER } },
@@ -26,10 +26,10 @@ let privy: ReturnType<typeof fakePrivy>;
 let stop: (() => Promise<void>) | undefined;
 let webRoot: string;
 
-async function serve(ids: SignerIds | null = IDS, withPrivy = true) {
+async function serve(ids: SignerIds | null = IDS, withPrivy = true, contact?: () => SetupContact) {
   const service = createHttpServer({
     storage: new IMessageStorage(db),
-    setupApi: createSetupApi({ storage, identities, privy: withPrivy ? privy.sdk : null, ids, logger: { warn: () => {} } }),
+    setupApi: createSetupApi({ storage, identities, privy: withPrivy ? privy.sdk : null, ids, contact, logger: { warn: () => {} } }),
     webRoot,
   });
   await new Promise<void>((resolve) => service.server.listen(0, "127.0.0.1", resolve));
@@ -68,6 +68,7 @@ afterEach(async () => {
 const ready = (overrides: object = {}) => ({
   status: "ready",
   walletAddress: MEMBER,
+  wallets: [{ address: MEMBER, imported: false }],
   displayName: null,
   signer: "none",
   paused: false,
@@ -128,7 +129,9 @@ describe("setup state", () => {
 
   it("has no wallet or balance before Privy has made the wallet", async () => {
     const call = await serve();
-    expect((await call("GET", "/api/setup/state", "token-new")).body).toEqual(ready({ walletAddress: null, balanceUsd: null }));
+    const expected = ready({ walletAddress: null, balanceUsd: null });
+    delete (expected as { wallets?: unknown }).wallets;
+    expect((await call("GET", "/api/setup/state", "token-new")).body).toEqual(expected);
     expect((await call("POST", "/api/setup/signer", "token-new")).status).toBe(409);
   });
 
@@ -455,5 +458,72 @@ describe("keys and options", () => {
     expect(privyOptions({})).toBeNull();
     expect(privyOptions({ PRIVY_APP_ID: "app" })).toBeNull();
     expect(privyOptions({ PRIVY_APP_ID: "app", PRIVY_APP_SECRET: "secret" })).toEqual({ appId: "app", appSecret: "secret", maxRetries: 0 });
+  });
+});
+
+describe("setup contact and imported wallets", () => {
+  it("exposes public iMessage and Telegram contact info without auth", async () => {
+    const call = await serve(IDS, true, () => ({
+      imessage: { enabled: true, handle: "+14155550199" },
+      telegram: { enabled: true, username: "focal_bot" },
+    }));
+    const res = await call("GET", "/api/setup/contact");
+    expect(res).toMatchObject({
+      status: 200,
+      body: {
+        imessage: { enabled: true, handle: "+14155550199" },
+        telegram: { enabled: true, username: "focal_bot" },
+      },
+    });
+  });
+
+  it("lets a member switch to an imported Privy wallet, resets signer, and verifies ownership", async () => {
+    const importedId = "wallet_imported";
+    privy = fakePrivy({
+      "token-maya": {
+        userId: "did:privy:maya",
+        phone: "+1 4155552671",
+        wallets: [
+          { id: WALLET_ID, address: MEMBER, imported: false },
+          { id: importedId, address: PAYEE, imported: true },
+        ],
+      },
+    });
+    privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
+    privy.balances.set(importedId, "42000000");
+
+    const call = await serve();
+    await call("POST", "/api/setup/signer", "token-maya");
+    expect(storage.member(HANDLE)?.signer).toBe("active");
+
+    // Refuses wallets not owned by the signed-in Privy user.
+    expect(await call("POST", "/api/setup/wallet", "token-maya", JSON.stringify({ address: STRANGER }))).toMatchObject({
+      status: 404,
+      body: { error: "unknown_wallet" },
+    });
+
+    // Switches to the imported wallet; signer resets to none until approved on the imported wallet.
+    const switched = await call("POST", "/api/setup/wallet", "token-maya", JSON.stringify({ address: PAYEE }));
+    expect(switched).toMatchObject({
+      status: 200,
+      body: {
+        walletAddress: PAYEE,
+        signer: "none",
+        balanceUsd: "42.00",
+        wallets: [
+          { address: MEMBER, imported: false },
+          { address: PAYEE, imported: true },
+        ],
+      },
+    });
+    expect(storage.member(HANDLE)).toMatchObject({ walletId: importedId, address: PAYEE, signer: "none" });
+
+    // Subsequent GET /api/setup/state preserves the chosen imported wallet.
+    expect((await call("GET", "/api/setup/state", "token-maya")).body).toMatchObject({ walletAddress: PAYEE, signer: "none" });
+
+    // Approving focal's signer on the imported wallet activates it and passes verifiedMemberWallet.
+    privy.signers.set(importedId, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
+    expect((await call("POST", "/api/setup/signer", "token-maya")).body).toMatchObject({ walletAddress: PAYEE, signer: "active" });
+    expect(await verifiedMemberWallet(privy.sdk, storage, HANDLE)).toMatchObject({ walletId: importedId, address: PAYEE, signer: "active" });
   });
 });

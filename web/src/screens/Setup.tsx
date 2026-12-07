@@ -19,7 +19,8 @@
 // states the boundary, a one-line subhead, three icon rows, one button and a caption.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api.ts";
-import { bounded, displayName, type LinkPreview, type ReadyState } from "../contract.ts";
+import { WalletControl } from "../components/WalletImportSheet.tsx";
+import { bounded, displayName, type LinkPreview, type ReadyState, type SetupContact } from "../contract.ts";
 import { positive } from "../money.ts";
 import { useSession } from "../session.ts";
 import { ActionBar, Hero, problem, SignIn, useApi, useSetupState } from "../ui.tsx";
@@ -89,7 +90,7 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   const [returning, setReturning] = useState<boolean | null>(null);
 
   if (state?.status === "not_ready") return <Hero title="focal isn’t set up yet" sub="Try the link again in a bit." />;
-  if (session.ready && !session.address) return <SignIn title="Set up focal" />;
+  if (session.ready && !session.address) return linkToken ? <SignIn title="Set up focal" /> : <SetupStart />;
   if (link.status === "expired") return <Hero title="That link’s expired" sub="Say call in the chat for a new one." />;
   if (link.status === "failed") {
     return (
@@ -140,10 +141,17 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   let page: ReactNode;
   if (step === "name") page = <Name state={state} onDone={set} />;
   else if (step === "approve") page = <Approve state={state} onDone={set} />;
-  else if (step === "add_money") page = <AddFunds initialAmount="25" onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
-  else {
+  else if (step === "add_money") {
+    page = <AddFunds initialAmount="25" walletAddress={state.walletAddress} onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
+  } else {
     page = (
       <Hero title="You’re set." sub="Back to the chat.">
+        <div className="setup-done-actions">
+          <a className="primary hero-cta" href="/dashboard">
+            Open dashboard
+          </a>
+        </div>
+        <WalletControl state={state} onChange={set} />
         {returning && (
           <a className="text-link hero-link" href="/access">
             Pause or remove focal
@@ -157,6 +165,98 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
       {page}
       {linked}
     </>
+  );
+}
+
+/**
+ * Bare /setup (without ?t=): mirrors the real two-step onboarding flow—first text "setup" to focal
+ * on iMessage (Photon) or Telegram, then sign in with Privy to create or import a Solana wallet.
+ */
+function SetupStart() {
+  const session = useSession();
+  const api = useApi();
+  const [contact, setContact] = useState<SetupContact | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.contact().then(
+      (c) => {
+        if (alive) setContact(c);
+      },
+      () => {
+        // Optional contact hint: never block sign-in if the endpoint is unreachable.
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  async function signIn() {
+    setError(null);
+    setBusy(true);
+    try {
+      if (!(await session.signIn())) setError("Sign in didn’t finish. Try again.");
+    } catch {
+      setError("Sign in didn’t finish. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const imessageHandle = contact?.imessage.handle ?? null;
+  const telegramUsername = contact?.telegram.username ?? null;
+  const smsHref = imessageHandle ? `sms:${encodeURIComponent(imessageHandle)}?&body=setup` : "sms:?&body=setup";
+
+  return (
+    <Hero title="Set up focal" sub="Text setup to focal, then connect your wallet with Privy.">
+      <ol className="setup-steps" aria-label="How setup works">
+        <li className="setup-step">
+          <span className="setup-step-num" aria-hidden="true">1</span>
+          <div className="setup-step-body">
+            <h2 className="setup-step-title">Text “setup” to focal</h2>
+            <p className="setup-step-sub">
+              Telegram and Apple ID chats get a private link back. iMessage phone numbers can jump straight to step 2.
+            </p>
+            <div className="setup-channels">
+              <a className="setup-channel" href={smsHref}>
+                <span>{imessageHandle ? "Text focal on iMessage" : "Open iMessage"}</span>
+                <span className="setup-channel-meta">{imessageHandle ?? "Send “setup”"}</span>
+              </a>
+              {telegramUsername && (
+                <a
+                  className="setup-channel"
+                  href={`https://t.me/${encodeURIComponent(telegramUsername)}?start=setup`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span>Open Telegram</span>
+                  <span className="setup-channel-meta">@{telegramUsername}</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </li>
+        <li className="setup-step">
+          <span className="setup-step-num" aria-hidden="true">2</span>
+          <div className="setup-step-body">
+            <h2 className="setup-step-title">Connect your wallet with Privy</h2>
+            <p className="setup-step-sub">
+              Sign in with the number you text focal from. Creates a non-custodial Solana wallet, or lets you import your own.
+            </p>
+          </div>
+        </li>
+      </ol>
+      <ActionBar
+        label="Sign in with your number"
+        busy={busy}
+        onPress={signIn}
+        error={error}
+        note="You can import an existing Solana wallet right after sign-in."
+      />
+    </Hero>
   );
 }
 
@@ -179,9 +279,10 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
       // adding it again would give the wallet a second copy.
       let next = await api.signer();
       if (next.status === "ready" && next.signer !== "active") {
+        const target = next.walletAddress ?? state.walletAddress ?? undefined;
         // Privy adds to the wallet's signers, so a wrong one has to go first.
-        if (next.signer === "mismatch") await session.removeSigners();
-        await session.addSigners(state.signers);
+        if (next.signer === "mismatch") await session.removeSigners(target);
+        await session.addSigners(state.signers, target);
         next = await api.signer();
       }
       if (next.status !== "ready" || next.signer !== "active") throw new Error("signer not active");
@@ -202,6 +303,7 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
         </Row>
         <Row icon={<path d="M9 6v12M15 6v12" />}>Pause or remove focal anytime</Row>
       </ul>
+      <WalletControl state={state} onChange={onDone} />
       <ActionBar label="Let focal act on my calls" busy={busy} onPress={approve} error={error} note="Your wallet stays yours, secured by Privy." />
     </Hero>
   );
