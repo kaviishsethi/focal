@@ -47,7 +47,7 @@ type Rule = PolicyCreateParams["rules"][number];
 export function buildPolicy() {
   return {
     version: "1.0",
-    name: "bluff calls",
+    name: "focal calls",
     chain_type: "solana",
     rules: [
       ...METHODS.flatMap((method): Rule[] => [

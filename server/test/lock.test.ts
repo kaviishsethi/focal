@@ -11,7 +11,7 @@ let dir: string;
 let path: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "bluff-lock-"));
+  dir = mkdtempSync(join(tmpdir(), "focal-lock-"));
   path = join(dir, "focal.lock");
 });
 

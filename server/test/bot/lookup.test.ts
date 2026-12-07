@@ -83,14 +83,14 @@ function createHarness(options: { lookupCatalyst?: (query: { subject: string; qu
 
 describe("opinion refusals in stockLine", () => {
   it("refuses bullish/bearish and directional opinion asks deadpan", () => {
-    expect(stockLine("@bluff is nvda bullish or bearish?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
+    expect(stockLine("@focal is nvda bullish or bearish?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
     expect(stockLine("are you bullish on sol?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
     expect(stockLine("is btc a buy?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
     expect(stockLine("is tsla bearish right now?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
   });
 
   it("refuses trade pick asks deadpan", () => {
-    expect(stockLine("@bluff should i long nvda?")).toBe("i don't make picks. tell me what you believe and i'll price it.");
+    expect(stockLine("@focal should i long nvda?")).toBe("i don't make picks. tell me what you believe and i'll price it.");
     expect(stockLine("should we short tsla")).toBe("i don't make picks. tell me what you believe and i'll price it.");
     expect(stockLine("should i buy sol?")).toBe("i don't make picks. tell me what you believe and i'll price it.");
   });
@@ -202,7 +202,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     const h = createHarness({ lookupCatalyst });
     cleanups.push(h.stop);
 
-    const msgId = await h.message("@bluff why is nvda dumping?", { directed: true });
+    const msgId = await h.message("@focal why is nvda dumping?", { directed: true });
     expect(lookupCatalyst).toHaveBeenCalledTimes(1);
     expect(h.readBeliefs).not.toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);
@@ -222,12 +222,12 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     expect(h.sent).toHaveLength(0);
   });
 
-  it("refuses '@bluff is nvda bullish or bearish?' without searching or pricing", async () => {
+  it("refuses '@focal is nvda bullish or bearish?' without searching or pricing", async () => {
     const lookupCatalyst = vi.fn(async () => "should not be called");
     const h = createHarness({ lookupCatalyst });
     cleanups.push(h.stop);
 
-    await h.message("@bluff is nvda bullish or bearish?", { directed: true });
+    await h.message("@focal is nvda bullish or bearish?", { directed: true });
     expect(lookupCatalyst).not.toHaveBeenCalled();
     expect(h.readBeliefs).not.toHaveBeenCalled();
     expect(h.sent).toEqual([expect.objectContaining({ text: "i don't have takes — you do. tell me your view and i'll price it." })]);
@@ -238,7 +238,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     const h = createHarness({ lookupCatalyst });
     cleanups.push(h.stop);
 
-    await h.message("@bluff nvda price", { directed: true });
+    await h.message("@focal nvda price", { directed: true });
     expect(lookupCatalyst).not.toHaveBeenCalled();
     expect(h.readBeliefs).not.toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);
@@ -250,7 +250,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     const h = createHarness({ lookupCatalyst });
     cleanups.push(h.stop);
 
-    await h.message("@bluff why is nvda pumping?", { directed: true });
+    await h.message("@focal why is nvda pumping?", { directed: true });
     expect(lookupCatalyst).toHaveBeenCalledTimes(1);
     expect(h.logger.warn).toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);

@@ -183,7 +183,7 @@ const fallbackMemberSecret = randomBytes(32).toString("hex");
 
 /** A real group's board key: 16 base64url characters of HMAC-SHA256 over the group ID. */
 export function groupShareToken(groupId: string, secret: string): string {
-  return createHmac("sha256", secret).update(`bluff:board:${groupId}`).digest("base64url").slice(0, 16);
+  return createHmac("sha256", secret).update(`focal:board:${groupId}`).digest("base64url").slice(0, 16);
 }
 
 /**
@@ -192,7 +192,7 @@ export function groupShareToken(groupId: string, secret: string): string {
  * group, distinct across groups, and never reversible to a handle or phone number without the secret.
  */
 export function publicMemberId(groupId: string, personKey: string, secret: string): string {
-  return createHmac("sha256", secret).update(`bluff:member:${groupId}\0${personKey}`).digest("hex").slice(0, 16);
+  return createHmac("sha256", secret).update(`focal:member:${groupId}\0${personKey}`).digest("hex").slice(0, 16);
 }
 
 const telegramSupergroupPattern = /^-100(\d{10,})$/;

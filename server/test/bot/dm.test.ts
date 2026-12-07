@@ -68,21 +68,21 @@ function harness(options: { app?: "imessage" | "telegram"; deps?: Partial<LoopDe
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
     send: vi.fn(async (groupId, text, { replyTo, link }) => {
       // Telegram's message IDs grow within a chat, which is how it orders a call after a card.
-      const id = app === "telegram" ? String(1_000 + nextId++) : `bluff-${nextId++}`;
+      const id = app === "telegram" ? String(1_000 + nextId++) : `focal-${nextId++}`;
       posted.push({ groupId, text, replyTo, link, id });
       return id;
     }),
     react: async () => {},
     typing: async () => {},
     direct: async () => {},
-    ...app === "telegram" && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
+    ...app === "telegram" && { startLink: (token: string) => `https://t.me/FocalBot?start=${token}` },
   };
   const readBeliefs = vi.fn(async (window: ChatWindow) => beliefs(window));
   const loop = createChatLoop({
     transport, storage, members, identities, wallets,
     executor: new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps }),
     catalog, readBeliefs, readMarkets: async () => [], logger, random: () => 0, receipts, social, execution,
-    publicUrl: "https://bluff.example", setupUrl: "https://bluff.example/setup", ...options.deps,
+    publicUrl: "https://focal.example", setupUrl: "https://focal.example/setup", ...options.deps,
   });
   let event = 0;
   const handle = app === "telegram" ? "7" : sam;
@@ -218,7 +218,7 @@ describe("investing in a DM", () => {
     await h.message("portfolio");
     expect(h.fresh()).toEqual([
       [samDm, expect.stringMatching(/^you\. 1 open, 0 closed\. \$\d+\.\d\d in, /)],
-      [samDm, "https://bluff.example/dashboard"],
+      [samDm, "https://focal.example/dashboard"],
     ]);
 
     await h.message("fold");
@@ -274,10 +274,10 @@ describe("investing in a DM", () => {
     h = harness();
     await h.message(quote);
     expect(h.fresh().map(([, text]) => text)).toEqual([
-      expect.stringMatching(/\ninvest 20 · drop event$/), dmLines.nudge, "https://bluff.example/setup",
+      expect.stringMatching(/\ninvest 20 · drop event$/), dmLines.nudge, "https://focal.example/setup",
     ]);
     await h.message("invest 50");
-    expect(h.fresh().map(([, text]) => text)).toEqual([`one link, once. then it's all in here.\n${paper}`, "https://bluff.example/setup"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual([`one link, once. then it's all in here.\n${paper}`, "https://focal.example/setup"]);
     expect(h.confirmations()).toEqual([]);
   });
 
@@ -291,13 +291,13 @@ describe("investing in a DM", () => {
     expect(h.fresh().map(([, text]) => text)).toEqual([
       expect.stringContaining("stocks, etfs, commodities & crypto"),
       dmLines.chatNudge,
-      "https://bluff.example/setup",
+      "https://focal.example/setup",
     ]);
     // 4th message is hard-gated behind setup until the wallet is activated (no LLM or market lookups burned).
     await h.message("btc price");
     expect(h.fresh().map(([, text]) => text)).toEqual([
       dmLines.setupGate,
-      "https://bluff.example/setup",
+      "https://focal.example/setup",
     ]);
     // Once set up, full access unlocks immediately.
     h.fund();
@@ -311,7 +311,7 @@ describe("investing in a DM", () => {
     const lines = h.fresh();
     expect(lines.every(([chat]) => chat === "dm:telegram:7")).toBe(true);
     const link = lines.at(-1)![1];
-    expect(link).toMatch(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/);
+    expect(link).toMatch(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/);
     expect(h.identities.describe(link.split("?t=")[1]!, Date.now())).toEqual({ app: "telegram", handle: "7" });
   });
 
@@ -319,19 +319,19 @@ describe("investing in a DM", () => {
     let balance = 0n;
     h = harness({ deps: { balance: async () => balance } });
     await h.message("balance");
-    expect(h.fresh().map(([, text]) => text)).toEqual(["one link, once. then it's all in here.", "https://bluff.example/setup"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual(["one link, once. then it's all in here.", "https://focal.example/setup"]);
     h.fund();
     await h.message("balance");
-    expect(h.fresh().map(([, text]) => text)).toEqual([`$0 in your wallet. ${dmLines.addFunds}`, "https://bluff.example/setup?fund=25"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual([`$0 in your wallet. ${dmLines.addFunds}`, "https://focal.example/setup?fund=25"]);
     balance = 42_100_000n;
     await h.message("balance");
     expect(h.fresh().map(([, text]) => text)).toEqual(["$42.10 in your wallet."]);
     await h.message("setup");
-    expect(h.fresh().map(([, text]) => text)).toEqual([dmLines.setUp, "https://bluff.example/dashboard"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual([dmLines.setUp, "https://focal.example/dashboard"]);
     await h.message("dashboard");
-    expect(h.fresh().map(([, text]) => text)).toEqual(["everything you've called, live:\nhttps://bluff.example/dashboard"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual(["everything you've called, live:\nhttps://focal.example/dashboard"]);
     await h.message("access");
-    expect(h.fresh().map(([, text]) => text)).toEqual([dmLines.access, "https://bluff.example/access"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual([dmLines.access, "https://focal.example/access"]);
     await h.message("help");
     expect(h.fresh().map(([, text]) => text)).toEqual([dmLines.help]);
     expect(dmLines.help.split("\n")).toHaveLength(3);

@@ -39,7 +39,7 @@ function harness() {
       return true;
     },
     announce: async (_group, text, replyTo) => {
-      const id = `bluff-${said.length + 1}`;
+      const id = `focal-${said.length + 1}`;
       said.push({ text, replyTo, id });
       return id;
     },
@@ -128,7 +128,7 @@ describe("roasts", () => {
     await h.tracker.tick();
     await h.tracker.tick();
     expect(h.said).toEqual([{
-      text: "receipt check — sam called nvda up; it's down 11% since (unfunded).", replyTo: "take-1", id: "bluff-1",
+      text: "receipt check — sam called nvda up; it's down 11% since (unfunded).", replyTo: "take-1", id: "focal-1",
     }]);
     expect(h.social.hasRoast("b-1")).toBe(true);
   });

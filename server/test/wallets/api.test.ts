@@ -58,7 +58,7 @@ beforeEach(() => {
   storage = new WalletStorage(db);
   identities = new ChatIdentities(db);
   privy = fakePrivy(users);
-  webRoot = mkdtempSync(join(tmpdir(), "bluff-web-"));
+  webRoot = mkdtempSync(join(tmpdir(), "focal-web-"));
   mkdirSync(join(webRoot, "assets"));
   writeFileSync(join(webRoot, "index.html"), "<!doctype html><div id=root></div>");
   writeFileSync(join(webRoot, "assets", "app-1a2b.js"), "console.log(1)");
@@ -115,7 +115,7 @@ describe("setup API auth", () => {
 });
 
 describe("setup state", () => {
-  it("says not_ready without Bluff's signer IDs or Privy credentials", async () => {
+  it("says not_ready without focal's signer IDs or Privy credentials", async () => {
     let call = await serve(null);
     expect(await call("GET", "/api/setup/state")).toMatchObject({ status: 200, body: { status: "not_ready" } });
     expect((await call("POST", "/api/setup/signer", "token-maya")).status).toBe(503);
@@ -364,7 +364,7 @@ describe("chat round 3: proof before binding", () => {
 });
 
 describe("pause, resume and remove", () => {
-  it("pauses and resumes Bluff for the member", async () => {
+  it("pauses and resumes focal for the member", async () => {
     privy.signers.set(WALLET_ID, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
     const call = await serve();
     await call("POST", "/api/setup/signer", "token-maya");
@@ -375,7 +375,7 @@ describe("pause, resume and remove", () => {
     expect(storage.member(HANDLE)?.paused).toBe(false);
   });
 
-  it("turns Bluff back on when a member who removed it while paused approves it again", async () => {
+  it("turns focal back on when a member who removed it while paused approves it again", async () => {
     const grant = [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }];
     privy.signers.set(WALLET_ID, grant);
     const call = await serve();
@@ -440,7 +440,7 @@ describe("web app", () => {
 describe("keys and options", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "bluff-keys-"));
+    dir = mkdtempSync(join(tmpdir(), "focal-keys-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

@@ -182,7 +182,7 @@ describe("reserve", () => {
     expect(storage.reserve(id, 1_000_000n, at)).toEqual({ ok: false, reason: "signer_inactive" });
   });
 
-  it("refuses a member Bluff has no wallet for", () => {
+  it("refuses a member focal has no wallet for", () => {
     const { id } = storage.recordConfirmation({ handle: "+14155550000", kind: "basket", ref: "b", amountMicros: 5n, eventId: "e", at });
     expect(storage.reserve(id, 1n, at)).toEqual({ ok: false, reason: "signer_inactive" });
   });
@@ -358,7 +358,7 @@ describe("resolve", () => {
 describe("reserve across connections", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "bluff-guard-"));
+    dir = mkdtempSync(join(tmpdir(), "focal-guard-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

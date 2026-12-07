@@ -65,7 +65,7 @@ const messagesNotRunningError = /messages app is not running/i;
 const messagesLaunchWaitMs = 2_200;
 const contactFirstError = /recipient not found|can't get buddy|can't send|not registered/i;
 const preSendError = /recipient not found|can't get buddy|can't send|not registered|not running|closed/i;
-const directedAddress = /(?:^|[\s,:(])@(?:focal|bluff)\w*\b|^\s*(?:hey\s+)?(?:focal|bluff)(?:[\s,:!?]|$)|\b(?:focal|bluff)\s+(?:that|this)\b|,\s*(?:focal|bluff)[?!.\s]*$/i;
+const directedAddress = /(?:^|[\s,:(])@focal\w*\b|^\s*(?:hey\s+)?focal(?:[\s,:!?]|$)|\bfocal\s+(?:that|this)\b|,\s*focal[?!.\s]*$/i;
 
 const compactText = (text: string) => text.replace(/\s+/g, " ").trim();
 

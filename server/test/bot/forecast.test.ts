@@ -46,7 +46,7 @@ function harness({
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
     send: vi.fn(async (_group, text, options) => {
       posted.push({ text, ...options });
-      return `bluff-${posted.length}`;
+      return `focal-${posted.length}`;
     }),
     react: async () => {},
     typing: async () => {},
@@ -59,7 +59,7 @@ function harness({
     logger: { info: vi.fn(), warn: vi.fn() }, random: () => 0,
     receipts: { stamp, byGroup: () => [] }, social,
     ...scope === undefined ? {} : { forecastScope: scope },
-    publicUrl: "https://bluff.example", shareToken: () => "key",
+    publicUrl: "https://focal.example", shareToken: () => "key",
   });
   let event = 0;
   const message = async (handle: string, text: string, extra: Partial<InboundMessage> = {}) => {
@@ -108,7 +108,7 @@ describe("Telegram's frozen event calls", () => {
     expect(h.stamp).toHaveBeenCalledTimes(1);
     expect(h.stamp.mock.calls[0]?.[1]).toMatchObject({ beliefId: calls[0]!.beliefId });
     // The call path is untouched.
-    expect(card.messageId).toMatch(/^bluff-/);
+    expect(card.messageId).toMatch(/^focal-/);
   });
 
   it("leaves a price-only take as an ungraded receipt, stamped the old way", async () => {
@@ -169,12 +169,12 @@ describe("Telegram's receipts board and recap", () => {
       "receipts board",
       "1. maya 2-0, 100% right, won 2",
       "2. sam 0-1, 0% right, lost 1",
-      "https://bluff.example/g/-100?k=key",
+      "https://focal.example/g/-100?k=key",
     ]);
     await h.message(sam, "recap");
     const recap = h.posted.at(-1)!.text;
     expect(recap).toContain("recap\n1. maya 2-0, 100% right, won 2");
     expect(recap).toContain("receipt check — sam called no on fed cuts rates in december; it resolved yes.");
-    expect(recap).toContain("https://bluff.example/g/-100?k=key");
+    expect(recap).toContain("https://focal.example/g/-100?k=key");
   });
 });

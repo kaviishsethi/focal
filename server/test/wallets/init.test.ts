@@ -24,7 +24,7 @@ const keyPem = () => readFileSync(paths.authorizationKeyPath, "utf8");
 const publicKeyOf = (pem: string) => createPublicKey(pem).export({ type: "spki", format: "der" }).toString("base64");
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "bluff-init-"));
+  dir = mkdtempSync(join(tmpdir(), "focal-init-"));
   const keysDir = join(dir, "keys");
   paths = { keysDir: `${keysDir}/`, authorizationKeyPath: join(keysDir, "privy-authorization.pem"), signerIdsPath: join(keysDir, "privy.json") };
   log = vi.fn<(line: string) => void>();

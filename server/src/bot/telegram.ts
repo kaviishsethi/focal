@@ -1,7 +1,7 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
 // replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. In a private chat,
 // "/start <token>" from the setup deep link is that link's own event; anything else a user types there is a DM
-// (chatKind "dm", under the private scope dm:telegram:<chat>), all of it said to focal. In a group, "/tab" and "/tab@BluffBot" are
+// (chatKind "dm", under the private scope dm:telegram:<chat>), all of it said to focal. In a group, "/tab" and "/tab@FocalBot" are
 // the tab's command, said to focal; a command for another bot is chat. A member's Telegram first
 // name is what the transport calls them (fallbackName) until focal's record has a name.
 import { autoRetry } from "@grammyjs/auto-retry";
@@ -139,7 +139,7 @@ export function createTelegram(
       const photo = message.photo?.at(-1);
       const text = message.text ?? message.caption;
       if (text === undefined) return;
-      // "/tab" or "/tab@BluffBot …" is focal's own command; "/tab@OtherBot" is another bot's, so it's chat. Leading
+      // "/tab" or "/tab@FocalBot …" is focal's own command; "/tab@OtherBot" is another bot's, so it's chat. Leading
       // whitespace changes neither: the tab's parser trims it too.
       const username = (ctx.me.username ?? "").toLowerCase();
       const botCommand = /^\s*\/([a-z0-9_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i.exec(text);
@@ -148,7 +148,7 @@ export function createTelegram(
       const otherBots = botCommand?.[2] !== undefined && botCommand[2].toLowerCase() !== username;
       const mention = new RegExp(`(?<![\\w@])@${ctx.me.username}(?!\\w)`, "gi");
       const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text) || ownCommand;
-      // The command keeps its "/tab"; only its "@BluffBot" goes, like a mention.
+      // The command keeps its "/tab"; only its "@FocalBot" goes, like a mention.
       const directedText = ownCommand ? text.replace(/^(\s*\/[a-z0-9_]+)@[a-z0-9_]+/i, "$1").replace(mention, "") : text.replace(mention, "");
       return enqueueChat(chatKey, () => receive({
         kind: "message",

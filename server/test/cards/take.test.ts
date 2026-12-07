@@ -35,7 +35,7 @@ describe("the take card", () => {
     expect(svg).toContain(">focal</text>");
     expect(svg).toContain(`<circle cx="50" cy="50" r="13" fill="#CFE3BF"/>`);
     expect(svg).toMatch(/fill="#CFE3BF"[^>]*\/><text[^>]*>CALL · 3/);
-    expect(svg).not.toMatch(/#D7263D|bluff/i);
+    expect(svg).not.toMatch(/#D7263D/i);
   });
 
   it("says why there's no basket when there's none", () => {

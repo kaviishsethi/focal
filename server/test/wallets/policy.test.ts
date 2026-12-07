@@ -22,7 +22,7 @@ describe("buildPolicy", () => {
     };
     expect(JSON.parse(JSON.stringify(policy))).toEqual({
       version: "1.0",
-      name: "bluff calls",
+      name: "focal calls",
       chain_type: "solana",
       rules: [
         ...["signTransaction", "signAndSendTransaction"].flatMap((method) => [

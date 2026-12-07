@@ -78,10 +78,10 @@ describe("messages.dev event parsing", () => {
   it("maps attachments, Apple ID senders, voice memos and replies by GUID", () => {
     const parse = (data: object) => parseEvent({ ...receivedDelivery, data: { ...receivedDelivery.data, ...data } })?.event;
     expect(parse({
-      sender: "Bluff.Member@Example.com", text: "look at this", reply_to_guid: "PARENT-GUID",
+      sender: "focal.Member@Example.com", text: "look at this", reply_to_guid: "PARENT-GUID",
       attachments: [{ filename: "IMG_1234.jpg", mime_type: "image/jpeg", size: 245760, url: "https://storage.convex.cloud/receipt" }],
     })).toMatchObject({
-      senderHandle: "bluff.member@example.com", replyToGuid: "PARENT-GUID", text: "look at this", textOnly: false,
+      senderHandle: "focal.member@example.com", replyToGuid: "PARENT-GUID", text: "look at this", textOnly: false,
       media: [{ url: "https://storage.convex.cloud/receipt", mimeType: "image/jpeg" }],
     });
     expect(parse({ text: null, is_audio_message: true, attachments: [{ filename: "Audio Message.caf", mime_type: "audio/x-caf", size: 24576, url: null }] }))
@@ -101,7 +101,7 @@ describe("messages.dev event parsing", () => {
     expect(removed).toMatchObject({ eventId: "rxn_abc123:removed", event: { type: "reaction.removed", added: false } });
   });
 
-  it("keeps Bluff's own message as IDs only, and its own reaction as nothing to process", () => {
+  it("keeps focal's own message as IDs only, and its own reaction as nothing to process", () => {
     expect(parseEvent(envelope.parse(JSON.parse(fixture("message.sent").toString())))).toEqual({
       eventId: "msg_out789",
       message: { messageId: "msg_out789", guid: "9A8B7C6D-5E4F-4A3B-8C2D-1E0F9A8B7C6D", chatId, fromMe: true, outboxId: "obx_abc123", sentAt: 1710000001000 },
@@ -110,7 +110,7 @@ describe("messages.dev event parsing", () => {
     expect(parseEvent({ ...reaction, data: { ...reaction.data, is_from_me: true } })).toEqual({ eventId: "rxn_abc123:added" });
   });
 
-  it("ignores events Bluff doesn't take and refuses contradictory ones", () => {
+  it("ignores events focal doesn't take and refuses contradictory ones", () => {
     expect(parseEvent({ ...receivedDelivery, event: "typing.started" })).toBeUndefined();
     const reaction = envelope.parse(JSON.parse(fixture("reaction.added").toString()));
     expect(() => parseEvent({ ...reaction, data: { ...reaction.data, added: false } })).toThrow();
@@ -201,7 +201,7 @@ describe("HTTP server", () => {
     expect(onAccepted).toHaveBeenCalledTimes(2);
   });
 
-  it("records Bluff's own message against its outbox item, and processes neither it nor its own reactions", async () => {
+  it("records focal's own message against its outbox item, and processes neither it nor its own reactions", async () => {
     const sent = fixture("message.sent");
     const reaction = JSON.parse(fixture("reaction.added").toString());
     const ownReaction = Buffer.from(JSON.stringify({ ...reaction, data: { ...reaction.data, is_from_me: true } }));

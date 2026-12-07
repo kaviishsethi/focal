@@ -218,7 +218,7 @@ describe("the receipts board in a group", () => {
       },
       storage, members, identities, wallets, executor: new PaperExecutor(db), catalog: recordedCatalog(),
       readBeliefs: async () => [], readMarkets: async () => [], logger: { info: vi.fn(), warn: vi.fn() },
-      publicUrl: "https://bluff.example", random: () => 0,
+      publicUrl: "https://focal.example", random: () => 0,
     });
     await loop.receive({
       kind: "message", eventId: "e", groupId, messageId: "1", handle: sam, fallbackName: "sam", text: "board",

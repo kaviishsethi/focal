@@ -50,7 +50,7 @@ describe("tab lines", () => {
     ["send $20 to sam for coffee", { kind: "send", to: ["sam"], amountCents: 2_000n, label: "coffee" }],
     ["send 12.50 to @maya_k", { kind: "send", to: ["@maya_k"], amountCents: 1_250n }],
     ["send mary jane 1,200", { kind: "send", to: ["mary", "jane"], amountCents: 120_000n }],
-    ["bluff, send sam 20.", { kind: "send", to: ["sam"], amountCents: 2_000n }],
+    ["focal, send sam 20.", { kind: "send", to: ["sam"], amountCents: 2_000n }],
     ["/tab send 20 to sam", { kind: "send", to: ["sam"], amountCents: 2_000n }],
     ["send sam 10000.01", { kind: "too_big" }],
     ["send 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU 20", { kind: "raw_address_refusal" }],
@@ -78,20 +78,20 @@ describe("tab lines", () => {
     expect(command(text)).toEqual(expected);
   });
 
-  it("knows when it was said to Bluff", () => {
+  it("knows when it was said to focal", () => {
     expect(parseTabCommand("focal, split 84 with sam")?.addressed).toBe(true);
     expect(parseTabCommand("@focal tabs")?.addressed).toBe(true);
-    expect(parseTabCommand("bluff, split 84 with sam")?.addressed).toBe(true);
-    expect(parseTabCommand("@bluff tabs")?.addressed).toBe(true);
+    expect(parseTabCommand("focal, split 84 with sam")?.addressed).toBe(true);
+    expect(parseTabCommand("@focal tabs")?.addressed).toBe(true);
     expect(parseTabCommand("/tab pay sam")?.addressed).toBe(true);
     expect(parseTabCommand("tab nudge dev")?.addressed).toBe(true);
     expect(parseTabCommand("pay sam")?.addressed).toBe(false);
   });
 
-  it("takes only the names focal and bluff, and leaves a command addressed to any bot to its transport", () => {
+  it("takes only the names focal and focal, and leaves a command addressed to any bot to its transport", () => {
     for (const text of ["@focalhelper split 40 with maya", "@focal_other tabs", "focalbot, tabs",
-      "@bluffhelper split 40 with maya", "@bluff_other tabs", "bluffbot, tabs", "/tab@OtherBot tabs",
-      " /tab@OtherBot split 40 with maya", "/tab@BluffBot"]) {
+      "@focalhelper split 40 with maya", "@focal_other tabs", "focalbot, tabs", "/tab@OtherBot tabs",
+      " /tab@OtherBot split 40 with maya", "/tab@FocalBot"]) {
       expect(parseTabCommand(text)?.addressed ?? false).toBe(false);
     }
     expect(command("/tab@OtherBot split 40 with maya")).toBeUndefined();
@@ -101,7 +101,7 @@ describe("tab lines", () => {
     expect(command("confirm", true)).toEqual({ kind: "confirm" });
     expect(command("send it", true)).toEqual({ kind: "confirm" });
     expect(command("Send it.", true)).toEqual({ kind: "confirm" });
-    for (const text of ["confirm", "send it", "bluff, send it"]) expect(command(text)).toBeUndefined();
+    for (const text of ["confirm", "send it", "focal, send it"]) expect(command(text)).toBeUndefined();
     expect(command("not me", true)).toEqual({ kind: "dispute" });
     expect(command("wrong", true)).toEqual({ kind: "dispute" });
     expect(command("got it", true)).toEqual({ kind: "received" });
@@ -115,7 +115,7 @@ describe("tab lines", () => {
     "i paid 120 for dinner with my parents",
     // focal's own words
     "call 20", "fade 15", "fold", "board", "bags", "bets", "score", "receipts", "recap", "call me sam", "sol at 200",
-    "@bluff nvda price", "@bluff why is sol down?", "settle", "settle it",
+    "@focal nvda price", "@focal why is sol down?", "settle", "settle it",
     // Chat that looks close
     "pay attention", "pay attention to this", "paid rent", "he paid me back", "he owes me 5", "pay my rent now",
     "received thanks", "confirm everything", "undo nothing", "tabs are open",
@@ -134,7 +134,7 @@ describe("tab lines", () => {
   it("stays clear of the other commands, which leave tab lines to the loop", () => {
     expect(isCommand("split 84 with sam maya")).toBe(false);
     expect(isTabCommand("split 84 with sam maya")).toBe(true);
-    expect(isTabCommand("bluff, tabs")).toBe(true);
+    expect(isTabCommand("focal, tabs")).toBe(true);
     expect(isTabCommand("not me", { hasReply: true })).toBe(true);
     expect(isTabCommand("i paid $120 for nvda")).toBe(false);
     for (const text of ["tabs", "split 84 with sam", "pay sam 21", "nudge dev", "dev owes me 40", "send sam 20", "send 20 to sam"]) {
@@ -249,7 +249,7 @@ describe("tab voice", () => {
       .toBe("maya, $20 to sam for coffee. 👍 or say confirm 3f2a1b to send.");
   });
 
-  it("keeps Bluff's voice: lowercase, no exclamation marks, no bullets, one emoji at most", () => {
+  it("keeps focal's voice: lowercase, no exclamation marks, no bullets, one emoji at most", () => {
     const every = [
       tabLines.waysMismatch(8_400n), tabLines.alreadyNudged("dev"), tabLines.square("dev"), tabLines.claim("maya", "sam", 2_100n),
       tabLines.liveOff("sam", false), tabLines.liveOff("sam", true), tabLines.tabChanged("sam"),

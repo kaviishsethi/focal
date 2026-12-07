@@ -461,10 +461,9 @@ describe("2. Belief-to-Portfolio, short baskets, exclusions, DM safety & 24/7 an
       await sendMsg("chat-group-1", "@focal alert me if sol drops below $190", { directed: true });
       expect(sent.slice(beforeGroupAgent).map((m) => m.text)).toEqual(["set alerts in a dm with me."]);
 
-      // 8. Voice hygiene across every reply sent in this session: zero exclamation marks, zero "bluff" leaks.
+      // 8. Voice hygiene across every reply sent in this session: zero exclamation marks.
       for (const item of sent) {
         expect(item.text, item.text).not.toContain("!");
-        expect(item.text.toLowerCase(), item.text).not.toContain("bluff");
       }
     } finally {
       await loop.stop();
@@ -695,8 +694,8 @@ describe("3. Production iMessage (Photon) transport & lock hardening", () => {
     cleanups.push(async () => { await photon.stop(); db.close(); });
     await photon.start(async (event) => { received.push(event as { kind: string; directed?: boolean; handle?: string; joined?: boolean }); });
 
-    // 1. Casual mention of "bluff" or "focal" in a group chat must NOT set directed=true:
-    await watchers.onGroupMessage?.(fakePhotonMessage({ id: "CASUAL-1", text: "that's totally a bluff lol" }));
+    // 1. Casual mention of "focal" in a group chat must NOT set directed=true:
+    await watchers.onGroupMessage?.(fakePhotonMessage({ id: "CASUAL-1", text: "that's totally a focal lol" }));
     await vi.waitFor(() => expect(received).toHaveLength(1));
     expect(received.at(-1)).toMatchObject({ kind: "message", directed: false });
     await watchers.onGroupMessage?.(fakePhotonMessage({ id: "CASUAL-2", text: "nice focal length on that lens" }));

@@ -38,7 +38,7 @@ let now: number;
 const dbFile = () => join(directory, "tab.sqlite");
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "bluff-payment-"));
+  directory = mkdtempSync(join(tmpdir(), "focal-payment-"));
   db = new DatabaseSync(dbFile());
   store = createTabStore(db);
   now = 100;
@@ -92,7 +92,7 @@ function rpcFake() {
 
 function service(rpc?: PaymentServiceOptions["rpc"], overrides: Partial<PaymentServiceOptions> = {}) {
   return createPaymentService({
-    store, mode: "live", livePaymentsEnabled: true, rpc, publicUrl: "https://bluff.example",
+    store, mode: "live", livePaymentsEnabled: true, rpc, publicUrl: "https://focal.example",
     now: () => now, lookupWallet: (_, handle) => handle === "maya" ? payer : handle === "sam" ? payee : null, ...overrides,
   });
 }
@@ -232,7 +232,7 @@ it("releases an ambiguous payment only after finalized expiry and a negative Pri
   expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
 });
 
-it.each(["focal:pay:v1:", "bluff:pay:v1:"])("verifies a finalized sponsored payment with memo prefix %s", async (prefix) => {
+it.each(["focal:pay:v1:", "focal:pay:v1:"])("verifies a finalized sponsored payment with memo prefix %s", async (prefix) => {
   const { rpc, state, payments, privy } = delegatedFixture();
   rpc.accountExists.mockResolvedValue(true);
   rpc.getBalance.mockResolvedValue(0n);
@@ -348,7 +348,7 @@ it("fails closed with live payments disabled and verifies external and simulated
   seed();
   const usdc = request();
   expect(live.canCreateLivePay).toBe(false);
-  expect(live.payUrlFor(usdc.id)).toBe(`https://bluff.example/pay/${usdc.id}`);
+  expect(live.payUrlFor(usdc.id)).toBe(`https://focal.example/pay/${usdc.id}`);
   expect(await live.executePayment(confirm(usdc.id))).toMatchObject({ ok: false, code: "live_payments_disabled" });
   expect(await live.verifyPayment(usdc.id)).toMatchObject({ ok: true, provenance: "pending_confirmation", explorerUrl: null });
   const external = request({ requestEventId: "cash", rail: "external", immediate: true });

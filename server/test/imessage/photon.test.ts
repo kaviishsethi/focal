@@ -139,7 +139,7 @@ describe("createPhotonIMessage", () => {
       events.push(event);
     });
 
-    const msg = fakeMessage({ id: "MSG-A", text: "bluff that nvda pump" });
+    const msg = fakeMessage({ id: "MSG-A", text: "focal that nvda pump" });
     await h.emitGroup(msg);
     await h.emitGroup(msg); // duplicate
 
@@ -150,7 +150,7 @@ describe("createPhotonIMessage", () => {
       groupId: "chat123456",
       messageId: "MSG-A",
       handle: "+15551234567",
-      text: "bluff that nvda pump",
+      text: "focal that nvda pump",
       original: true,
       directed: true,
     });
@@ -218,7 +218,7 @@ describe("createPhotonIMessage", () => {
     await h.photon.stop();
   });
 
-  it("takes a 1:1 chat as the member's DM: every text said to Bluff, its card acked, its 👍 a DM reaction", async () => {
+  it("takes a 1:1 chat as the member's DM: every text said to focal, its card acked, its 👍 a DM reaction", async () => {
     const h = makeHarness();
     const events: InboundEvent[] = [];
     await h.photon.start(async (event) => {
@@ -227,7 +227,7 @@ describe("createPhotonIMessage", () => {
     const dmChat = "iMessage;-;+15551234567";
     const dm = (overrides: Partial<Message>) => fakeMessage({ chatId: dmChat, chatKind: "dm", ...overrides });
 
-    // No "bluff" in it, and still said to focal.
+    // No "focal" in it, and still said to focal.
     await h.emitDirect(dm({ id: "DM-1", text: "sol rips this week" }));
     expect(events).toEqual([expect.objectContaining({
       kind: "message", groupId: "dm:imessage:+15551234567", chatKind: "dm", handle: "+15551234567",

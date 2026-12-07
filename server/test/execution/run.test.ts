@@ -84,7 +84,7 @@ const reserved = (confirmationId: number) =>
     .map((r) => ({ amount: BigInt(r.amount as number), state: String(r.state) }));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "bluff-run-"));
+  dir = mkdtempSync(join(tmpdir(), "focal-run-"));
   db = new DatabaseSync(join(dir, "focal.sqlite"));
   wallets = new WalletStorage(db);
   wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: WALLET_ID, address: TAKER }, now);

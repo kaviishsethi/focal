@@ -119,7 +119,7 @@ async function setup({ livePaymentsEnabled = true, withPrivy = true } = {}) {
     mode: "live",
     livePaymentsEnabled,
     rpc,
-    publicUrl: "https://bluff.example",
+    publicUrl: "https://focal.example",
     now: () => now,
     delegated: {
       storage: world.wallets,
@@ -158,9 +158,9 @@ async function setup({ livePaymentsEnabled = true, withPrivy = true } = {}) {
     now: () => now,
   });
 
-  const webRoot = mkdtempSync(join(tmpdir(), "bluff-pay-static-"));
+  const webRoot = mkdtempSync(join(tmpdir(), "focal-pay-static-"));
   cleanups.push(() => rmSync(webRoot, { recursive: true, force: true }));
-  writeFileSync(join(webRoot, "index.html"), "<!doctype html><html><head><title>bluff</title></head><body>pay-spa</body></html>");
+  writeFileSync(join(webRoot, "index.html"), "<!doctype html><html><head><title>focal</title></head><body>pay-spa</body></html>");
 
   const server = await serve({ paymentsApi, webRoot });
   cleanups.push(server.close);

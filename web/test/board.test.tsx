@@ -177,7 +177,7 @@ describe("a member's profile", () => {
 });
 
 describe("a receipt", () => {
-  it.each(["focal:v1:", "bluff:v1:"])("verifies the payload in the browser with memo prefix %s", async (prefix) => {
+  it.each(["focal:v1:", "focal:v1:"])("verifies the payload in the browser with memo prefix %s", async (prefix) => {
     vi.stubGlobal("crypto", webcrypto);
     const canonicalPayloadJson = '{"version":2}';
     const commitmentHash = createHash("sha256").update(canonicalPayloadJson).digest("hex");

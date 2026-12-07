@@ -109,7 +109,7 @@ export function createMockBackend(name: PresetName = "new") {
   /** A fetch that answers /api/setup/ (and dev dashboard routes) from this backend. */
   function fetch(onRequest?: (req: MockRequest) => number | undefined): typeof globalThis.fetch {
     return async (input, init) => {
-      const parsed = new URL(String(input), "http://bluff.test");
+      const parsed = new URL(String(input), "http://focal.test");
       const req: MockRequest = {
         method: init?.method ?? "GET",
         path: parsed.pathname,

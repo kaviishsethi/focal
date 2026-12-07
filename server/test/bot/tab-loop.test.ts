@@ -44,7 +44,7 @@ function harness(options: {
   const payments: PaymentService = options.payments === "live"
     ? {
       ...createPaymentService({
-        store, mode: "live", livePaymentsEnabled: true, publicUrl: "https://bluff.example", rpc: {} as PaymentRpc,
+        store, mode: "live", livePaymentsEnabled: true, publicUrl: "https://focal.example", rpc: {} as PaymentRpc,
         lookupWallet: (_scope, handle) => (handle === sam ? { privyUserId: "p-sam", address: "SamAddr" }
           : handle === maya ? { privyUserId: "p-maya", address: "MayaAddr" } : null),
       }),
@@ -75,7 +75,7 @@ function harness(options: {
     },
     react: async () => {},
     typing: async () => {},
-    ...options.setupUrl && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
+    ...options.setupUrl && { startLink: (token: string) => `https://t.me/FocalBot?start=${token}` },
   };
   const onPayMessage = vi.fn<NonNullable<TabLoopDeps["onPayMessage"]>>();
   const loop = createChatLoop({
@@ -395,7 +395,7 @@ describe("the group's tab", () => {
 
   it("tells a paused wallet from a missing one before keeping a payment, and sends a walletless payer to setup at the 👍", async () => {
     const statuses: Record<string, "active" | "paused" | "missing"> = { [sam]: "paused", [maya]: "active", [jo]: "paused" };
-    h = harness({ payments: "live", setupUrl: "https://bluff.example/setup", walletStatus: statuses });
+    h = harness({ payments: "live", setupUrl: "https://focal.example/setup", walletStatus: statuses });
     await h.join(sam, maya, dev, jo);
     h.said();
     await h.message(maya, "send sam 20");
@@ -407,7 +407,7 @@ describe("the group's tab", () => {
     await h.message(dev, "send maya 5");
     expect(h.said()).toEqual([
       "you need a focal wallet first. fund it once for trades, splits, and sending.",
-      expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=\S+$/),
+      expect.stringMatching(/^https:\/\/t\.me\/FocalBot\?start=\S+$/),
     ]);
     expect(h.settlements()).toEqual([]);
 
@@ -420,7 +420,7 @@ describe("the group's tab", () => {
     await h.react(maya, readback);
     expect(h.said()).toEqual([
       "you need a focal wallet first. fund it once for trades, splits, and sending.",
-      expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=\S+$/),
+      expect.stringMatching(/^https:\/\/t\.me\/FocalBot\?start=\S+$/),
     ]);
   });
 
@@ -472,7 +472,7 @@ describe("the group's tab", () => {
       await h.message(sam, chat);
     }
     expect(h.said()).toEqual([]);
-    await h.message(sam, "bluff, pay kev");
+    await h.message(sam, "focal, pay kev");
     expect(h.said()).toEqual(["who's kev? name someone in this chat."]);
     await h.message(sam, "pay 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU 21");
     expect(h.said()).toEqual(["no raw addresses. name someone in this chat."]);
@@ -554,9 +554,9 @@ describe("sending money in the chat", () => {
     expect(h.settlements()).toEqual([]);
     expect(h.readBeliefs.mock.calls.flatMap(([window]) => window.messages.map((message) => message.text)))
       .toEqual(expect.arrayContaining(["send it", "send help"]));
-    await h.message(sam, "bluff, send kev 20");
+    await h.message(sam, "focal, send kev 20");
     expect(h.said()).toEqual(["who's kev? name someone in this chat."]);
-    await h.message(sam, "bluff, send @maya 20");
+    await h.message(sam, "focal, send @maya 20");
     expect(h.said()).toEqual(["who's that? name someone in this chat."]);
     await h.message(sam, "send 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU 20");
     expect(h.said()).toEqual(["no raw addresses. name someone in this chat."]);
@@ -565,10 +565,10 @@ describe("sending money in the chat", () => {
 });
 
 describe("tab commands through the transports", () => {
-  it("passes Telegram's /tab and /tab@BluffBot through as Bluff's own command, and another bot's as chat", async () => {
+  it("passes Telegram's /tab and /tab@FocalBot through as focal's own command, and another bot's as chat", async () => {
     vi.useRealTimers();
     const telegram = createTelegram("99:offline-test-token", { warn: vi.fn() });
-    const me = { id: 99, first_name: "Bluff", username: "BluffBot", is_bot: true };
+    const me = { id: 99, first_name: "focal", username: "FocalBot", is_bot: true };
     telegram.bot.api.config.use(async (_prev, method) => {
       if (method === "getMe") return { ok: true, result: me as never };
       throw new Error(`Unexpected ${method}`);
@@ -579,8 +579,8 @@ describe("tab commands through the transports", () => {
     const group = { id: -123, type: "group", title: "Test" } as const;
     const from = { id: 7, first_name: "Sam", is_bot: false };
     let id = 0;
-    const texts = ["/tab", "/tab@BluffBot split 84 with maya", "/tab@OtherBot split 84 with maya", " /tab@OtherBot split 84 with maya",
-      "@BluffBot tabs"];
+    const texts = ["/tab", "/tab@FocalBot split 84 with maya", "/tab@OtherBot split 84 with maya", " /tab@OtherBot split 84 with maya",
+      "@FocalBot tabs"];
     for (const text of texts) {
       await telegram.bot.handleUpdate({ update_id: ++id, message: { message_id: id, date: 1, chat: group, from, text } });
     }

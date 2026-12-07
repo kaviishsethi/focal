@@ -52,7 +52,7 @@ describe("signerIdsAtStartup", () => {
     ["isn't JSON", "{ keyQuorumId: kq_secret-ish"],
     ["has the wrong shape", JSON.stringify({ keyQuorumId: 7, policyId: "pol_secret-ish" })],
   ])("falls back to paper, and says why, when the file %s", (_name, contents) => {
-    const dir = mkdtempSync(join(tmpdir(), "bluff-ids-"));
+    const dir = mkdtempSync(join(tmpdir(), "focal-ids-"));
     try {
       const path = join(dir, "privy.json");
       writeFileSync(path, contents);
@@ -68,7 +68,7 @@ describe("signerIdsAtStartup", () => {
   });
 
   it("reads a good file and says nothing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bluff-ids-"));
+    const dir = mkdtempSync(join(tmpdir(), "focal-ids-"));
     try {
       const path = join(dir, "privy.json");
       writeFileSync(path, JSON.stringify(IDS));

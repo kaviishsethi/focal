@@ -483,7 +483,7 @@
       "id": "question-sell", "split": "heldout", "covers": "question",
       "messages": [
         { "from": "priya", "text": "should i sell my eth before christmas?" },
-        { "from": "leo", "text": "ask bluff lol", "replyTo": 1 }
+        { "from": "leo", "text": "ask focal lol", "replyTo": 1 }
       ],
       "beliefs": []
     },
