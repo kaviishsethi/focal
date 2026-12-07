@@ -388,7 +388,7 @@ export function buildDashboard(
       settled.push({
         id: `take:${snap.beliefId}`, kind: "take", side: null, source: sourceKind, groupLabel, quote: snap.quote,
         outcome: verdict.right ? "right" : "wrong",
-        verdictLine: roast?.text ?? (verdict.right ? "right, tracked on paper." : "wrong, unfunded."),
+        verdictLine: roast?.text ?? (verdict.right ? "right, no money on it." : "wrong, unfunded."),
         pnlUsd: null, pnlDirection: "flat", settledAt: roast?.postedAt ?? Math.min(now, snap.deadlineAt),
         receiptId: receiptOf(snap.beliefId).receiptId,
       });

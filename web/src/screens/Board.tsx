@@ -109,7 +109,6 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
                     <span className="rc-name">{row.name}</span>
                     <span className="rc-sub num">
                       {row.volumeLabel} in · {row.openCount} open · {row.closedCount} closed
-                      {row.mode && ` · ${row.mode === "mixed" ? "live and paper" : row.mode}`}
                     </span>
                   </span>
                   <span className={`rc-pnl num tone-${pnl.tone}`}>{pnl.text}</span>

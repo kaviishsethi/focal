@@ -186,7 +186,7 @@ describe("a receipt", () => {
     expect(within(market).getByText("jup-fed-dec")).toBeTruthy();
     expect(within(market).getByText(/^yes · graded /)).toBeTruthy();
     const position = screen.getByRole("region", { name: "The position" });
-    expect(within(position).getByText("Paper · no real money")).toBeTruthy();
+    expect(within(position).queryByText("Paper · no real money")).toBeNull();
     // The verdict comes before the quote in reading order.
     const quote = screen.getByText("“fed cuts in december”");
     expect(word.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -11,7 +11,6 @@ import OpenAI from "openai";
 import { AgentStore, createAgentRunner } from "./agents/index.ts";
 import { botConfig } from "./bot/config.ts";
 import { dmPortfolioBuilder } from "./bot/dm.ts";
-import { PaperExecutor } from "./bot/executor.ts";
 import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps, TabLoopDeps } from "./bot/loop.ts";
@@ -85,8 +84,9 @@ async function run(): Promise<void> {
     const social = new SocialStorage(db);
     // Members' agents: kept from their DMs and the dashboard, checked by the agent runner, which only ever texts them.
     const agents = new AgentStore(db);
-    // Receipts commit locally at once and stamp on Solana when BLUFF_LIVE or BLUFF_RECEIPTS_LIVE is 1.
-    const receipts = createReceiptService({ db, env, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
+    // Production server runs live on-chain receipts and live execution only (fail closed if misconfigured).
+    const liveEnv: NodeJS.ProcessEnv = { ...env, BLUFF_LIVE: "1" };
+    const receipts = createReceiptService({ db, env: liveEnv, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
     const privy = createPrivy();
     const ids = signerIdsAtStartup();
@@ -97,33 +97,29 @@ async function run(): Promise<void> {
     } catch {
       console.warn("Bluff's authorization key file is unreadable");
     }
-    const choice = chooseExecutor({ env, privy, authorizationKey, ids });
-    let executor: Executor;
-    if (choice.live) {
-      const live = createLiveExecution({
-        db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
-      });
-      executor = live.executor;
-      // Settle whatever a stop left open; nothing new waits on it.
-      void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));
-      console.info("Live execution is on");
-    } else {
-      if (choice.missing) off("Live execution", choice.missing);
-      executor = new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps, spots: (now) => catalog.forTime(now).spots ?? [] });
+    const choice = chooseExecutor({ env: liveEnv, privy, authorizationKey, ids });
+    if (!choice.live) {
+      throw new Error(`Live execution is required in production; missing: ${choice.missing ?? "live credentials"}`);
     }
+    const live = createLiveExecution({
+      db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
+    });
+    const executor: Executor = live.executor;
+    // Settle whatever a stop left open; nothing new waits on it.
+    void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));
+    console.info("Live execution is on");
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
     const rpcUrl = env.SOLANA_RPC_URL?.trim() || null;
     const tabStore = createTabStore(db);
-    // Unified Privy wallet payments: strictly opt-in via BLUFF_LIVE_PAYMENTS=1 (with live Privy wallets + signer +
-    // mainnet RPC configured) so servers running paper trades can never move real USDC by accident.
+    // Unified Privy wallet payments: enabled automatically in live mainnet production unless explicitly turned off with BLUFF_LIVE_PAYMENTS=0.
     const paymentSigner = privy && authorizationKey && ids
       ? createSigner({ storage: wallets, privy, authorizationKey, logger: console })
       : null;
     const paymentCluster = rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta";
     const livePaymentsReady = Boolean(privy && paymentSigner && rpcUrl && paymentCluster === "mainnet-beta");
-    const livePaymentsEnabled = env.BLUFF_LIVE_PAYMENTS === "1" && livePaymentsReady;
-    if (env.BLUFF_LIVE_PAYMENTS === "1" && !livePaymentsReady) {
+    const livePaymentsEnabled = env.BLUFF_LIVE_PAYMENTS !== "0" && livePaymentsReady;
+    if (env.BLUFF_LIVE_PAYMENTS !== "0" && !livePaymentsReady) {
       const missing = [
         ...privy ? [] : ["PRIVY_APP_ID and PRIVY_APP_SECRET"],
         ...authorizationKey && ids ? [] : ["Bluff's signer (npm run privy:init)"],
@@ -230,7 +226,7 @@ async function run(): Promise<void> {
 
     const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
     stops.push(async () => takesDb.close());
-    const takes = createTakeStudio({ db: takesDb, catalog: () => catalog, ...reader, receipts, members, portfolioClient });
+    const takes = createTakeStudio({ db: takesDb, catalog: () => catalog, ...reader, receipts, members, portfolioClient, includeSeeded: false });
 
     const groupSource = { db, members, catalog, execution, social, receipts, identities };
     const publicApi = createPublicApi({
@@ -386,6 +382,9 @@ async function run(): Promise<void> {
 try {
   await run();
 } catch (error) {
-  console.error(error instanceof UnknownBotSchemaError || error instanceof LockHeld ? error.message : "Bluff stopped after a startup failure");
+  const safeMessage = error instanceof UnknownBotSchemaError || error instanceof LockHeld || (error instanceof Error && error.message.startsWith("Live execution is required"))
+    ? error.message
+    : "Bluff stopped after a startup failure";
+  console.error(safeMessage);
   process.exitCode = 1;
 }

@@ -529,7 +529,6 @@ function Sidebar(props: { view: View; data: DashboardSummaryResponse | null; gro
           <img src={focalMark} alt="" width={24} height={24} />
           <span>focal</span>
         </a>
-        {data?.mode === "paper" && <span className="db-tag">Paper</span>}
       </div>
       <nav className="ws-nav" aria-label="Workspace">
         <ul>

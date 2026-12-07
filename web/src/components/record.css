@@ -192,7 +192,6 @@ a.rc-receipt:hover { background: var(--surface); }
 .rc-pill-right { background: var(--gain); color: var(--bg); }
 .rc-pill-wrong { background: var(--loss); color: var(--bg); }
 .rc-pill-pending { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-2); }
-.rc-pill-paper { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
 
 /* Rivalries */
 

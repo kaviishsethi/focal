@@ -49,6 +49,9 @@ export async function serveStatic(
     // Vite fingerprints everything under assets/; pages must always be fresh.
     "cache-control": relative.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
+    "permissions-policy": "camera=(), microphone=(), geolocation=()",
     // The setup page grants Bluff's signer: never let another site frame it.
     "content-security-policy": "frame-ancestors 'none'",
     "referrer-policy": "no-referrer",

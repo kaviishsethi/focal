@@ -1334,8 +1334,8 @@ describe("/dashboard signed out", () => {
     });
     const user = open("/dashboard", memberSession);
     expect(within(await screen.findByLabelText("account figures")).getByText("$88.00")).toBeTruthy();
-    // Paper mode is said once, beside the lockup.
-    expect(within(screen.getByRole("banner")).getByText("Paper")).toBeTruthy();
+    // No Paper badge renders in production UI.
+    expect(within(screen.getByRole("banner")).queryByText("Paper")).toBeNull();
     const account = accountOf();
     expect(within(account).getByRole("link", { name: "kai · Active" })).toBeTruthy();
     expect(within(account).getByText("7xKq…3fP2").getAttribute("title")).toBe("7xKqAbCdEfGh3fP2");

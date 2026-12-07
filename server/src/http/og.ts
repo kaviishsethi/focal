@@ -159,7 +159,7 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
     if (area === "g" && id !== undefined) {
       const key = query.get("k");
       return {
-        title: "a group's board · focal", description: "every take in the group, funded or on paper.",
+        title: "a group's board · focal", description: "every investment and call in the group, verified on-chain.",
         image: key ? `/api/groups/${encodeURIComponent(id)}/card.png?k=${encodeURIComponent(key)}` : cover,
         path: key ? `${route}?k=${encodeURIComponent(key)}` : route,
       };
