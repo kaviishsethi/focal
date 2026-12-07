@@ -787,6 +787,16 @@ describe("/dashboard", () => {
     expect(within(pageOf()).queryByRole("heading", { name: "Head to head" })).toBeNull();
   });
 
+  it("labels Home's split between invested and cash, by what each is worth now", async () => {
+    server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
+    open("/dashboard");
+    await screen.findByText("$124");
+    // The same shares Portfolio's weights read: cash is 93% of all.
+    const split = within(pageOf()).getByText("Invested 7%").closest(".db-split")!;
+    expect(within(split as HTMLElement).getByText("Cash 93%")).toBeTruthy();
+    expect(split.querySelector(".db-split-bar")!.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("guides an empty account: $0.00, three steps to start, the last one opening Explore's builder", async () => {
     const empty = summary({
       member: { ...summary().member, balanceUsd: 0 },
@@ -799,6 +809,7 @@ describe("/dashboard", () => {
     const user = open("/dashboard");
     expect(await screen.findAllByText("$0")).toHaveLength(1);
     expect(within(screen.getByLabelText("account figures")).getByText("Nothing in play")).toBeTruthy();
+    expect(within(pageOf()).queryByText(/^Invested \d/)).toBeNull();
     expect(navLinks()).toEqual(["Home", "Explore", "Portfolio", "Agents", "Activity", "Ideas 1"]);
     expect(linkOf("Home").getAttribute("aria-current")).toBe("page");
     // Nothing open, so no exposure to break down.
@@ -887,12 +898,13 @@ describe("/dashboard", () => {
 });
 
 describe("/dashboard asset pages", () => {
-  async function exploreThen(name: RegExp, routes: Record<string, (body: unknown) => { status?: number; json: unknown }> = {}) {
+  /** Opens Explore, then the market named `name` from its table (or, for an event, its cards). */
+  async function exploreThen(name: RegExp, routes: Record<string, (body: unknown) => { status?: number; json: unknown }> = {}, list: "markets" | "event markets" = "markets") {
     const seen = server({ "GET /api/dashboard/summary": () => ({ json: summary() }), "GET /api/markets/live": () => ({ json: live }), ...routes });
     const user = open("/dashboard");
     await screen.findByText("$124");
     await go(user, "Explore");
-    const markets = await within(pageOf()).findByRole("list", { name: "markets" });
+    const markets = await within(pageOf()).findByRole("list", { name: list });
     await user.click(within(markets).getByRole("link", { name }));
     return { user, seen, trade: within(ticketOf()) };
   }
@@ -934,7 +946,8 @@ describe("/dashboard asset pages", () => {
 
     // 5x on a Buy goes isolated long: the exposure, the bounded loss and the move that would close it, live in the strip.
     await user.click(within(trade.getByRole("radiogroup", { name: "leverage" })).getByRole("radio", { name: "5x" }));
-    expect(preview()).toEqual(["Exposure$100.00 on $20 at 5x", "Max loss$20.00 isolated", "Est. liq. move~18% against you"]);
+    // The closing price is read off SOL's perp mark ($150.20): 90% / 5x = 18% below it.
+    expect(preview()).toEqual(["Exposure$100.00 on $20 at 5x", "Max loss$20.00 isolated", "Est. liq. price~$123.16 · 18% against you"]);
     expect(scenarios()).toEqual(["SOL −20%▼ −$20.00", "SOL −10%▼ −$10.00", "SOL +10%▲ +$10.00", "SOL +20%▲ +$20.00"]);
     expect(specs.getByText("Isolated perp · Long 5x")).toBeTruthy();
     expect(trade.getByRole("button", { name: "Buy SOL 5x · $20" })).toBeTruthy();
@@ -1005,9 +1018,11 @@ describe("/dashboard asset pages", () => {
   });
 
   it("opens an event as its odds: 100 dots, both prices, the payout, and a Yes / No ticket", async () => {
-    const { user, seen, trade } = await exploreThen(/^Fed cuts in December/, {
-      "POST /api/dashboard/buy": () => ({ json: { positionId: "52", message: "in. yes on fed cuts in december, $20.", summary: summary() } }),
-    });
+    const { user, seen, trade } = await exploreThen(
+      /^Fed cuts in December/,
+      { "POST /api/dashboard/buy": () => ({ json: { positionId: "52", message: "in. yes on fed cuts in december, $20.", summary: summary() } }) },
+      "event markets",
+    );
     expect(window.location.pathname).toBe("/dashboard/asset/FED-DEC");
     expect(titleOf()).toBe("Fed cuts in December");
     const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
@@ -1043,6 +1058,28 @@ describe("/dashboard asset pages", () => {
     // Changing the trade clears the refusal.
     await user.click(within(trade.getByRole("radiogroup", { name: "trade amount" })).getByRole("radio", { name: "$50" }));
     expect(trade.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads leverage as detents up to the market's own cap, with the closing price as it climbs", async () => {
+    const { user, trade } = await exploreThen(/^NVDA/);
+    // NVDA's perp stops at 10x, and the ticket says so where leverage is picked; the header doesn't repeat it.
+    expect(trade.getByText("Up to 10x on this market")).toBeTruthy();
+    expect(screen.queryByText(/isolated margin/)).toBeNull();
+    const group = trade.getByRole("radiogroup", { name: "leverage" });
+    expect(radios("leverage")).toEqual(["1x", "2x", "3x", "5x", "10x"]);
+    expect(group.closest(".db-lev")!.getAttribute("data-risk")).toBe("none");
+    // The arrows walk the detents, focus following the pick.
+    within(group).getByRole("radio", { name: "1x" }).focus();
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    const top = within(group).getByRole("radio", { name: "10x" });
+    expect(top.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(top);
+    expect(group.closest(".db-lev")!.getAttribute("data-risk")).toBe("high");
+    // $190.10 × (1 − 9%) for a long; above the mark for a short.
+    expect(preview()).toEqual(["Exposure$200.00 on $20 at 10x", "Max loss$20.00 isolated", "Est. liq. price~$172.99 · 9% against you"]);
+    expect(trade.getByRole("button", { name: "Buy NVDA 10x · $20" })).toBeTruthy();
+    await user.click(within(trade.getByRole("radiogroup", { name: "side" })).getByRole("radio", { name: "Short NVDA" }));
+    expect(preview().at(-1)).toBe("Est. liq. price~$207.21 · 9% against you");
   });
 
   it("can't short a spot-only token", async () => {
@@ -1181,47 +1218,67 @@ describe("/dashboard explore", () => {
     return { user, seen };
   }
   const rows = () => within(within(pageOf()).getByRole("list", { name: "markets" })).getAllByRole("link").map((l) => l.querySelector(".db-asset")!.textContent);
+  const eventRows = () => within(within(pageOf()).getByRole("list", { name: "event markets" })).getAllByRole("link").map((l) => l.querySelector(".db-asset")!.textContent);
+  const EVENTS = ["Fed cuts in December", "Bitcoin price · BTC above $150k by Dec 31", "Bitcoin price in 2026 · ↓ 40,000"];
 
   it("lists every live market by asset class, never by venue, each opening its page, and filters by class", async () => {
     const { user } = await explore();
     expect(titleOf()).toBe("Explore");
-    expect(screen.getByText("Stocks, crypto, commodities, and live event odds.")).toBeTruthy();
+    expect(screen.getByText("RWAs, perps, prediction markets, and spot crypto.")).toBeTruthy();
     const classes = screen.getByRole("radiogroup", { name: "asset class" });
-    expect(within(classes).getAllByRole("radio").map((r) => r.textContent)).toEqual(["All", "Stocks", "Crypto", "Commodities & FX", "Events"]);
-    // An event titled by its outcome alone reads with its event in front of it.
-    expect(rows()).toEqual(["NVDA", "SOL", "BTC", "TSLA", "JUP", "XAU", "Fed cuts in December", "Bitcoin price · BTC above $150k by Dec 31", "Bitcoin price in 2026 · ↓ 40,000"]);
+    expect(within(classes).getAllByRole("radio").map((r) => r.textContent)).toEqual(["All", "Stocks", "Commodities & FX", "Events", "Crypto"]);
+    // Prices in the table; each event once, as a card. An event titled by its outcome alone reads with its event in
+    // front of it.
+    expect(rows()).toEqual(["NVDA", "SOL", "BTC", "TSLA", "JUP", "XAU"]);
+    expect(eventRows()).toEqual(EVENTS);
     expect(document.body.textContent).not.toMatch(/Phoenix|Jupiter Spot|Perps\b/);
     noTicket();
 
     await user.click(within(classes).getByRole("radio", { name: "Stocks" }));
     expect(rows()).toEqual(["NVDA", "TSLA"]);
+    expect(within(pageOf()).queryByRole("list", { name: "event markets" })).toBeNull();
     await user.click(within(classes).getByRole("radio", { name: "Crypto" }));
     expect(rows()).toEqual(["SOL", "BTC", "JUP"]);
     await user.click(within(classes).getByRole("radio", { name: "Commodities & FX" }));
     expect(rows()).toEqual(["XAU"]);
     await user.click(within(classes).getByRole("radio", { name: "Events" }));
-    expect(rows()).toEqual(["Fed cuts in December", "Bitcoin price · BTC above $150k by Dec 31", "Bitcoin price in 2026 · ↓ 40,000"]);
-    // A row reads its class, its odds, when it closes and that it has no leverage; the row itself is the one link.
+    expect(within(pageOf()).queryByRole("list", { name: "markets" })).toBeNull();
+    expect(eventRows()).toEqual(EVENTS);
+    // A card reads its odds both ways and when it closes; the card itself is the one link.
     const fed = within(pageOf()).getByRole("link", { name: /^Fed cuts in December/ });
     expect(fed.getAttribute("href")).toBe("/dashboard/asset/FED-DEC");
-    expect(within(fed).getByText("Event")).toBeTruthy();
     expect(within(fed).getByText("Yes 62¢")).toBeTruthy();
+    expect(within(fed).getByText("No 38¢")).toBeTruthy();
     expect(within(fed).getByText("Closes Dec 17")).toBeTruthy();
     expect(within(fed.closest("li")!).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("shows each live event once, as a card, never also as a table row or a mover", async () => {
+    await explore();
+    for (const name of EVENTS) {
+      expect(within(pageOf()).getAllByText(name)).toHaveLength(1);
+      expect(within(pageOf()).getAllByRole("link", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\$]/g, "\\$&")}`) })).toHaveLength(1);
+    }
+    expect(within(within(pageOf()).getByLabelText("featured movers")).queryByText(/Fed cuts/)).toBeNull();
+    // The leverage on offer is said once, by class, and honestly: stocks stop at 10x.
+    expect(within(pageOf()).getByText("Isolated leverage up to 10x on stocks · 20x on crypto · 20x on commodities & FX. Max loss is what you put in.")).toBeTruthy();
   });
 
   it("searches markets by ticker, name or event", async () => {
     const { user } = await explore();
     const search = screen.getByLabelText("search markets");
-    expect(search.getAttribute("placeholder")).toBe("Search NVDA, SOL, BTC, or events…");
+    expect(search.getAttribute("placeholder")).toBe("Search NVDA, XAU, SPY, SOL, or events…");
     await user.type(search, "gold");
     expect(rows()).toEqual(["XAU"]);
+    expect(within(pageOf()).queryByRole("list", { name: "event markets" })).toBeNull();
     await user.clear(search);
     await user.type(search, "fed");
-    expect(rows()).toEqual(["Fed cuts in December"]);
+    expect(within(pageOf()).queryByRole("list", { name: "markets" })).toBeNull();
+    expect(eventRows()).toEqual(["Fed cuts in December"]);
     await user.clear(search);
     await user.type(search, "bitcoin");
-    expect(rows()).toEqual(["BTC", "Bitcoin price · BTC above $150k by Dec 31", "Bitcoin price in 2026 · ↓ 40,000"]);
+    expect(rows()).toEqual(["BTC"]);
+    expect(eventRows()).toEqual(["Bitcoin price · BTC above $150k by Dec 31", "Bitcoin price in 2026 · ↓ 40,000"]);
     await user.clear(search);
     await user.type(search, "zzz");
     expect(within(pageOf()).getByText("Nothing live matches “zzz”.")).toBeTruthy();
@@ -1284,6 +1341,98 @@ describe("/dashboard explore", () => {
     await go(user, "Explore");
     expect(await within(pageOf()).findByText("Live markets are offline right now. Your portfolio is unaffected.")).toBeTruthy();
     expect(within(pageOf()).getByRole("region", { name: "portfolio studio" })).toBeTruthy();
+  });
+});
+
+describe("/dashboard command menu", () => {
+  const menu = () => screen.getByRole("dialog", { name: "Command menu" });
+  const field = () => within(menu()).getByRole("combobox", { name: "Search markets, pages or a belief" });
+  const options = () => within(menu()).getAllByRole("option");
+  async function home(routes: Record<string, (body: unknown) => { status?: number; json: unknown }> = {}) {
+    const seen = server({ "GET /api/dashboard/summary": () => ({ json: summary() }), "GET /api/markets/live": () => ({ json: live }), ...routes });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await within(pageOf()).findByRole("list", { name: "markets to watch" });
+    return { user, seen };
+  }
+
+  it("opens on Ctrl+K or ⌘K, filters as you type, jumps to a market on Enter, and closes on Escape", async () => {
+    const { user } = await home();
+    // Closed, it isn't there at all: no dialog, no options, nothing for a screen reader to trip on.
+    expect(screen.queryByRole("dialog", { name: "Command menu" })).toBeNull();
+    await user.keyboard("{Control>}k{/Control}");
+    expect(document.activeElement).toBe(field());
+    expect(field().getAttribute("aria-expanded")).toBe("true");
+    // Pages first, then the rest, each under its heading.
+    expect(within(menu()).getAllByRole("group").map((g) => g.firstElementChild!.textContent)).toEqual(["Pages", "Actions", "Markets", "Your positions"]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The sidebar's Search opens it too, and focus comes back to Search when it closes.
+    const search = within(screen.getByRole("banner")).getByRole("button", { name: "Search" });
+    await user.click(search);
+    await user.type(field(), "tsla");
+    expect(options()[0]!.textContent).toMatch(/^TSLA/);
+    expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(field().getAttribute("aria-activedescendant")).toBe(options()[0]!.id);
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(search);
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(field(), "tsla");
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.pathname).toBe("/dashboard/asset/TSLA");
+    expect(titleOf()).toBe("TSLA");
+  });
+
+  it("moves with the arrows, opens a page, and finds a position by what it holds", async () => {
+    const { user } = await home();
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(field(), "port");
+    expect(options().map((o) => o.textContent)).toEqual(["Portfolio", "Build a portfolio from a belief", "Build a portfolio from “port”"]);
+    await user.keyboard("{ArrowDown}");
+    expect(options()[1]!.getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowUp}{Enter}");
+    expect(titleOf()).toBe("Portfolio");
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(field(), "fed cuts");
+    // The live market and the member's own position on it, each once.
+    expect(options().map((o) => o.textContent)).toEqual(["Fed cuts in DecemberYes 62¢", "Fed cuts in december · No$8.90", "Build a portfolio from “fed cuts”"]);
+    await user.click(options()[1]!);
+    expect(window.location.pathname).toBe("/dashboard/asset/FED-DEC");
+  });
+
+  it("builds a portfolio on Explore from a belief typed into it", async () => {
+    const built: PortfolioBuildResponse = {
+      id: "pf-9", name: "Software, eaten", thesis: "ai keeps eating software", summary: "",
+      holdings: [{ symbol: "NVDA", name: "Nvidia", venueKind: "perp", side: "long", targetBps: 10_000, rationale: "The compute it runs on." }],
+      leftOut: [], coverage: "Checked 12 names.", minCallUsd: 10, previewUsd: 20, take: null, engine: "model",
+    };
+    const { user, seen } = await home({ "POST /api/portfolio/build": () => ({ json: built }) });
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(field(), "ai keeps eating software");
+    expect(options().map((o) => o.textContent)).toEqual(["Build a portfolio from “ai keeps eating software”"]);
+    await user.keyboard("{Enter}");
+    expect(titleOf()).toBe("Explore");
+    const builder = within(screen.getByRole("region", { name: "portfolio studio" }));
+    expect(builder.getByLabelText<HTMLTextAreaElement>("your belief").value).toBe("ai keeps eating software");
+    expect(document.activeElement).toBe(builder.getByLabelText("your belief"));
+    expect(await builder.findByRole("list", { name: "proposed holdings" })).toBeTruthy();
+    expect(seen.filter((s) => s.method === "POST").map((s) => s.body)).toEqual([{ belief: "ai keeps eating software", amountUsd: 20 }]);
+  });
+
+  it("says when live markets are offline, and still opens pages", async () => {
+    server({ "GET /api/dashboard/summary": () => ({ json: summary() }), "GET /api/markets/live": () => ({ status: 503, json: {} }) });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await within(pageOf()).findByText("Live markets are offline right now. Your portfolio is unaffected.");
+    await user.keyboard("{Control>}k{/Control}");
+    expect(within(menu()).getByText("Live markets are offline right now.")).toBeTruthy();
+    await user.type(field(), "act");
+    await user.keyboard("{Enter}");
+    expect(titleOf()).toBe("Activity");
   });
 });
 
@@ -1418,7 +1567,7 @@ describe("/dashboard agents", () => {
 
     // Said once, under the page's title; the page takes the width, with no rail beside it.
     expect(titleOf()).toBe("Agents");
-    expect(panel.getAllByText(/Texts you in iMessage — nothing trades until you confirm\.$/)).toHaveLength(1);
+    expect(panel.getAllByText(/Texts you in iMessage and Telegram — nothing trades until you confirm\.$/)).toHaveLength(1);
     expect(within(pageOf()).getByText("1 live ·")).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "account" })).toBeNull();
   });

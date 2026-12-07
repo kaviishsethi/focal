@@ -1,154 +1,362 @@
-/* The landing: six bands on the 1280 grid, alternating the canvas and the surface. Tokens come from styles.css; the
-   shared chrome (.wrap, buttons, nav, footer) from components/brand.css. */
+/* The landing: seven bands, each its own geometry, on the V2 Nocturne tokens in styles.css. The shared chrome (.wrap,
+   buttons, nav, footer) is in components/brand.css; the stage in components/stage.css.
+   Rules that hold everywhere here:
+   - one light source per view (the iris core in the hero, the iris in the close); nothing else glows but the primary
+     key, the focused control and money
+   - nothing rests below full opacity: arrivals travel, they don't fade in from hidden
+   - every loop rests under reduced motion and while the vault's switch is off (.lp[data-paused]) */
 
-.lp-display { margin: 0; font: var(--t-display); letter-spacing: -0.038em; text-wrap: balance; }
-.lp-h2 { margin: 0; font: var(--t-h2); letter-spacing: -0.035em; text-wrap: balance; }
-.lp-h3 { margin: 0; font: var(--t-h3); letter-spacing: -0.015em; }
-.lp-quiet { color: var(--ink-2); }
-.lp-lead { max-width: 30em; margin: 0; color: var(--ink-2); font: var(--t-lead); letter-spacing: -0.01em; text-wrap: pretty; }
-.lp-head { max-width: 18em; margin-bottom: clamp(36px, 4vw, 52px); }
-/* Two-tone heads: the statement, then its qualifier on its own line. */
-.lp-head .lp-quiet { display: block; }
+.lp { position: relative; overflow-x: clip; }
 .lp p { text-wrap: pretty; }
+.lp[data-paused] *,
+.lp[data-paused] *::before,
+.lp[data-paused] *::after { animation-play-state: paused !important; }
+/* Pausing rests the page's loops, never the answer to the visitor's own hand: one-shots they cause (a rolled figure, a
+   ripple, a line they confirmed, a slip that printed) always run to their whole, full-contrast end. */
+.lp[data-paused] :is(
+  .odo > *,
+  .vi-roll > *,
+  .vi-lock-ring,
+  .vi-matrix circle,
+  .access-ripple,
+  .access-knob-face,
+  .vault-receipt,
+  .vault-receipt *,
+  .stage .msg-new:not(.msg-typing),
+  .stage .msg-new:not(.msg-typing) *,
+  .stage .tapback
+) { animation-play-state: running !important; }
 
-.lp-band { padding-block: clamp(76px, 7.5vw, 120px); }
-.lp-band-surface { border-block: 1px solid var(--line); background: var(--surface); }
+/* Rings that expand and dim (sonar, pulses, ripples) dim through their stroke's alpha, driven by --ping (0 lit, 1
+   spent), so no element ever rests below full opacity, mid-animation or paused. */
+@property --ping { syntax: "<number>"; inherits: false; initial-value: 0; }
 
-/* Arrivals: an exponential ease-out, fast then settling, for everything that enters on scroll. */
-.lp { --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
+/* --- Type ------------------------------------------------------------------------------------------------------ */
 
-/* A band held below the fold ("wait") rises in, its children one beat apart, once it scrolls in ("go"). Without the
-   attribute (no script, no IntersectionObserver, reduced motion, or already on screen) it simply stands there. */
-.lp [data-rise="wait"] > * { opacity: 0.72; transform: translateY(12px); }
-.lp [data-rise="go"] > * { animation: rise 900ms var(--ease-out) backwards; }
-.lp [data-rise="go"] > :nth-child(2) { animation-delay: 80ms; }
-.lp [data-rise="go"] > :nth-child(3) { animation-delay: 160ms; }
-.lp [data-rise="go"] > :nth-child(n + 4) { animation-delay: 240ms; }
-
-/* --- Band 1: split hero --------------------------------------------------------------------------------------- */
-
-/* Copy in columns 1–6, the stage in 7–12. The copy's top lines up with the stage's first line (its timestamp, under
-   the 80px thread header), so neither floats in empty space. */
-.lp-hero {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-items: start;
-  column-gap: 24px;
-  row-gap: 48px;
-  padding-top: clamp(24px, 3vw, 40px);
-  padding-bottom: clamp(56px, 5vw, 76px);
+/* Sized by the shorter of width and height, so on a short desktop the headline, the action and the stage's opening
+   thread all land on the first screen. */
+.lp-display {
+  margin: 0;
+  font: 600 clamp(52px, min(9.8vw, 15.5vh), 156px) / 0.91 var(--font-display);
+  letter-spacing: -0.055em;
+  text-wrap: balance;
 }
-.lp-hero-copy { display: grid; gap: 28px; grid-column: 1 / span 6; padding-top: 118px; padding-right: clamp(0px, 2vw, 32px); }
-.lp-display span { display: block; }
-.lp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 8px; }
-.lp-stage { grid-column: 7 / -1; }
+.lp-h2 {
+  margin: 0;
+  max-width: 13em;
+  font: 600 clamp(40px, 6vw, 88px) / 0.98 var(--font-display);
+  letter-spacing: -0.048em;
+  text-wrap: balance;
+}
+.lp-h3 { margin: 0; font: var(--t-h3); letter-spacing: -0.02em; }
+/* The italic serif accent, one per headline: optically a touch larger than the sans around it. */
+.lp-display .serif-accent,
+.lp-h2 .serif-accent,
+.lp-close-title .serif-accent { font-size: 1.06em; letter-spacing: -0.025em; padding-right: 0.04em; }
+.lp-line { display: block; }
+/* A headline's second line: quieter than the first, still plainly ink, never a disabled grey. */
+.lp-soft { color: rgba(242, 241, 236, 0.76); }
+.lp-center { margin-inline: auto; text-align: center; }
 
-/* --- The ribbon: what focal works with, drifting under the hero ----------------------------------------------- */
+/* Lift: a band below the fold waits a step down (still at full opacity) and rises into place as it scrolls in. */
+.lp [data-lift] > * { transition: transform 900ms var(--ease); }
+.lp [data-lift="wait"] > * { transform: translateY(36px); }
+.lp [data-lift="go"] > :nth-child(2) { transition-delay: 90ms; }
+.lp [data-lift="go"] > :nth-child(n + 3) { transition-delay: 180ms; }
+
+.lp-band { position: relative; padding-block: clamp(64px, 6.2vw, 92px); }
+/* The deeper band fades in and out of the canvas over 140px: depth without a hard seam. */
+.lp-band-deep {
+  background: linear-gradient(180deg, var(--bg) 0, var(--band) 140px, var(--band) calc(100% - 140px), var(--bg) 100%);
+}
+
+/* --- Band 1: the Aperture -------------------------------------------------------------------------------------- */
+
+/* Full-bleed and full-height, pulled up under the sticky glass nav so the field runs from y = 0. The gradient is the
+   static first frame (and the fallback without canvas): the same core glow the field paints. */
+.lp-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  margin-top: -68px;
+  padding: calc(68px + clamp(6px, 1vh, 18px)) 0 clamp(44px, 4.5vw, 68px);
+  overflow: hidden;
+  background:
+    radial-gradient(64% 44% at 50% 70%, rgba(174, 222, 160, 0.09), transparent 72%),
+    var(--bg);
+}
+.lp-aperture { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; }
+.lp-hero-inner { display: grid; justify-items: center; text-align: center; }
+.lp-hero-copy { display: grid; justify-items: center; gap: clamp(14px, 1.3vw, 18px); width: 100%; max-width: 1240px; }
+.lp-display .serif-accent { display: block; }
+
+/* Kinetic headline: each word rises out of its own mask, 52ms apart, the whole line done by 850ms. The mask is padded
+   so ascenders, descenders and the italic's overhang are never clipped at rest. */
+.lp-display .kw {
+  display: inline-block;
+  overflow: hidden;
+  padding: 0.14em 0.07em 0.2em;
+  margin: -0.14em -0.07em -0.2em;
+  vertical-align: top;
+}
+.lp-display .kw > span { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .lp-display .kw > span { animation: kw-rise 540ms var(--ease) calc(40ms + var(--w) * 52ms) both; }
+  .lp-lead { animation: settle-up 700ms var(--ease) 260ms both; }
+  .lp-actions { animation: settle-up 700ms var(--ease) 360ms both; }
+  .lp-stage-wrap { animation: stage-rise 1000ms var(--ease) 420ms both; }
+}
+
+.lp-lead {
+  max-width: 31em;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--t-lead);
+  font-size: clamp(1.0625rem, 1.45vw, 1.375rem);
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+/* The rolling noun, in step with the stage's scene: the new word rolls up into the slot, the old one leaves above it,
+   and the slot eases to the new width. */
+.odo {
+  position: relative;
+  display: inline-block;
+  height: 1.48em;
+  overflow: hidden;
+  color: var(--ink);
+  vertical-align: bottom;
+  white-space: nowrap;
+  transition: width 460ms var(--ease);
+}
+.odo::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.16em;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(212, 245, 196, 0.75), rgba(212, 245, 196, 0.1));
+}
+.odo-word { display: inline-block; }
+.odo-in { animation: odo-in 560ms var(--ease) both; }
+.odo-out { position: absolute; top: 0; left: 0; animation: odo-out 460ms var(--ease) both; }
+.odo-out::before { content: attr(data-word); }
+
+.lp-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 28px; margin-top: 4px; }
+.lp-actions .btn-primary { min-width: 176px; }
+.lp-how { color: var(--ink-2); }
+.lp-how:hover { color: var(--ink); }
+
+/* The stage rises out of the field's lower third. Behind its top edge, the one light: a volumetric glow under the
+   dots (z -2, the field is -1), and a flare layer that blooms with each confirm. */
+.lp-stage-wrap { position: relative; width: min(640px, 100%); margin-top: clamp(22px, 1.8vw, 26px); text-align: left; }
+.lp-stage-wrap::before,
+.lp-hero[data-focus] .lp-stage-wrap::after {
+  content: "";
+  position: absolute;
+  top: 48px;
+  left: 50%;
+  z-index: -2;
+  width: min(1560px, 260vw);
+  aspect-ratio: 1.55;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.lp-stage-wrap::before {
+  background: radial-gradient(closest-side, rgba(174, 222, 160, 0.17), rgba(174, 222, 160, 0.075) 40%, rgba(120, 200, 170, 0.025) 66%, transparent);
+}
+/* The flare exists only for the 650ms a confirm holds focus, and fades through its gradient's alpha, never opacity. */
+@property --flare { syntax: "<number>"; inherits: false; initial-value: 0; }
+.lp-hero[data-focus] .lp-stage-wrap::after {
+  background: radial-gradient(closest-side, rgba(212, 245, 196, calc(0.22 * var(--flare))), rgba(174, 222, 160, calc(0.06 * var(--flare))) 45%, transparent 70%);
+  animation: flare 650ms var(--ease) both;
+}
+
+/* --- Band 2: the ribbon ---------------------------------------------------------------------------------------- */
 
 /* Two copies of the list side by side; sliding the pair left by one copy's width loops without a seam. The edges fade
    out rather than cut, and a pointer resting on it stops it. */
 .ribbon {
+  position: relative;
   overflow: hidden;
-  padding-block: 4px 20px;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  padding-block: 18px;
+  border-block: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(14, 18, 16, 0.55), rgba(14, 18, 16, 0.85));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
 }
-.ribbon-track { display: flex; width: max-content; animation: ribbon 60s linear infinite; }
+.ribbon-track { display: flex; width: max-content; animation: ribbon 64s linear infinite; }
 .ribbon:hover .ribbon-track { animation-play-state: paused; }
-.ribbon-run { display: flex; margin: 0; padding: 0; list-style: none; color: var(--ink-2); font: 400 0.8125rem/1.4 var(--font-num); letter-spacing: -0.01em; white-space: nowrap; }
-.ribbon-run li { display: inline-flex; align-items: center; gap: 28px; padding-right: 28px; }
-.ribbon-run li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--gain); }
+.ribbon-run { display: flex; gap: 12px; margin: 0; padding: 0 12px 0 0; list-style: none; }
+.ribbon-run li {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 18px 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font: 500 0.9375rem/1 var(--font-ui);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.ribbon-iris { flex: none; overflow: visible; }
+.ribbon-iris circle { fill: var(--ink-2); }
+.ribbon-iris .ribbon-pupil { fill: var(--focal-light); }
 
-/* --- Band 2: the day ------------------------------------------------------------------------------------------ */
+/* --- Band 3: the 24-hour radar --------------------------------------------------------------------------------- */
 
-.day { --h: 220px; --lab: 88px; margin: 0; }
-.lp .day-label { margin: 0 0 4px; color: var(--ink-2); font: 500 0.875rem/1.4 var(--font-ui); }
-.day-plot { position: relative; padding-top: var(--lab); }
-.day-chart { height: var(--h); }
-/* Quiet hours: the label sits at the zone's foot, clear of the callouts above the chart. */
+.lp-radar-head {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  align-items: end;
+  gap: 24px 48px;
+  margin-bottom: clamp(36px, 4vw, 56px);
+}
+.lp-aside { justify-self: end; max-width: 30ch; margin: 0 0 0.6em; color: var(--ink-2); font: var(--t-body); }
+.lp-radar { width: min(1480px, 100%); margin: 0 auto; padding-inline: var(--pad); }
+
+/* The radar's glass stage: one sculpted slab, its top rim lit. */
+.day {
+  --h: 260px;
+  --lab: 104px;
+  position: relative;
+  margin: 0;
+  padding: clamp(20px, 2.6vw, 36px) clamp(18px, 2.6vw, 36px) clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--glass-border);
+  border-radius: 30px;
+  background: linear-gradient(180deg, rgba(25, 31, 27, 0.72), rgba(11, 14, 12, 0.78));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 40px 100px -40px rgba(0, 0, 0, 0.9);
+}
+.day::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(240, 250, 232, 0.32), transparent);
+}
+.day-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; }
+.lp .day-label { margin: 0; color: var(--ink); font: 600 0.9375rem/1.4 var(--font-ui); }
+.lp .day-honest { margin: 0; color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); }
+.day-plot { position: relative; margin-top: 16px; padding-top: var(--lab); cursor: crosshair; touch-action: pan-y; }
+.day-chart { height: var(--h); --ink: #9fb0a3; }
+
+/* Quiet hours: a shaded glass zone from 11 PM, its label at the foot, clear of the callouts above. */
 .day-quiet {
   position: absolute;
   top: var(--lab);
   right: 0;
   bottom: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  padding: 0 0 12px 14px;
+  align-items: flex-end;
+  padding: 0 16px 16px;
   border-left: 1px solid var(--line-strong);
-  background: rgba(26, 29, 27, 0.66);
+  border-radius: 0 14px 14px 0;
+  background: linear-gradient(180deg, rgba(7, 9, 10, 0.62), rgba(7, 9, 10, 0.72));
+  -webkit-backdrop-filter: blur(2px) saturate(80%);
+  backdrop-filter: blur(2px) saturate(80%);
   color: var(--ink-2);
   font: 500 0.8125rem/1.3 var(--font-ui);
 }
-.day-quiet span:first-child { color: var(--ink); }
-.day-quiet .num { font-size: 0.8125rem; }
+/* Its label: one glass pill, inset from the zone's edges. */
+.day-quiet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 7px 13px 7px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(16, 20, 18, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+.day-quiet-name { color: var(--ink); font-weight: 600; }
+.day-quiet .num { color: var(--ink-2); font-size: 0.8125rem; }
+.day-moon { flex: none; color: var(--ink-2); }
 
-/* The chart scrubs under a mouse: a hairline guide on the column under it, with that column's time and figure. */
-.day-plot { cursor: crosshair; }
+/* Scrubbing: a hairline guide on the column under the pointer, a mono readout pill and a lit crest dot. */
 .day-guide {
   position: absolute;
   top: var(--lab);
   bottom: 0;
   left: -0.5px;
   width: 1px;
-  background: var(--line-strong);
-  opacity: 0;
+  background: linear-gradient(180deg, rgba(212, 245, 196, 0.5), rgba(212, 245, 196, 0.08));
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--slow) var(--ease), transform 120ms var(--ease);
+  transition: transform 120ms var(--ease);
 }
-.day-plot[data-scrub] .day-guide { opacity: 1; }
+.day-plot[data-scrub] .day-guide { visibility: visible; }
 .day-guide-tag {
   position: absolute;
   top: 10px;
   left: 10px;
-  padding: 5px 9px;
-  border: 1px solid var(--line-strong);
+  padding: 6px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
-  background: var(--surface);
+  background: rgba(14, 18, 16, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -8px rgba(0, 0, 0, 0.8);
   color: var(--ink);
   font-size: 0.8125rem;
   line-height: 1.2;
   white-space: nowrap;
 }
 .day-guide-flip .day-guide-tag { left: auto; right: 10px; }
-
-/* While the horizon draws in, its callouts and quiet hours wait; they settle once the columns under them arrive. */
-.day[data-sweep="wait"] .day-mark, .day[data-sweep="wait"] .day-quiet { opacity: 0.72; }
-.day[data-sweep="go"] .day-quiet { animation: settle 600ms var(--ease-out) 460ms backwards; }
-.day[data-sweep="go"] .day-mark { animation: settle 600ms var(--ease-out) 380ms backwards; }
-.day[data-sweep="go"] .day-mark-1 { animation-delay: 520ms; }
+.day-guide-dot {
+  position: absolute;
+  top: calc(var(--h) * var(--crest) - 5px);
+  left: -5px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #0b0e0c;
+  border-radius: 50%;
+  background: var(--focal-light);
+  box-shadow: 0 0 12px rgba(212, 245, 196, 0.7);
+}
 
 .day-mark { --at: 0px; position: absolute; top: 0; bottom: 0; width: 0; }
-.day-mark-1 { --at: 44px; }
+.day-mark-1 { --at: 52px; }
 .day-callout {
   position: absolute;
   top: var(--at);
-  left: -12px;
+  left: -14px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
-  background: var(--surface);
+  background: rgba(20, 25, 22, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
   color: var(--ink-2);
   font: 500 0.8125rem/1 var(--font-ui);
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), box-shadow var(--slow) var(--ease);
 }
-.day-callout:hover, .day-callout[aria-pressed="true"] { border-color: var(--action); color: var(--ink); }
+.day-callout:hover,
+.day-callout[aria-pressed="true"] {
+  border-color: rgba(212, 245, 196, 0.5);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 4px rgba(212, 245, 196, 0.06), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
+}
 .day-callout .num { font-size: 0.8125rem; }
 /* From under its callout down to the crest it marks (or to the axis ring for a non-NVDA event settlement). */
 .day-stem {
   position: absolute;
-  top: calc(var(--at) + 36px);
+  top: calc(var(--at) + 44px);
   left: 0;
   width: 1px;
-  height: calc(var(--lab) - var(--at) - 36px + var(--h) * var(--crest) - 5px);
-  background: var(--line-strong);
+  height: calc(var(--lab) - var(--at) - 44px + var(--h) * var(--crest) - 8px);
+  background: linear-gradient(180deg, rgba(212, 245, 196, 0.12), rgba(212, 245, 196, 0.5));
 }
 .day-mark-axis .day-stem {
   background: repeating-linear-gradient(to bottom, var(--line-strong) 0 3px, transparent 3px 6px);
@@ -161,245 +369,845 @@
   height: 9px;
   border: 1.5px solid var(--gain);
   border-radius: 50%;
-  background: var(--surface);
+  background: #0b0e0c;
   transition: transform var(--fast) var(--ease);
 }
-.day-axis-ring-on { transform: scale(1.28); }
-/* The active check-in keeps a slow sonar on its dot, resting while the chart is being scrubbed. */
+.day-axis-ring-on { transform: scale(1.3); box-shadow: 0 0 10px rgba(127, 224, 160, 0.6); }
+/* The active check-in keeps a sonar on its crest: three rings a third of a period apart, expanding as they dim. They
+   rest while the chart is being scrubbed. */
 .day-pulse {
   position: absolute;
-  top: calc(var(--lab) + var(--h) * var(--crest) - 6px);
-  left: -6px;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--gain);
-  border-radius: 50%;
-  opacity: 0;
+  top: calc(var(--lab) + var(--h) * var(--crest) - 8px);
+  left: -8px;
+  width: 16px;
+  height: 16px;
   pointer-events: none;
-  animation: sonar 2.4s var(--ease-out) infinite;
 }
-.day-plot[data-scrub] .day-pulse { animation: none; }
+.day-pulse::before,
+.day-pulse::after,
+.day-pulse > span {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid rgba(212, 245, 196, calc(0.62 * (1 - var(--ping))));
+  border-radius: 50%;
+  animation: crest-sonar 2.7s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+.day-pulse::after { animation-delay: -0.9s; }
+.day-pulse > span { animation-delay: -1.8s; }
+.day-mark-axis .day-pulse { top: auto; bottom: -8px; }
+.day-plot[data-scrub] .day-pulse { visibility: hidden; }
+.day-plot[data-scrub] .day-pulse::before,
+.day-plot[data-scrub] .day-pulse::after,
+.day-plot[data-scrub] .day-pulse > span { animation: none; }
+
+/* The signal comet on the crest: four front-aligned dashes (halo, tail, core, round head) that glow without a filter.
+   Each travels by stroke-dashoffset alone (--draw-from, --run-from → --run-to, in path units of 1000): it rides the
+   sweep's leading edge as the chart draws in, then runs the day again every 7.2s while the chart is on screen. At rest
+   every dash waits past the line's end. */
+.day-comet { position: absolute; top: var(--lab); left: 0; overflow: visible; pointer-events: none; }
+.day-comet path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dashoffset: var(--run-to); }
+.day-comet-halo { stroke: rgba(212, 245, 196, 0.07); stroke-width: 12; }
+.day-comet-tail { stroke: rgba(212, 245, 196, 0.3); stroke-width: 3; }
+.day-comet-core { stroke: rgba(236, 255, 226, 0.82); stroke-width: 2.25; }
+.day-comet-head { stroke: #f2ffea; stroke-width: 7; }
+.day[data-sweep="go"] .day-comet path { animation: comet-draw 750ms var(--ease) both; }
+.day[data-comet] .day-comet path {
+  animation:
+    comet-draw 750ms var(--ease) both,
+    comet-run 7.2s cubic-bezier(0.45, 0, 0.2, 1) 2.4s infinite;
+}
+.day-plot[data-scrub] .day-comet { visibility: hidden; }
 
 /* Each label centred under its tick: 0, 6, 12, 18 and 24 hours along the chart. */
-.day-axis { position: relative; height: 1.3em; margin-top: 12px; color: var(--ink-2); font-size: 0.8125rem; }
+.day-axis { position: relative; height: 1.3em; margin-top: 12px; color: var(--ink-3); font-size: 0.8125rem; }
 .day-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.day-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 24px; }
-.day-from { color: var(--ink-2); font: 500 0.875rem/1.3 var(--font-ui); }
-.day-bubble {
-  padding: 9px 14px;
-  border-radius: 19px;
-  border-bottom-left-radius: 6px;
-  background: #262628;
-  color: #f2f2f2;
-  font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui);
-}
 
-.lp-rules {
+/* The readout: the check-in as it lands on your phone, a dark-glass notification with focal's iris. */
+.day-readout { display: flex; margin-top: 26px; }
+.day-note {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 540px;
+  padding: 13px 18px 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(40, 49, 43, 0.84), rgba(20, 25, 22, 0.9));
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 18px 40px -20px rgba(0, 0, 0, 0.9);
+  transform-origin: 50% 0;
+}
+/* A crisp sage accent down the note's straight left edge: this is the line focal sent. */
+.day-note::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: -1px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(180deg, var(--focal-light), var(--focal-light-deep));
+}
+.day-note-avatar { flex: none; border-radius: 9px; background: #0b0e0c; box-shadow: 0 0 0 1px rgba(212, 245, 196, 0.2); }
+.day-note-body { display: grid; gap: 4px; }
+.day-from { color: var(--ink-2); font: 600 0.8125rem/1.3 var(--font-ui); }
+.day-from .num { color: var(--ink-3); font-weight: 400; }
+.day-bubble { color: var(--ink); font: 400 0.9375rem/1.4 -apple-system, BlinkMacSystemFont, var(--font-ui); }
+
+/* The three pillars: flush architectural hairline columns (contrasting against the elevated glass Venue cards below). */
+.lp-pillars {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  margin: clamp(44px, 4.5vw, 64px) 0 0;
-  padding: 24px 0 0;
+  gap: 0;
+  margin-top: clamp(32px, 3.6vw, 48px);
+  margin-bottom: 0;
   border-top: 1px solid var(--line);
   list-style: none;
 }
-.lp-rules li { display: grid; align-content: start; gap: 8px; padding-right: 24px; }
-.lp-rules p, .venues p, .flow p { margin: 0; max-width: 34ch; color: var(--ink-2); font: var(--t-body); }
-
-/* --- Band 3: venues ------------------------------------------------------------------------------------------- */
-
-.venues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; border-block: 1px solid var(--line); list-style: none; }
-.venues li { display: grid; align-content: start; gap: 10px; padding: 32px clamp(20px, 3vw, 40px) 36px; }
-.venues li:first-child { padding-left: 0; }
-.venues li:last-child { padding-right: 0; }
-.venues li + li { border-left: 1px solid var(--line); }
-/* All three venues draw into the same full-width, 120px box (Dots.tsx). */
-.venue-art { margin-bottom: 20px; }
-.lp .venue-fact { margin-top: 8px; color: var(--ink-2); font: var(--t-small); }
-.venue-fact .num { color: var(--ink); }
-
-/* The venues come in as they scroll up: spot's columns rise left to right, the perp's grow out of the midline, and the
-   odds fill dot by dot to 62. On screen, the perp breathes (long and short in opposition, a wave across the columns)
-   and the odds' frontier dot keeps a sonar; a pointer on spot runs a crest wave across its horizon. */
-.venues .dot-on { transform-box: fill-box; transform-origin: center; }
-.venues[data-enter="wait"] :is(.spot-col, .perp-long, .perp-short) { opacity: 0.72; }
-.venues[data-enter="wait"] .dot-on { opacity: 0.55; transform: scale(0.86); }
-.venues[data-enter="go"] .spot-col { animation: col-rise 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
-.venues[data-enter="go"] .perp-long { animation: grow-up 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
-.venues[data-enter="go"] .perp-short { animation: grow-down 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
-.venues[data-enter="go"] .dot-on { animation: odds-fill 420ms var(--ease-out) calc(200ms + var(--i) * 11ms) backwards; }
-.venues[data-live] .perp-long { animation: breathe-up 4.8s ease-in-out calc(800ms + var(--c) * 120ms) infinite; }
-.venues[data-live] .perp-short { animation: breathe-down 4.8s ease-in-out calc(800ms + var(--c) * 120ms) infinite; }
-.venues[data-enter="go"][data-live] .perp-long {
-  animation: grow-up 680ms var(--ease-out) calc(var(--c) * 14ms) backwards, breathe-up 4.8s ease-in-out calc(800ms + var(--c) * 120ms) infinite;
+.lp-pillar {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 26px 28px 16px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
-.venues[data-enter="go"][data-live] .perp-short {
-  animation: grow-down 680ms var(--ease-out) calc(var(--c) * 14ms) backwards, breathe-down 4.8s ease-in-out calc(800ms + var(--c) * 120ms) infinite;
+.lp-pillar + .lp-pillar {
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
 }
-.venues[data-live] .odds-ring { animation: sonar 2.4s var(--ease-out) 1.2s infinite; }
-@media (hover: hover) {
-  .venues li:hover .spot-crest { animation: crest-wave 1100ms var(--ease) calc(var(--c) * 16ms); }
+.lp-pillar p { max-width: 36ch; margin: 0; color: var(--ink-2); font: var(--t-body); }
+.lp-pillar-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 8px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #232a25, #181d1a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--focal-light);
+}
+/* Spotlight: a rim of focal light and a faint sheen, both following the pointer, both dark at rest. They light through
+   the gradient's alpha (--spot), so the layers themselves stay fully opaque. */
+@property --spot { syntax: "<number>"; inherits: false; initial-value: 0; }
+.lp-pillar::before,
+.lp-pillar::after,
+.vi-card::before,
+.vi-card::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: --spot 260ms var(--ease);
+}
+.lp-pillar::before,
+.vi-card::before {
+  padding: 1px;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(212, 245, 196, calc(0.55 * var(--spot))), transparent 62%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.lp-pillar::after,
+.vi-card::after {
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(212, 245, 196, calc(0.055 * var(--spot))), transparent 48%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .lp-pillar:hover::before,
+  .lp-pillar:hover::after,
+  .vi-card:hover::before,
+  .vi-card:hover::after,
+  .vi-card:hover .vi-specular { --spot: 1; }
 }
 
-/* --- Band 4: confirm-only ------------------------------------------------------------------------------------- */
+/* --- Band 4: the venue triptych -------------------------------------------------------------------------------- */
 
-.flow { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
-/* The rail through the four steps, and the three dots that travel it once. */
-/* The rail runs through the middle of the 72px art row, so every step's visual is centred on it. */
-.flow::before { content: ""; position: absolute; top: 36px; left: 0; right: 0; height: 1px; background: var(--line-strong); }
-.flow-wrap { position: relative; }
-/* The travelling dots move on the compositor: a full-width track slides right by its own width less the dots'. */
-.flow-rail { position: absolute; top: 33px; left: 0; right: 0; z-index: 1; height: 6px; overflow: hidden; pointer-events: none; }
-.flow-travel { display: block; width: 100%; opacity: 0; }
-.flow li { position: relative; display: grid; align-content: start; gap: 8px; }
-.flow-art { display: flex; align-items: center; height: 72px; margin-bottom: 20px; }
-.flow-art > span { padding: 0 14px; background: var(--surface); }
-.flow li:first-child .flow-art > span { padding-left: 0; }
-.flow-card { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 0.875rem; }
-.lp .flow-bubble { padding: 8px 14px; border-radius: 19px; border-bottom-right-radius: 6px; background: #0a6fdb; color: #fff; font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui); }
+.vi-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 20px;
+  margin: clamp(44px, 4.6vw, 68px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* Six shared rows (tag, instrument, title, copy, fact, disclosure) run through all three cards as one subgrid, so the
+   titles and facts sit on the same lines whatever each instrument needs. */
+.vi-grid > li,
+.vi-card { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 12px; min-width: 0; }
+.vi-card {
+  position: relative;
+  min-width: 0;
+  padding: 24px 24px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(28, 35, 31, 0.72), rgba(14, 18, 16, 0.74));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 32px 80px -40px rgba(0, 0, 0, 0.92);
+  will-change: transform;
+}
+.vi-viz { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0; }
+/* The machined top edge: a hairline that catches the light where the pointer is, with a soft wash under it. Lit
+   through --spot like the rim, out of the subgrid's flow. */
+.vi-specular {
+  position: absolute;
+  top: -1px;
+  left: 22px;
+  right: 22px;
+  height: 30px;
+  pointer-events: none;
+  background:
+    radial-gradient(150px 1px at calc(var(--mx, 50%) - 22px) 0, rgba(250, 255, 246, calc(0.9 * var(--spot))), transparent) top / 100% 1px no-repeat,
+    radial-gradient(180px 28px at calc(var(--mx, 50%) - 22px) 0, rgba(236, 243, 228, calc(0.06 * var(--spot))), transparent);
+  transition: --spot 260ms var(--ease);
+}
+.lp .vi-tag { margin: 0; color: var(--ink-3); font: 500 0.8125rem/1.2 var(--font-ui); }
+.vi-readout { display: grid; gap: 4px; }
+.vi-sym { color: var(--ink-2); font: 600 0.875rem/1 var(--font-ui); }
+.vi-figure {
+  color: var(--ink);
+  font: 600 clamp(1.875rem, 2.5vw, 2.375rem) / 1.05 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+.vi-sub { color: var(--ink-2); font: 500 0.8125rem/1.35 var(--font-ui); }
+.vi-copy { margin: 0; color: var(--ink-2); font: var(--t-body); }
+.lp .venue-fact { margin: 0; color: var(--ink); font: 500 0.875rem/1.45 var(--font-ui); }
+.venue-fact .num { color: var(--focal-light); }
+/* A rolled figure: the slot masks the roll vertically only (clip-path, padded so glyphs never clip at rest); the new
+   value springs in, the old one, drawn from an attribute, leaves the other way. */
+.vi-roll { position: relative; display: inline-block; padding-block: 0.14em; margin-block: -0.14em; clip-path: inset(0 -2em); }
+.vi-roll > span { display: inline-block; }
+.vi-roll-in { animation: roll-in-up 540ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards; }
+.vi-roll-out { position: absolute; top: 0.14em; left: 0; white-space: nowrap; animation: roll-out-up 360ms var(--ease) forwards; }
+.vi-roll-out::before { content: attr(data-v); }
+.vi-roll[data-dir="down"] .vi-roll-in { animation-name: roll-in-down; }
+.vi-roll[data-dir="down"] .vi-roll-out { animation-name: roll-out-down; }
 
-/* One pass, in step with the travelling dots (a sine ease, so they reach each quarter of the rail at a third, half
-   and two thirds of the way): each step's picture locks in as they reach it, then the fill's three dots bloom. Before
-   the pass ("wait") the pictures sit dimmed; hovering or clicking the flow runs it again. */
-.flow-bubble, .flow-sign > span { display: inline-block; }
-.flow-wrap[data-flow] .flow-fill circle, .flow-wrap[data-flow] .flow-card circle { transform-box: fill-box; transform-origin: center; }
-.flow-wrap[data-flow="wait"] :is(.flow-card > *, .flow-bubble, .flow-sign > span, .flow-fill > *) { opacity: 0.3; }
-.flow-wrap[data-flow="go"] .flow-travel { animation: flow-travel 1800ms cubic-bezier(0.37, 0, 0.63, 1) 200ms both; }
-.flow-wrap[data-flow="go"] .flow-card circle { animation: dot-bloom 420ms var(--ease) calc(260ms + var(--i) * 36ms) backwards; }
-.flow-wrap[data-flow="go"] .flow-card .num { animation: lock-in 520ms var(--ease-out) 420ms backwards; }
-.flow-wrap[data-flow="go"] .flow-bubble { transform-origin: 100% 100%; animation: bubble-pop 520ms var(--ease) 880ms backwards; }
-.flow-wrap[data-flow="go"] .flow-sign > span { animation: stamp 600ms var(--ease-out) 1180ms backwards; }
-.flow-wrap[data-flow="go"] .flow-fill .num { animation: lock-in 520ms var(--ease-out) 1500ms backwards; }
-.flow-wrap[data-flow="go"] .flow-fill circle { animation: dot-bloom 420ms var(--ease) calc(1680ms + var(--i) * 120ms) backwards; }
-.flow-sign { color: var(--ink); font-size: 0.875rem; }
-.flow-fill { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 0.875rem; }
+/* Spot: the scrubbable horizon. While a mouse rests on the card a highlight wave runs the columns left to right
+   (--wave lifts each column 2.5px and lights its dots), and one beacon glides between days on a light spring. */
+@property --wave { syntax: "<number>"; inherits: true; initial-value: 0; }
+.vi-scrub { margin-top: auto; border-radius: 12px; cursor: ew-resize; touch-action: pan-y; }
+.vi-scrub:focus-visible { outline-offset: 6px; border-radius: 12px; }
+.vi-spot-art { display: block; width: 100%; height: auto; overflow: visible; }
+.vi-col { transform: translateY(calc(var(--wave) * -2.5px)); }
+.vi-dot { fill: var(--ink); fill-opacity: calc(var(--a) + var(--wave) * 0.42); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .vi-spot:hover .vi-col { animation: col-wave 3.4s cubic-bezier(0.45, 0, 0.25, 1) calc(var(--c) * 45ms) infinite; }
+}
+.vi-guide-g,
+.vi-beacon { transition: transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1); }
+.vi-beacon-halo { fill: rgba(212, 245, 196, 0.12); transition: fill var(--slow) var(--ease); }
+.vi-scrub[data-scrub] .vi-beacon-halo { fill: rgba(212, 245, 196, 0.22); }
+.vi-beacon-ping {
+  --ping: 1;
+  fill: none;
+  stroke: rgba(212, 245, 196, calc(0.7 * (1 - var(--ping))));
+  stroke-width: 1.2;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.vi-scrub[data-scrub] .vi-beacon-ping { animation: beacon-ping 1.4s cubic-bezier(0.22, 0.61, 0.36, 1) infinite; }
+.vi-crest { fill: var(--gain); }
+.vi-col-on .vi-dot { fill: var(--focal-light); }
+.vi-col-on .vi-crest { fill: var(--focal-light); }
+.vi-ring { fill: none; stroke: var(--focal-light); stroke-width: 1.4; filter: drop-shadow(0 0 3px rgba(212, 245, 196, 0.6)); }
+.vi-guide { stroke: rgba(212, 245, 196, 0.4); stroke-width: 1; stroke-dasharray: 2 3; visibility: hidden; }
+.vi-scrub[data-scrub] .vi-guide { visibility: visible; }
+.vi-spot-line { fill: none; stroke: var(--gain); stroke-width: 1.5; stroke-linejoin: round; stroke-opacity: 0.9; }
+.vi-spot-glow { fill: none; stroke: var(--gain); stroke-width: 7; stroke-linejoin: round; stroke-opacity: 0.16; filter: blur(3px); }
 
-/* What focal can't do (7) beside the Access preview (5), the preview's top on the list's first rule. */
-.guard-split {
+/* Long or short: exposure grows as a wave; the coral floor (max loss) never moves. */
+.vi-perp-read { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 16px; }
+.vi-perp-read > div { display: grid; gap: 4px; }
+.vi-lock { position: relative; justify-items: end; text-align: right; }
+/* Each step up in leverage: a protective ring blooms around the locked max loss and dims. Exposure grew; this didn't. */
+.vi-lock-ring {
+  --ping: 1;
+  position: absolute;
+  inset: -9px -11px -7px;
+  border: 1.5px solid rgba(127, 224, 160, calc(0.75 * (1 - var(--ping))));
+  border-radius: 14px;
+  background: rgba(127, 224, 160, calc(0.07 * (1 - var(--ping))));
+  pointer-events: none;
+  animation: guard-pulse 900ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.vi-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font: 500 0.8125rem/1.2 var(--font-ui); }
+.vi-lock .vi-label svg { color: var(--loss); }
+.vi-wave { display: block; align-self: end; width: 100%; height: auto; overflow: visible; }
+/* Exposure springs: a dot turning on pops up from its resting 70% on an overshoot, column by column, bottom row first. */
+.vi-wave circle {
+  --wd: calc(var(--c) * 12ms + var(--r) * 9ms);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 280ms var(--ease) var(--wd), transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--wd);
+}
+.vi-w-off { fill: rgba(255, 255, 255, 0.075); transform: scale(0.7); }
+.vi-w-on { fill: var(--gain); }
+.vi-w-floor { fill: var(--loss); }
+.vi-w-limit { stroke: var(--loss); stroke-width: 1; stroke-dasharray: 3 3; stroke-opacity: 0.7; }
+.vi-lev {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+.vi-lev:active { cursor: grabbing; }
+.vi-lev-opt {
+  position: relative;
+  min-height: 44px;
+  border-radius: 12px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  transition: color var(--fast) var(--ease);
+}
+.vi-lev-opt:hover { color: var(--ink); }
+.vi-lev-opt[aria-checked="true"] { color: var(--focal-light); }
+.vi-lev-opt:focus-visible { outline-offset: 1px; border-radius: 12px; }
+.vi-lev-thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #27302a, #1c221e);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(212, 245, 196, 0.22), 0 6px 16px -8px rgba(0, 0, 0, 0.8);
+}
+.vi-lev-label { position: relative; z-index: 1; font-size: 0.875rem; }
+
+/* Real odds: a 10×10 matrix that ripples to the chosen side. */
+.vi-odds-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 20px; }
+.vi-matrix { display: block; width: 100%; max-width: 168px; height: auto; overflow: visible; }
+.vi-matrix circle {
+  fill: rgba(255, 255, 255, 0.09);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 300ms var(--ease) calc(var(--d) * 22ms), transform 420ms var(--ease) calc(var(--d) * 22ms);
+}
+/* A change of side runs one diagonal ripple from that side's corner, in step with the dots lighting; the two names
+   alternate so each change restarts it. */
+.vi-matrix[data-ripple="a"] circle { animation: odds-ripple-a 560ms cubic-bezier(0.3, 0.7, 0.4, 1) calc(var(--d) * 22ms); }
+.vi-matrix[data-ripple="b"] circle { animation: odds-ripple-b 560ms cubic-bezier(0.3, 0.7, 0.4, 1) calc(var(--d) * 22ms); }
+.vi-matrix .dot-yes.dot-lit { fill: var(--focal-light); transform: scale(1.1); }
+.vi-matrix .dot-no.dot-lit { fill: var(--ink); transform: scale(1.1); }
+.vi-matrix[data-side="yes"] { filter: drop-shadow(0 0 5px rgba(212, 245, 196, 0.32)); }
+.vi-odds-read { display: grid; gap: 6px; }
+.vi-payout { color: var(--ink); font-size: 0.8125rem; }
+.vi-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vi-side {
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--ink-2);
+  font: 600 0.9375rem/1 var(--font-ui);
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.vi-side .num { margin-left: 4px; font-size: 0.875rem; font-weight: 500; }
+.vi-side:hover { color: var(--ink); }
+.vi-side-yes[aria-checked="true"] { border-color: rgba(212, 245, 196, 0.55); background: rgba(212, 245, 196, 0.08); color: var(--focal-light); }
+.vi-side-no[aria-checked="true"] { border-color: rgba(242, 241, 236, 0.42); background: rgba(255, 255, 255, 0.06); color: var(--ink); }
+.vi-side:focus-visible { border-radius: 12px; }
+
+/* How it works: a disclosure that opens on a height spring, its text out of the way until asked for. */
+.vi-more { margin-top: 2px; border-top: 1px solid var(--line); }
+.vi-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  transition: color var(--fast) var(--ease);
+}
+.vi-more-toggle:hover { color: var(--ink); }
+.vi-more-toggle svg { transition: transform 260ms var(--ease); }
+.vi-more[data-open] .vi-more-toggle svg { transform: rotate(180deg); }
+.vi-more-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 340ms var(--ease), visibility 0s linear 340ms;
+}
+.vi-more[data-open] .vi-more-body { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 340ms var(--ease), visibility 0s; }
+.vi-more-body > p { min-height: 0; margin: 0; overflow: hidden; color: var(--ink-2); font: var(--t-small); }
+.vi-more[data-open] .vi-more-body > p { padding-bottom: 10px; }
+
+.lp .vi-caption { margin: 28px 0 0; color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); text-align: center; }
+
+/* --- Band 5: the vault ----------------------------------------------------------------------------------------- */
+
+.lp-vault-grid {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  grid-template-areas: "title ." "list preview";
-  gap: 18px clamp(32px, 5vw, 80px);
-  margin-top: clamp(44px, 4.5vw, 64px);
-  padding-top: 32px;
-  border-top: 1px solid var(--line);
+  align-items: start;
+  gap: clamp(48px, 6vw, 104px);
 }
-.guard-title { grid-area: title; }
-.cant { grid-area: list; margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
-.cant li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); font: var(--t-body); }
-.cant li::before { content: "×"; flex: none; width: 1ch; color: var(--ink-2); font-family: var(--font-num); }
-.cant-thumb { display: inline-block; vertical-align: -0.12em; }
+.lp-vault-left { display: grid; gap: clamp(36px, 3.8vw, 52px); }
+.vault-stack { display: grid; }
 
-/* A still picture of /access's switch row: a bordered surface, no shadow, never a floating card. */
-.pause {
-  grid-area: preview;
+/* The policy terminal: a dark instrument that runs the four checks in order. */
+.vault-term {
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(9, 12, 10, 0.92), rgba(13, 17, 15, 0.94));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 32px 80px -40px rgba(0, 0, 0, 0.95);
+}
+.vault-term-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font: 500 0.875rem/1.3 var(--font-ui);
+}
+.vault-term-title { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
+.vault-term-title .num { color: var(--ink-2); font-size: 0.8125rem; }
+.vault-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gain); box-shadow: 0 0 0 3px var(--gain-soft); }
+.vault-term[data-running] .vault-dot { background: var(--focal-light); animation: blink 900ms ease-in-out infinite; }
+.vault-term-state { color: var(--ink-2); font-size: 0.8125rem; }
+.vault-checks { margin: 0; padding: 6px 0; list-style: none; }
+.vault-checks li {
   display: grid;
-  align-self: start;
-  gap: 8px;
-  width: 100%;
-  max-width: 360px;
-  justify-self: end;
-  padding: 18px 20px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  background: var(--stage);
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 8px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  font: 500 0.9375rem/1.35 var(--font-ui);
 }
-.pause-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.pause-what { display: grid; gap: 4px; }
-.pause-label { font: 600 1rem/1.3 var(--font-ui); }
-.pause-state { color: var(--ink-2); font: var(--t-small); }
-.pause-link { justify-self: start; font-size: 0.9375rem; }
+.vault-checks li:last-child { border-bottom: 0; }
+.vault-checks li[data-state="wait"] .vault-what { color: var(--ink-2); }
+.vault-glyph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--gain);
+}
+.vault-checks li[data-state="done"] .vault-glyph { border-color: rgba(127, 224, 160, 0.45); background: var(--gain-soft); }
+.vault-checks li[data-state="done"] .vault-glyph svg { animation: check-pop 520ms linear both; }
+/* The check draws itself as it pops, and one green ring leaves the glyph. */
+.vault-glyph path { stroke-dasharray: 1; }
+.vault-checks li[data-state="done"] .vault-glyph path { animation: check-draw 340ms cubic-bezier(0.65, 0, 0.35, 1) 60ms backwards; }
+.vault-checks li[data-state="done"] .vault-glyph::after {
+  --ping: 1;
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid rgba(127, 224, 160, calc(0.6 * (1 - var(--ping))));
+  border-radius: 50%;
+  pointer-events: none;
+  animation: glyph-ring 640ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.vault-spin { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.vault-checks li[data-state="run"] .vault-spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(212, 245, 196, 0.22);
+  border-top-color: var(--focal-light);
+  background: none;
+  animation: spin 720ms linear infinite;
+}
+.vault-status { display: inline-block; color: var(--ink-3); font-size: 0.8125rem; white-space: nowrap; }
+.vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status { animation: status-in 420ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards; }
+.vault-checks li[data-state="run"] .vault-status { color: var(--focal-light); }
+.vault-checks li[data-state="done"] .vault-status { color: var(--gain); }
+.vault-term-foot { display: flex; align-items: center; gap: 16px; padding: 10px 12px 12px 18px; border-top: 1px solid var(--line); }
+.vault-bar { position: relative; flex: 1 1 auto; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.07); }
+.vault-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--focal-light-deep), var(--focal-light));
+  transform: scaleX(var(--p, 1));
+  transform-origin: left;
+  transition: transform 620ms var(--ease);
+}
+/* The pulse dot rides the fill's leading edge: a full-width carrier slid by the same share, its dot at the left edge.
+   Running, it glows sage and pings; once all four pass it rests as a small green dot at the end. */
+.vault-bar-head {
+  position: absolute;
+  inset: 0;
+  transform: translateX(calc(var(--p, 1) * 100%));
+  pointer-events: none;
+  transition: transform 620ms var(--ease);
+}
+.vault-bar-head::before,
+.vault-bar-head::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+}
+.vault-bar-head::before {
+  background: var(--focal-light);
+  box-shadow: 0 0 10px 2px rgba(212, 245, 196, 0.55), 0 0 2px rgba(255, 255, 255, 0.8);
+  transition: transform 320ms var(--ease), background-color 320ms var(--ease), box-shadow 320ms var(--ease);
+}
+.vault-bar-head::after { --ping: 1; border: 1.5px solid rgba(212, 245, 196, calc(0.7 * (1 - var(--ping)))); }
+.vault-term[data-running] .vault-bar-head::after { animation: head-ping 1s cubic-bezier(0.22, 0.61, 0.36, 1) infinite; }
+.vault-term:not([data-running]) .vault-bar-head::before { background: var(--gain); box-shadow: 0 0 8px rgba(127, 224, 160, 0.5); transform: scale(0.75); }
+.vault-replay {
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink);
+  font: 500 0.875rem/1 var(--font-ui);
+  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.vault-replay:hover:not(:disabled) { border-color: rgba(212, 245, 196, 0.5); }
+.vault-replay:disabled { color: var(--ink-3); }
+/* The printer's mouth: a machined lip under the terminal's foot, centred, its slit along the bottom edge. The slip
+   tucks up into the slit and hangs square out of it. */
+.vault-print { display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55)); }
+.vault-mouth {
+  position: relative;
+  z-index: 1;
+  width: min(380px, calc(100% - 28px));
+  height: 15px;
+  margin-top: -1px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 0;
+  border-radius: 0 0 13px 13px;
+  background: linear-gradient(180deg, #0d110f, #151a17);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 8px 16px -8px rgba(0, 0, 0, 0.8);
+}
+@property --slot { syntax: "<number>"; inherits: false; initial-value: 0; }
+.vault-mouth::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -1px;
+  height: 4px;
+  border-radius: 2px 2px 0 0;
+  background: #010201;
+  box-shadow: inset 0 1px 2px #000, 0 0 14px 2px rgba(212, 245, 196, calc(0.45 * var(--slot)));
+}
+/* As the slip feeds, the slot lights for a beat, like a print head warming. */
+.vault-print[data-printed] .vault-mouth::after { animation: slot-glow 1150ms var(--ease) both; }
+.vault-receipt { position: relative; width: min(340px, calc(100% - 64px)); margin-top: -3px; }
+/* While the checks run the slip waits inside the printer; once they pass it feeds out, torn edge first, overshoots a
+   hair and settles on a spring, its lines printing in order and its dots blooming last (row-print and dot-bloom are
+   the stage's, in components/stage.css). */
+.vault-print:not([data-printed]) .vault-receipt { clip-path: inset(100% 0 0 0); translate: 0 -100%; }
+.vault-print[data-printed] .vault-receipt { animation: vault-feed 1150ms linear both; }
+.vault-print[data-printed] .vault-receipt :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot) {
+  animation: row-print 440ms var(--ease) calc(420ms + var(--row) * 110ms) backwards;
+}
+.vault-print[data-printed] .vault-receipt .dot-confirm circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dot-bloom 520ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(680ms + var(--row) * 110ms + var(--i) * 150ms) backwards;
+}
 
-/* --- Band 5: the close ---------------------------------------------------------------------------------------- */
+/* What focal can't do: as heavy as the hero, clay × on strong hairlines. */
+.lp-vault-right { display: grid; gap: 24px; padding-top: clamp(0px, 1vw, 12px); }
+.cant-title { font: 600 clamp(1.25rem, 1.6vw, 1.5rem) / 1.2 var(--font-ui); letter-spacing: -0.02em; }
+.cant { margin: 0; padding: 0; border-top: 1px solid var(--line-strong); list-style: none; }
+.cant li {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font: 500 clamp(1.25rem, 1.75vw, 1.6875rem) / 1.28 var(--font-ui);
+  letter-spacing: -0.022em;
+}
+.cant li::before { content: "×"; flex: none; width: 0.7em; color: var(--loss); font: 400 1.15em/1 var(--font-num); }
+.cant-thumb { display: inline-block; width: 0.9em; height: 0.9em; vertical-align: -0.08em; }
 
-.lp-close { display: grid; justify-items: center; gap: 32px; padding-block: clamp(96px, 9.5vw, 152px); text-align: center; }
-.lp-iris { width: clamp(220px, 22vw, 320px); height: auto; aspect-ratio: 1; margin-bottom: 8px; }
-.lp-close-title { max-width: 12em; margin: 0; font: 500 clamp(2.5rem, 5.4vw, 4.75rem) / 1 var(--font-display); letter-spacing: -0.035em; text-wrap: balance; }
+/* The Access preview: an iOS settings group with a real spring switch. */
+.access {
+  display: grid;
+  gap: 14px;
+  padding: 22px 22px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(28, 35, 31, 0.68), rgba(15, 19, 17, 0.68));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px -32px rgba(0, 0, 0, 0.9);
+}
+.access-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.access-what { display: grid; gap: 4px; }
+.access-label { font: 600 1.0625rem/1.3 var(--font-ui); }
+.access-state { color: var(--ink-2); font: var(--t-small); }
+.access-switch {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  width: 72px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  transition: background-color 240ms var(--ease), box-shadow 240ms var(--ease);
+}
+.access-switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--gain);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px -6px rgba(127, 224, 160, 0.6);
+}
+.access-switch:focus-visible { border-radius: 999px; }
+/* The knob snaps across on spring A (motion layout); its face stretches toward the travel under a press, as iOS's
+   does, and springs back round. */
+.access-knob { display: block; width: 38px; height: 38px; border-radius: 50%; }
+.access-knob-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  transform-origin: left center;
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.access-switch[aria-checked="true"] .access-knob-face { transform-origin: right center; }
+.access-switch:active .access-knob-face { transform: scaleX(1.16); transition-duration: 120ms; transition-timing-function: var(--ease); }
+.access-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.access-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font: 600 0.8125rem/1 var(--font-ui);
+}
+.access-badge[data-on] { border-color: rgba(127, 224, 160, 0.35); background: var(--gain-soft); color: var(--gain); }
+.access-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+/* Every flip ripples the pill once, in the colour of the state it lands on. */
+.access-ripple {
+  --ping: 1;
+  --rgb: 155, 163, 156;
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid rgba(var(--rgb), calc(0.7 * (1 - var(--ping))));
+  border-radius: inherit;
+  pointer-events: none;
+  animation: badge-ripple 760ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.access-badge[data-on] .access-ripple { --rgb: 127, 224, 160; }
+.access-badge:not([data-on]) .access-badge-dot { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+.access-note { color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); }
+.access-link { justify-self: start; font-size: 0.9375rem; }
+
+/* --- Band 6: the iris close ------------------------------------------------------------------------------------ */
+
+.lp-close {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(32px, 3.4vw, 48px);
+  min-height: 92svh;
+  padding: clamp(120px, 12vw, 180px) var(--pad);
+  overflow: hidden;
+  text-align: center;
+  background: radial-gradient(46% 40% at 50% 38%, rgba(174, 222, 160, 0.11), rgba(174, 222, 160, 0.03) 55%, transparent 75%), var(--bg);
+}
+.lp-optic { position: relative; display: grid; place-items: center; width: clamp(220px, 25vw, 360px); aspect-ratio: 1; margin-bottom: clamp(36px, 6vw, 88px); }
+/* A precision lens at rest: the tick barrel turns clockwise every 44s, the dashed outer ring counter-clockwise every
+   68s, both held while off screen ([data-spin] absent) or paused. Aiming at the iris or the close's key (--aim) tightens
+   the rings to 96% on a spring and lights the ticks, while the lean springs them concentric. */
+@property --aim { syntax: "<number>"; inherits: true; initial-value: 0; }
+.lp-rings {
+  position: absolute;
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+  overflow: visible;
+  pointer-events: none;
+  transition: transform 720ms cubic-bezier(0.34, 1.4, 0.64, 1), --aim 420ms var(--ease);
+}
+.lp-rings-tight { transform: scale(0.97); }
+.lp-close:has(.lp-optic:hover, .lp-close-actions .btn-primary:hover, .lp-close-actions .btn-primary:focus-visible) .lp-rings { --aim: 1; transform: scale(0.96); }
+.lp-close:has(.lp-optic:hover, .lp-close-actions .btn-primary:hover, .lp-close-actions .btn-primary:focus-visible) .lp-rings-tight { transform: scale(0.94); }
+.lp-ring-spin { transform-origin: 100px 100px; }
+.lp-ring-cw { animation: ring-spin 44s linear infinite; }
+.lp-ring-ccw { animation: ring-spin 68s linear infinite reverse; }
+.lp-rings:not([data-spin]) .lp-ring-spin { animation-play-state: paused; }
+.lp-ring circle { fill: none; vector-effect: non-scaling-stroke; }
+.lp-ring line { vector-effect: non-scaling-stroke; stroke: rgba(236, 243, 228, calc(0.42 + 0.3 * var(--aim))); stroke-width: 1; }
+.lp-ring .lp-tick-long { stroke: rgba(236, 243, 228, calc(0.64 + 0.34 * var(--aim))); }
+.lp-ring-1 circle { stroke: rgba(255, 255, 255, calc(0.13 + 0.09 * var(--aim))); stroke-width: 1; }
+.lp-ring-3 circle { stroke: rgba(255, 255, 255, calc(0.09 + 0.08 * var(--aim))); stroke-width: 1; stroke-dasharray: 2 5; }
+.lp-iris { position: relative; width: 100%; height: auto; }
+.lp-close-title {
+  max-width: 11em;
+  margin: 0;
+  font: 600 clamp(44px, 6.6vw, 108px) / 0.96 var(--font-display);
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
 .lp-close-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 28px; }
 
-@keyframes flow-travel {
-  0% { opacity: 0; transform: translateX(0); }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { opacity: 0; transform: translateX(calc(100% - 26px)); }
+@keyframes kw-rise { from { transform: translateY(112%); } }
+@keyframes settle-up { from { transform: translateY(18px); } }
+@keyframes stage-rise { from { transform: translateY(56px) scale(0.985); } }
+@keyframes odo-in { from { transform: translateY(105%); } }
+@keyframes odo-out { to { transform: translateY(-105%); } }
+@keyframes flare {
+  0% { --flare: 0; transform: translate(-50%, -50%) scale(0.86); }
+  30% { --flare: 1; transform: translate(-50%, -50%) scale(1.02); }
+  100% { --flare: 0; transform: translate(-50%, -50%) scale(1.12); }
 }
-@keyframes rise { from { opacity: 0.72; transform: translateY(12px); } }
+@keyframes crest-sonar {
+  from { --ping: 0; transform: scale(0.9); }
+  to { --ping: 1; transform: scale(2.9); }
+}
+@keyframes comet-draw {
+  from { stroke-dashoffset: var(--draw-from); }
+  to { stroke-dashoffset: var(--run-to); }
+}
+@keyframes comet-run {
+  0% { stroke-dashoffset: var(--run-from); }
+  42%, 100% { stroke-dashoffset: var(--run-to); }
+}
 @keyframes ribbon { to { transform: translateX(-50%); } }
-@keyframes settle { from { opacity: 0.72; transform: translateY(6px); } }
-@keyframes col-rise { from { opacity: 0.55; transform: translateY(10px); } }
-@keyframes grow-up { from { opacity: 0.55; transform: translateY(7px); } }
-@keyframes grow-down { from { opacity: 0.55; transform: translateY(-7px); } }
-@keyframes odds-fill { from { opacity: 0.45; transform: scale(0.75); } }
-@keyframes breathe-up { 50% { transform: translateY(-3px); } }
-@keyframes breathe-down { 50% { transform: translateY(3px); } }
-@keyframes crest-wave { 30% { transform: translateY(-5px); } }
-@keyframes lock-in { from { opacity: 0.3; transform: translateY(4px); } }
-@keyframes bubble-pop { from { opacity: 0.3; transform: translateY(6px) scale(0.88); } }
-@keyframes stamp {
-  0% { opacity: 0.3; transform: scale(1); }
-  35% { opacity: 1; transform: scale(1.06); }
-  100% { opacity: 1; transform: scale(1); }
+@keyframes roll-in-up { from { transform: translateY(125%); } }
+@keyframes roll-out-up { to { transform: translateY(-125%); } }
+@keyframes roll-in-down { from { transform: translateY(-125%); } }
+@keyframes roll-out-down { to { transform: translateY(125%); } }
+@keyframes col-wave {
+  0%, 13%, 100% { --wave: 0; }
+  6% { --wave: 1; }
 }
-@keyframes dot-bloom { from { opacity: 0; transform: scale(0); } }
+@keyframes beacon-ping {
+  from { --ping: 0; transform: scale(1); }
+  to { --ping: 1; transform: scale(2.2); }
+}
+@keyframes guard-pulse {
+  from { --ping: 0; transform: scale(0.96); }
+  to { --ping: 1; transform: scale(1.08); }
+}
+@keyframes odds-ripple-a { 45% { transform: scale(1.5); } }
+@keyframes odds-ripple-b { 45% { transform: scale(1.5); } }
+@keyframes check-pop {
+  0% { transform: scale(0.3) rotate(-14deg); animation-timing-function: cubic-bezier(0.3, 0.7, 0.4, 1); }
+  55% { transform: scale(1.18) rotate(3deg); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  80% { transform: scale(0.95) rotate(0deg); }
+  100% { transform: none; }
+}
+@keyframes check-draw { from { stroke-dashoffset: 1; } }
+@keyframes glyph-ring {
+  from { --ping: 0; transform: scale(1); }
+  to { --ping: 1; transform: scale(1.8); }
+}
+@keyframes status-in { from { transform: translateY(7px); } }
+@keyframes head-ping {
+  from { --ping: 0; transform: scale(1); }
+  to { --ping: 1; transform: scale(2.6); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes blink { 50% { box-shadow: 0 0 0 6px rgba(212, 245, 196, 0.08); } }
+@keyframes vault-feed {
+  0% { clip-path: inset(100% 0 0 0); translate: 0 -100%; animation-timing-function: cubic-bezier(0.3, 0.7, 0.4, 1); }
+  68% { clip-path: inset(0); translate: 0 2.5px; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  84% { translate: 0 -1px; }
+  100% { clip-path: inset(0); translate: 0 0; }
+}
+@keyframes slot-glow {
+  0% { --slot: 0; }
+  22% { --slot: 1; }
+  100% { --slot: 0; }
+}
+@keyframes badge-ripple {
+  from { --ping: 0; transform: scale(1); }
+  to { --ping: 1; transform: scale(1.16, 1.55); }
+}
+@keyframes ring-spin { to { transform: rotate(360deg); } }
 
-/* --- Narrower ------------------------------------------------------------------------------------------------- */
+/* --- Narrower -------------------------------------------------------------------------------------------------- */
 
 @media (max-width: 1080px) {
-  .lp-hero-copy { padding-right: 0; }
+  .vi-grid { grid-template-columns: minmax(0, 1fr); max-width: 620px; margin-inline: auto; }
+  .lp-pillars { grid-template-columns: minmax(0, 1fr); max-width: 720px; }
+  .lp-pillar + .lp-pillar { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .lp-vault-grid { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
 }
 
-@media (max-width: 860px) {
-  .lp-hero { grid-template-columns: minmax(0, 1fr); padding-top: 24px; row-gap: 40px; }
-  .lp-hero-copy, .lp-stage { grid-column: 1 / -1; }
-  .lp-hero-copy { gap: 22px; padding-top: 0; }
-  .lp-stage { max-width: 520px; width: 100%; justify-self: center; }
-  .lp-rules { grid-template-columns: minmax(0, 1fr); }
-  .guard-split { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "list" "preview"; }
-  .pause { justify-self: start; margin-top: 22px; }
-  .lp-rules li { padding-right: 0; }
-  .venues { grid-template-columns: minmax(0, 1fr); }
-  .venues li, .venues li:first-child, .venues li:last-child { padding: 32px 0 36px; }
-  .venues li + li { border-left: 0; border-top: 1px solid var(--line); }
-  .flow { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-left: 28px; }
-  .flow::before { top: 8px; bottom: 8px; left: 5px; right: auto; width: 1px; height: auto; }
-  .flow-rail { display: none; }
-  .flow li::before { content: ""; position: absolute; top: 6px; left: -27px; width: 9px; height: 9px; border-radius: 50%; background: var(--gain); }
-  .flow-art { height: auto; margin-bottom: 8px; }
-  .flow-art > span, .flow li:first-child .flow-art > span { padding: 0; }
+@media (max-width: 900px) {
+  .lp-radar-head { grid-template-columns: minmax(0, 1fr); }
+  .lp-aside { justify-self: start; }
 }
 
 @media (max-width: 640px) {
-  /* A phone gets fewer, larger columns (about 44 across 358px) rather than a crush of hairlines. */
-  .day { --h: 160px; }
+  .lp-hero { margin-top: -60px; padding-top: calc(60px + 24px); }
+  .lp-actions { gap: 4px 20px; }
+  .lp-stage-wrap { margin-top: 24px; }
+  .lp-stage-wrap::before { top: 24px; }
+  .day { --h: 170px; --lab: 108px; border-radius: 24px; }
   .day-chart { --pitch: 8; }
-  .day-quiet { padding: 0 0 8px 8px; }
-  /* The 16px gutter can't hold half a label: the end labels align to the chart's edges instead. */
+  .day-quiet { padding: 0 8px 10px; }
+  .day-quiet-pill { flex-wrap: wrap; gap: 2px 6px; padding: 6px 10px; border-radius: 12px; white-space: normal; }
+  .day-quiet .num { flex-basis: 100%; }
+  .day-callout { padding: 0 11px; }
+  .day-mark-1 { --at: 56px; }
+  /* The gutter can't hold half a label: the end labels align to the chart's edges instead. */
   .day-axis span:first-child { transform: none; }
   .day-axis span:last-child { transform: translateX(-100%); }
-  .lp-actions .btn-primary { width: 100%; }
-  .lp-actions { gap: 4px; }
+  .lp-pillar { padding: 22px; }
+  .vi-card { padding: 20px 18px 10px; }
+  .vi-odds-body { gap: 16px; }
+  .cant li { gap: 14px; padding: 16px 0; }
+  .access { padding: 18px 18px 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Everything stands still and whole, even if the preference changed after a band was held back. */
-  .lp [data-rise] > *,
-  .day[data-sweep] :is(.day-mark, .day-quiet),
-  .venues :is(.spot-col, .perp-long, .perp-short, .dot-on, .odds-ring, .spot-crest),
-  .flow-wrap[data-flow] :is(.flow-travel, .flow-card > *, .flow-card circle, .flow-bubble, .flow-sign > span, .flow-fill > *, .flow-fill circle) {
-    animation: none;
-  }
-  .lp [data-rise="wait"] > *,
-  .day[data-sweep="wait"] :is(.day-mark, .day-quiet),
-  .venues[data-enter="wait"] :is(.spot-col, .perp-long, .perp-short, .dot-on),
-  .flow-wrap[data-flow="wait"] :is(.flow-card > *, .flow-bubble, .flow-sign > span, .flow-fill > *) {
-    opacity: 1;
-    transform: none;
-  }
-  .day-pulse, .day-guide { display: none; }
+  /* Everything stands still and whole. */
+  .lp [data-lift] > * { transition: none; transform: none; }
+  .odo { transition: none; }
+  .odo-in, .odo-out, .vi-roll-in, .vi-roll-out, .vault-print[data-printed] .vault-receipt, .vault-checks li[data-state="done"] .vault-glyph svg { animation: none; }
+  .odo-out, .vi-roll-out { display: none; }
+  .day-pulse, .day-guide, .day-comet, .vi-lock-ring, .access-ripple, .vault-checks li[data-state="done"] .vault-glyph::after { display: none; }
   .day-plot { cursor: auto; }
+  .day-guide { transition: none; }
+  .vi-wave circle, .vi-matrix circle, .vi-more-body, .vi-more-toggle svg, .vault-bar-fill, .vault-bar-head, .vault-bar-head::before, .lp-rings,
+  .vi-guide-g, .vi-beacon, .vi-specular, .access-knob-face { transition: none; }
+  .vi-w-off { transform: none; }
+  .access-switch:active .access-knob-face { transform: none; }
+  .vault-term[data-running] .vault-dot, .vault-checks li[data-state="run"] .vault-spin { animation: none; }
+  .vi-scrub[data-scrub] .vi-beacon-ping, .vi-matrix[data-ripple] circle, .vault-term[data-running] .vault-bar-head::after,
+  .vault-checks li[data-state="done"] .vault-glyph path, .vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status,
+  .vault-print[data-printed] .vault-mouth::after, .lp-ring-spin,
+  .vault-print[data-printed] .vault-receipt :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot),
+  .vault-print[data-printed] .vault-receipt .dot-confirm circle { animation: none; }
   .ribbon { -webkit-mask-image: none; mask-image: none; }
   .ribbon-track { width: auto; animation: none; }
-  .ribbon-run { flex-wrap: wrap; justify-content: center; row-gap: 8px; padding-inline: 16px; }
-  .ribbon-run li { gap: 10px; padding-inline: 12px; }
+  .ribbon-run { flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 16px; }
   .ribbon-run + .ribbon-run { display: none; }
+  .lp-hero[data-focus] .lp-stage-wrap::after { animation: none; }
 }

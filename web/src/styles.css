@@ -1,42 +1,67 @@
-/* focal's Night Graphite tokens (docs/brand/BRAND_KIT.md §3): one dark-first palette for every page. */
+/* focal V2 Nocturne Optical System (docs/brand/BRAND_KIT_V2.md & V2_BENCHMARK_SCORECARD.md). */
 :root {
-  --bg: #111312;
-  --surface: #1a1d1b;
-  /* The one stage per section: a quiet step up from the surface, one inset highlight, one calm depth shadow. */
-  --stage: #1e221f;
-  --stage-edge: inset 0 1px 0 rgba(236, 233, 225, 0.06);
-  --lift: 0 24px 64px -24px rgba(0, 0, 0, 0.72);
-  --raised: #202421;
-  --ink: #ece9e1;
-  --ink-2: #9a9c95;
-  /* One muted grey: the old third tier (#8b8d86) read the same as --ink-2. */
-  --ink-3: var(--ink-2);
-  --line: #2c302d;
-  --line-strong: #3c413d;
-  --press: rgba(236, 233, 225, 0.06);
-  --gain: #8dc6a0;
-  --loss: #e2977c;
-  --action: #cfe3bf;
-  --action-press: #bcd6a9;
-  --on-action: #111312;
-  --focus: #cfe3bf;
+  /* 5-step LCH-tuned obsidian surface ramp */
+  --bg: #07090a;
+  --band: #0e1210;
+  --surface: #141916;
+  --stage: #171d19;
+  --raised: #1b211d;
+  --hover: #242b26;
 
+  /* Sculptural glass + hairline specular lighting */
+  --glass-bg: rgba(20, 25, 22, 0.72);
+  --glass-bg-strong: rgba(14, 18, 16, 0.86);
+  --glass-rim-top: rgba(255, 255, 255, 0.09);
+  --glass-rim-bottom: rgba(0, 0, 0, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.075);
+  --stage-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  --lift: 0 32px 84px -28px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
+
+  /* Ink ramp */
+  --ink: #f2f1ec;
+  --ink-soft: rgba(242, 241, 236, 0.68);
+  --ink-2: #9ba39c;
+  --ink-3: #6c746e;
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --press: rgba(242, 241, 236, 0.06);
+
+  /* Optical signal palette — one iris light source */
+  --focal-light: #d4f5c4;
+  --focal-light-deep: #a9e79a;
+  --focal-glow: rgba(174, 222, 160, 0.14);
+  --focal-glow-strong: rgba(169, 231, 154, 0.42);
+  --gain: #7fe0a0;
+  --gain-soft: rgba(127, 224, 160, 0.14);
+  --loss: #ff8a6b;
+  --loss-soft: rgba(255, 138, 107, 0.14);
+  --imessage: #0a84ff;
+
+  --action: #d4f5c4;
+  --action-press: #bceea8;
+  --on-action: #07090a;
+  --focus: #d4f5c4;
+
+  /* Typography */
   --font-ui: "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: var(--font-ui);
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
   --font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --fast: 140ms;
-  --slow: 240ms;
 
-  /* Type scale. Display stays under 6rem; tracking never past -0.04em. */
-  --t-display: 500 clamp(3.25rem, 6vw, 6rem) / 0.96 var(--font-display);
-  --t-h2: 500 clamp(2.25rem, 4.2vw, 3.75rem) / 1 var(--font-display);
-  --t-h3: 600 clamp(1.125rem, 1.4vw, 1.3125rem) / 1.25 var(--font-ui);
-  --t-lead: 400 clamp(1.0625rem, 1.35vw, 1.25rem) / 1.5 var(--font-ui);
+  /* Motion */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --fast: 140ms;
+  --slow: 260ms;
+
+  /* Type scale */
+  --t-display: 600 clamp(3.5rem, 9.6vw, 9.75rem) / 0.92 var(--font-display);
+  --t-h2: 600 clamp(2.5rem, 5.2vw, 5.25rem) / 0.98 var(--font-display);
+  --t-h3: 600 clamp(1.125rem, 1.45vw, 1.375rem) / 1.24 var(--font-ui);
+  --t-lead: 400 clamp(1.0625rem, 1.4vw, 1.3125rem) / 1.48 var(--font-ui);
   --t-body: 400 1rem / 1.55 var(--font-ui);
   --t-small: 400 0.875rem / 1.5 var(--font-ui);
 
-  /* The page grid: 12 columns, 1280 wide. */
+  /* Page grid */
   --wrap: 1280px;
   --pad: clamp(16px, 4vw, 48px);
 
@@ -48,8 +73,30 @@
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
   scrollbar-color: var(--line-strong) var(--bg);
+}
+
+/* Signature serif italic accent word inside display headlines */
+.serif-accent {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  color: var(--focal-light);
+  letter-spacing: -0.01em;
+}
+
+/* Subtle static film grain layer (2.5% opacity, GPU-composited, zero animation cost) */
+.film-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.026;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
 }
 
 /* Money, prices and weights: tabular mono figures. `html` lifts it over a component's own font shorthand. */
@@ -146,8 +193,9 @@ button:disabled {
   cursor: default;
 }
 
-svg path,
-svg circle {
+/* Scoped icon strokes only — never globally override SVG fills/strokes on charts or brand artwork (fixes B1). */
+:is(.promise-icon, .icon-button, .method-pill, .method-row, .icon) svg path,
+:is(.promise-icon, .icon-button, .method-pill, .method-row, .icon) svg circle {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;

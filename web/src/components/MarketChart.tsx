@@ -1,5 +1,7 @@
-// Official asset logos, 30D sparklines, and interactive historical price area charts for /dashboard.
-import { useId, useState, type PointerEvent } from "react";
+// Official asset logos, 30D sparklines, and the scrubbable price chart for /dashboard.
+// Every line here is a coloured stroke over a gradient that fades to nothing: never a closed outline. Lines are
+// monotone cubic splines (no overshoot past the real highs and lows), so a smooth curve never invents a price.
+import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { ChartPoint, ChartRange } from "../public-api.ts";
 
 /** Official Phoenix CDN SVG logos for common markets when a feed entry omits logoUri (e.g. demo mode or older server). */
@@ -31,10 +33,10 @@ export function AssetLogo(props: { symbol: string; logoUri?: string; size?: numb
   const [failed, setFailed] = useState(false);
   if (props.kind === "cash") {
     return (
-      <span className="db-logo db-logo-mono" style={{ width: size, height: size }} aria-hidden="true">
-        <svg width={Math.round(size * 0.5)} height={Math.round(size * 0.5)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="12" y1="2" x2="12" y2="22" />
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+      <span className="db-logo db-logo-mono db-logo-cash" style={{ width: size, height: size }} aria-hidden="true">
+        <svg width={Math.round(size * 0.5)} height={Math.round(size * 0.5)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3v18" />
+          <path d="M16.5 6.5H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H7" />
         </svg>
       </span>
     );
@@ -42,7 +44,9 @@ export function AssetLogo(props: { symbol: string; logoUri?: string; size?: numb
   if (props.kind === "event") {
     return (
       <span className="db-logo db-logo-mono db-logo-event" style={{ width: size, height: size }} aria-hidden="true">
-        YES
+        <svg width={Math.round(size * 0.52)} height={Math.round(size * 0.52)} viewBox="0 0 20 20" fill="currentColor">
+          {[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => <circle key={`${r}${c}`} cx={4 + c * 6} cy={4 + r * 6} r="1.9" opacity={r * 3 + c < 5 ? 1 : 0.28} />))}
+        </svg>
       </span>
     );
   }
@@ -62,8 +66,64 @@ export function AssetLogo(props: { symbol: string; logoUri?: string; size?: numb
   );
 }
 
+/** A point on a curve, and the two control points of the cubic segment that arrives at it. */
+export interface CurvePoint {
+  x: number;
+  y: number;
+  /** Control points of the segment ending here (absent on the first point). */
+  c?: readonly [number, number, number, number];
+}
+
+/**
+ * A monotone cubic (Fritsch–Carlson) through `pts`, sorted by x: smooth, but never above or below its neighbours
+ * between them, so a spline can't draw a high or a low that never traded.
+ */
+export function smoothCurve(pts: readonly (readonly [number, number])[]): CurvePoint[] {
+  const n = pts.length;
+  if (n === 0) return [];
+  if (n < 3) return pts.map(([x, y], i) => (i === 0 ? { x, y } : { x, y, c: [pts[0]![0], pts[0]![1], x, y] as const }));
+  const dx: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1]![0] - pts[i]![0] || 1e-6);
+    m.push((pts[i + 1]![1] - pts[i]![1]) / dx[i]!);
+  }
+  const t: number[] = [m[0]!];
+  for (let i = 1; i < n - 1; i++) {
+    const a = m[i - 1]!;
+    const b = m[i]!;
+    if (a * b <= 0) t.push(0);
+    else {
+      const w1 = 2 * dx[i]! + dx[i - 1]!;
+      const w2 = dx[i]! + 2 * dx[i - 1]!;
+      t.push((w1 + w2) / (w1 / a + w2 / b));
+    }
+  }
+  t.push(m[n - 2]!);
+  return pts.map(([x, y], i) => {
+    if (i === 0) return { x, y };
+    const [px, py] = pts[i - 1]!;
+    const h = dx[i - 1]! / 3;
+    return { x, y, c: [px + h, py + t[i - 1]! * h, x - h, y - t[i]! * h] as const };
+  });
+}
+
+/** An SVG path through a curve's points. */
+function pathOf(curve: readonly CurvePoint[]): string {
+  return curve
+    .map((p, i) => (i === 0 || !p.c ? `${i === 0 ? "M" : "L"}${r1(p.x)},${r1(p.y)}` : `C${r1(p.c[0])},${r1(p.c[1])} ${r1(p.c[2])},${r1(p.c[3])} ${r1(p.x)},${r1(p.y)}`))
+    .join(" ");
+}
+const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** A gradient ID safe inside url(#…) whatever shape React's useId takes. */
+function useSvgId(prefix: string): string {
+  return `${prefix}${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+}
+
+/** A coloured spline over a soft fade, with a crisp dot on the last price. No outline, no axis: a glance. */
 export function Sparkline(props: { prices: readonly number[]; positive: boolean; width?: number; height?: number }) {
-  const id = useId();
+  const id = useSvgId("spark");
   const w = props.width ?? 76;
   const h = props.height ?? 24;
   const pts = props.prices;
@@ -71,143 +131,261 @@ export function Sparkline(props: { prices: readonly number[]; positive: boolean;
   const min = Math.min(...pts);
   const max = Math.max(...pts);
   const span = max - min || 1;
-  const padY = 2.5;
-  const coords = pts.map((v, i) => {
-    const x = (i / (pts.length - 1)) * w;
-    const y = h - padY - ((v - min) / span) * (h - padY * 2);
-    return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
-  });
-  const line = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
-  const area = `${line} L${w},${h} L0,${h} Z`;
-  const stroke = props.positive ? "var(--gain)" : "var(--loss)";
+  // Room for the end dot's halo on the right, and for the stroke at the top and bottom.
+  const padX = 3.5;
+  const padY = 3;
+  const coords = pts.map((v, i) => [(i / (pts.length - 1)) * (w - padX), h - padY - ((v - min) / span) * (h - padY * 2)] as const);
+  const curve = smoothCurve(coords);
+  const line = pathOf(curve);
+  const end = coords.at(-1)!;
+  const area = `${line} L${r1(end[0])},${h} L0,${h} Z`;
+  const tone = props.positive ? "var(--gain)" : "var(--loss)";
   return (
-    <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" aria-hidden="true">
+    <svg className={`db-spark ${props.positive ? "db-spark-up" : "db-spark-down"}`} width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" aria-hidden="true">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.18" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+          <stop offset="0%" stopColor={tone} stopOpacity="0.28" />
+          <stop offset="70%" stopColor={tone} stopOpacity="0.05" />
+          <stop offset="100%" stopColor={tone} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d={area} fill={`url(#${id})`} />
-      <path d={line} stroke={stroke} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={area} fill={`url(#${id})`} stroke="none" />
+      <path d={line} fill="none" stroke={tone} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={end[0]} cy={end[1]} r="3.6" fill={tone} fillOpacity="0.18" stroke="none" />
+      <circle cx={end[0]} cy={end[1]} r="1.9" fill={tone} stroke="none" />
     </svg>
   );
 }
 
-function formatAxisPrice(v: number): string {
-  if (v >= 1000) return `$${Math.round(v).toLocaleString("en-US")}`;
+/** "$199.80", "$96,400", "$0.8123". */
+function fmtPrice(v: number): string {
+  if (v >= 1000) return `$${v.toLocaleString("en-US", { maximumFractionDigits: v >= 10_000 ? 0 : 2, minimumFractionDigits: v >= 10_000 ? 0 : 2 })}`;
   if (v >= 1) return `$${v.toFixed(2)}`;
-  return `$${v.toFixed(4)}`;
+  return `$${v.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`;
 }
 
-function formatPointDate(t: number, range: ChartRange): string {
+/** An axis tick: no more digits than the step between ticks needs. */
+function fmtTick(v: number, step: number): string {
+  const digits = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)));
+  return `$${v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+function fmtWhen(t: number, range: ChartRange): string {
   const d = new Date(t);
   if (range === "1D") return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  if (range === "1Y" || range === "ALL") return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+  if (range === "1Y" || range === "ALL") return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+/** "+12.4%", "−3.1%", "0%". */
+function fmtPct(v: number): string {
+  const r = Math.round(v * 10) / 10;
+  if (r === 0) return "0%";
+  return `${r > 0 ? "+" : "−"}${Math.abs(r)}%`;
+}
+
+/** At most four round ticks inside [lo, hi]. */
+function niceTicks(lo: number, hi: number): { ticks: number[]; step: number } {
+  const span = hi - lo || Math.abs(hi) * 0.02 || 1;
+  const rough = span / 3;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  let step = ([1, 2, 2.5, 5, 10].find((s) => s * mag >= rough) ?? 10) * mag;
+  let ticks: number[] = [];
+  for (let k = 0; k < 3; k++) {
+    ticks = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) ticks.push(Number(v.toPrecision(12)));
+    if (ticks.length <= 4) break;
+    step *= 2;
+  }
+  return { ticks, step };
+}
+
+/** The element's width, kept current; 680 before layout and where there's no layout (jsdom). */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(680);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth(w);
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+/** A focal moment on the chart: a fill the member made, or a text one of their agents sent. */
+export interface ChartMarker {
+  t: number;
+  kind: "fill" | "alert";
+  /** What it was, read in the scrub pill: "You bought · $20", "Agent texted · “…”". */
+  label: string;
+}
+
+const GUTTER = 66;
+const TOP = 18;
+const FOOT = 30;
+
+/**
+ * The asset page's price chart: a luminous spline over a gradient that fades to the floor, a dashed line at the
+ * range's first price, at most four round price ticks in a gutter the line never crosses, and focal's own moments as
+ * iris dots on the line. Hover or drag (mouse, pen or touch) and a crosshair rides the line with a glass pill reading
+ * "$199.80 · Dec 6 · +12.4%"; `onHover` tells the page so its headline price follows. The line draws in on each
+ * range, then its last price lights as a beacon; while scrubbing, the crosshair, the lit point and the pill glide
+ * to each price on a short spring rather than jumping (all of it still under reduced motion).
+ */
 export function PriceAreaChart(props: {
   points: readonly ChartPoint[];
   range: ChartRange;
   positive: boolean;
   label: string;
   onHover?: (point: ChartPoint | null) => void;
+  markers?: readonly ChartMarker[];
 }) {
-  const gradId = useId();
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const fade = useSvgId("area");
+  const { ref, width } = useWidth();
+  const [at, setAt] = useState<number | null>(null);
+  const touch = useRef<number | null>(null);
   const { points, range } = props;
   if (points.length < 2) return null;
 
-  const width = 680;
-  const height = 248;
-  const right = width - 72;
-  const top = 14;
-  const bottom = height - 28;
-  const chartW = right;
-  const chartH = bottom - top;
+  const height = width < 520 ? 228 : 300;
+  const right = Math.max(120, width - GUTTER);
+  const bottom = height - FOOT;
+  const plotH = bottom - TOP;
 
-  const values = points.map((p) => p.price);
-  const minRaw = Math.min(...values);
-  const maxRaw = Math.max(...values);
-  const pad = (maxRaw - minRaw) * 0.14 || maxRaw * 0.02 || 1;
-  const min = minRaw - pad;
-  const max = maxRaw + pad;
+  const prices = points.map((p) => p.price);
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  const pad = (hi - lo) * 0.12 || hi * 0.02 || 1;
+  const min = lo - pad;
+  const max = hi + pad;
   const span = max - min || 1;
+  const xOf = (i: number) => (i / (points.length - 1)) * right;
+  const yOf = (v: number) => TOP + (1 - (v - min) / span) * plotH;
 
-  const coords = points.map((p, i) => {
-    const x = (i / (points.length - 1)) * chartW;
-    const y = bottom - ((p.price - min) / span) * chartH;
-    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), point: p };
-  });
+  const coords = points.map((p, i) => [xOf(i), yOf(p.price)] as const);
+  const line = pathOf(smoothCurve(coords));
+  const area = `${line} L${r1(right)},${bottom} L0,${bottom} Z`;
+  const tone = props.positive ? "var(--gain)" : "var(--loss)";
+  const first = points[0]!.price;
+  // Ticks anywhere in the padded field, so a narrow range still gets three of them.
+  const { ticks, step } = niceTicks(min, max);
+  const xIdx = [...new Set([0, Math.round((points.length - 1) / 2), points.length - 1])];
 
-  const line = coords.map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
-  const area = `${line} L${coords.at(-1)!.x},${bottom} L0,${bottom} Z`;
-  const stroke = props.positive ? "var(--gain)" : "var(--loss)";
-  const prevY = coords[0]!.y;
-  const active = hoverIdx !== null ? coords[hoverIdx]! : coords.at(-1)!;
+  const t0 = points[0]!.t;
+  const t1 = points.at(-1)!.t;
+  const nearest = (t: number) => {
+    let best = 0;
+    for (let i = 1; i < points.length; i++) if (Math.abs(points[i]!.t - t) < Math.abs(points[best]!.t - t)) best = i;
+    return best;
+  };
+  const marks = (props.markers ?? []).filter((m) => m.t >= t0 && m.t <= t1).map((m) => ({ ...m, i: nearest(m.t) }));
 
-  const yTicks = [0, 0.33, 0.66, 1].map((t) => ({
-    y: Number((top + t * chartH).toFixed(1)),
-    label: formatAxisPrice(min + (1 - t) * span),
-  }));
+  const active = at ?? points.length - 1;
+  const [ax, ay] = coords[active]!;
+  const point = points[active]!;
+  const here = marks.filter((m) => Math.abs(m.i - active) <= Math.max(1, Math.round(points.length / 60)));
 
-  const xIndices = [0, Math.floor((points.length - 1) * 0.25), Math.floor((points.length - 1) * 0.5), Math.floor((points.length - 1) * 0.75), points.length - 1];
-  const uniqueX = [...new Set(xIndices)];
-
-  function onMove(e: PointerEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = (e.clientX - rect.left) / (rect.width * (chartW / width));
-    const clamped = Math.max(0, Math.min(1, ratio));
-    const idx = Math.round(clamped * (points.length - 1));
-    setHoverIdx(idx);
-    props.onHover?.(points[idx] ?? null);
+  function scrubTo(e: PointerEvent<SVGSVGElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width <= 0) return;
+    const nx = Math.min(1, Math.max(0, ((e.clientX - box.left) / box.width) * (width / right)));
+    const i = Math.round(nx * (points.length - 1));
+    if (i === at) return;
+    setAt(i);
+    props.onHover?.(points[i] ?? null);
   }
-
-  function onLeave() {
-    setHoverIdx(null);
+  function clear() {
+    touch.current = null;
+    setAt(null);
     props.onHover?.(null);
   }
 
+  // The pill rides the top of the plot beside the crosshair, flipping to its left past 70% so it never leaves the chart.
+  // Positions are transforms, so the glide between prices never lays the page out again.
+  const flip = ax / width > 0.7;
+  const drawKey = `${range}${points.length}`;
+
   return (
-    <svg
-      className="db-area-chart"
-      viewBox={`0 0 ${width} ${height}`}
-      role="img"
-      aria-label={props.label}
-      onPointerMove={onMove}
-      onPointerLeave={onLeave}
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.18" />
-          <stop offset="85%" stopColor={stroke} stopOpacity="0.02" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {yTicks.map((tick) => (
-        <g key={tick.y}>
-          <line x1="0" y1={tick.y} x2={right} y2={tick.y} stroke="#1f2320" strokeWidth="1" />
-          <text x={right + 10} y={tick.y + 4} fill="var(--ink-2)" fontFamily="var(--font-num)" fontSize="13">
-            {tick.label}
-          </text>
+    <div ref={ref} className={`pc${at !== null ? " pc-on" : ""}`}>
+      <svg
+        className="db-area-chart"
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={props.label}
+        onPointerDown={(e) => {
+          if (e.pointerType === "mouse") return;
+          touch.current = e.pointerId;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          scrubTo(e);
+        }}
+        onPointerMove={(e) => {
+          if (e.pointerType === "mouse" || e.pointerId === touch.current) scrubTo(e);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") clear();
+        }}
+        onPointerUp={(e) => e.pointerId === touch.current && clear()}
+        onPointerCancel={clear}
+      >
+        <defs>
+          <linearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={tone} stopOpacity="0.3" />
+            <stop offset="45%" stopColor={tone} stopOpacity="0.1" />
+            <stop offset="100%" stopColor={tone} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {ticks.map((v) => (
+          <g key={v} className="pc-grid">
+            <line x1="0" x2={right} y1={yOf(v)} y2={yOf(v)} />
+            <text x={right + 12} y={yOf(v) + 4}>
+              {fmtTick(v, step)}
+            </text>
+          </g>
+        ))}
+        <line className="pc-base" x1="0" x2={right} y1={yOf(first)} y2={yOf(first)} />
+        <path key={`a${drawKey}`} className="pc-area" d={area} fill={`url(#${fade})`} stroke="none" />
+        <path key={`g${drawKey}`} className="pc-glow" d={line} pathLength={1} fill="none" stroke={tone} />
+        <path key={`l${drawKey}`} className="pc-line" d={line} pathLength={1} fill="none" stroke={tone} />
+        {marks.map((m) => (
+          <g key={`${m.kind}${m.t}`} className={`pc-mark pc-mark-${m.kind}`} transform={`translate(${r1(coords[m.i]![0])} ${r1(coords[m.i]![1])})`}>
+            <circle r="7" />
+            <circle r="2.4" className="pc-mark-core" />
+          </g>
+        ))}
+        {at !== null && <line className="pc-cross" x1={0} x2={0} y1={TOP - 6} y2={bottom} style={{ transform: `translateX(${r1(ax)}px)` }} />}
+        <g key={`h${drawKey}`} className="pc-head" style={{ transform: `translate(${r1(ax)}px, ${r1(ay)}px)` }}>
+          <circle className="pc-ring" r="6" fill="none" stroke={tone} />
+          <circle className="pc-halo" r="9" fill={tone} stroke="none" />
+          <circle className="pc-dot" r="4.5" fill={tone} />
         </g>
-      ))}
-      <line x1="0" y1={prevY} x2={right} y2={prevY} stroke="var(--line-strong)" strokeWidth="1" strokeDasharray="4 4" />
-      <path d={area} fill={`url(#${gradId})`} />
-      <path d={line} stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      {hoverIdx !== null && <line x1={active.x} y1={top} x2={active.x} y2={bottom} stroke="var(--line-strong)" strokeWidth="1" />}
-      <circle cx={active.x} cy={active.y} r="4" fill={stroke} stroke="var(--bg)" strokeWidth="2" />
-      {uniqueX.map((idx, i) => {
-        const pt = coords[idx]!;
-        const anchor = i === 0 ? "start" : i === uniqueX.length - 1 ? "end" : "middle";
-        return (
-          <text key={idx} x={pt.x} y={height - 5} textAnchor={anchor} fill="var(--ink-2)" fontFamily="var(--font-num)" fontSize="13">
-            {formatPointDate(pt.point.t, range)}
+        {xIdx.map((i, k) => (
+          <text key={i} className="pc-x" x={xOf(i)} y={height - 9} textAnchor={k === 0 ? "start" : k === xIdx.length - 1 ? "end" : "middle"}>
+            {fmtWhen(points[i]!.t, range)}
           </text>
-        );
-      })}
-    </svg>
+        ))}
+      </svg>
+      {at !== null && (
+        <div className={`pc-pill${flip ? " pc-pill-flip" : ""}`} style={{ translate: `${r1(ax)}px 0` }} aria-hidden="true">
+          <span className="pc-pill-main num">
+            {fmtPrice(point.price)} · {fmtWhen(point.t, range)} · <span className={point.price >= first ? "tone-gain" : "tone-loss"}>{fmtPct(((point.price - first) / first) * 100)}</span>
+          </span>
+          {here.map((m) => (
+            <span key={`${m.kind}${m.t}`} className={`pc-pill-mark pc-pill-${m.kind}`}>
+              {m.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

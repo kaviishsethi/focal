@@ -2,7 +2,18 @@
    until something is built, then the holdings as hairline rows. It sizes itself by its own width: one column when
    narrow, the holdings beside the payoff from 720px. The studio draws no card of its own, so it sits in any page. */
 
-.pf-studio { display: grid; gap: 16px; min-width: 0; container: studio / inline-size; }
+.pf-studio {
+  /* A short spring (stiffness 500, damping 26: about 10% over), for things that pop into place. */
+  --pf-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
+  position: relative;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  container: studio / inline-size;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  .pf-studio { --pf-pop: linear(0, 0.01 1.5%, 0.036 2.8%, 0.085 4.4%, 0.16 6.4%, 0.259 8.5%, 0.38 10.9%, 0.513 13.5%, 0.649 16.3%, 0.779 19.3%, 0.893 22.4%, 0.985 25.8%, 1.05 29.3%, 1.09 33%, 1.105 36.8%, 1.102 40.8%, 1.086 45%, 1.063 49.3%, 1.039 53.8%, 1.019 58.4%, 1.003 63.1%, 0.994 68%, 0.989 73%, 0.991 83.4%, 0.997 94.3%, 1); }
+}
 
 .pf-form { display: grid; gap: 10px; min-width: 0; }
 
@@ -80,7 +91,12 @@
 .pf-shortfall { margin: 0; color: var(--ink); font: var(--t-small); }
 .pf-left-out { display: grid; gap: 4px; margin: 0; }
 .pf-left-out > div { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 400 0.8125rem/1.45 var(--font-ui); }
-.pf-left-out dt { color: var(--ink); text-decoration: line-through; text-decoration-color: var(--ink-2); }
+/* Struck through by a drawn line rather than a decoration, so the strike can draw itself in as the result lands. */
+.pf-left-out dt {
+  color: var(--ink);
+  background: linear-gradient(var(--ink-2), var(--ink-2)) 0 55% / 100% 1px no-repeat;
+  animation: pf-strike 520ms var(--ease) 420ms backwards;
+}
 .pf-left-out dd { margin: 0; color: var(--ink-2); }
 .pf-coverage { margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.45 var(--font-ui); }
 
@@ -103,4 +119,86 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pf-field, .pf-idea { transition: none; }
+}
+
+/* --- The reveal ------------------------------------------------------------------------------------------------
+   A result lands in order: the 30-dot strip fills left to right, then each holding row rises in with its swatch and
+   a share bar under its name. Five swatch tones, never coral (coral means a loss). All of it is decoration. */
+.pf-tile[data-k="0"], .pf-strip-run[data-k="0"] { --pf-tone: #d4f5c4; }
+.pf-tile[data-k="1"], .pf-strip-run[data-k="1"] { --pf-tone: #7fe0a0; }
+.pf-tile[data-k="2"], .pf-strip-run[data-k="2"] { --pf-tone: #7fb8d6; }
+.pf-tile[data-k="3"], .pf-strip-run[data-k="3"] { --pf-tone: #cdbf9c; }
+.pf-tile[data-k="4"], .pf-strip-run[data-k="4"] { --pf-tone: #a4aa9f; }
+
+.pf-strip { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 4px 0 2px; }
+.pf-strip-run { display: inline-flex; gap: 4px; }
+.pf-strip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pf-tone, var(--ink));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--pf-tone, var(--ink)) 35%, transparent);
+  animation: pf-dot 460ms var(--pf-pop) calc(var(--d, 0) * 16ms) backwards;
+}
+
+/* Each row springs up into place (PortfolioBuild.tsx), in turn. */
+.pf-tile { position: relative; padding-left: 18px; }
+.pf-swatch {
+  position: absolute;
+  top: 16px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pf-tone, var(--ink));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--pf-tone, var(--ink)) 45%, transparent);
+}
+.pf-weight {
+  position: absolute;
+  left: 18px;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--pf-tone, var(--ink)) var(--w, 0%), transparent var(--w, 0%));
+  opacity: 0.7;
+  transform-origin: left;
+  animation: pf-grow 700ms var(--ease) calc(260ms + var(--i, 0) * 70ms) backwards;
+}
+
+/* While the build runs: a row of dots scanning, beside the words. */
+.pf-empty { display: flex; align-items: center; gap: 12px; }
+.pf-scan { display: inline-flex; gap: 4px; }
+.pf-scan span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gain);
+  opacity: 0.18;
+  animation: pf-scan 1.4s ease-in-out calc(var(--d, 0) * 90ms) infinite;
+}
+
+/* While the build runs, a scanline sweeps the studio top to bottom: one lit hairline with a soft wake above it. */
+.pf-studio[data-busy]::after {
+  content: "";
+  position: absolute;
+  inset: -6px -8px;
+  z-index: 2;
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, transparent 0%, rgba(212, 245, 196, 0.07) 44%, rgba(212, 245, 196, 0.16) 49.4%, rgba(212, 245, 196, 0.7) 49.8%, transparent 50.2%)
+    0 100% / 100% 240% no-repeat;
+  pointer-events: none;
+  animation: pf-scanline 1.5s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+@keyframes pf-dot { from { transform: scale(0); } }
+@keyframes pf-grow { from { transform: scaleX(0); } }
+@keyframes pf-strike { from { background-size: 0% 1px; } }
+@keyframes pf-scan { 0%, 100% { opacity: 0.18; } 40% { opacity: 0.95; } }
+@keyframes pf-scanline { from { background-position: 0 100%; } to { background-position: 0 0%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-strip-dot, .pf-weight, .pf-left-out dt { animation: none; }
+  .pf-scan span { animation: none; opacity: 0.5; }
+  .pf-studio[data-busy]::after { display: none; }
 }

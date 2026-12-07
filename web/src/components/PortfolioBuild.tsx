@@ -2,10 +2,17 @@
 // with: one hairline row each, by share, never grouped by venue; then what was left out, the payoff and the receipt.
 // With nothing built yet, three beliefs sit under the field as chips, one tap from it. It lays itself out by its own
 // width: one column in a narrow place, the holdings beside the payoff on a full page like the dashboard's Explore.
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+// A result arrives as a reveal: a 30-dot strip splits the amount across the holdings, then each row springs in turn
+// with a bar for its share, and what was left out is struck through as it lands. While a build runs, a scanline
+// sweeps the studio. The strip, the bars and the swatches are decoration (aria-hidden); the rows' words carry it.
+// Nothing ever waits dimmed: every arrival moves into place at full strength, and stands still under reduced motion.
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { motion } from "motion/react";
 import { describeFor } from "../lib/cards.ts";
+import { canMove, SPRING_UI } from "../lib/motion.ts";
 import { curveAt, pnlAt, usd } from "../lib/payoff.ts";
 import { buildPortfolio, PublicApiError, type PayoffView, type PortfolioBuildResponse, type PortfolioHolding } from "../public-api.ts";
+import { apportion } from "./Dots.tsx";
 import { PayoffScrubber } from "./PayoffScrubber.tsx";
 import { Segmented } from "./Segmented.tsx";
 import "./portfolio.css";
@@ -65,19 +72,53 @@ export function holdingVenue(h: PortfolioHolding): string {
 /** "25%", "33.3%". */
 export const sharePct = (bps: number) => `${Math.round(bps / 10) / 10}%`;
 
+/** A holding's turn in the reveal. Its swatch colour is `data-k`, one of five. */
+const place = (i: number) => ({ "--i": i }) as CSSProperties;
+
+/** The amount as 30 dots split across the holdings by share, a gap between holdings. Decoration: the rows say it. */
+export function HoldingStrip({ holdings }: { holdings: readonly PortfolioHolding[] }) {
+  const sizes = apportion(
+    holdings.map((h) => h.targetBps),
+    30,
+  );
+  let n = 0;
+  return (
+    <span className="pf-strip" aria-hidden="true">
+      {sizes.map((size, i) => (
+        <span key={i} className="pf-strip-run" data-k={i % 5} style={place(i)}>
+          {Array.from({ length: size }, () => (
+            <span key={n} className="pf-strip-dot" style={{ "--d": n++ } as CSSProperties} />
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Each holding as a tile: where it's held, its share (and dollars at `amountUsd`), and why it's in. */
 export function HoldingTiles({ holdings, amountUsd, className }: { holdings: readonly PortfolioHolding[]; amountUsd?: number | null; className?: string }) {
+  const [moving] = useState(canMove);
   return (
     <ul className={`pf-tiles${className ? ` ${className}` : ""}`} aria-label="proposed holdings">
-      {holdings.map((h) => (
-        <li key={`${h.venueKind}-${h.symbol}-${h.side}`} className="pf-tile">
+      {holdings.map((h, i) => (
+        <motion.li
+          key={`${h.venueKind}-${h.symbol}-${h.side}`}
+          className="pf-tile"
+          data-k={i % 5}
+          style={place(i)}
+          initial={moving ? { y: 14, scale: 0.97 } : false}
+          animate={{ y: 0, scale: 1 }}
+          transition={{ ...SPRING_UI, delay: 0.16 + i * 0.07 }}
+        >
+          <span className="pf-swatch" aria-hidden="true" />
+          <span className="pf-weight" aria-hidden="true" style={{ "--w": `${Math.min(100, h.targetBps / 100)}%` } as CSSProperties} />
           <span className="pf-venue">{holdingVenue(h)}</span>
           <span className="pf-share num">
             {sharePct(h.targetBps)}
             {amountUsd ? ` · ${usd((amountUsd * h.targetBps) / 10_000)}` : ""}
           </span>
           <span className="pf-why">{h.rationale}</span>
-        </li>
+        </motion.li>
       ))}
     </ul>
   );
@@ -109,12 +150,16 @@ function positiveRestMove(curve: PayoffView["curve"]) {
   return [20, 30, 40, 50, 60].find((move) => pnlAt(curve.points, move) >= 0.005) ?? 20;
 }
 
-/** The studio: a belief, an amount, Build; then the portfolio. Nothing here signs or moves money. */
-export function PortfolioStudio({ className }: { className?: string }) {
+/**
+ * The studio: a belief, an amount, Build; then the portfolio. Nothing here signs or moves money. A `seed` fills the
+ * field and builds from it once, on arrival (the dashboard's command menu hands a typed belief over this way).
+ */
+export function PortfolioStudio({ className, seed }: { className?: string; seed?: string }) {
   const build = usePortfolioBuild();
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [belief, setBelief] = useState("");
+  const [belief, setBelief] = useState(seed ?? "");
+  const seeded = useRef(false);
   const [amount, setAmount] = useState<number>(AMOUNTS[0]);
   const { result } = build;
   const take = result?.take ?? null;
@@ -127,13 +172,20 @@ export function PortfolioStudio({ className }: { className?: string }) {
     // only a new minimum moves the amount
   }, [minimum]);
 
+  useEffect(() => {
+    if (seeded.current || !seed || seed.trim().length < 3) return;
+    seeded.current = true;
+    void build.build(seed, amount);
+    // the seed builds once, on arrival
+  }, []);
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     void build.build(belief, amount);
   }
 
   return (
-    <section className={`pf-studio${className ? ` ${className}` : ""}`} aria-label="portfolio studio">
+    <section className={`pf-studio${className ? ` ${className}` : ""}`} aria-label="portfolio studio" data-busy={build.busy || undefined}>
       <form className="pf-form" onSubmit={onSubmit}>
         <label className="calm-sr" htmlFor={fieldId}>your belief</label>
         <textarea
@@ -166,8 +218,9 @@ export function PortfolioStudio({ className }: { className?: string }) {
               <h3>{result.name}</h3>
               {result.summary && <p>{result.summary}</p>}
             </header>
-            <div className="pf-body">
+            <div className="pf-body" key={result.id}>
               <div className="pf-holdings">
+                {result.holdings.length > 0 && <HoldingStrip holdings={result.holdings} />}
                 {result.holdings.length > 0 && <HoldingTiles holdings={result.holdings} amountUsd={amount} />}
                 <LeftOut result={result} />
               </div>
@@ -186,6 +239,11 @@ export function PortfolioStudio({ className }: { className?: string }) {
           </>
         ) : build.busy ? (
           <p className="pf-empty" role="status">
+            <span className="pf-scan" aria-hidden="true">
+              {Array.from({ length: 12 }, (_, i) => (
+                <span key={i} style={{ "--d": i } as CSSProperties} />
+              ))}
+            </span>
             Checking Solana venues…
           </p>
         ) : (

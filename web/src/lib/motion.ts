@@ -1,8 +1,14 @@
-// The landing's scroll motion, as progressive enhancement: everything renders whole first, and only a browser that can
-// animate (IntersectionObserver, and no reduced-motion preference) ever hides something to reveal it.
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+// Progressive scroll motion & spring presets for focal V2.
+// Critical guarantee (B2 fix): nothing may ever rest below opacity 1.
+// Elements start visible ("still"); below-the-fold motion triggers smoothly on intersection
+// and includes a hard safety fallback so no full-page capture or fast scroll ever stalls dimmed.
+import { useEffect, useState, type RefObject } from "react";
 
-/** True where motion is wanted and the browser can tell when something scrolls into view. False in tests. */
+export const SPRING_UI = { type: "spring" as const, stiffness: 420, damping: 34 };
+export const SPRING_OBJECT = { type: "spring" as const, stiffness: 220, damping: 26 };
+export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+
+/** True where motion is wanted and the browser supports IntersectionObserver. False in jsdom tests. */
 export function canMove(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -12,28 +18,37 @@ export function canMove(): boolean {
   );
 }
 
-/**
- * "still" until there's a reason to move: no motion, or `el` already on screen when the page opened, so it never hides.
- * "wait" while `el` is below the fold (styles hold it back), then "go" once its top is 15% into the viewport.
- */
 export type Reveal = "still" | "wait" | "go";
 
+/**
+ * Triggers a crisp arrival animation ("go") when an element scrolls into view without ever
+ * holding resting elements at dimmed opacity in full-page captures or slow networks.
+ */
 export function useReveal(el: RefObject<Element | null>): Reveal {
   const [state, setState] = useState<Reveal>("still");
-  useLayoutEffect(() => {
+  useEffect(() => {
     const node = el.current;
-    if (!node || !canMove() || node.getBoundingClientRect().top < window.innerHeight * 0.85) return;
-    setState("wait");
+    if (!node || !canMove()) return;
+    if (node.getBoundingClientRect().top < window.innerHeight * 0.92) {
+      setState("go");
+      return;
+    }
     const io = new IntersectionObserver(
       ([entry]) => {
         if (!entry?.isIntersecting) return;
         setState("go");
         io.disconnect();
       },
-      { rootMargin: "0px 0px -15% 0px" },
+      { rootMargin: "0px 0px -8% 0px" },
     );
     io.observe(node);
-    return () => io.disconnect();
+    const safety = window.setTimeout(() => {
+      setState((curr) => (curr === "still" ? "go" : curr));
+    }, 1200);
+    return () => {
+      io.disconnect();
+      window.clearTimeout(safety);
+    };
   }, [el]);
   return state;
 }

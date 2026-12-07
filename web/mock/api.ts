@@ -3,6 +3,7 @@
 // and the mock API checks them the way the server does. Tests and `npm run dev` without a Privy
 // app ID both reach it through a fetch stub, so nothing here talks to Privy or the network.
 import { displayName, type SetupContact, type SetupState, type Signer, type SignerGrant } from "../src/contract.ts";
+import { mockDashboardRoute } from "./dashboard.ts";
 import { GRANTS, MEMBER_ADDRESS, PRESETS, type PresetName } from "./fixtures.ts";
 
 export const IMPORTED_ADDRESS = "9H71btLSR6hAHKCvv9mt7iD1NDbTZHYF6HsWvkSYWtzo";
@@ -105,17 +106,19 @@ export function createMockBackend(name: PresetName = "new") {
     }
   }
 
-  /** A fetch that answers /api/setup/ from this backend. `fail` can answer a request with a status instead. */
+  /** A fetch that answers /api/setup/ (and dev dashboard routes) from this backend. */
   function fetch(onRequest?: (req: MockRequest) => number | undefined): typeof globalThis.fetch {
     return async (input, init) => {
+      const parsed = new URL(String(input), "http://bluff.test");
       const req: MockRequest = {
         method: init?.method ?? "GET",
-        path: new URL(String(input), "http://bluff.test").pathname,
+        path: parsed.pathname,
         authorization: new Headers(init?.headers).get("authorization"),
         body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
       };
       const failed = onRequest?.(req);
-      const { status, body } = failed ? { status: failed, body: { error: "test" } } : api(req);
+      const dash = failed ? null : mockDashboardRoute(req.method, req.path, parsed.search);
+      const { status, body } = failed ? { status: failed, body: { error: "test" } } : dash ?? api(req);
       return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     };
   }

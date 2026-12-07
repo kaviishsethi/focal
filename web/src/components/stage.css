@@ -1,65 +1,157 @@
-/* The stage: one elevated Night Graphite surface holding Apple's dark iMessage thread, and the scene switcher under
-   it. iMessage's own blue is the one off-palette colour on the site, scoped to "your" bubbles here. */
+/* The stage: a precision obsidian glass slab (no device bezel) holding Apple's dark Messages thread, its scene switcher
+   on top and the composer underneath. iMessage blue is the one off-palette colour on the site, scoped to "your"
+   bubbles here. */
 
-.stage { display: grid; gap: 16px; min-width: 0; }
+.stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  height: 504px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 30px;
+  background: linear-gradient(180deg, rgba(26, 33, 29, 0.58) 0%, rgba(11, 14, 12, 0.74) 100%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 2px 0 rgba(0, 0, 0, 0.35),
+    0 40px 110px -32px rgba(0, 0, 0, 0.92),
+    0 90px 160px -60px rgba(0, 0, 0, 0.7);
+}
+/* The specular top rim: brightest at the centre of the top edge, gone by the corners. */
+.stage::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  z-index: 2;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(240, 250, 232, 0.42) 50%, transparent);
+  pointer-events: none;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .stage { background: var(--stage); }
+}
+
+/* --- The switcher: a glass track with one sliding pill (motion layoutId) -------------------------------------- */
+
+.stage-bar { padding: 8px 8px 0; }
+.stage-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.stage-tab {
+  position: relative;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 14px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  transition: color var(--fast) var(--ease);
+}
+.stage-tab:hover { color: var(--ink); }
+.stage-tab[aria-selected="true"] { color: var(--ink); }
+.stage-tab:focus-visible { outline-offset: 1px; border-radius: 14px; }
+.stage-tab-label { position: relative; z-index: 1; }
+.stage-pill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #252d28, #1b211d);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 16px -8px rgba(0, 0, 0, 0.7);
+}
+/* While the stage loops, the active scene's time runs out along the pill's bottom edge. */
+.stage-progress {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--focal-light);
+  transform-origin: left;
+  animation: stage-progress linear both;
+}
+
+/* --- The thread ------------------------------------------------------------------------------------------------ */
 
 .stage-surface {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: 540px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 28px;
-  background: var(--stage);
-  box-shadow: var(--stage-edge), var(--lift);
+  min-height: 0;
 }
 
-/* Messages' header: the avatar centred over the thread's name. */
 .thread-head {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  padding: 14px 22px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px;
   border-bottom: 1px solid var(--line);
 }
 .thread-head img { display: block; border-radius: 50%; }
-.thread-title { color: var(--ink); font: 400 0.8125rem/1.2 var(--font-ui); }
-.thread-faces { display: flex; height: 40px; align-items: center; }
+.thread-title { color: var(--ink); font: 600 0.9375rem/1.2 var(--font-ui); letter-spacing: -0.01em; }
+.thread-chip {
+  margin-left: auto;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font: 500 0.8125rem/1 var(--font-ui);
+}
+.thread-faces { display: flex; height: 30px; align-items: center; }
 .thread-faces span {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 2px solid var(--stage);
+  width: 28px;
+  height: 28px;
+  border: 2px solid #121714;
   border-radius: 50%;
-  background: #3a3d3b;
+  background: #353b37;
   color: var(--ink);
   font: 600 0.8125rem/1 var(--font-ui);
 }
-.thread-faces span + span { margin-left: -10px; }
+.thread-faces span + span { margin-left: -9px; }
 
 /* The thread reads down from its timestamp; once it fills the stage (.thread-full) it anchors to the newest line and
-   older lines leave from the top, as Messages does. */
+   older lines leave from the top, as Messages does: a line pushed past the top edge is hidden whole ([data-cut]),
+   never shown sliced. */
 .thread {
+  /* The lines' offset parent, so trimming reads where a gliding line will rest. */
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   gap: 6px;
   min-height: 0;
   margin: 0;
-  padding: 20px 18px 22px;
+  padding: 10px 18px 16px;
   overflow: hidden;
   list-style: none;
   font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui);
 }
-
 .thread-full { justify-content: flex-end; }
+.thread > [data-cut] { visibility: hidden; }
 
-.msg { --pop: 0.9; display: grid; max-width: 80%; }
-/* Only lines that arrive while a scene plays animate in; the first paint is already whole. A bubble grows out of its
-   tail corner, as Messages pops them in; a card, being larger, travels less. */
-.stage-live .msg { animation: msg-in 460ms var(--ease) both; }
-.stage-live .tapback { animation: tap-in 320ms var(--ease) both; }
+.msg { --pop: 0.9; display: grid; flex: none; max-width: 80%; }
+/* Only lines that arrive after first paint (.msg-new) animate in; the opening is already whole. A bubble grows out of
+   its tail corner, as Messages pops them in; a card, being larger, travels less. The arrival fills backwards only, so
+   once it lands the line's transform belongs to its layout spring (the glide up when the next one arrives). */
+.stage-live .msg-new { animation: msg-in 460ms var(--ease) backwards; }
+.stage-live .tapback { animation: tap-in 360ms var(--ease) both; }
 .msg-in { justify-self: start; align-self: flex-start; justify-items: start; transform-origin: 0 100%; }
 .msg-out { align-self: flex-end; justify-items: end; transform-origin: 100% 100%; }
 .msg-wide { --pop: 0.96; width: min(80%, 320px); }
@@ -73,13 +165,19 @@
   border-radius: 19px;
   overflow-wrap: anywhere;
 }
-.msg-in .bubble { border-bottom-left-radius: 6px; background: #262628; color: #f2f2f2; }
-.msg-out .bubble { border-bottom-right-radius: 6px; background: #0a6fdb; color: #ffffff; }
-.msg-wide .bubble { width: 100%; padding: 14px 15px; border-radius: 18px; border-bottom-left-radius: 6px; }
+.msg-in .bubble { border-bottom-left-radius: 6px; background: #26262a; color: #f2f2f2; }
+.msg-out .bubble { border-bottom-right-radius: 6px; background: var(--imessage); color: #ffffff; }
+.msg-wide .bubble {
+  width: 100%;
+  padding: 13px 15px 12px;
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: linear-gradient(180deg, #1c2320, #141a17);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
 
-/* The thread's first line, as Messages opens one: "iMessage · Today 2:14 PM", centred. Bottom-anchored threads let
-   it ride above the newest lines instead of leaving the top of the stage empty. */
-.msg-time { align-self: center; margin: 0 0 10px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
+/* The thread's first line, as Messages opens one: "iMessage · Today 2:14 PM", centred. */
+.msg-time { flex: none; align-self: center; margin: 0 0 4px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
 
 /* A tapback sits on the bubble's top corner, the far side from the sender: an ink glyph on Messages' grey badge. */
 .tapback {
@@ -89,7 +187,7 @@
   place-items: center;
   width: 30px;
   height: 26px;
-  border: 2px solid var(--stage);
+  border: 2px solid #121714;
   border-radius: 999px;
   background: #3a3b3e;
   color: var(--ink);
@@ -97,32 +195,41 @@
   line-height: 1;
 }
 .thumb { display: block; }
-/* styles.css strokes every bare svg path for the older pages' icons; the glyph is a fill. */
-.thumb path { fill: currentColor; stroke: none; }
 .msg-in .tapback { right: -12px; }
 .msg-out .tapback { left: -12px; }
 .msg:has(.tapback) { margin-top: 14px; }
 
-/* The portfolio card's one light: a faint diagonal pass of ink every seven seconds, like light across a metal card,
-   only while the stage is on screen. Under the text, over the bubble. */
+/* The portfolio card's one light: a faint diagonal pass every seven seconds, only while the stage is on screen, and a
+   brighter optical glint once each time the card arrives or the stage comes into view. Both rest off the card's edge. */
 .msg-sheen .bubble { isolation: isolate; overflow: hidden; }
+.msg-sheen .bubble::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(105deg, transparent 36%, rgba(236, 243, 228, 0.08) 45%, rgba(250, 255, 246, 0.2) 50%, rgba(236, 243, 228, 0.08) 55%, transparent 64%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+.stage-on .msg-sheen .bubble::before { animation: glint 1300ms cubic-bezier(0.45, 0, 0.2, 1) 420ms both; }
 .msg-sheen .bubble::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(105deg, transparent 32%, rgba(236, 233, 225, 0.06) 50%, transparent 68%);
+  background: linear-gradient(105deg, transparent 32%, rgba(236, 243, 228, 0.06) 50%, transparent 68%);
   transform: translateX(-100%);
   pointer-events: none;
 }
 .stage-on .msg-sheen .bubble::after { animation: sheen 7s linear 1.2s infinite; }
 
 /* A fresh portfolio card lays its allocation down left to right; a fill's dots land one by one under the bubble. */
-.stage-live .ccard-mix circle,
-.stage-live .msg-receipt circle { transform-box: fill-box; transform-origin: center; }
-.stage-live .ccard-mix circle { animation: dot-pop 320ms var(--ease) calc(240ms + var(--i) * 16ms) both; }
-.stage-live .msg-receipt circle { animation: dot-pop 320ms var(--ease) calc(280ms + var(--i) * 110ms) both; }
-.stage-live .msg-receipt .num { animation: fade-in 360ms var(--ease) 520ms both; }
+.stage-live .msg-new .ccard-mix circle,
+.stage-live .msg-new .msg-receipt circle { transform-box: fill-box; transform-origin: center; }
+.stage-live .msg-new .ccard-mix circle { animation: dot-pop 320ms var(--ease) calc(240ms + var(--i) * 16ms) both; }
+.stage-live .msg-new .msg-receipt circle { animation: dot-pop 320ms var(--ease) calc(280ms + var(--i) * 110ms) both; }
+.stage-live .msg-new .msg-receipt .num { animation: fade-in 360ms var(--ease) 520ms both; }
 
 /* Under a fill, where Messages says "Delivered": the sage dots, then what they count. */
 .msg-receipt {
@@ -136,14 +243,14 @@
 }
 .msg-receipt .num { font-size: inherit; }
 
-/* Typing: three dots, the same small dots as everything else, brightening in turn as Messages' do. */
-.msg-typing .bubble { display: flex; gap: 5px; padding: 13px 14px; }
-.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: #8e8e93; animation: typing 1.2s ease-in-out infinite; }
-.msg-typing i:nth-child(2) { animation-delay: 180ms; }
-.msg-typing i:nth-child(3) { animation-delay: 360ms; }
+/* Typing: the iris, its dots brightening in a spiral while focal writes. */
+.msg-typing .bubble { display: flex; padding: 7px 12px; }
+.iris-typing { display: block; overflow: visible; }
+.iris-typing circle { fill: #8e8e93; animation: iris-type 1.4s ease-in-out calc(var(--i) * -41ms) infinite; }
+.iris-typing .iris-typing-pupil { fill: var(--focal-light); animation: none; }
 
 /* Chat cards: rows on the bubble, never a box inside it. */
-.ccard { display: grid; gap: 10px; color: var(--ink); }
+.ccard { display: grid; gap: 9px; color: var(--ink); }
 .ccard-title { font: 600 0.9375rem/1.25 var(--font-ui); letter-spacing: -0.01em; }
 .ccard-sub { margin-top: -6px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
 .ccard-rows { display: grid; }
@@ -151,8 +258,8 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 0;
-  border-top: 1px solid rgba(236, 233, 225, 0.1);
+  padding: 6px 0;
+  border-top: 1px solid rgba(236, 243, 228, 0.1);
   font: 400 0.8125rem/1.3 var(--font-ui);
 }
 .ccard-row .num { font-size: 0.8125rem; }
@@ -161,57 +268,135 @@
 .ccard-out s { margin-right: 6px; color: var(--ink); text-decoration-color: var(--ink-2); }
 .ccard-foot { color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
 .ccard-figure { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.ccard-figure .num:first-child { font-size: 1.5rem; font-weight: 500; letter-spacing: -0.04em; }
+.ccard-figure .num:first-child { font: 600 1.5rem/1 var(--font-ui); letter-spacing: -0.035em; }
 .ccard-figure .num:last-child { font-size: 0.8125rem; }
 .ccard-chart { height: 64px; }
-.ccard-odds { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 14px; }
-.ccard-grid { width: 72px; }
+.ccard-odds { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 14px; }
+.ccard-grid { width: 76px; }
+.ccard-grid .dot-on { fill: var(--focal-light); }
 .ccard-price { display: grid; gap: 4px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
-.ccard-price .num { color: var(--ink); font-size: 1.75rem; font-weight: 500; letter-spacing: -0.04em; }
+.ccard-price .num { color: var(--ink); font: 600 1.75rem/1 var(--font-ui); letter-spacing: -0.035em; }
 
-/* The switcher: one connected control under the stage. */
-.stage-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
+/* --- The receipt: thermal paper with a torn foot, printed out of the thread ------------------------------------ */
+
+/* A fresh slip unrolls down out of the thread like a receipt printer (clip-path), overshoots and settles on a spring;
+   its rows print in order behind the paper, and the sage confirmation dots bloom one by one last. */
+.msg-print { --pop: 1; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.5)); }
+.stage-live .msg-print.msg-new { animation: print-in 1000ms linear backwards; }
+.stage-live .msg-print.msg-new :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot) {
+  animation: row-print 440ms var(--ease) calc(300ms + var(--row) * 105ms) backwards;
 }
-.stage-tab {
-  position: relative;
+.stage-live .msg-print.msg-new .receipt .dot-confirm circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dot-bloom 520ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(560ms + var(--row) * 105ms + var(--i) * 150ms) backwards;
+}
+/* In the thread the slip prints compact, so the fill above it stays in view. */
+.msg-print .receipt { gap: 8px; padding: 12px 15px calc(11px + var(--tear)); }
+.msg-print .receipt-lines { gap: 2px; padding-top: 8px; }
+.msg-print .receipt-total { padding-top: 7px; }
+.msg-print .receipt-foot { gap: 4px; }
+.receipt {
+  --tear: 6px;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px calc(14px + var(--tear));
+  border-radius: 8px 8px 0 0;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 3px, rgba(16, 21, 17, 0.018) 3px 4px),
+    linear-gradient(180deg, #eef2ea, #e2e8dd);
+  color: #111612;
+  font: 500 0.8125rem/1.35 var(--font-ui);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tear)) 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tear)) 100%;
+}
+.receipt .num { font-size: 0.8125rem; }
+.receipt-head { display: flex; justify-content: space-between; gap: 12px; color: #4a524c; }
+.receipt-brand { font-weight: 600; color: #111612; letter-spacing: -0.005em; }
+.receipt-lines { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed rgba(17, 22, 18, 0.28); }
+.receipt-line, .receipt-total { display: flex; justify-content: space-between; gap: 12px; }
+.receipt-total { padding-top: 9px; border-top: 1px dashed rgba(17, 22, 18, 0.28); font: 600 0.9375rem/1.2 var(--font-ui); }
+.receipt-total .num { font-size: 0.9375rem; font-weight: 600; }
+.receipt-foot { display: grid; gap: 6px; color: #4a524c; }
+.receipt-tx { display: flex; justify-content: space-between; gap: 12px; }
+.receipt-verify { display: flex; align-items: center; gap: 8px; color: #1f6b3e; font-weight: 600; }
+.receipt .dot-confirm circle { fill: #2f9a5c; }
+
+/* --- The composer: the faux field, or the visitor's confirm waiting to be pressed ------------------------------- */
+
+.stage-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.stage-field {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
   min-height: 44px;
-  padding: 0 10px;
-  overflow: hidden;
-  border-radius: 12px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 22px;
+  color: var(--ink-3);
+  font: 400 0.9375rem/1 -apple-system, BlinkMacSystemFont, var(--font-ui);
+}
+.stage-send {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 6px 0 16px;
+  border: 1px solid rgba(212, 245, 196, 0.5);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(212, 245, 196, 0.14), rgba(212, 245, 196, 0.05));
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 0 0 0 rgba(169, 231, 154, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55);
+  transition: transform 140ms var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+  animation: offer 1.8s var(--ease) infinite;
+}
+.stage-send:hover { border-color: rgba(212, 245, 196, 0.75); background-color: rgba(212, 245, 196, 0.04); }
+.stage-send:active { transform: scale(0.97); }
+.stage-send:focus-visible { outline-offset: 3px; border-radius: 24px; }
+.stage-send-draft { display: inline-flex; align-items: center; gap: 6px; font: 500 0.9375rem/1 -apple-system, BlinkMacSystemFont, var(--font-ui); white-space: nowrap; }
+.stage-send-thumb { width: 15px; height: 15px; }
+.stage-send-hint { overflow: hidden; color: var(--ink-2); font: 500 0.8125rem/1.2 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.stage-send-go {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, var(--focal-light), var(--focal-light-deep));
+  color: var(--on-action);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 18px -6px rgba(169, 231, 154, 0.6);
+}
+.stage-replay {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 22px;
   color: var(--ink-2);
   font: 500 0.875rem/1 var(--font-ui);
-  white-space: nowrap;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
-.stage-tab:hover { color: var(--ink); }
-.stage-tab[aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--stage-edge); }
-.stage-progress {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 6px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--action);
-  transform-origin: left;
-  animation: stage-progress linear both;
-}
+.stage-replay:hover { border-color: rgba(255, 255, 255, 0.2); color: var(--ink); }
 
 @keyframes msg-in {
   from { opacity: 0; transform: translateY(10px) scale(var(--pop)); }
   40% { opacity: 1; }
 }
 @keyframes tap-in { from { opacity: 0; transform: scale(0.6); } }
-@keyframes typing {
-  0%, 60%, 100% { opacity: 0.35; transform: scale(0.9); }
-  30% { opacity: 1; transform: scale(1); }
+@keyframes iris-type {
+  0%, 100% { fill: #47494d; }
+  30% { fill: var(--focal-light); }
 }
 @keyframes stage-progress { from { transform: scaleX(0); } }
 @keyframes sheen {
@@ -220,22 +405,50 @@
 }
 @keyframes dot-pop { from { opacity: 0; transform: scale(0); } }
 @keyframes fade-in { from { opacity: 0; } }
+@keyframes glint {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(110%); }
+}
+/* The clip leaves room for the slip's drop shadow on every side but the unrolling foot. */
+@keyframes print-in {
+  0% { clip-path: inset(0 -40px 100% -40px); transform: translateY(-16px); animation-timing-function: cubic-bezier(0.3, 0.7, 0.4, 1); }
+  60% { clip-path: inset(-20px -40px -40px -40px); transform: translateY(3px); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  80% { transform: translateY(-1px); }
+  100% { clip-path: inset(-20px -40px -40px -40px); transform: none; }
+}
+@keyframes row-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-4px); } }
+@keyframes dot-bloom {
+  from { transform: scale(0); }
+  60% { transform: scale(1.35); }
+}
+@keyframes offer {
+  0% { box-shadow: 0 0 0 0 rgba(169, 231, 154, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55); }
+  70%, 100% { box-shadow: 0 0 0 10px rgba(169, 231, 154, 0), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55); }
+}
 
 @media (max-width: 640px) {
-  .stage-surface { height: 540px; border-radius: 24px; }
-  .thread { padding: 16px 14px 18px; }
+  .stage { height: 560px; border-radius: 26px; }
+  .stage-bar { padding: 8px 8px 0; }
+  .thread { padding: 10px 14px 14px; }
   .msg { max-width: 86%; }
   .msg-wide { width: min(86%, 300px); }
   .stage-tab { padding: 0 4px; font-size: 0.8125rem; }
+  .stage-send-hint { display: none; }
+  .stage-send { grid-template-columns: minmax(0, 1fr) auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stage-live .msg,
+  .stage-live .msg-new,
   .stage-live .tapback,
-  .msg-typing i,
+  .stage-live .msg-print.msg-new,
+  .iris-typing circle,
   .stage-progress,
+  .stage-send,
   .stage-on .msg-sheen .bubble::after,
-  .stage-live .ccard-mix circle,
-  .stage-live .msg-receipt circle,
-  .stage-live .msg-receipt .num { animation: none; }
+  .stage-live .msg-new .ccard-mix circle,
+  .stage-live .msg-new .msg-receipt circle,
+  .stage-live .msg-new .msg-receipt .num,
+  .stage-on .msg-sheen .bubble::before,
+  .stage-live .msg-print.msg-new :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot),
+  .stage-live .msg-print.msg-new .receipt .dot-confirm circle { animation: none; }
 }

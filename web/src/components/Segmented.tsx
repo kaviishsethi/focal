@@ -1,6 +1,10 @@
 // One connected control for choosing one of a few: a step, a preset, an amount, a scenario.
-// A radio group underneath, so arrow keys move the choice and screen readers hear one control.
-import { useRef, type KeyboardEvent } from "react";
+// A radio group underneath, so arrow keys move the choice and screen readers hear one control. The chosen option sits
+// on one physical thumb that slides between options on a spring (Motion's shared layout); under reduced motion it
+// jumps. The thumb is an empty aria-hidden span, so every option's name and text stay exactly its label.
+import { useId, useRef, type KeyboardEvent } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { SPRING_UI } from "../lib/motion.ts";
 import "./brand.css";
 
 export interface SegmentedOption<T extends string | number> {
@@ -19,6 +23,8 @@ export function Segmented<T extends string | number>(props: {
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const thumb = useId();
+  const still = useReducedMotion();
   const enabled = props.options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
   const current = props.options.findIndex((o) => o.value === props.value);
 
@@ -55,6 +61,7 @@ export function Segmented<T extends string | number>(props: {
             className="seg-option"
             onClick={() => props.onChange(o.value)}
           >
+            {on && <motion.span layoutId={thumb} className="seg-thumb" aria-hidden="true" transition={still ? { duration: 0 } : SPRING_UI} />}
             {o.label}
           </button>
         );

@@ -19,7 +19,7 @@ const PITCH = 10;
 const R = 3;
 
 /** A dot's or column's place in its piece, for staggered motion in CSS. */
-const at = (name: "--i" | "--c", n: number) => ({ [name]: n }) as CSSProperties;
+const at = (name: "--i" | "--c" | "--r", n: number) => ({ [name]: n }) as CSSProperties;
 
 /** `count` dots split across `weights` by largest remainder, so they always add up. */
 export function apportion(weights: readonly number[], count: number): number[] {
@@ -56,13 +56,16 @@ export function DotMix({ parts, count = 30, label, className }: { parts: readonl
   );
 }
 
-/** n of 100: filled in pale sage from the top-left, the rest as quiet hairline dots. */
+/**
+ * n of 100: filled in pale sage from the top-left, the rest as quiet hairline dots. Each dot carries `--r`, its step
+ * out from the top-left corner (0 to 18), for a ripple that runs the way the grid fills.
+ */
 export function OddsGrid({ filled, label, className }: { filled: number; label: string; className?: string }) {
   const n = Math.max(0, Math.min(100, Math.round(filled)));
   return (
     <svg className={`dots odds-grid${className ? ` ${className}` : ""}`} viewBox="0 0 100 100" role="img" aria-label={label}>
       {Array.from({ length: 100 }, (_, i) => (
-        <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={5 + (i % 10) * 10} cy={5 + Math.floor(i / 10) * 10} r={R} />
+        <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={5 + (i % 10) * 10} cy={5 + Math.floor(i / 10) * 10} r={R} style={at("--r", (i % 10) + Math.floor(i / 10))} />
       ))}
     </svg>
   );
