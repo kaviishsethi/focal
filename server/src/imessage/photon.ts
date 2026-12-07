@@ -3,11 +3,13 @@
 // messages.dev (transport.ts) with real group messages, reply threading, 👍 tapback reactions,
 // attachment handling (including the WAL attachment-join race), and 1:1 setup link DMs. A member's own 1:1 chat with
 // Bluff's line is a DM (chatKind "dm"): every text in it is said to Bluff, under its private scope dm:imessage:<handle>.
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { ChatId, IMessageSDK } from "@photon-ai/imessage-kit";
 import type { Attachment, Chat, DispatchEvents, Message, MessageQuery, Reaction, SendRequest } from "@photon-ai/imessage-kit";
 import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "../bot/transport.ts";
@@ -58,6 +60,9 @@ const imageBubbleWindowMs = 15_000;
 const checkpointKey = "photon:checkpoint";
 const guidPrefix = /^(?:p:\d+\/|bp:)/;
 const objectReplacement = /\uFFFC/g;
+const execFileAsync = promisify(execFile);
+const messagesNotRunningError = /messages app is not running/i;
+const messagesLaunchWaitMs = 2_200;
 const contactFirstError = /recipient not found|can't get buddy|can't send|not registered/i;
 const preSendError = /recipient not found|can't get buddy|can't send|not registered|not running|closed/i;
 const directedAddress = /(?:^|[\s,:(])@(?:focal|bluff)\w*\b|^\s*(?:hey\s+)?(?:focal|bluff)(?:[\s,:!?]|$)|\b(?:focal|bluff)\s+(?:that|this)\b|,\s*(?:focal|bluff)[?!.\s]*$/i;
@@ -254,6 +259,32 @@ export function createPhotonIMessage(options: PhotonOptions) {
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let pruneTimer: ReturnType<typeof setInterval> | undefined;
   let catchingUp = false;
+
+  const autoLaunchMessages = !options.sdk && process.platform === "darwin";
+
+  async function launchMessagesApp(): Promise<boolean> {
+    if (!autoLaunchMessages) return false;
+    try {
+      await execFileAsync("open", ["-g", "-a", "Messages"], { timeout: 5_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function sendWithAutoLaunch(request: SendRequest): Promise<void> {
+    try {
+      await sdk.send(request);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      if (autoLaunchMessages && messagesNotRunningError.test(msg) && await launchMessagesApp()) {
+        await wait(messagesLaunchWaitMs);
+        await sdk.send(request);
+        return;
+      }
+      throw error;
+    }
+  }
 
   async function space(): Promise<void> {
     if (lineSpacingMs <= 0) return;
@@ -574,9 +605,9 @@ export function createPhotonIMessage(options: PhotonOptions) {
         if (hasImage && options?.imagePng) {
           tempAttachment = join(tmpdir(), `focal-card-${randomUUID()}.png`);
           await writeFile(tempAttachment, options.imagePng, { mode: 0o600 });
-          await sdk.send({ to: target, text, attachments: [tempAttachment] });
+          await sendWithAutoLaunch({ to: target, text, attachments: [tempAttachment] });
         } else {
-          await sdk.send({ to: target, text });
+          await sendWithAutoLaunch({ to: target, text });
         }
       } catch (error) {
         const index = pendingSends.indexOf(pending);
@@ -584,6 +615,7 @@ export function createPhotonIMessage(options: PhotonOptions) {
         // If Messages.app already wrote our outgoing row despite AppleScript throwing, treat the send as succeeded.
         if (pending.resolvedId) return pending.resolvedId;
         const msg = error instanceof Error ? error.message : "";
+        logger.warn(`Photon iMessage send failed: ${redactPii(msg) || "unknown error"}`);
         const definitelyNotSent = stopped || preSendError.test(msg);
         throw new ChatSendError(!definitelyNotSent, { contactFirst: contactFirstError.test(msg) });
       } finally {
@@ -628,9 +660,10 @@ export function createPhotonIMessage(options: PhotonOptions) {
       await space();
       if (stopped) throw new ChatSendError(false);
       try {
-        await sdk.send({ to: recipient, text });
+        await sendWithAutoLaunch({ to: recipient, text });
       } catch (error) {
         const msg = error instanceof Error ? error.message : "";
+        logger.warn(`Photon iMessage direct send failed: ${redactPii(msg) || "unknown error"}`);
         const contactFirst = contactFirstError.test(msg);
         const definitelyNotSent = stopped || preSendError.test(msg);
         throw new ChatSendError(!definitelyNotSent, { contactFirst });
@@ -657,6 +690,7 @@ export function createPhotonIMessage(options: PhotonOptions) {
 
   async function start(receive: (event: InboundEvent) => Promise<void>): Promise<void> {
     activeReceive = receive;
+    void launchMessagesApp();
     await attachWatcher(receive);
     void catchUp(receive);
     if (heartbeatMs > 0) {
