@@ -299,8 +299,8 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     expect(h.sent.at(-1)?.text).toMatch(/^nvda's at \$[0-9,.]+\. next earnings report is scheduled for february 26 after the close\.$/);
 
     await sendDm("what stocks can i trade?", "dm-3");
-    expect(h.sent.at(-1)?.text).toContain("perps on phoenix");
-    expect(h.sent.at(-1)?.text).toContain("spot & rwa tokens on jupiter");
+    expect(h.sent.at(-1)?.text).toContain("stocks, etfs, commodities & crypto");
+    expect(h.sent.at(-1)?.text).toContain("prediction markets");
 
     // Opinion asks in DM still hit stockLine, never research.
     await sendDm("should i buy nvda?", "dm-4");

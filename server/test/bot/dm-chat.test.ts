@@ -5,6 +5,7 @@ import type { Belief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import type { DmChatInput, DmChatResponder } from "../../src/bot/dm-chat.ts";
 import { sanitizeDmReply } from "../../src/bot/dm-chat.ts";
+import { displayTicker } from "../../src/bot/lookup.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
@@ -106,6 +107,17 @@ describe("sanitizeDmReply", () => {
     expect(sanitizeDmReply("Hey! Check [Reuters](https://reuters.com/x) **today**.")).toBe("hey. check reuters today.");
     expect(sanitizeDmReply("you should buy nvda right now")).toBeNull();
     expect(sanitizeDmReply("analysts set a price target of $200")).toBeNull();
+  });
+
+  it("strips crypto wrapper suffixes for clean user-facing tickers", () => {
+    expect(displayTicker("QQQx")).toBe("QQQ");
+    expect(displayTicker("MSFTx")).toBe("MSFT");
+    expect(displayTicker("NVDAx")).toBe("NVDA");
+    expect(displayTicker("GLDon")).toBe("GLD");
+    expect(displayTicker("SLVon")).toBe("SLV");
+    expect(displayTicker("XAUt0")).toBe("GOLD");
+    expect(displayTicker("kBONK")).toBe("BONK");
+    expect(displayTicker("COPX")).toBe("COPX");
   });
 });
 

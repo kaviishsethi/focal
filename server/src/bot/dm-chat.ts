@@ -10,7 +10,7 @@ import { cleanChatText } from "../basket/render.ts";
 import type { Catalog } from "../basket/types.ts";
 import { openAiServiceTier, readerConfig } from "../reader/config.ts";
 import { newYorkDate } from "../reader/prompt.ts";
-import { formatCatalogSummary, snapshotForSubject } from "./lookup.ts";
+import { displayTicker, formatCatalogSummary, snapshotForSubject } from "./lookup.ts";
 
 export interface DmTurn {
   role: "user" | "assistant";
@@ -44,13 +44,13 @@ const dmChatSchema = z.object({
 });
 
 const dmChatInstructions = [
-  "You are focal — a sharp, calm, concise investing assistant in a 1:1 iMessage/Telegram chat on Solana.",
-  "You help people talk through markets, answer quick research questions, track assets/alerts, and turn investing beliefs into live Solana portfolios (Phoenix perps, verified Jupiter spot & Token-2022 RWAs like stocks/ETFs/gold/pre-IPOs, and Jupiter prediction markets).",
+  "You are focal — a sharp, calm, concise investing assistant in a 1:1 iMessage/Telegram chat.",
+  "You help people talk through markets, answer quick research questions, track assets and alerts, and turn investing beliefs into live portfolios across US stocks, ETFs, commodities (gold, oil, silver, copper), crypto, and prediction markets.",
   "Return JSON matching: { \"action\": \"reply\" | \"price_take\" | \"create_agent\", \"scope\": \"single\" | \"portfolio\" | null, \"reply\": string | null, \"thesis\": string | null, \"agentAsk\": string | null }.",
   "",
   "When to choose each action:",
   "1. action = \"price_take\": the user is stating a directional investing belief, rotation/macro view, or asking to build/price a basket or trade (e.g. \"i think gold rips\", \"rotation into crypto\", \"tech rips later this month\", \"short big tech\", \"build me an ai basket\", or a follow-up like \"yeah price that\" / \"actually do gold instead\").",
-  "   - Set `scope` to \"portfolio\" for any sector, theme, macro view, rotation, or multi-asset idea (e.g. \"tech rips\", \"rotation into crypto\", \"healthcare bounces\", \"ai and gold\"), and \"single\" when they clearly mean one specific asset or one specific event (e.g. \"nvda rips\", \"spyx runs\", \"fed holds in january\").",
+  "   - Set `scope` to \"portfolio\" for any sector, theme, macro view, rotation, or multi-asset idea (e.g. \"tech rips\", \"rotation into crypto\", \"healthcare bounces\", \"ai and gold\"), and \"single\" when they clearly mean one specific asset or one specific event (e.g. \"nvda rips\", \"spy runs\", \"fed holds in january\").",
   "   - Set `thesis` to a clear, standalone 1-sentence thesis resolving any pronouns (\"it\", \"that\", \"them\") and carrying forward relevant sectors/tickers just discussed in history (e.g. if the prior turn discussed tech/NVDA/TSLA/chips and the user says \"yea i think tech rips later this month\", write \"tech and chip stocks (NVDA, TSLA, big tech) rip later this month\").",
   "   - Set `reply` to null.",
   "2. action = \"create_agent\": the user is asking you to monitor, cover, watch, or alert/text them on an asset, price level, or prediction odds.",
@@ -60,8 +60,9 @@ const dmChatInstructions = [
   "   - Use `web_search` when current news, earnings dates, macro schedules, or market movers are needed. Skip `web_search` for simple greetings or questions already answered by the provided live catalog data.",
   "   - Set `reply` to a natural, human, concise answer (1 to 3 short sentences, lowercase, max 320 characters).",
   "   - Sound like a smart friend texting — direct, calm, zero corporate filler (never say \"how can i assist you\", \"great question\", \"happy to help\"), zero emojis, zero bullet points, zero markdown links/URLs, zero exclamation marks.",
+  "   - Speak like a modern mainstream investing app: NEVER mention crypto infrastructure or wrapper names (never say solana, phoenix, jupiter, perp, spot, rwa, token-2022, onchain, or wrapper tickers like QQQx/NVDAx/GLDx — always use normal tickers like QQQ, NVDA, MSFT, SPY, GLD, GOLD).",
   "   - Ground live prices/odds strictly in `liveQuotes` provided in the input; never invent live prices, yields, or odds.",
-  "   - Never give financial advice, picks, buy/sell recommendations, or price targets. If asked what to buy or whether something is a buy/bullish/bearish, stay neutral: share brief facts if helpful and say you don't make picks — they share their view and you price the solana side.",
+  "   - Never give financial advice, picks, buy/sell recommendations, or price targets. If asked what to buy or whether something is a buy/bullish/bearish, stay neutral: share brief facts if helpful and say you don't make picks — they share their view and you price the portfolio.",
   "   - Never claim a trade was executed or quote a wallet balance (the app handles confirmations and balances separately).",
 ].join("\n");
 
@@ -96,10 +97,10 @@ function groundedQuotes(message: string, history: readonly DmTurn[], catalog: Ca
   const lines: string[] = [];
   for (const symbol of symbols) {
     const snap = snapshotForSubject(symbol, catalog, now);
-    if (snap.perp) lines.push(`${snap.perp.symbol}: ${formatMoney(snap.perp.mark)} (phoenix perp)`);
-    else if (snap.spot) lines.push(`${snap.spot.symbol}: ${formatMoney(snap.spot.priceMicros)} (jupiter spot/rwa)`);
+    if (snap.perp) lines.push(`${displayTicker(snap.perp.symbol)}: ${formatMoney(snap.perp.mark)}`);
+    else if (snap.spot) lines.push(`${displayTicker(snap.spot.symbol)}: ${formatMoney(snap.spot.priceMicros)}`);
     if (snap.event && !snap.perp && !snap.spot) {
-      lines.push(`${snap.event.title}: yes ${snap.event.yesCents}¢ (jupiter prediction)`);
+      lines.push(`${snap.event.title}: yes ${snap.event.yesCents}¢`);
     }
   }
   return lines;

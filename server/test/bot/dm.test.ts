@@ -289,7 +289,7 @@ describe("investing in a DM", () => {
     expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^sol's at \$/)]);
     await h.message("what stocks can i trade?");
     expect(h.fresh().map(([, text]) => text)).toEqual([
-      expect.stringContaining("perps on phoenix"),
+      expect.stringContaining("stocks, etfs, commodities & crypto"),
       dmLines.chatNudge,
       "https://bluff.example/setup",
     ]);

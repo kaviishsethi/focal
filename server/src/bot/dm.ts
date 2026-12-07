@@ -18,6 +18,7 @@ import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
+import { displayTicker } from "./lookup.ts";
 import { isDmGroup } from "./transport.ts";
 
 export const dmConfig = {
@@ -93,14 +94,16 @@ function dmHoldingLine(holding: PortfolioProposal["holdings"][number], catalog: 
     const cents = leg ? `${(leg.averagePrice + 5_000n) / 10_000n}¢` : null;
     return `${share} ${holding.side} · ${holding.name.toLowerCase()}${cents ? ` (${cents})` : ""}`;
   }
+  const ticker = displayTicker(holding.symbol);
   if (holding.venueKind === "spot") {
     const spot = catalog.spots?.find((s) => s.symbol === holding.symbol);
     const price = spot?.priceMicros ? ` · ${formatMoney(spot.priceMicros)}` : "";
-    return `${share} ${holding.symbol}${price}`;
+    return `${share} ${ticker}${price}`;
   }
   const perp = catalog.perps.find((p) => p.symbol === holding.symbol);
   const price = perp?.mark ? ` · ${formatMoney(perp.mark)}` : "";
-  return `${share} ${holding.side} ${holding.symbol}${price} (perp)`;
+  const sidePrefix = holding.side === "short" ? "short " : "";
+  return `${share} ${sidePrefix}${ticker}${price}`;
 }
 
 /** Clean, scannable iMessage/Telegram DM portfolio card: title, spaced holdings with live prices, and cue. */

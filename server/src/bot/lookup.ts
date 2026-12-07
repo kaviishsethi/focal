@@ -168,16 +168,39 @@ export function sanitizeCatalyst(raw: string | null | undefined, maxChars = maxC
   return /[.…]$/.test(clipped) ? clipped : `${clipped}.`;
 }
 
-/** Deterministic summary of what is currently tradable across Phoenix perps, Jupiter spot/RWAs, and prediction events. */
+const tickerDisplayOverrides: Readonly<Record<string, string>> = {
+  XAUT0: "GOLD",
+  XAUM: "GOLD",
+  VNXAU: "GOLD",
+  WTIOIL: "OIL",
+  WBTC: "BTC",
+  WETH: "ETH",
+};
+
+/** Clean user-facing ticker: hides tokenized wrapper suffixes (QQQx -> QQQ, GLDon -> GLD, kBONK -> BONK). */
+export function displayTicker(symbol: string): string {
+  const upper = symbol.toUpperCase();
+  if (tickerDisplayOverrides[upper]) return tickerDisplayOverrides[upper]!;
+  if (/^k[A-Z]{2,}$/.test(symbol)) return symbol.slice(1);
+  if (/^[A-Z]{2,6}x$/.test(symbol)) return symbol.slice(0, -1);
+  if (/^[A-Z]{2,5}on$/.test(symbol)) return symbol.slice(0, -2);
+  return symbol;
+}
+
+/** Deterministic summary of what is currently tradable across equities, commodities, crypto, and prediction markets. */
 export function formatCatalogSummary(catalog: Catalog, now: number): string {
   const perps = catalog.perps.filter((m) => m.mark !== null && m.mark > 0n);
   const spots = (catalog.spots ?? []).filter((s) => s.priceMicros !== null && s.priceMicros > 0n);
   const events = catalog.events.filter((e) => e.status === "open" && e.closesAt > now && e.buyYesPriceUsd !== null);
-  const equities = spots.filter((s) => s.assetClass === "equity").slice(0, 5).map((s) => s.symbol.toLowerCase());
-  const commodities = spots.filter((s) => s.assetClass === "commodity").slice(0, 2).map((s) => s.symbol.toLowerCase());
+  const uniqueAssets = new Set([
+    ...perps.map((m) => displayTicker(m.symbol).toUpperCase()),
+    ...spots.map((s) => displayTicker(s.symbol).toUpperCase()),
+  ]);
+  const equities = [...new Set(spots.filter((s) => s.assetClass === "equity").map((s) => displayTicker(s.symbol).toLowerCase()))].slice(0, 5);
+  const commodities = [...new Set(spots.filter((s) => s.assetClass === "commodity").map((s) => displayTicker(s.symbol).toLowerCase()))].slice(0, 2);
   const sample = [...equities, ...commodities];
   const samplePart = sample.length ? ` (incl. ${sample.join(", ")})` : "";
-  return `${perps.length} perps on phoenix, ${spots.length} spot & rwa tokens on jupiter${samplePart}, and ${events.length.toLocaleString("en-US")} live prediction markets. tell me your view on any of them to price it.`;
+  return `${uniqueAssets.size} stocks, etfs, commodities & crypto${samplePart}, and ${events.length.toLocaleString("en-US")} prediction markets. tell me your view on any of them to price it.`;
 }
 
 /**
@@ -187,10 +210,10 @@ export function formatCatalogSummary(catalog: Catalog, now: number): string {
 export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, catalyst: string | null): string[] {
   const facts: string[] = [];
   if (snapshot.perp) {
-    const label = snapshot.perp.symbol.toLowerCase();
+    const label = displayTicker(snapshot.perp.symbol).toLowerCase();
     facts.push(`${label}'s at ${formatMoney(snapshot.perp.mark)}${catalyst ? "" : " on phoenix"}.`);
   } else if (snapshot.spot) {
-    const label = snapshot.spot.symbol.toLowerCase();
+    const label = displayTicker(snapshot.spot.symbol).toLowerCase();
     facts.push(`${label}'s at ${formatMoney(snapshot.spot.priceMicros)}${catalyst ? "" : " on jupiter"}.`);
   }
   if (snapshot.event && ((!snapshot.perp && !snapshot.spot) || query.kind === "quote")) {
