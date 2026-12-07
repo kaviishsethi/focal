@@ -30,6 +30,7 @@ import { handle } from "./imessage/handle.ts";
 import { IMessageInbox } from "./imessage/inbox.ts";
 import { webhookSecret } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
+import { createPhotonIMessage } from "./imessage/photon.ts";
 import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { ExecutionStorage } from "./execution/storage.ts";
@@ -187,13 +188,30 @@ async function run(): Promise<void> {
       tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
     });
 
-    // iMessage through messages.dev: its API key, the webhook's signing secret, and Bluff's line.
+    // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1), or hosted via messages.dev.
     let secret: string | undefined;
     let inbox: IMessageInbox | undefined;
     let delivered: (() => void) | undefined;
+    let startPhoton: (() => Promise<void>) | undefined;
     const loops = new Map<ChatApp, ChatLoop>();
+    const usePhoton = env.PHOTON_IMESSAGE === "1" || env.IMESSAGE_PROVIDER?.trim().toLowerCase() === "photon";
     const line = env.MESSAGES_DEV_LINE?.trim();
-    if (!env.MESSAGES_DEV_API_KEY?.trim()) off("iMessage", "MESSAGES_DEV_API_KEY");
+    if (usePhoton) {
+      const photon = createPhotonIMessage({
+        storage: imessage,
+        databasePath: env.PHOTON_CHAT_DB_PATH?.trim() || undefined,
+        logger: console,
+      });
+      const loop: ChatLoop = createChatLoop(loopDeps(photon.transport, undefined, { onGroupVerified: photon.verifyGroup }));
+      loops.set("imessage", loop);
+      stops.push(() => photon.stop(), () => loop.stop());
+      startPhoton = () => photon.start((event) => loop.receive(event)).then(() => {
+        console.info("iMessage is on (Photon local chat.db)");
+      }).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "unknown error";
+        console.warn(`Photon iMessage failed to start (check macOS Full Disk Access for chat.db): ${message}`);
+      });
+    } else if (!env.MESSAGES_DEV_API_KEY?.trim()) off("iMessage", "PHOTON_IMESSAGE=1 or MESSAGES_DEV_API_KEY");
     else if (!env.MESSAGES_DEV_WEBHOOK_SECRET?.trim()) off("iMessage", "MESSAGES_DEV_WEBHOOK_SECRET");
     else if (!line || !handle.safeParse(line).success) off("iMessage", "MESSAGES_DEV_LINE to Bluff's line, its +1… number or Apple ID");
     else {
@@ -274,6 +292,7 @@ async function run(): Promise<void> {
     });
     catalog.start();
     inbox?.start();
+    if (startPhoton) void startPhoton();
     tracker.start();
     stops.push(() => tracker.stop(), () => catalog.stop(), () => service.close());
 
