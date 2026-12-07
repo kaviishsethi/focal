@@ -201,6 +201,11 @@ describe("conversational DM router (dmChat)", () => {
     await h.say("what's in that?");
     expect(calls.at(-1)?.activeCard).toContain("min $");
 
+    // Count-only edit ("make it 3 stocks") after an active card still routes through dmChat with activeCard context.
+    await h.say("make it 3 stocks");
+    expect(calls.at(-1)?.message).toBe("make it 3 stocks");
+    expect(calls.at(-1)?.activeCard).toContain("min $");
+
     // Agent ask routes cleanly into AgentStore (including "watch nvda for me").
     await h.say("watch nvda for me");
     expect(h.agents.list(sam)).toHaveLength(1);

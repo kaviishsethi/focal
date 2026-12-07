@@ -52,7 +52,7 @@ import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { Cadence } from "./cadence.ts";
 import { catalogWithFreshEvents } from "./catalog.ts";
 import type { CatalogProvider, ReadMarkets } from "./catalog.ts";
-import { isPortfolioPrompt } from "../portfolio/index.ts";
+import { isPortfolioPrompt, matchThemes, namedIn } from "../portfolio/index.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
@@ -1589,7 +1589,10 @@ export function createChatLoop({
     }
     if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
     const currentCatalog = catalog.forTime(now);
-    if (dmChat && !isPortfolioPrompt(boundedWords, currentCatalog)) {
+    const needsCardContext = dmCards.has(groupId)
+      && matchThemes(boundedWords).length === 0
+      && namedIn(boundedWords, currentCatalog).length === 0;
+    if (dmChat && (needsCardContext || !isPortfolioPrompt(boundedWords, currentCatalog))) {
       let decision = null;
       try {
         decision = await dmChat({

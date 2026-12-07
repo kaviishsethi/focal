@@ -211,8 +211,8 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
   let shortfall: string | undefined;
   if (asked !== undefined && asked > portfolioLimits.maxHoldings && assetsKept >= portfolioLimits.maxHoldings) {
     shortfall = `Asked for ${asked} holdings; a portfolio holds at most ${portfolioLimits.maxHoldings}, so this has the top ${assetsKept}.`;
-  } else if (constraints.count !== undefined && assetsKept < Math.min(constraints.count, portfolioLimits.maxHoldings)) {
-    shortfall = shortfallLine(asked ?? constraints.count, assetsKept);
+  } else if (asked !== undefined && assetsKept < Math.min(asked, portfolioLimits.maxHoldings)) {
+    shortfall = shortfallLine(asked, assetsKept);
   }
 
   const id = hash([thesis, now, drafts.map(({ symbol, side }) => `${symbol}:${side}`)]).slice(0, 16);

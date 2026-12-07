@@ -138,7 +138,7 @@ export function formatDmSingleCard(basket: Basket, amountMicros: bigint, catalog
 export function formatDmPortfolioCard(proposal: PortfolioProposal, amountMicros: bigint, catalog: Catalog): string[] {
   const out: string[] = [
     proposal.holdings.length
-      ? `${proposal.name.toLowerCase()} · ${proposal.holdings.length} holdings`
+      ? `${proposal.name.toLowerCase()} · ${proposal.holdings.length} ${proposal.holdings.length === 1 ? "holding" : "holdings"}`
       : proposal.name.toLowerCase(),
     "",
     ...proposal.holdings.map((holding) => dmHoldingLine(holding, catalog)),
@@ -236,7 +236,7 @@ export function dmPortfolioBuilder(
       }
       if (proposal.shortfall || proposal.leftOut.length) {
         const parts = [
-          proposal.shortfall,
+          proposal.shortfall?.toLowerCase(),
           ...proposal.leftOut.length
             ? [`left out: ${proposal.leftOut.map(({ ticker, reason }) => `${ticker} (${reason})`).join(" · ")}`]
             : [],
