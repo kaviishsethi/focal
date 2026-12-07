@@ -6,10 +6,19 @@
 //   POST /api/dashboard/buy             {"kind": "spot" | "perp" | "event", "symbol", "side": "buy" | "long" | "short" | "yes" | "no",
 //                                        "amountUsd"}: one asset by hand (an event's symbol is its marketId), answered
 //                                        as an action is (DashboardActionResponse)
+//   GET  /api/dashboard/agents          the member's agents and watchers (DashboardAgentsResponse)
+//   POST /api/dashboard/agents          {"focus", "name"?}: a new agent from the member's words (DashboardAgentResponse)
+//   POST /api/dashboard/agents/status   {"id", "status": "live" | "paused"} (DashboardAgentResponse)
+//   POST /api/dashboard/agents/delete   {"id"} (DashboardAgentsResponse)
+//
+// An agent only ever texts the member; none of these routes trades. Each is scoped to the signed-in member's handle:
+// another member's agent is a 404.
 //
 // A signed-in action goes through web-trade.ts, the chat loop's own guards.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { AgentLimitError, AgentStore, extractAgentSpec, maxAgentsPerMember, toDashboardAgent } from "../agents/index.ts";
+import type { DashboardAgent } from "../agents/index.ts";
 import { config as basketConfig } from "../basket/index.ts";
 import type { ChatIdentities } from "../wallets/identities.ts";
 import { identify, usdcBalance } from "../wallets/privy.ts";
@@ -37,6 +46,15 @@ export interface DashboardFoldResponse {
   summary: DashboardSummaryResponse;
 }
 
+export interface DashboardAgentsResponse {
+  agents: DashboardAgent[];
+}
+
+export interface DashboardAgentResponse {
+  agent: DashboardAgent;
+  agents: DashboardAgent[];
+}
+
 const actionBody = z.object({
   offerId: z.string().min(1).max(128), side: z.enum(["call", "fade"]), amountUsd: z.number(),
   dropLeg: z.enum(["perp", "event"]).optional(),
@@ -47,6 +65,9 @@ const buyBody = z.object({
   leverage: z.number().int().min(1).max(basketConfig.perp.maxLeverage).optional(),
 }).strict();
 const foldBody = z.object({ positionId: z.string().regex(/^\d{1,15}$/), confirm: z.literal(true) }).strict();
+const agentBody = z.object({ focus: z.string().trim().min(2).max(280), name: z.string().trim().min(1).max(40).optional() }).strict();
+const agentStatusBody = z.object({ id: z.string().min(1).max(128), status: z.enum(["live", "paused"]) }).strict();
+const agentDeleteBody = z.object({ id: z.string().min(1).max(128) }).strict();
 
 export type DashboardApi = (request: IncomingMessage, response: ServerResponse, path: string) => Promise<void>;
 
@@ -65,11 +86,13 @@ export interface DashboardApiDeps {
   /** Test seams: who a token is, and a wallet's USDC. */
   identify?: (token: string) => Promise<Identity | null>;
   balance?: (walletId: string) => Promise<bigint | null>;
+  /** The members' agents; one on `source.db` when absent. */
+  agents?: AgentStore;
   logger?: Pick<Console, "warn">;
 }
 
 export function createDashboardApi({
-  source, trade, wallets, identities, privy, live, logger = console,
+  source, trade, wallets, identities, privy, live, logger = console, agents = new AgentStore(source.db),
   identify: who = privy ? (token) => identify(privy, token) : undefined,
   balance = privy ? (walletId) => usdcBalance(privy, walletId).catch(() => null) : async () => null,
 }: DashboardApiDeps): DashboardApi {
@@ -97,8 +120,44 @@ export function createDashboardApi({
     }, live ? "live" : "paper");
   }
 
+  function agentViews(handle: string): DashboardAgent[] {
+    const now = Date.now();
+    const catalog = source.catalog.forTime(now);
+    return agents.list(handle).map((agent) => toDashboardAgent(agent, catalog, now));
+  }
+
+  /** The agent routes, each on the signed-in member's own agents only. */
+  function agentRoute(response: ServerResponse, route: string, handle: string, body: unknown): void {
+    const now = Date.now();
+    const view = (id: string) => agentViews(handle).find((agent) => agent.id === id)!;
+    if (route === "GET agents") return json(response, 200, { agents: agentViews(handle) } satisfies DashboardAgentsResponse);
+    if (route === "POST agents") {
+      const input = agentBody.safeParse(body);
+      if (!input.success) return fail(response, 400, "say what to watch, like: cover everything on nvidia.");
+      const spec = extractAgentSpec(input.data.focus, source.catalog.forTime(now), now);
+      try {
+        const created = agents.create(handle, { ...spec, name: input.data.name ?? spec.name }, now);
+        return json(response, 200, { agent: view(created.id), agents: agentViews(handle) } satisfies DashboardAgentResponse);
+      } catch (error) {
+        if (error instanceof AgentLimitError) return fail(response, 409, `you've got ${maxAgentsPerMember} agents already. delete one first.`);
+        throw error;
+      }
+    }
+    if (route === "POST agents/status") {
+      const input = agentStatusBody.safeParse(body);
+      if (!input.success) return fail(response, 400, "say which agent and live or paused.");
+      if (!agents.get(handle, input.data.id)) return fail(response, 404, "no agent like that.");
+      agents.setStatus(handle, input.data.id, input.data.status, now);
+      return json(response, 200, { agent: view(input.data.id), agents: agentViews(handle) } satisfies DashboardAgentResponse);
+    }
+    const input = agentDeleteBody.safeParse(body);
+    if (!input.success) return fail(response, 400, "say which agent.");
+    if (!agents.remove(handle, input.data.id)) return fail(response, 404, "no agent like that.");
+    json(response, 200, { agents: agentViews(handle) } satisfies DashboardAgentsResponse);
+  }
+
   async function signedIn(request: IncomingMessage, response: ServerResponse, route: string): Promise<void> {
-    const body = route === "GET summary" ? (request.resume(), undefined) : await readJson(request);
+    const body = route.startsWith("GET ") ? (request.resume(), undefined) : await readJson(request);
     if (!who) return fail(response, 503, "sign-in isn't set up here.");
     const token = bearerOf(request);
     const identity = token ? await who(token) : null;
@@ -106,6 +165,7 @@ export function createDashboardApi({
     if (!identity.handle) return fail(response, 403, "add your phone number first.");
     const { handle } = identity;
     if (route === "GET summary") return json(response, 200, await summary(handle));
+    if (route === "GET agents" || route.startsWith("POST agents")) return agentRoute(response, route, handle, body);
     if (route === "POST action") {
       const input = actionBody.safeParse(body);
       const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
@@ -132,7 +192,9 @@ export function createDashboardApi({
     } satisfies DashboardFoldResponse);
   }
 
-  const routes = new Set(["GET summary", "POST action", "POST fold", "POST buy"]);
+  const routes = new Set([
+    "GET summary", "POST action", "POST fold", "POST buy", "GET agents", "POST agents", "POST agents/status", "POST agents/delete",
+  ]);
 
   return async (request, response, path) => {
     const rest = path.slice(dashboardApiPrefix.length).replace(/\/+$/, "");

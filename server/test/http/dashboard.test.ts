@@ -261,3 +261,69 @@ describe("a manual buy from the dashboard", () => {
     expect((await buy(visitor, { kind: "spot", symbol: "SOL", side: "buy", amountUsd: 20 }, "nobody")).status).toBe(401);
   });
 });
+
+describe("a member's agents on the dashboard", () => {
+  async function agents() {
+    const world = stack();
+    const at = Date.now();
+    world.wallets.saveMember({ handle: sam.handle, privyUserId: "did:privy:sam", walletId: "wallet-sam", address: "addr-sam" }, at);
+    return { world, visitor: (await open(world)).visitor() };
+  }
+
+  it("needs a token, and a valid body", async () => {
+    const { visitor } = await agents();
+    expect((await visitor("GET", "/api/dashboard/agents")).status).toBe(401);
+    expect((await visitor("POST", "/api/dashboard/agents", { focus: "watch nvda" })).status).toBe(401);
+    expect((await visitor("POST", "/api/dashboard/agents/status", { id: "x", status: "paused" }, bearer("nobody"))).status).toBe(401);
+    expect((await visitor("POST", "/api/dashboard/agents/delete", { id: "x" })).status).toBe(401);
+    for (const body of [{ focus: "x" }, { focus: "watch nvda", extra: 1 }, { focus: "y".repeat(281) }, { focus: "watch nvda", name: "" }, {}]) {
+      expect((await visitor("POST", "/api/dashboard/agents", body, bearer("sam"))).status).toBe(400);
+    }
+    expect((await visitor("POST", "/api/dashboard/agents/status", { id: "x", status: "triggered" }, bearer("sam"))).status).toBe(400);
+    expect((await visitor("POST", "/api/dashboard/agents/delete", { id: "" }, bearer("sam"))).status).toBe(400);
+    expect((await visitor("GET", "/api/dashboard/agent", undefined, bearer("sam"))).status).toBe(404);
+  });
+
+  it("makes, lists, pauses and deletes the member's own agents", async () => {
+    const { visitor } = await agents();
+    expect((await visitor("GET", "/api/dashboard/agents", undefined, bearer("sam"))).body).toEqual({ agents: [] });
+
+    const analyst = await visitor("POST", "/api/dashboard/agents", { focus: "cover everything on nvidia" }, bearer("sam"));
+    expect(analyst.status).toBe(200);
+    expect(analyst.body.agent).toEqual({
+      id: expect.any(String), name: "Nvidia Analyst", focus: "cover everything on nvidia", kind: "analyst", symbols: ["NVDA"],
+      status: "live", trigger: null, lastCheckedAt: null, lastAlertAt: null, lastAlertText: null, createdAt: expect.any(Number),
+    });
+
+    const watcher = await visitor("POST", "/api/dashboard/agents", { focus: "if sol drops below $190, text me to buy $50", name: "Dip buyer" }, bearer("sam"));
+    expect(watcher.status).toBe(200);
+    expect(watcher.body.agent).toMatchObject({
+      name: "Dip buyer", kind: "trigger", symbols: ["SOL"],
+      trigger: { kind: "price", symbol: "SOL", direction: "below", targetValue: 190, currentValue: 218, action: { side: "buy", amountUsd: 50 } },
+    });
+    expect(watcher.body.agents.map((agent: { name: string }) => agent.name)).toEqual(["Dip buyer", "Nvidia Analyst"]);
+
+    const paused = await visitor("POST", "/api/dashboard/agents/status", { id: analyst.body.agent.id, status: "paused" }, bearer("sam"));
+    expect(paused.status).toBe(200);
+    expect(paused.body.agent).toMatchObject({ id: analyst.body.agent.id, status: "paused" });
+    const resumed = await visitor("POST", "/api/dashboard/agents/status", { id: analyst.body.agent.id, status: "live" }, bearer("sam"));
+    expect(resumed.body.agent.status).toBe("live");
+
+    const deleted = await visitor("POST", "/api/dashboard/agents/delete", { id: watcher.body.agent.id }, bearer("sam"));
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toEqual({ agents: [expect.objectContaining({ id: analyst.body.agent.id })] });
+    expect((await visitor("POST", "/api/dashboard/agents/delete", { id: watcher.body.agent.id }, bearer("sam"))).status).toBe(404);
+  });
+
+  it("never shows or changes another member's agents", async () => {
+    const { world, visitor } = await agents();
+    const mine = (await visitor("POST", "/api/dashboard/agents", { focus: "watch nvda" }, bearer("sam"))).body.agent;
+    expect((await visitor("GET", "/api/dashboard/agents", undefined, bearer("maya"))).body).toEqual({ agents: [] });
+    expect((await visitor("POST", "/api/dashboard/agents/status", { id: mine.id, status: "paused" }, bearer("maya"))).status).toBe(404);
+    expect((await visitor("POST", "/api/dashboard/agents/delete", { id: mine.id }, bearer("maya"))).status).toBe(404);
+    expect((await visitor("GET", "/api/dashboard/agents", undefined, bearer("sam"))).body.agents).toEqual([
+      expect.objectContaining({ id: mine.id, status: "live" }),
+    ]);
+    expect(world.db.prepare("SELECT handle FROM member_agents").all()).toEqual([{ handle: sam.handle }]);
+  });
+});

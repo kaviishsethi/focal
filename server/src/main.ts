@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import debug from "debug";
 import OpenAI from "openai";
+import { AgentStore, createAgentRunner } from "./agents/index.ts";
 import { botConfig } from "./bot/config.ts";
 import { dmPortfolioBuilder } from "./bot/dm.ts";
 import { PaperExecutor } from "./bot/executor.ts";
@@ -18,6 +19,7 @@ import { createCatalystSearcher } from "./bot/lookup.ts";
 import { ChatMembers } from "./bot/members.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
 import { createTelegram, telegramSignal, telegramUpdates } from "./bot/telegram.ts";
+import { dmGroupId } from "./bot/transport.ts";
 import { tabLines } from "./bot/tab-voice.ts";
 import { httpConfig } from "./http/config.ts";
 import { createDashboardApi } from "./http/dashboard-api.ts";
@@ -81,6 +83,8 @@ async function run(): Promise<void> {
     const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), events: jupiter, spot: new SpotPriceClient() });
     const execution = new ExecutionStorage(db);
     const social = new SocialStorage(db);
+    // Members' agents: kept from their DMs and the dashboard, checked by the agent runner, which only ever texts them.
+    const agents = new AgentStore(db);
     // Receipts commit locally at once and stamp on Solana when BLUFF_LIVE or BLUFF_RECEIPTS_LIVE is 1.
     const receipts = createReceiptService({ db, env, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
@@ -190,6 +194,7 @@ async function run(): Promise<void> {
       portfolioBuilder: dmPortfolioBuilder({ catalog, ...reader, portfolioClient, logger: console }),
       forecastScope,
       tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
+      agents,
     });
 
     // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1). Hosted messages.dev is deprecated.
@@ -235,7 +240,7 @@ async function run(): Promise<void> {
     const dashboardApi = createDashboardApi({
       source: { ...groupSource, storage, calls: members },
       trade: createWebTrade({ storage, members, identities, wallets, executor, catalog, social, execution }),
-      wallets, identities, privy, live: choice.live,
+      wallets, identities, privy, live: choice.live, agents,
     });
     const paymentsApi = createPaymentsApi({
       store: tabStore,
@@ -281,10 +286,20 @@ async function run(): Promise<void> {
       social, forecastScope: "telegram",
       boardUrl: publicUrl ? (groupId) => `${publicUrl}/g/${encodeURIComponent(groupId)}?k=${encodeURIComponent(shareToken(groupId))}` : undefined,
     });
+    // An agent's alert goes to the member's iMessage DM; with iMessage off, it waits for a start that has it.
+    const agentRunner = createAgentRunner({
+      store: agents, catalog, lookup: reader.lookupCatalyst, logger: console,
+      dashboardUrl: publicUrl && `${publicUrl}/dashboard`,
+      sendDm: async (handle, text, link) => {
+        const loop = loops.get("imessage");
+        return loop !== undefined && !loop.stopped && loop.notify(dmGroupId("imessage", handle), text, link);
+      },
+    });
     catalog.start();
     if (startPhoton) void startPhoton();
     tracker.start();
-    stops.push(() => tracker.stop(), () => catalog.stop(), () => service.close());
+    agentRunner.start();
+    stops.push(() => agentRunner.stop(), () => tracker.stop(), () => catalog.stop(), () => service.close());
 
     if (livePaymentsEnabled) {
       let paymentPollStopped = false;
