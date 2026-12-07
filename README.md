@@ -1,7 +1,7 @@
 # focal
 
-**focal is your proactive investing assistant in your phone and group chats.** One contact in iMessage (and Telegram)
-backed by a single non-custodial Solana wallet — no app to switch to, no terminal to learn.
+**focal is one contact for all your money in iMessage and group chats.** Invest on Solana, price group calls, and
+split bills with friends — one proactive finance companion backed by a single non-custodial Solana wallet.
 
 - **In a 1-on-1 DM:** your private channel to the assistant. Text an investing idea ("AI infrastructure + Solana DeFi,
   no TSLA"), ask why an asset is moving, get a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps**

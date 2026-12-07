@@ -46,10 +46,10 @@ This is the source of truth for what focal is and where it is going. Decisions a
 
 ## 1. What focal is
 
-**focal is your proactive investing assistant in your phone and group chats.**
+**focal is one contact for all your money in iMessage and group chats.**
 
-DMs and group chats aren't two different products — they're two channels to the same calm, sharp investing assistant,
-backed by one non-custodial Privy Solana wallet per member:
+Invest on Solana, price group calls, and split bills with friends — one proactive finance companion across your private
+DMs and group chats, backed by one non-custodial Privy Solana wallet per member:
 
 **1-on-1 DM (your private channel).** Text focal an investing idea — "AI infrastructure + Solana DeFi, no TSLA",
 "Solana ecosystem recovery, no memecoins", "hedge a hawkish Fed with gold and rates" — or ask why an asset is moving.

@@ -53,9 +53,9 @@ function Hero() {
     <section className="lp-hero wrap" aria-labelledby="lp-title">
       <div className="lp-hero-copy">
         <h1 id="lp-title" className="lp-display">
-          <span>Your money companion</span> <span className="lp-quiet">in iMessage.</span>
+          <span>One contact for</span> <span className="lp-quiet">all your money.</span>
         </h1>
-        <p className="lp-lead">Invest on Solana, price group calls, and split bills with friends. One proactive contact, one wallet.</p>
+        <p className="lp-lead">Build Solana portfolios, price group calls, and split bills with friends in iMessage. Nothing moves until you confirm.</p>
         <div className="lp-actions">
           <a className="btn-primary" href="/setup">
             Text focal
