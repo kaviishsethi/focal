@@ -1,174 +1,121 @@
-# focal — Hackathon Submission & Pitch Playbook
+# focal: hackathon submission and pitch
 
-**Solana Foundation Perps & Prediction Markets Hackathon · Consumer Track**
+**Solana Foundation Perps and Prediction Markets hackathon · Consumer category**
 
----
+## One line
 
-## One-Line Hook
+**Solana put every financial primitive on one chain. focal puts them all in one contact.**
 
-**focal is a proactive Solana investing and money agent in iMessage.** Text it 1-on-1 with a belief — "AI
-infrastructure + Solana DeFi, no TSLA" — and it builds a researched Solana portfolio across Jupiter spot, Phoenix 1x
-perps and Jupiter prediction markets, showing every leg's reason, its allocation, and exactly what it left out. Say
-`invest 100` and it fills from your own non-custodial Privy wallet. Add the exact same agent to your group chat and it
-listens proactively: stamping convictions on Solana as verifiable receipts, pricing actionable Solana baskets when
-conviction shows up, answering live market lookups, tracking head-to-head positions, and splitting group tabs from the
-same USDC balance.
+## The hook
 
----
+focal is a financial companion in iMessage. Text it like a friend: ask why a market is moving, say what you think will
+happen, get a portfolio across Solana spot, perps and prediction markets, and pay a friend back, all in one thread
+and from one non-custodial wallet. No app, no seed phrase: a phone number and Apple Pay.
 
-## The Problem
+## The problem
 
-1. **Turning a view into a position still means leaving the chat.**
-   People have strong, specific beliefs all day in iMessage and Telegram — "AI infra keeps winning", "Solana DeFi is
-   back", "the Fed stays hawkish". Acting on one means opening a venue app, picking assets, checking what's listed,
-   working out sizing, funding a wallet and filling tickets. Most views die as talk.
+1. **Financial life is scattered.** Stocks in one app, crypto in another, bets somewhere else, another app to pay friends. Each
+   kind of asset has its own platform, account and balance.
+2. **Solana unified it underneath.** Spot, perps, prediction markets and payments settle on one chain, against one
+   wallet and one USDC balance.
+3. **But nobody unified the front door.** Each primitive still has its own site: a swap aggregator, a perps exchange,
+   a prediction market, a wallet app, an on-ramp. You have to know where to go and how each works. Most people never
+   start, and the ones who do juggle five tabs to act on one idea.
 
-2. **Group chats are full of confident takes, and nobody keeps score.**
-   A week later nobody remembers who called it, and the friend who's always wrong never has to own it. Social-trading
-   apps ask for money first and fail on distribution because friends won't migrate an active thread to a standalone app.
-   A game where the market grades your friends' takes asks for nothing, so everyone plays.
+## What focal does
 
-3. **Trading from chat is a trust problem, not just a UX problem.**
-   Handing a bot wallet access normally means open-ended token transfers or opaque leverage. Before anyone invests from
-   a text, they need hard guarantees: *the bot cannot take my money*, *I can never lose more than I confirmed*, and
-   *my private positions never show up in the group*.
+One contact, four jobs, all by text:
 
----
-
-## What focal Does
-
-1. **1-on-1 DM: a belief becomes a researched Solana portfolio.**
-   > **You:** *"AI infrastructure + Solana DeFi, no TSLA"*
+1. **Keep up with the market.** "why is nvda moving?" gets live prices and a factual catalyst. "make focal my sol
+   analyst" starts a beat that texts real news on what it watches. "if sol drops below $190, text me" sets a price or
+   odds alert. focal checks back in when an open position moves or settles.
+2. **Say what you think will happen, in financial terms.** "fed cuts in december" becomes a Jupiter prediction market
+   position; "nvda rips this month" becomes a Phoenix perp. Saying a view and holding it are one step apart.
+3. **Invest.**
+   > **You:** AI infrastructure + Solana DeFi, no TSLA
    >
-   > **focal:** a portfolio proposal — **NVIDIA 1x perp (Phoenix)**, **JUP / RAY / PYTH spot (Jupiter)**, and a
-   > **YES prediction leg on Solana DeFi TVL** — with a plain-English reason for every holding, an equal-weight
-   > allocation, the minimum, and a left-out list that says *"TSLA — excluded by your rule"*.
+   > **focal:** one portfolio across Jupiter spot, a Phoenix 1x perp and a Jupiter prediction market, with a reason for
+   > every holding, equal weights, the minimum, and *TSLA: excluded by your rule*.
+   >
+   > **You:** invest 100
 
-   The model only reads the words. Deterministic code parses the ask (theme, count, exclusions, named assets), grounds
-   candidates in the live catalog, decides what can be held, sets equal weights in basis points summing to 100%, and
-   lists every excluded, unpriced, closed or over-cap name. No model picks a weight, an asset's inclusion or a dollar
-   amount.
+   Code splits the amount across the holdings and floors every share. `portfolio`, `balance` and `fold` manage it in
+   the same thread.
+4. **Move money with friends.** In a group chat: "split 84 with sam maya", "pay sam", "send jo $15 for coffee". USDC
+   from the same wallet, on the payer's own 👍.
 
-2. **One reply to invest, with the amount as the ceiling.**
-   > **You:** `invest 100` · or `buy 100` · `call 100` · 👍
+**The same contact in a group chat** is the second act. It stays quiet until it's useful: it stamps each stated view on
+Solana as a receipt anyone can check, prices a view when a real market exists so friends can join or take the other
+side, keeps an objective scoreboard, and keeps the tab. None of that needs a wallet. Every friend in the group meets
+focal before they ever put money down, and their private DM is one text away.
 
-   Code splits the amount across the holdings, floors every share, and keeps the leftover cents in USDC. Every leg is a
-   1x spot long, a 1x isolated Phoenix perp or a fully funded prediction deposit, so the most that can be lost is the
-   amount confirmed. A below-minimum or over-balance call is refused in plain words before anything is signed. The fill
-   posts a Solana receipt in the thread. `portfolio`, `balance`, `fold` and `dashboard` manage it in the same chat.
+## Why it's built this way
 
-3. **Group chat: receipts and a scoreboard for every take — no wallet needed.**
-   - Every take — money down or all talk — is hashed (SHA-256) and stamped on Solana via **SPL Memo v2** before the
-     market moves (`/r/:id`).
-   - Once the price moves 10%, the take's time frame ends, or its event resolves, focal says who was right, by name:
-     *"sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it."* / *"fine. you called it."* /
-     *"you were right, still $0 down. all talk."*
-   - The board ranks members by profit and hit rate, and the **all-talk board** lists the people who are right but never
-     put money down (`/g/:groupId`).
-
-4. **Proactive group execution: join, fade, or tail in one reply.**
-   Rather than pushing anyone, focal quietly does the legwork and drops a clean Solana card quoting the
-   exact message — matched deterministically to live Solana liquidity (spot, Phoenix 1x perp, or Jupiter YES/NO event
-   leg) with a pure-math payoff strip. Anyone in the group can back it (`invest 20` / `call 20`) or take the other side
-   (`fade 20`) as a real market-settled matchup from their own wallet — no IOUs, no house book.
-
-5. **One wallet for investing, tabs and sends — and a wall around the DM.**
-   A member funds their Privy wallet once. The same dollars back DM portfolios and group calls, pay the group's tab
-   ("pay sam 21"), and send money to a friend ("send jo $15 for coffee"). Private DM positions never enter a group board,
-   verdict, rivalry or the recap; group cards never see the DM portfolio.
-
-6. **Manage and verify in chat and on the web.**
-   - `portfolio` reads open positions, `balance` reads cash and positions, `fold` closes and returns proceeds.
-   - The **focal Dashboard (`/dashboard`)** shows active Calls & Fades across iMessage, Telegram, Web and X: live P&L,
-     payoff curves, 1-click **Fold / Close**, rivalries, open cards, read-only Phantom/Solflare/Backpack balance
-     connect, on-chain receipts and 1-tap signer controls.
-   - `/t/:id` includes a **"verify before signing"** guard simulator (`POST /api/takes/:id/verify`) that shows lots,
-     venue legs, spend caps and every guard check before anything is signed.
-
----
-
-## How It Works
-
-```text
-1-on-1 DM belief (iMessage · Telegram)
-  → read       LLM extracts the theme, count, exclusions and named assets (never weights or orders)
-  → build      deterministic code: live spot/perps/predictions, equal weights, left-out list, minimum
-  → confirm    "invest 100" / "buy 100" / "call 100" / 👍 (explicit amount = hard ceiling)
-  → guard      spot allowlist + server guard verify every step and the exact spend cap; refuse mismatches
-  → sign       Privy policy permits only the venues, the allowlisted spot swap and the confirmed plan
-  → fill       spot buys, 1x perps and prediction deposits; Solana receipt in the thread
-  → manage     portfolio · balance · fold · dashboard
-
-Group take (iMessage · Telegram · Web · X)
-  → read       belief + exact quote (never sizes or picks orders)
-  → stamp      SHA-256 commitment stamped via SPL Memo v2 before the market moves
-  → score      verdicts by name, board, all-talk board, rivalries
-  → match      deterministic code matches Phoenix perps + Jupiter YES/NO
-  → confirm    "call 20" / "fade 20" (explicit amount = hard ceiling)
-  → guard      exact instructions, market rule hash and spend cap; refuse mismatches
-  → sign       the same Privy policy
-  → track      live P&L in chat and on /dashboard
-```
-
-### Provable Safety Boundaries (Explainable Refusal)
-
-- **Zero open transfer authority.** focal's Privy signer policy (`server/src/wallets/policy.ts`, unchanged for this
-  release) has **no System `Transfer` rule** and **no generic SPL Token `Transfer`/`TransferChecked` rule**. It allows
-  only the trading venues (Phoenix, Ember, Jupiter prediction), the Associated Token and Compute Budget programs,
-  Jupiter's swap program, a close of the member's own token account back to them, and one exact legacy SPL Token USDC
-  `TransferChecked` of at most **$500** for a payment the member confirmed, alongside a memo. Even compromised, the
-  signer cannot sweep a member's USDC or SOL to focal or any external wallet.
-- **Spot swaps stay on the allowlist.** A Jupiter spot buy or sell must be one of ten curated mints, must move USDC
-  from the member's own account (or the token back to it), and is bound to the confirmed plan by `sign.ts`. It reuses
-  the already-allowed `JUPITER_SWAP_PROGRAM`; no policy change was needed.
-- **Hard spend and loss cap.** `invest 100` reserves at most `$100.00` (floor-rounded across holdings) and caps max loss
-  at `$100`; expired quotes, changed settlement rules, a below-minimum amount or an over-balance call are refused before
-  signing with a plain-English reason.
-- **Confirm-only, never autonomous.** Money moves only after an explicit confirm for the confirmed amount. This release
-  has no DCA, recurring buys, automated workflows, autonomous trading, background research nudges or MCP bridge.
-- **1-tap revoke.** Pause or revoke focal's signer anytime on `/dashboard` or `/access`. Every open position remains in
-  the member's own Solana wallet.
-
----
+- **The wedge is the interface, not a primitive.** focal doesn't compete with Jupiter or Phoenix; it sits on top of
+  them. What it has to be excellent at is one thing: turning a message into the right financial action, safely.
+- **Go where people already are.** Nobody moves their group chat to a new app. iMessage is already open; focal is just
+  another contact in it.
+- **The model reads; code decides.** The model turns words into a structured view. Deterministic code picks every
+  holding, weight, size, order and payoff, and lists everything it left out. No model ever chooses an amount.
 
 ## Why Solana
 
-- **Receipts anyone can check, for a fraction of a cent:** stamping *every* group-chat take with SPL Memo v2 is cheap
-  enough to do for every message, and public enough that nobody can quietly edit the scoreboard.
-- **One chain, three sources of liquidity:** 115 Phoenix perp markets (crypto, US equities, ETFs, commodities, FX),
-  Jupiter's curated Solana spot tokens, and Jupiter Prediction event orderbooks all settle natively on Solana.
-- **Economics of a $5 chat call:** sub-second confirmation and sub-cent fees make $5–$20 mid-conversation calls and
-  small spot portfolios worth doing.
+- **One wallet reaches every primitive.** Phoenix perps (crypto, US stocks, ETFs, commodities, FX), Jupiter spot and
+  Jupiter prediction markets all settle on Solana. The same USDC backs a spot buy, a perp's collateral, a prediction
+  deposit and a payment to a friend, with nothing to bridge. That's what lets one conversation reach all of them.
+- **Small amounts are worth doing.** Sub-cent fees and fast confirmation make a $20 portfolio split three ways, or a $5
+  view backed mid-conversation, worth filling.
+- **Receipts for every message.** An SPL Memo costs a fraction of a cent, so focal can stamp every view in a group
+  chat and nobody can quietly edit the scoreboard.
 
----
+## Trust
 
-## Video Shot Lists (Both Required for Main Track)
+The first fear about a bot in your iMessage is that it can touch your money. focal is limited by construction:
 
-### 1. Pitch Video (~2.5 min)
-1. **0:00–0:20 · The Hook & Problem:** Real iMessage banter (*"fed cuts rates in december, lock it"*). Everyone has
-   takes; nobody keeps score and nobody invests from a text.
-2. **0:20–0:55 · DM belief → portfolio:** Text *"AI infra + Solana DeFi, no TSLA"*. focal returns the proposal: Phoenix
-   NVDA perp, JUP/RAY/PYTH spot, a Jupiter prediction leg, equal weights, reasons, and *"TSLA — excluded by your rule"*.
-3. **0:55–1:20 · Confirm & fill:** `invest 100`, the simulated Privy setup once, the fill, the Solana receipt, then
-   `portfolio` and `fold`. State the private wall: nothing here appears in the group.
-4. **1:20–1:50 · Group receipts & verdicts (`/r/:id` + Solscan, `/g/:groupId`):** The take gets its on-chain stamp; the
-   market answers, focal gives the verdict by name, credits whoever called it, and tells the friend who was right with nothing
-   down *"you were right, still $0 down. all talk."*
-5. **1:50–2:15 · The call:** `call 20`, `fade 20`, instant rivalry, then the board. Show the group tab and a P2P USDC
-   send from the same wallet.
-6. **2:15–2:30 · Trust & close:** 1-tap Pause/Revoke, the zero-open-transfer policy, and the live app URL.
+- **Confirm-only.** Nothing moves until the member confirms, and the confirmed amount is the ceiling. Every leg is a 1x
+  spot long, a 1x isolated perp or a fully funded prediction deposit, so the most anyone can lose is what they confirmed.
+- **The signer can't take funds.** focal's signer on each member's non-custodial Privy wallet is bound by a policy that
+  allows only the trading venues, Jupiter's swap, closing the member's own token account, and one USDC transfer of at
+  most $500 for a payment the member confirmed. No SOL transfer, no open token transfer.
+- **The server checks before signing.** `sign.ts` binds every instruction to the confirmed plan and refuses anything
+  else, including any spot token outside the ten-token allowlist.
+- **Agents watch; they never trade.** Alerts and analyst beats only text the member.
+- **Private stays private.** Nothing from a DM reaches a group.
+- **One tap to stop.** Pause or remove focal on `/access`; positions stay in the member's own wallet.
 
-### 2. Technical Video (~2.5 min)
-1. **0:00–0:40 · "Model Reads; Code Decides":** `server/src/portfolio/` (constraints, themes, builder) and
-   `server/src/sources/` — the model proposes, code checks the catalog and exclusions, sets equal basis-point weights,
-   and writes the left-out list.
-2. **0:40–1:20 · Spot, perps and predictions:** `server/src/venues/spot.ts` (the ten-token allowlist), `basket/`
-   (deterministic sizing and payoff), and `execution/` (Jupiter swap, Phoenix isolated child, prediction order).
-3. **1:20–1:55 · Signing policy & refusals:** `server/src/wallets/policy.ts` (no open transfer rules; the one confirmed
-   USDC payment), `sign.ts` (pre-sign instruction, mint allowlist and amount guard), and the live
-   `POST /api/takes/:id/verify` simulator.
-4. **1:55–2:20 · DM loop & privacy:** `server/src/bot/` — DM intent parsing, the portfolio card, confirm-only fills,
-   `portfolio`/`fold`, and DM beliefs never entering the social board.
-5. **2:20–2:30 · Architecture & tests:** receipt stamping, reconciliation on proof, and the full passing suite
-   (`1,535` tests: `1,416` server + `119` web) across the engine, spot allowlist & policy refusals, DM & group chat
-   loops, live markets, portfolio builder and dashboard.
+## Built during the hackathon
+
+Everything, starting 1 Dec 2026: the DM companion and portfolio builder, live execution on Phoenix, Jupiter spot and
+Jupiter prediction markets, the signer policy and guard, agents and alerts, group receipts and the scoreboard, tabs and
+USDC payments, iMessage (local Photon) and Telegram transports, and the web setup, access and dashboard.
+
+Third-party components are the venues' public APIs and SDKs, Privy, and the npm dependencies in `package.json`.
+
+## Video shot lists
+
+### Pitch video (~2.5 min)
+
+1. **0:00–0:20 · Scattered.** Five apps on a phone: a broker, a wallet, a DEX, a prediction market, a payments app. "Even on
+   Solana, every primitive has its own site."
+2. **0:20–0:40 · One contact.** Open iMessage, text focal "why is sol moving?" and get a live answer. "make focal my
+   sol analyst."
+3. **0:40–1:15 · A view becomes a portfolio.** "AI infra + Solana DeFi, no TSLA". The card: spot, a 1x perp and a
+   prediction leg, a reason each, equal weights, *TSLA: excluded by your rule*. `invest 100`, the fill, `portfolio`.
+4. **1:15–1:35 · Setup, once.** Phone sign-in and Apple Pay. No seed phrase, no wallet app.
+5. **1:35–2:05 · The group chat.** A friend says "fed cuts in december, lock it". focal stamps it, prices it, one friend
+   calls 10 and another fades 10. Later: "split 84 with sam maya", paid in USDC.
+6. **2:05–2:30 · Trust and close.** Confirm-only, the signer that can't move funds, one-tap pause. "Solana put every
+   primitive on one chain. focal puts them in one contact."
+
+### Technical video (~2.5 min)
+
+1. **0:00–0:35 · The model reads; code decides.** `server/src/portfolio/` and `server/src/basket/`: the model proposes,
+   code grounds candidates in the live catalog, sets equal basis-point weights and writes the left-out list.
+2. **0:35–1:15 · Three venues, one wallet.** `server/src/venues/` and `server/src/execution/`: Jupiter spot swaps,
+   Phoenix isolated 1x perps and Jupiter prediction orders from the same USDC balance, each requoted and reconciled on
+   proof.
+3. **1:15–1:50 · Signing policy and refusals.** `server/src/wallets/policy.ts` (no open transfers; the one confirmed
+   USDC payment) and `sign.ts` (per-instruction guard, spot allowlist, amount ceiling).
+4. **1:50–2:15 · The companion.** `server/src/bot/` and `server/src/agents/`: DM conversation and lookups, agents that
+   only text, and the wall between DM and group.
+5. **2:15–2:30 · Receipts and tests.** SPL Memo commitments verified at `/r/:id`, and the full passing test suite.

@@ -1,70 +1,37 @@
 # focal: vision and path
 
-Written on 1 Dec 2026 from the concept the founder developed on a call with Grok Bot that day (Notion: focal HQ →
-focal). Updated on 2 Dec 2026 with the founder's decisions:
-- iMessage first
-- focal is only a chat account
-- members set up once; after that, the amount a member calls is the limit for that basket
-- anyone in the group can tail a basket
-- Privy pays network fees
-- on-chain receipts
-
-Updated on 4 Dec 2026: loser-pays bets are out. (That day focal's signer could transfer no one's USDC; the "one wallet
-for everything" update below adds exactly one kind of transfer, a payment its payer confirms in the chat.)
-
-Updated on 5 Dec 2026: **focal keeps the group's tab.** "split 84 with sam maya", "dev owes me 40", "tabs", "nudge
-dev": focal keeps who owes whom, pair by pair, and members pay each other. A debt paid any other way is settled by the
-creditor's word. Tabs never touch the board, the all-talk board, the recap, rivalries or the belief receipts. (This
-update first had payers sign on-chain payments themselves from a link, with no token transfer allowed to focal's
-signer; the next update replaced both.)
-
-Updated later on 5 Dec 2026: **one wallet for everything.** A member deposits dollars once into their Privy wallet,
-and that same wallet backs their calls (Phoenix, Ember, Jupiter), pays their tabs ("pay sam") and sends money to anyone
-in the group ("send sam $20 for coffee"), all in the chat. No link to sign on: focal reads the payment back and the
-payer's own 👍 sends it. focal's signer may now make that one transfer, within the limits in §7, and a basket
-confirmation still allows no token transfer of any kind.
-
-Updated later on 4 Dec 2026: **scoreboard first, money as the escalation.** Most people in a group chat won't fund a
-wallet, but everyone wants their take on record. So focal is the group chat's receipts first: every take is stamped on
-Solana and scored against the market, and an all-talk board shows who never backs their takes. Putting money down is the
-escalation. The
-engine didn't change; the story, the walkthrough order and the landing page did.
-
-Updated on 6 Dec 2026: **1-on-1 DM investing, proactive group-chat agent persona & Photon iMessage.** See
-[PIVOT.md](PIVOT.md) and [CHARACTER.md](CHARACTER.md). focal is one calm, sharp Solana investing & money agent across
-two modes. In a private 1-on-1 DM, a belief — "AI infrastructure + Solana DeFi, no TSLA" — becomes a researched Solana
-portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction markets, with every holding's reason, equal
-weights, the minimum, and what was left out (`invest 100` fills it; `portfolio`, `balance` and `fold` manage it; DM
-positions stay off every group board). In a group chat, focal is no longer a dare/roast bot — it acts as a proactive
-investing & money agent: silently listening, stamping convictions on Solana as receipts, proactively surfacing priced
-Solana positions when real conviction appears, keeping objective score, answering catalyst lookups, and handling group
-tabs/P2P USDC. Hosted `messages.dev` is deprecated in favor of local macOS Photon (`PHOTON_IMESSAGE=1`). This release
-has no automated workflows, DCA, autonomous trading, background research nudges or MCP bridge.
-
-This is the source of truth for what focal is and where it is going. Decisions and open questions are logged in Notion
-(focal HQ → Decisions); when one is settled, update this file to match.
+This is the source of truth for what focal is and where it is going. When a decision is settled, update this file to
+match.
 
 ## 1. What focal is
 
-**focal is one contact for all your money in iMessage and group chats.**
+**Solana put every financial primitive on one chain. focal puts them all in one contact.**
 
-Invest on Solana, price group calls, and split bills with friends — one proactive finance companion across your private
-DMs and group chats, backed by one non-custodial Privy Solana wallet per member:
+Financial life is scattered: stocks in one app, crypto in another, bets somewhere else, payments in a fourth. Solana
+settles spot, perps, prediction markets and payments on one chain against one wallet, but each primitive still has its
+own site, so using them is as scattered as before. focal is the front door: a financial companion that is a contact in
+iMessage, backed by one non-custodial Privy Solana wallet per member. No app, no seed phrase.
 
-**1-on-1 DM (your private channel).** Text focal an investing idea — "AI infrastructure + Solana DeFi, no TSLA",
-"Solana ecosystem recovery, no memecoins", "hedge a hawkish Fed with gold and rates" — or ask why an asset is moving.
-Deterministic code builds a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps**, and **Jupiter
-predictions**, showing every holding's reason, equal weights, minimum, and anything left out. Confirm with `invest 100`
-(or `buy 100`, `call 100`, 👍), manage with `portfolio`, `balance`, `fold`, and `dashboard`, and receive proactive
-check-ins directly in the DM when your open positions hit a meaningful move or settle. Private DM positions never
-appear on any group board.
+**1-on-1 DM (the companion).** Four jobs, all by text:
+- **Keep up with the market.** Ask why an asset is moving and get live prices with a factual catalyst. Make focal an
+  analyst on what you watch ("make focal my nvda analyst"), or set a price or odds alert ("if sol drops below $190,
+  text me"). focal checks back in when an open position hits a meaningful move or settles.
+- **Say what you think will happen.** A view about an event becomes a Jupiter prediction market position; a view about
+  a price becomes a Phoenix perp.
+- **Invest.** An idea — "AI infrastructure + Solana DeFi, no TSLA", "hedge a hawkish Fed with gold and rates" — becomes
+  one portfolio across **Jupiter spot**, **Phoenix 1x perps** and **Jupiter predictions**, with every holding's reason,
+  equal weights, the minimum and anything left out. Confirm with `invest 100` (or `buy 100`, `call 100`, 👍); manage
+  with `portfolio`, `balance`, `fold` and `dashboard`.
+- **Move money with friends**, from the group chat (below), out of the same wallet.
+
+Private DM positions never appear on any group board.
 
 **Group chat (proactive agent).** Add focal to a group, iMessage first. It listens to normal conversation as the group's
 proactive investing and money agent: stamping convictions on Solana as verifiable receipts, proactively pricing
 actionable Solana positions when clear views appear, answering factual catalyst/price lookups, and tracking outcomes
 objectively on the group board. None of that needs a wallet. When someone wants in — or wants to take the opposite side
 — they confirm in one reply from their own wallet. The group's tab (who owes whom, splits, P2P USDC sends) runs from
-that same wallet. focal is calm and proactive, never a dare or roast bot.
+that same wallet. focal is calm and proactive.
 
 There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down. One
 wallet does it all: a member funds it once, and the same dollars back their portfolios and calls, pay what they owe on
@@ -84,11 +51,13 @@ Judges ask one question: *could this be a real product that people will actually
 
 ### The insight
 
-- **Friends live in group chats.** That's where people hold strong views and say them all day.
-- **Saying a view costs nothing, and nobody keeps score.** A week later nobody remembers who called it.
-- **Most people won't fund a wallet for a group chat, but everyone wants their take on record.** So focal keeps score
-  for free: it receipts every take, checks it against the market and says who was right. Backing a take with money is
-  the escalation, one reply away.
+- **The rails are unified; the front door isn't.** Solana already puts every primitive behind one wallet. What's missing
+  is one place to use them, and the place people already spend their day is their messages.
+- **The wedge is the interface, not a primitive.** focal doesn't compete with Jupiter or Phoenix; it sits on top of
+  them. What it must be excellent at is turning a message into the right financial action, safely.
+- **Group chats are the way in.** Friends hold strong views there and nobody keeps score. focal keeps score for free:
+  it receipts every view and checks it against the market, so every friend in the group meets focal before they ever
+  put money down, and their private DM is one text away.
 
 ### Why this shape
 
@@ -110,10 +79,10 @@ The first beat: every take counts, money down or not, and nobody has to set anyt
 3. **Belief receipts.** Every belief is logged with a timestamp and stamped on Solana (a SHA-256 commitment in an SPL
    Memo) as a receipt anyone can verify at `/r/:id`.
 4. **Objective accountability.** Each belief is checked against the market, traded or not: once its price has moved 10%,
-   at the end of its time frame, or when its event resolves. focal says the verdict in the chat, by name:
-   - Wrong, nothing down: "sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it."
-   - Right, nothing down: "you were right, still $0 down. all talk."
-   - Right with money down: "fine. you called it.", with what they made. Wrong with money down: what they lost.
+   at the end of its time frame, or when its event resolves. focal posts a plain receipt check in the chat, by name:
+   - Wrong, nothing down: "receipt check — sam called tsla down; it's up 12% since (unfunded)."
+   - Right, nothing down: "receipt check — dev called “fed cuts rates in december” (resolved yes, tracked on paper)."
+   - With money down: "receipt check — sam called nvda up; it's up 12% since (+$0.60).", or what they lost.
 5. **Boards:** "bags", "board", "all talk" (for people who are right but never put money down), "rivalries" and
    "recap". The board ranks members by profit on the baskets they traded plus their hit rate across every logged belief.
 6. **Shareable cards:** every resolved belief becomes a card quoting the original message.
@@ -198,21 +167,25 @@ holding a live basket.
 
 - **Phoenix perps** (Ellipsis Labs): a fully on-chain order book with 115 markets covering crypto, US stocks, ETFs,
   commodities and FX. REST API, WebSocket feeds and the Rise SDK.
-- **Jupiter Prediction API** (beta): event markets with order books, currently sourced from Polymarket. It lists
+- **Jupiter Prediction API** (beta): event markets with order books. It lists
   sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
   perp-only baskets.
 - **Jupiter spot**: ten curated SPL tokens on Solana — SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT — bought
   and sold with USDC through Jupiter's swap. The registry is the one allowlist: code fixes the canonical mints, the
   signing guard refuses any other, and a frozen or unpriced token is left out of a build rather than quoted stale.
 
-**Why Solana:** a receipt is a memo on Solana, cheap enough to stamp every take in a group chat and public enough that
-anyone can check it. All three venues are on Solana too, and fees and confirmation are fast and cheap enough that a $5
-call taken mid-conversation is worth doing.
+**Why Solana:**
+- **One wallet reaches every primitive.** All three venues settle on Solana, so the same USDC backs a spot buy, a perp's
+  collateral, a prediction deposit and a payment to a friend, with nothing to bridge. That is what lets one
+  conversation reach all of them.
+- **Small amounts are worth doing.** Fees and confirmation are fast and cheap enough that a $20 portfolio split three
+  ways, or a $5 call taken mid-conversation, is worth filling.
+- **Receipts for every message.** A receipt is a memo on Solana, cheap enough to stamp every take in a group chat and
+  public enough that anyone can check it.
 
 ## 7. Principles
 
-- **Go where the chat already is.** Nobody moves their group chat to a new app (Fora and Toaster, both past winners, ran
-  into this). focal is a contact that joins the chats groups already use — and the same contact takes a private belief.
+- **Go where the chat already is.** Nobody moves their group chat to a new app. focal is a contact that joins the chats groups already use — and the same contact takes a private belief.
 - **The model reads; code decides.**
   - The model turns banter or a DM belief into a structured view and reads what a market's question means.
   - Sizes, portfolio weights, caps, market matches, exclusions, sides, orders, payoffs and outcomes come from
@@ -260,7 +233,7 @@ call taken mid-conversation is worth doing.
   - A paid payment's Solscan link is posted in the chat, so anyone there can tie both wallet addresses to the members
     named in the readback.
   - A debt paid any other way is settled by the creditor: their "maya paid me", or their 👍 or "got it" on the
-    debtor's "paid sam 21 on venmo".
+    debtor's "paid sam 21 in cash".
   - Tabs stay off the scoreboard. The only crossover is the nudge: a debtor who called a basket since the tab opened
     hears about it.
 - **Fees and receipts.** Privy pays members' network fees where it can. Phoenix's account setup and Jupiter's event
@@ -272,23 +245,24 @@ call taken mid-conversation is worth doing.
 - **The amount is the limit.** There are no fixed spending limits. focal never sizes a portfolio or basket: the
   member's call sets the amount (any amount down to the card's minimum, where each leg's share still buys its smallest
   order), code splits it across the holdings, and focal never spends past it.
-- **No autonomous anything.** No DCA, no recurring buys, no automated workflows, no autonomous trading, no background
-  research nudges and no MCP bridge. focal builds and trades only when a member asks and confirms.
+- **Agents watch; they never trade.** A member's analyst beat or price or odds alert only texts them, never overnight,
+  and acting on it takes the member's own confirm. No DCA, no recurring buys, no autonomous trading and no MCP bridge.
+  focal builds and trades only when a member asks and confirms.
 - **Rare offers.** A group gets a few offers a day; a DM has its own, larger cap, and neither counts against the other.
   None without a real market.
 - **Human feel, never a human claim.** focal feels like a person in the chat but never says it is one if asked.
 
 ## 8. The walkthrough
 
-The scoreboard first, then the offer — and beside it, the private line:
-1. In a **1-on-1 DM**, say a belief ("AI infra + Solana DeFi, no TSLA"). focal answers with a portfolio
-   proposal: five holdings across Jupiter spot, a Phoenix 1x perp and a Jupiter prediction, equal weights, a reason for
-   each, and the names it left out. `invest 100` fills it and posts a Solana receipt; `portfolio` and `fold` manage it.
-2. In a **Group chat**, someone says a take. focal stamps it on Solana, and the receipt opens on Solscan.
-3. The market answers. focal says who was right, by name: the verdict, the "fine. you called it.", or "all talk" for
-   someone who was right with nothing down. The board shows who's up and who's all talk.
-4. focal prices the next take. A new friend sets up with one link and calls it within 60 seconds, and
-   another fades it. focal posts updates as the basket moves.
+The companion first, then the group chat:
+1. In a **1-on-1 DM**, ask why a market is moving and get a live answer; make focal an analyst on it.
+2. Say an idea ("AI infra + Solana DeFi, no TSLA"). focal answers with one portfolio across Jupiter spot, a Phoenix 1x
+   perp and a Jupiter prediction, equal weights, a reason for each, and the names it left out. `invest 100` fills it
+   and posts a Solana receipt; `portfolio` and `fold` manage it.
+3. In a **group chat**, someone says a take. focal stamps it on Solana, and the receipt opens on Solscan. focal prices
+   it; a new friend sets up with one link and calls it within 60 seconds, and another fades it.
+4. The market answers. focal posts the receipt check by name, and the board shows who's up. The group splits dinner
+   and pays in USDC from the same wallets.
 
 ## 9. Open risks
 
@@ -300,3 +274,5 @@ The scoreboard first, then the offer — and beside it, the private line:
   an unclear belief gets a question, not a portfolio.
 - **Market coverage:** the portfolio and basket are only as good as the markets they can match, so check Jupiter's live
   spot and event books early.
+- **iMessage transport:** iMessage runs through local macOS Photon reading the Messages database on one Mac. Telegram
+  is the transport that needs no Mac.

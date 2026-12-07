@@ -8,3 +8,6 @@ data/
 *.sqlite
 *.sqlite-*
 .DS_Store
+
+# Internal notes and retired assets: kept locally, never pushed
+internal/

@@ -54,8 +54,8 @@ Re-check the Jupiter shapes against live responses before integration.
 
 ## iMessage (`imessage/`)
 
-- `message.received.json`, `message.sent.json`, `reaction.added.json` and `reaction.removed.json` are messages.dev
-  webhook deliveries built from the examples in its docs (`concepts/webhooks.md` and `llms.txt`, read 2 Dec 2026), with
-  the docs' 555 numbers. No account has sent one yet. The removal reuses the addition's `rxn_` ID, the case Bluff
+- `message.received.json`, `message.sent.json`, `reaction.added.json` and `reaction.removed.json` are webhook
+  deliveries in the hosted iMessage webhook format, built from its documented examples (read 2 Dec 2026), with
+  555 numbers. No account has sent one yet. The removal reuses the addition's `rxn_` ID, the case focal
   guards against.
-- `demo/` is the demo thread as messages.dev deliveries, constructed, for `npm run imessage:replay` and its test.
+- `demo/` is the demo thread as hosted-webhook deliveries, constructed, for `npm run imessage:replay` and its test.

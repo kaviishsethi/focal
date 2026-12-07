@@ -1,15 +1,23 @@
 # focal
 
-focal is a Solana investing and money agent in the messages people already use, iMessage first and Telegram too. In a
-1:1 DM it turns a belief into a researched Solana portfolio; in a group it keeps receipts, builds baskets and keeps the
-tab. These are the words the product and the code share.
+focal is one contact for every financial primitive on Solana, in the messages people already use, iMessage first and
+Telegram too. In a 1:1 DM it keeps a member up with the market, turns what they think into positions and builds
+Solana portfolios; in a group it keeps receipts, builds baskets and keeps the tab. These are the words the product and
+the code share.
 
 ## Who's in the chat
 
 **focal**:
-The bot and the product: the calm friend who keeps the receipts, and the private line that builds a portfolio from a
-belief (docs/CHARACTER.md).
-_Avoid_: assistant, AI, agent, tool
+The bot and the product: the calm financial companion that answers market questions, keeps the receipts, and builds a
+portfolio from a belief (docs/CHARACTER.md).
+_Avoid_: assistant, AI, agent (an agent is something a member makes; see below), tool
+
+**Agent**:
+A watcher a member makes in their DM ("make focal my nvda analyst", "if sol drops below $190, text me"): an analyst
+beat that texts real news on what it watches, or a one-shot trigger that texts when a live price or event odds cross a
+line. At most ten per member, quiet overnight. An agent only ever texts; acting on its alert takes the member's own
+confirm.
+_Avoid_: bot, automation, autopilot
 
 **DM mode**:
 A member's private 1:1 chat with focal, on iMessage or Telegram, where a belief becomes one portfolio proposal and only
@@ -70,7 +78,7 @@ _Avoid_: suggestion, recommendation, advice
 A priced basket focal posts in a group chat when a member's stated conviction matches live liquidity. It quotes the
 message, lists the legs and the minimum, and anyone in the group can call it or fade it. focal posts one only when
 there is a real market, then stops.
-_Avoid_: dare, challenge, recommendation (the old dare framing is retired)
+_Avoid_: dare, challenge, recommendation
 
 **Tail**:
 Calling a basket built from someone else's belief, for your own amount from your own wallet.
@@ -118,7 +126,7 @@ Ellipsis Labs' on-chain perps order book on Solana (115 markets: crypto, US stoc
 leg is always 1x, in its own isolated child account.
 
 **Jupiter Prediction**:
-Jupiter's event markets with order books (beta), currently sourced from Polymarket. A leg can be YES or NO.
+Jupiter's event markets with order books (beta). A leg can be YES or NO.
 
 **Jupiter Spot**:
 Jupiter's swap into and out of the ten allowlisted Solana tokens. The token registry is the one allowlist; the signing
