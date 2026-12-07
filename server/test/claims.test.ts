@@ -95,6 +95,45 @@ describe("retrieval", () => {
     expect(Math.max(...perEvent.values())).toBe(config.retrieval.perEvent);
   });
 
+  it("surfaces Fed decision no-change markets for \"holds rates\" claims and accepts named-month horizons past 45 days", () => {
+    const decHold: EventMarket = {
+      ...unemployment[1]!,
+      marketId: "POLY-FED-DEC-HOLD",
+      eventId: "fed-dec-2026",
+      eventTitle: "Fed Decision in December?",
+      title: "No change",
+      rulesPrimary: "The FED interest rates are defined in this market by the upper bound of the target federal funds range.",
+      volume: 30_000_000,
+    };
+    const rateCutNoise = Array.from({ length: 12 }, (_, index) => ({
+      ...unemployment[1]!,
+      marketId: `POLY-CUT-${index}`,
+      eventId: `fed-cut-${Math.floor(index / 4)}`,
+      eventTitle: `Fed rate cut by meeting ${index}?`,
+      title: `Meeting ${index}`,
+      rulesPrimary: "Resolves yes if the Fed cuts rates.",
+      volume: 100_000 - index,
+    }));
+    const holdClaim: EventBelief = {
+      ...claim,
+      claim: "The Fed holds rates at its next meeting",
+      stance: "yes",
+      topics: ["Fed", "interest rates", "next meeting"],
+      horizon: "unspecified",
+    };
+    const retrieved = retrieveMarkets(holdClaim, [...rateCutNoise, decHold], now);
+    expect(retrieved.map((m) => m.marketId)).toContain("POLY-FED-DEC-HOLD");
+
+    const janHold: EventBelief = {
+      ...holdClaim,
+      claim: "The Fed holds rates in January",
+      quote: "fed holds rates in january",
+      horizon: "weeks",
+    };
+    const fiftyTwoDaysLater = { ...catalog, events: [{ ...unemployment[1]!, closesAt: now + 52 * day }] };
+    expect(decide(janHold, undefined, fiftyTwoDaysLater).kind).toBe("offer");
+  });
+
   it("returns open markets only, and nothing when no word overlaps", () => {
     const closed = { ...unemployment[1]!, status: "closed" };
     expect(retrieveMarkets(claim, [closed], now)).toEqual([]);

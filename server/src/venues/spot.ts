@@ -66,7 +66,7 @@ export function allSpotTokens(): readonly SpotToken[] {
 /** The allowlisted token with this mint (baseline or Jupiter-verified), or undefined for any other. */
 export const spotToken = (mint: string): SpotToken | undefined => byMint.get(mint) ?? verifiedByMint.get(mint);
 
-export const spotPriceIntervalMs = 15_000;
+export const spotPriceIntervalMs = 25_000;
 export const verifiedRegistryIntervalMs = 15 * 60_000;
 const priceBatchSize = 50;
 const maxVerifiedTokens = 400;
@@ -227,7 +227,9 @@ export class SpotPriceClient {
   private lastRegistrySync = 0;
 
   constructor(options: SpotClientOptions = {}, apiKey = process.env.JUPITER_API_KEY) {
-    this.http = new VenueHttp("jupiter price", "https://api.jup.ag", 0, apiKey ? { "x-api-key": apiKey } : {}, options);
+    // Space batched /price/v3 requests on the real network so unkeyed Jupiter calls don't trigger 429 bursts.
+    const spacingMs = options.fetch ? 0 : apiKey ? 150 : 1_200;
+    this.http = new VenueHttp("jupiter price", "https://api.jup.ag", spacingMs, apiKey ? { "x-api-key": apiKey } : {}, options);
     this.includeVerifiedRwas = options.includeVerifiedRwas === true;
   }
 

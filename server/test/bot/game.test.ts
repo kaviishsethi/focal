@@ -837,4 +837,37 @@ describe("round 5 fixes", () => {
     expect(h.storage.offerStatus(offerId)).toBe("called");
     expect(openHoldings(h.db, h.execution).map((holding) => holding.handle)).toEqual([maya]);
   });
+
+  it("refreshes event orderbooks before quoting a fade on a live-crawled card", async () => {
+    const base = recordedCatalog();
+    const refreshMarkets = vi.fn(async (marketIds: readonly string[]) => {
+      const now = Date.now();
+      const quoted = base.forTime(now);
+      return new Map(marketIds.flatMap((id) => {
+        const market = quoted.events.find((candidate) => candidate.marketId === id);
+        return market ? [[id, { market, asOf: now }] as const] : [];
+      }));
+    });
+    const sparseCatalog: CatalogProvider = {
+      // Simulate a live crawl snapshot whose cached event markets have empty orderbooks until refreshed.
+      forTime: (at) => {
+        const snap = base.forTime(at);
+        return { ...snap, events: snap.events.map((event) => ({ ...event, yesAsks: [], noAsks: [] })) };
+      },
+      prepareBelief: async (belief, _readMarkets) => {
+        const snap = base.forTime(Date.now());
+        return (history, at) => decideOffer(belief, history, { ...snap, asOf: at }, at);
+      },
+      refreshMarkets,
+    };
+    h = harness(sparseCatalog);
+    const { cardId } = await card(h);
+    await h.message(sam, "call 20", { replyTo: cardId });
+    const from = h.since();
+    await h.message(maya, "fade 20", { replyTo: cardId });
+    const [reply] = h.said(from);
+    expect(refreshMarkets).toHaveBeenCalledTimes(1);
+    expect(reply).toMatch(/^filled\. short nvda \$[\d.]+, no on nvda /);
+    expect(reply).toContain("maya faded it");
+  });
 });

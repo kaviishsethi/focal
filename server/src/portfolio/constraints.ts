@@ -172,6 +172,8 @@ const portfolioAsk = /\b(?:build|make|create|give|put\s+together|set\s+up|constr
 const portfolioNoun = /\b(?:portfolio|basket|allocation)\s+(?:for|of|on|around|about|in|that|betting|to)\b/i;
 const investAsk = /\b(?:invest(?:ing)?|allocate|exposure|diversify|diversified|position\s+(?:for|into))\b/i;
 const hedgeAsk = /\bhedg(?:e|ed|es|ing)\b/i;
+/** Direct directional action on a theme/sector ("short big tech", "long semis", "fade defense", "bearish on ai"). */
+const directionalThemeCue = /\b(?:short(?:ing)?|long(?:ing)?|buy(?:ing)?|sell(?:ing)?|bearish|bullish|fade|bet(?:ting)?\s+(?:on|against)|puts?\s+on|calls?\s+on)\b/i;
 /** Words that make a theme a broad belief rather than one asset's price call. */
 const broad = /\b(?:dominat\w*|theme|thematic|sector|sectors|ecosystem|recovery|plays|names|stocks|equities|coins|tokens|infra|infrastructure|diversif\w*|secular|supercycle|boom|era|decade|cycle|wave|revolution|winners|long[-\s]term|next\s+\d+\s+(?:months|years)|over\s+the\s+next|rotat\w*|inflows?|outflows?|flows?\s+into|rebound\w*|outperform\w*|underperform\w*|bull\s+market|bear\s+market|altseason|comeback|shift\w*\s+into|mov\w*\s+into|bid\s+(?:in|for))\b/i;
 /** A price target: "to 300", "$500", "100k". */
@@ -194,6 +196,7 @@ export function isPortfolioPrompt(text: string, catalog?: Pick<Catalog, "instrum
   if (matched.length >= 2 && !(priceTarget.test(rest) && named.length === 1)) return true;
   if (!matched.length) return false;
   if (investAsk.test(rest) || hedgeAsk.test(rest)) return true;
+  if (named.length === 0 && directionalThemeCue.test(rest)) return true;
   if (!broad.test(rest)) return false;
   return !(priceTarget.test(rest) && named.length === 1);
 }

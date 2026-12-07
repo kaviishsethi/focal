@@ -122,11 +122,16 @@ export function dmPortfolioBuilder(
             const keys = offerKeys(fresh);
             const active = (offer: PastOffer) =>
               offer.status === "called" || (offer.status === "open" && at - offer.offeredAt < config.offerLifetimeMs);
-            const repeated = keys.some((key) => past.some((offer) => offer.keys.some((prior) =>
-              (key.kind === "price" && prior.kind === "price" && prior.symbol === key.symbol
-                && (prior.direction === key.direction || active(offer)))
-              || (key.kind === "event" && prior.kind === "event" && prior.eventId === key.eventId
-                && (prior.outcome === key.outcome || active(offer))))));
+            const sameKey = (a: (typeof keys)[number], b: (typeof keys)[number]) =>
+              (a.kind === "price" && b.kind === "price" && a.symbol === b.symbol && a.direction === b.direction)
+              || (a.kind === "event" && b.kind === "event" && a.eventId === b.eventId && a.outcome === b.outcome);
+            // Block exact duplicate active portfolios in a DM, without rejecting a different multi-asset
+            // portfolio just because one holding overlaps with an earlier card (e.g. "AI & gold" then "short big tech").
+            const repeated = past.some((offer) =>
+              active(offer)
+              && offer.keys.length === keys.length
+              && keys.every((key) => offer.keys.some((prior) => sameKey(key, prior))),
+            );
             if (repeated) return { offer: null, reason: "repeat" };
             const kinds = new Set(fresh.legs.map((leg) => leg.kind));
             return {
@@ -167,11 +172,11 @@ export function dmPortfolioBuilder(
       if (themePlan) return themePlan;
     }
     const singlePlan = await fallback(request);
-    // If the reader found a real directional take on a broad theme/sector (e.g. "crypto is gonna rip" or
-    // "rotation into semis") that didn't map to one single ticker, promote it to a researched Solana portfolio.
+    // If the reader found a real directional take on a broad theme/sector (e.g. "crypto is gonna rip",
+    // "short big tech", or "rotation into semis") that didn't map to one single ticker, promote it to a portfolio.
     if (text && singlePlan.beliefs.length > 0 && matchThemes(text).length > 0 && namedIn(text, current).length === 0) {
       const probe = singlePlan.decide(now);
-      if (!probe.offer && probe.reason === "no_market") {
+      if (!probe.offer && (probe.reason === "no_market" || probe.reason === "unknown_subject")) {
         const themePlan = await buildThemePlan();
         if (themePlan) return themePlan;
       }

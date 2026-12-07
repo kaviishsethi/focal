@@ -14,13 +14,29 @@ export function words(text: string): Set<string> {
 }
 
 // The best-scoring open markets, at most a few per event so one big event can't crowd out the rest.
+// Requires at least one direct word overlap in the title/eventTitle; also rewards monetary/rate synonyms
+// (e.g. "holds rates" ↔ "Fed Decision ... No change") and bounded primary-rules overlap so high-volume
+// decision markets aren't crowded out by lower-volume derivative markets.
 export function retrieveMarkets(belief: EventBelief, events: readonly EventMarket[], now: number): EventMarket[] {
   const query = words([belief.claim, ...belief.topics].join(" "));
+  const expanded = new Set(query);
+  if (query.has("hold") || query.has("unchanged") || query.has("pause") || query.has("keep")) {
+    expanded.add("change");
+    expanded.add("decision");
+  }
+  if (query.has("rate") || query.has("fomc") || query.has("meeting")) {
+    expanded.add("decision");
+  }
   const scored = events.flatMap((market) => {
     if (!isOpenEvent(market, now)) return [];
     const text = words(`${market.eventTitle} ${market.title}`);
-    const score = [...query].filter((word) => text.has(word)).length;
-    return score > 0 ? [{ market, score }] : [];
+    const titleExact = [...query].filter((word) => text.has(word)).length;
+    if (titleExact === 0) return [];
+    const titleExpanded = [...expanded].filter((word) => text.has(word)).length;
+    const ruleWords = market.rulesPrimary ? words(market.rulesPrimary) : null;
+    const ruleExtra = ruleWords ? [...query].filter((word) => !text.has(word) && ruleWords.has(word)).length : 0;
+    const score = titleExact * 4 + (titleExpanded - titleExact) * 3 + Math.min(ruleExtra, 2);
+    return [{ market, score }];
   }).sort((a, b) => b.score - a.score
     || b.market.volume - a.market.volume
     || (a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0));
@@ -50,10 +66,16 @@ function namesLaterYear({ claim, quote, at }: EventBelief): boolean {
   return [...`${claim} ${quote}`.matchAll(/(?<!\d)20\d\d(?!\d)/g)].some(([year]) => Number(year) > said);
 }
 
+const monthName = /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i;
+
 export function claimWindow(belief: EventBelief): { min: number; max: number } {
   const { min, max } = belief.horizon === "unspecified" ? config.claimUnspecified : config.horizons[belief.horizon];
   const longDated = belief.horizon === "months" || namesLaterYear(belief);
-  return { min, max: longDated ? Math.max(max, config.claimLongDatedMax) : max };
+  const namedMonth = belief.horizon === "weeks" && monthName.test(`${belief.claim} ${belief.quote}`);
+  return {
+    min,
+    max: longDated ? Math.max(max, config.claimLongDatedMax) : namedMonth ? Math.max(max, config.claimUnspecified.max) : max,
+  };
 }
 
 export function rankClaimMarkets(

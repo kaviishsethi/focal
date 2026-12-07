@@ -129,9 +129,15 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
   }
   if (bestEvent && bestEvent.buyYesPriceUsd !== null) {
     const yesCents = Number((bestEvent.buyYesPriceUsd + MICRO_PER_CENT / 2n) / MICRO_PER_CENT);
-    const title = bestEvent.title && bestEvent.title.toLowerCase() !== "yes"
-      ? bestEvent.title
-      : bestEvent.eventTitle;
+    const cleanEvent = cleanChatText(bestEvent.eventTitle).replace(/[?!.]+$/, "").trim();
+    const cleanMarket = cleanChatText(bestEvent.title).replace(/[?!.]+$/, "").trim();
+    const title = !cleanMarket || cleanMarket.toLowerCase() === "yes" || cleanMarket.toLowerCase() === cleanEvent.toLowerCase()
+      ? cleanEvent
+      : cleanMarket.toLowerCase().includes(cleanEvent.toLowerCase())
+        ? cleanMarket
+        : cleanEvent
+          ? `${cleanEvent} — ${cleanMarket}`
+          : cleanMarket;
     snapshot.event = { marketId: bestEvent.marketId, title, yesCents };
   }
   return snapshot;
@@ -188,7 +194,7 @@ export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, c
     facts.push(`${label}'s at ${formatMoney(snapshot.spot.priceMicros)}${catalyst ? "" : " on jupiter"}.`);
   }
   if (snapshot.event && ((!snapshot.perp && !snapshot.spot) || query.kind === "quote")) {
-    const title = cleanChatText(snapshot.event.title).toLowerCase();
+    const title = cleanChatText(snapshot.event.title).replace(/[?!.]+$/, "").trim().toLowerCase();
     facts.push(`yes ${snapshot.event.yesCents}¢ on ${title}.`);
   }
   if (catalyst) {

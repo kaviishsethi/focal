@@ -8,7 +8,7 @@ import type { Catalog } from "../../src/basket/index.ts";
 import { MICRO_PER_USD } from "../../src/basket/config.ts";
 import {
   basketShareBps, buildPortfolio, buildPortfolioFromBelief, buildShortlist, equalBps, formatPortfolioCard,
-  parseConstraints, portfolioMinimum, sizePortfolio,
+  isPortfolioPrompt, parseConstraints, portfolioMinimum, sizePortfolio,
 } from "../../src/portfolio/index.ts";
 import type { PortfolioPick, PortfolioProposal, SpotToken } from "../../src/portfolio/index.ts";
 import { fedHold, liveCatalog, now } from "./catalog.ts";
@@ -110,7 +110,16 @@ describe("the offline theme engine", () => {
     expect(proposal.name).toBe("Semiconductors + AI Infrastructure");
     expect(proposal.holdings.length).toBe(4);
     expect(proposal.holdings.map(({ symbol }) => symbol)).not.toContain("TSLA");
+    expect(proposal.leftOut).toContainEqual({ ticker: "TSLA", name: "Tesla", reason: "excluded by your rule" });
     expect(proposal.shortfall).toBeUndefined();
+    executes(proposal);
+  });
+
+  it("treats directional theme asks like \"short big tech\" as a short perp portfolio", async () => {
+    expect(isPortfolioPrompt("short big tech", catalog)).toBe(true);
+    const proposal = await offline("short big tech");
+    expect(proposal.holdings.length).toBe(4);
+    expect(proposal.holdings.every(({ venueKind, side }) => venueKind === "perp" && side === "short")).toBe(true);
     executes(proposal);
   });
 

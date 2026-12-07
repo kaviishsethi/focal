@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Belief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import { parseCall, parseDmCommand, parseInvest } from "../../src/bot/commands.ts";
-import { beliefPortfolio, cappedHistory, dmConfig } from "../../src/bot/dm.ts";
+import { beliefPortfolio, cappedHistory, dmConfig, dmPortfolioBuilder } from "../../src/bot/dm.ts";
 import type { PortfolioBuilder } from "../../src/bot/dm.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { readGroupState } from "../../src/bot/group-state.ts";
@@ -475,5 +475,33 @@ describe("the portfolio builder", () => {
     await h.message(quote);
     expect(h.fresh()).toEqual([[samDm, "couldn't read that. try again."]]);
     expect(h.logger.warn).toHaveBeenCalledWith("portfolio build failed", { groupId: samDm });
+  });
+
+  it("lets a DM member explore a different portfolio (\"short big tech\") after an uncalled overlapping one, while still blocking exact repeats", async () => {
+    const catalog = recordedCatalog();
+    h = harness({
+      deps: {
+        portfolioBuilder: dmPortfolioBuilder({
+          catalog,
+          readBeliefs: async () => [],
+          readMarkets: async () => [],
+          portfolioClient: null,
+        }),
+      },
+    });
+    h.fund();
+    await h.message("build me a 4-asset AI and gold portfolio without tsla");
+    const [[, firstCard]] = h.fresh() as [[string, string]];
+    expect(firstCard).toContain("TSLA (excluded by your rule)");
+
+    // "short big tech" overlaps on MSFT/NVDA with the uncalled AI & gold card, so it must still build.
+    await h.message("short big tech");
+    const [[, secondCard]] = h.fresh() as [[string, string]];
+    expect(secondCard).toContain("short");
+    expect(secondCard).not.toBe("already priced that one.");
+
+    // Repeating the exact same active portfolio still returns "already priced that one."
+    await h.message("short big tech");
+    expect(h.fresh()).toEqual([[samDm, "already priced that one."]]);
   });
 });

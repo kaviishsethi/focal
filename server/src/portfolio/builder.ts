@@ -176,6 +176,11 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
     });
     for (const candidate of shortlist.excluded.slice(0, 6)) say({ ticker: candidate.symbol, name: candidate.name, reason: reasons.excluded });
   }
+  // Always confirm any explicit asset exclusion the user wrote ("without TSLA"), even if it wasn't in the matched theme.
+  for (const symbol of constraints.excludedSymbols.slice(0, 6)) {
+    const info = assetInfo[symbol];
+    say({ ticker: symbol, name: info?.name ?? symbol, reason: reasons.excluded });
+  }
 
   const assetsKept = drafts.filter(({ venueKind }) => venueKind !== "event").length;
   const asked = constraints.countAsked ?? constraints.count;

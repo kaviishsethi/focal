@@ -142,6 +142,44 @@ describe("snapshotForSubject, sanitizeCatalyst, and formatLookupReply", () => {
     expect(sanitizeCatalyst("analyst raised price target")).toBeNull();
   });
 
+  it("includes event title for short option labels and strips trailing question marks", () => {
+    const base = recordedCatalog().forTime(start);
+    const catalog = {
+      ...base,
+      spots: [],
+      events: [
+        {
+          ...base.events[0]!,
+          marketId: "POLY-OAI",
+          eventId: "ev-oai",
+          eventTitle: "Largest IPO in 2026?",
+          title: "OpenAI",
+          status: "open" as const,
+          closesAt: start + 10 * 86_400_000,
+          buyYesPriceUsd: 120_000n,
+          volume: 500_000,
+        },
+        {
+          ...base.events[0]!,
+          marketId: "POLY-GOLD",
+          eventId: "ev-gold",
+          eventTitle: "Will Bitcoin outperform Gold in 2026?",
+          title: "Yes",
+          status: "open" as const,
+          closesAt: start + 10 * 86_400_000,
+          buyYesPriceUsd: 40_000n,
+          volume: 500_000,
+        },
+      ],
+    };
+    const oai = snapshotForSubject("openai", catalog, start);
+    expect(formatLookupReply({ kind: "quote", subject: "openai", question: "can i buy openai?" }, oai, null))
+      .toEqual(["yes 12¢ on largest ipo in 2026 — openai."]);
+    const gold = snapshotForSubject("gold", { ...catalog, instruments: [], perps: [] }, start);
+    expect(formatLookupReply({ kind: "quote", subject: "gold", question: "gold price" }, gold, null))
+      .toEqual(["yes 4¢ on will bitcoin outperform gold in 2026."]);
+  });
+
   it("handles unknown subjects with no catalyst gracefully", () => {
     const catalog = recordedCatalog().forTime(start);
     const empty = snapshotForSubject("zzznosuchasset", catalog, start);

@@ -21,6 +21,7 @@ import type { Basket, EventBelief, Horizon, Instrument, Leg, PriceBelief } from 
 import { claimWindow } from "../basket/claims.ts";
 import { inWindow, isOpenEvent, quoteClaim } from "../basket/event.ts";
 import { isEligiblePerp, marketMaxLeverage, quotePerp } from "../basket/perp.ts";
+import { catalogWithFreshEvents } from "../bot/catalog.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import type { CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { groupApp, knownResolutions, readOpenPositions } from "../bot/group-state.ts";
@@ -113,7 +114,8 @@ export function createWebTrade(deps: WebTradeDeps) {
     if (side === "fade") {
       if (!social) throw new TradeRefusal(409, lines.cantFade);
       if (dropLeg) throw new TradeRefusal(409, "a fade takes the whole card.");
-      const faded = fadeBasket(offered, catalog.forTime(at), at);
+      const freshFade = await catalogWithFreshEvents(catalog, offered, at);
+      const faded = fadeBasket(offered, freshFade.catalog, freshFade.now);
       if (faded.kind !== "basket") throw new TradeRefusal(409, lines.cantFade);
       basket = faded.basket;
     } else if (dropLeg) {
