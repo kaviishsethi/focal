@@ -17,7 +17,7 @@ export type CatalystLookup = (query: LookupQuery, now: number) => Promise<string
 
 export interface VenueSnapshot {
   perp?: { symbol: string; mark: bigint };
-  event?: { title: string; yesCents: number };
+  event?: { marketId: string; title: string; yesCents: number };
 }
 
 const catalystTimeoutMs = 15_000;
@@ -100,7 +100,7 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
     const title = bestEvent.title && bestEvent.title.toLowerCase() !== "yes"
       ? bestEvent.title
       : bestEvent.eventTitle;
-    snapshot.event = { title, yesCents };
+    snapshot.event = { marketId: bestEvent.marketId, title, yesCents };
   }
   return snapshot;
 }

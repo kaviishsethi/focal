@@ -25,9 +25,13 @@
 // reader window, no group pacing. A take gets its card from the PortfolioBuilder (dm.ts); "invest 50", "50" or a 👍 backs
 // it through the very same call path as a group's (takeCall: the claim, the confirmation, the amount guard, setup, the
 // executor), and "portfolio", "balance", "fold", "dashboard", "setup", "access" and "help" are about their own account.
+// Agent asks ("make focal my nvda analyst", "if sol drops below $190, text me", "agents", "pause sol") keep the
+// member's agents (agents/); an agent's alert reaches the DM through `notify`, and only ever asks them to confirm.
 // Open DM positions receive proactive move/settlement check-ins in that private DM thread (`update`), while group boards,
 // fades, tabs, roasts and verdicts (`announce`, `deliver`) stay strictly out of DMs and nothing of a DM reaches a group.
 import { randomUUID } from "node:crypto";
+import { agentChatReply, parseAgentCommand } from "../agents/index.ts";
+import type { AgentStore } from "../agents/index.ts";
 import {
   config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf,
 } from "../basket/index.ts";
@@ -167,12 +171,14 @@ export interface LoopDeps {
   portfolioBuilder?: PortfolioBuilder;
   /** A wallet's USDC, for a DM's "balance". Null when it can't be read; without it, "balance" points at the dashboard. */
   balance?: (walletId: string) => Promise<bigint | null>;
+  /** The members' agents, kept from their DM's agent asks. Without it those words are a take like any other. */
+  agents?: AgentStore;
 }
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, forecastScope, execution, publicUrl, shareToken,
-  lookupCatalyst, instant = false, tabs, portfolioBuilder, balance,
+  lookupCatalyst, instant = false, tabs, portfolioBuilder, balance, agents,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
@@ -1291,6 +1297,11 @@ export function createChatLoop({
     if (folding) return fold(event, folding.symbol);
     if (!live || !event.original) return;
     if (command) return dmAnswer(event, command);
+    const agentCommand = agents ? parseAgentCommand(words) : undefined;
+    if (agents && agentCommand) {
+      const member = identities.member(app, handle) ?? handle;
+      return reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+    }
     const lookup = parseLookup(words);
     if (lookup) return lookupNow(event, lookup);
     const line = stockLine(words);
@@ -1311,7 +1322,8 @@ export function createChatLoop({
     const nameOf = members.names(app, groupId);
     const before = storage.window(groupId, now).messages.filter((message) =>
       message.messageId !== event.messageId && message.memberId === handle && !isCommand(message.text)
-      && !parseInvest(message.text) && !parseAmount(message.text) && !parseDmCommand(message.text));
+      && !parseInvest(message.text) && !parseAmount(message.text) && !parseDmCommand(message.text)
+      && !(agents && parseAgentCommand(commandText(message.text))));
     const self = { messageId: event.messageId, memberId: handle, memberName: nameOf(handle), text: take, at: event.at, replyTo: event.replyTo };
     const window: ChatWindow = {
       groupId, messages: [...before.slice(-triggerContext).map((message) => ({ ...message, memberName: nameOf(message.memberId) })), self],
@@ -1451,6 +1463,25 @@ export function createChatLoop({
         await transport.send(groupId, text, { replyTo }, signal);
         posted = true;
       }], () => {});
+      return posted;
+    },
+
+    /**
+     * Posts lines focal starts itself in a member's DM (an agent's alert, then a bare link), paced. Never in a group.
+     * Resolves to whether the first line was posted; a failed send is never retried.
+     */
+    async notify(groupId: string, text: string, link?: string): Promise<boolean> {
+      if (!isDmGroup(groupId)) return false;
+      let posted = false;
+      await pacing.enqueue(groupId, undefined, [
+        async (signal) => {
+          await transport.send(groupId, text, {}, signal);
+          posted = true;
+        },
+        ...link ? [async (signal: AbortSignal) => {
+          await transport.send(groupId, link, { link: true }, signal);
+        }] : [],
+      ], () => {});
       return posted;
     },
 
