@@ -66,7 +66,7 @@ describe("/demo unified wallet, tabs, and direct sends", () => {
     const nudged = await visitor("POST", "/api/demo/message", { memberId: "sam", text: "nudge dev" });
     expect(nudged.status).toBe(200);
     expect(nudged.body.messages.some((m: DemoMessage) =>
-      m.senderId === "bluff" && m.text.includes("that's not a tab anymore, that's a position."))).toBe(true);
+      m.senderId === "bluff" && m.text.includes("9 days and still open."))).toBe(true);
 
     // Even after moving a perp market (which advances the tracker clock by > 1 day), a new payment must not expire.
     const moved = await visitor("POST", "/api/demo/market", { kind: "perp", symbol: "NVDA", deltaPct: 2 });

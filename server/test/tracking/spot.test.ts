@@ -156,7 +156,7 @@ describe("tracking a spot holding", () => {
     expect(h.posts).toEqual([]);
     h.setPrice(2.2);
     await tracker.tick();
-    expect(h.posts).toEqual([`sam. wif's up 10% since you called it. you're up $1\n${paper}`]);
+    expect(h.posts).toEqual([`sam — wif is up 10% since entry (+$1).\n${paper}`]);
   });
 
   it("stays quiet while the token has no price", async () => {

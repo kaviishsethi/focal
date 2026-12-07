@@ -212,7 +212,7 @@ describe("investing in a DM", () => {
     const offer = h.card()!;
     expect(h.confirmations()).toEqual([{ handle: sam, ref: offer.id, amount_micros: 50_000_000 }]);
     const [[, bought]] = h.fresh() as [[string, string]];
-    expect(bought).toMatch(/^in\. long nvda \$[\d.]+, yes on nvda hits \$176 by dec 31 \$[\d.]+\./);
+    expect(bought).toMatch(/^filled\. long nvda \$[\d.]+, yes on nvda hits \$176 by dec 31 \$[\d.]+\./);
     expect(bought.endsWith(paper)).toBe(true);
 
     await h.message("portfolio");
@@ -240,7 +240,7 @@ describe("investing in a DM", () => {
     expect(h.fresh()).toEqual([[samDm, `how much? say invest 20. min $5.16.\n${paper}`]]);
     await h.message("50");
     expect(h.confirmations()).toEqual([{ handle: sam, ref: offer.id, amount_micros: 50_000_000 }]);
-    expect(h.fresh()[0]![1]).toMatch(/^in\. /);
+    expect(h.fresh()[0]![1]).toMatch(/^filled\. /);
     // One basket per card, as in a group.
     await h.message("buy 20");
     expect(h.fresh()).toEqual([[samDm, `you're already in.\n${paper}`]]);

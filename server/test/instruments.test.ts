@@ -149,7 +149,7 @@ describe("generalised price templates", () => {
       kind: "event", outcome: "yes", marketId: "POLY-7500987", condition: "close_above",
       description: "PLTR closes above $740 on dec 2",
     }]);
-    expect(decision.text.chatLines).toEqual(["yes on pltr. card's below. call?"]);
+    expect(decision.text.chatLines).toEqual(["yes on pltr. card's below."]);
     expect(decision.text.card.lines.slice(1)).toEqual([
       "bullish PLTR · today · high", "yes 48¢ · PLTR closes above $740 on dec 2", "min $5",
       "at $20: right +$20.16 · flat -$20 · max loss $20",

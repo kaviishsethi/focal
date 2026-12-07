@@ -174,7 +174,7 @@ describe("Telegram's receipts board and recap", () => {
     await h.message(sam, "recap");
     const recap = h.posted.at(-1)!.text;
     expect(recap).toContain("recap\n1. maya 2-0, 100% right, won 2");
-    expect(recap).toContain("sam. you called NO. it resolved YES.");
+    expect(recap).toContain("receipt check — sam called no on fed cuts rates in december; it resolved yes.");
     expect(recap).toContain("https://bluff.example/g/-100?k=key");
   });
 });

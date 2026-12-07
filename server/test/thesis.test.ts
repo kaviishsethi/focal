@@ -64,7 +64,7 @@ describe("combineThesis", () => {
 
   it("renders one card naming every part, with one minimum and one preview", () => {
     const { card: rendered, chatLines } = renderOffer(thesis, marksOf(catalog));
-    expect(chatLines).toEqual(["long nvda and a yes, long btc and a yes and long gold. card's below. call?"]);
+    expect(chatLines).toEqual(["long nvda and a yes, long btc and a yes and long gold. card's below."]);
     expect(rendered.lines.filter((line) => /^bullish /.test(line))).toEqual([
       "bullish NVDA · a few weeks · medium", "bullish BTC · this week · medium", "bullish GOLD · a few weeks · medium",
     ]);

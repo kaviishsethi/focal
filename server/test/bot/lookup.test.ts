@@ -82,16 +82,16 @@ function createHarness(options: { lookupCatalyst?: (query: { subject: string; qu
 
 describe("opinion refusals in stockLine", () => {
   it("refuses bullish/bearish and directional opinion asks deadpan", () => {
-    expect(stockLine("@bluff is nvda bullish or bearish?")).toBe("i don't have takes. you do.");
-    expect(stockLine("are you bullish on sol?")).toBe("i don't have takes. you do.");
-    expect(stockLine("is btc a buy?")).toBe("i don't have takes. you do.");
-    expect(stockLine("is tsla bearish right now?")).toBe("i don't have takes. you do.");
+    expect(stockLine("@bluff is nvda bullish or bearish?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
+    expect(stockLine("are you bullish on sol?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
+    expect(stockLine("is btc a buy?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
+    expect(stockLine("is tsla bearish right now?")).toBe("i don't have takes — you do. tell me your view and i'll price it.");
   });
 
   it("refuses trade pick asks deadpan", () => {
-    expect(stockLine("@bluff should i long nvda?")).toBe("i don't do picks. say what you think and i'll back it.");
-    expect(stockLine("should we short tsla")).toBe("i don't do picks. say what you think and i'll back it.");
-    expect(stockLine("should i buy sol?")).toBe("i don't do picks. say what you think and i'll back it.");
+    expect(stockLine("@bluff should i long nvda?")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(stockLine("should we short tsla")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(stockLine("should i buy sol?")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
   });
 });
 
@@ -130,10 +130,9 @@ describe("snapshotForSubject, sanitizeCatalyst, and formatLookupReply", () => {
       nvda,
       "export curbs headline hit earlier.",
     );
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("nvda's at $");
     expect(lines[0]).toContain("export curbs headline hit earlier.");
-    expect(lines[1]).toBe("overreaction or cooked?");
   });
 
   it("sanitizes markdown/URLs/exclamations and drops opinionated catalyst text", () => {
@@ -159,7 +158,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     for (const stop of cleanups.splice(0)) await stop();
   });
 
-  it("answers tagged catalyst lookup with deterministic mark + neutral catalyst and tosses take back", async () => {
+  it("answers tagged catalyst lookup with deterministic mark + neutral catalyst and no hook after it", async () => {
     const lookupCatalyst = vi.fn(async () => "export curbs headline hit chipmakers");
     const h = createHarness({ lookupCatalyst });
     cleanups.push(h.stop);
@@ -167,12 +166,11 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     const msgId = await h.message("@bluff why is nvda dumping?", { directed: true });
     expect(lookupCatalyst).toHaveBeenCalledTimes(1);
     expect(h.readBeliefs).not.toHaveBeenCalled();
-    expect(h.sent).toHaveLength(2);
+    expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({
       replyTo: msgId,
       text: expect.stringMatching(/^nvda's at \$[0-9,.]+\. export curbs headline hit chipmakers\.$/),
     });
-    expect(h.sent[1]).toEqual({ text: "overreaction or cooked?", replyTo: undefined });
   });
 
   it("ignores undirected ambient 'why is X dumping?' messages", async () => {
@@ -193,7 +191,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     await h.message("@bluff is nvda bullish or bearish?", { directed: true });
     expect(lookupCatalyst).not.toHaveBeenCalled();
     expect(h.readBeliefs).not.toHaveBeenCalled();
-    expect(h.sent).toEqual([expect.objectContaining({ text: "i don't have takes. you do." })]);
+    expect(h.sent).toEqual([expect.objectContaining({ text: "i don't have takes — you do. tell me your view and i'll price it." })]);
   });
 
   it("answers pure quote lookups from catalog without calling web search", async () => {
@@ -204,9 +202,8 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     await h.message("@bluff nvda price", { directed: true });
     expect(lookupCatalyst).not.toHaveBeenCalled();
     expect(h.readBeliefs).not.toHaveBeenCalled();
-    expect(h.sent).toHaveLength(2);
+    expect(h.sent).toHaveLength(1);
     expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+ on phoenix\./);
-    expect(h.sent[1]!.text).toBe("so where are you on it?");
   });
 
   it("falls back to deterministic venue mark when catalyst lookup throws", async () => {
@@ -217,8 +214,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     await h.message("@bluff why is nvda pumping?", { directed: true });
     expect(lookupCatalyst).toHaveBeenCalledTimes(1);
     expect(h.logger.warn).toHaveBeenCalled();
-    expect(h.sent).toHaveLength(2);
+    expect(h.sent).toHaveLength(1);
     expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+ on phoenix\.$/);
-    expect(h.sent[1]!.text).toBe("chasing or fading?");
   });
 });

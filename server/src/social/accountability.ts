@@ -1,8 +1,7 @@
 // Accountability: every logged belief gets judged against what actually happened, traded or not, and
-// a group gets a recap of where it stands. Roasts are Bluff at its bluntest: the member's own words,
-// the move in whole percent from code, and the money only if they put some down. Nothing is invented
+// a group gets a recap of where it stands. A receipt check is plain and by name: what the member
+// called, the move in whole percent from code, and the money only if they put some down. Nothing is invented
 // and nothing is recorded here: findDueRoasts reports what is due, the caller stores and posts it.
-import { formatMoney } from "../basket/money.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { computeAllTalkBoard } from "./alltalk.ts";
 import { computeRivalries } from "./rivalries.ts";
@@ -12,7 +11,7 @@ import type { SocialStorage } from "./storage.ts";
 import type {
   BeliefSnapshot, CardParticipant, GroupRecap, LeaderboardRow, MemberIdentity, RivalryCard, RoastEvent, TradeRecord,
 } from "./types.ts";
-import { clip, formatRecap, percentWords, resultWords } from "./voice.ts";
+import { clip, formatRecap, percentWords, resultWords, signedMoney } from "./voice.ts";
 
 export interface RoastInput {
   storage: Pick<SocialStorage, "unroastedDueSnapshots">;
@@ -44,46 +43,29 @@ function belongs(snap: BeliefSnapshot, trade: TradeRecord): boolean {
 }
 
 /**
- * The line Bluff posts about a belief. Wrong: "sam. you said nvda rips. it's down 8%. good thing you
- * didn't put a dollar on it." When they did, the loss replaces the last line. Right: "sam. fine. you
- * called it. nvda's up 12%, you're up $0.60." Untraded and right still costs them a line: "all talk."
- * A price take whose basket's event leg is still open (`openEventLeg`) gets the move and the basket so
- * far, never a verdict: "sam. nvda's up 12%. event leg's still open, so the basket's up $0.60 so far."
+ * The receipt check Bluff posts about a belief: who called what, what happened since, and the money only when they put
+ * some down. Right on paper: "receipt check — dev called "fed cuts rates in december" (resolved yes, tracked on
+ * paper)." Wrong on paper: "receipt check — sam called tsla down; it's up 12% since (unfunded)." With money down:
+ * "receipt check — sam called nvda up; it's up 12% since (+$0.60).", or an event's "(resolved no, -$5)." A price take
+ * whose basket's event leg is still open (`openEventLeg`) gets the move and the basket so far, never a verdict:
+ * "receipt check — sam called nvda up; it's up 12% since. event leg's still open, so the basket's up $0.60 so far."
  */
 export function roastText(
   snap: BeliefSnapshot, memberName: string, outcome: BeliefOutcome, traded: boolean, pnl: bigint | null, openEventLeg = false,
 ): string {
   const who = cleanChatText(memberName);
+  // The money ("+$0.60"), or how a take with nothing on it was kept: on paper when right, unfunded when wrong.
+  const tail = traded ? (pnl === null ? undefined : signedMoney(pnl)) : outcome.right ? "tracked on paper" : "unfunded";
   if (snap.kind === "event") {
     const claim = `"${clip(cleanChatText(snap.claim ?? ""))}"`;
-    if (outcome.right) {
-      if (!traded) {
-        return `${who}. ${claim} resolved ${snap.stance}. you were right, still ${formatMoney(0n)} down. all talk.`;
-      }
-      const head = `${who}. fine. you called it. ${claim} resolved ${snap.stance}.`;
-      return pnl === null ? head : `${head} you're ${resultWords(pnl)}.`;
-    }
-    const head = `${who}. you said ${claim}. it resolved ${snap.stance === "yes" ? "no" : "yes"}.`;
-    if (!traded) return `${head} good thing you didn't put a dollar on it.`;
-    return pnl === null ? head : `${head} you're ${resultWords(pnl)}.`;
+    const resolved = outcome.right ? snap.stance : snap.stance === "yes" ? "no" : "yes";
+    return `receipt check — ${who} called ${snap.stance === "no" ? `no on ${claim}` : claim}`
+      + ` (resolved ${resolved}${tail ? `, ${tail}` : ""}).`;
   }
   const symbol = cleanChatText(snap.symbol ?? "");
-  const moved = percentWords(outcome.movePct);
-  if (openEventLeg && pnl !== null) {
-    const head = outcome.right
-      ? `${who}. ${symbol}'s ${moved}.`
-      : `${who}. you said ${symbol} ${snap.direction === "down" ? "dumps" : "rips"}. it's ${moved}.`;
-    return `${head} event leg's still open, so the basket's ${resultWords(pnl)} so far.`;
-  }
-  if (outcome.right) {
-    const head = `${who}. fine. you called it. ${symbol}'s ${moved}`;
-    if (!traded) return `${who}. ${symbol}'s ${moved}. you were right, still ${formatMoney(0n)} down. all talk.`;
-    return pnl === null ? `${head}.` : `${head}, you're ${resultWords(pnl)}.`;
-  }
-  const verb = snap.direction === "down" ? "dumps" : "rips";
-  const head = `${who}. you said ${symbol} ${verb}. it's ${moved}.`;
-  if (!traded) return `${head} good thing you didn't put a dollar on it.`;
-  return pnl === null ? head : `${head} you're ${resultWords(pnl)}.`;
+  const since = `receipt check — ${who} called ${symbol} ${snap.direction === "down" ? "down" : "up"}; it's ${percentWords(outcome.movePct)} since`;
+  if (openEventLeg && pnl !== null) return `${since}. event leg's still open, so the basket's ${resultWords(pnl)} so far.`;
+  return `${since}${tail ? ` (${tail})` : ""}.`;
 }
 
 /**

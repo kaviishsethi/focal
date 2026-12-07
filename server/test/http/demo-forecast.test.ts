@@ -11,8 +11,8 @@ describe("the demo's simulated receipts board", () => {
         expect.objectContaining({ name: "jo", losses: 1 }),
       ]));
       expect(state.board.receipts.map(({ verdict }) => verdict?.status)).toEqual(expect.arrayContaining(["right", "wrong", "pending"]));
-      expect(texts).toContain("dev. you called it. 25 bps decrease resolved YES.");
-      expect(texts).toContain("sam. you called it. above 2.8% resolved YES.");
+      expect(texts).toContain("receipt check — dev called yes on 25 bps decrease; it resolved yes.");
+      expect(texts).toContain("receipt check — sam called yes on above 2.8%; it resolved yes.");
       expect(texts.some((text) => text.startsWith("receipts board"))).toBe(true);
 
       const after = await sandbox.sendMessage("sam", "board");

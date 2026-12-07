@@ -168,7 +168,7 @@ describe("the group's tab", () => {
     await h.message(sam, "split 120 with maya x2, dev, me");
     expect(h.said()).toEqual(["$120. sam paid. maya $60, dev $30."]);
     await h.message(sam, "split 120: maya 50%, dev 25%, me 25%");
-    expect(h.said()).toEqual(["$120. sam paid. maya $60, dev $30.", "sam's paid the last three. sam, you're the group's bank now."]);
+    expect(h.said()).toEqual(["$120. sam paid. maya $60, dev $30.", "sam's paid the last three bills."]);
     await h.message(sam, "split 84: maya 60, dev 30");
     expect(h.said()).toEqual(["that's $90 on an $84 bill."]);
     await h.message(sam, "split 120: maya 50%, dev 40%");
@@ -185,7 +185,7 @@ describe("the group's tab", () => {
     h = harness();
     await h.join(sam, maya);
     for (const amount of [10, 20, 30]) await h.message(sam, `split ${amount} with maya`);
-    expect(h.said().slice(-2)).toEqual(["$30. sam paid. maya $15.", "sam's paid the last three. sam, you're the group's bank now."]);
+    expect(h.said().slice(-2)).toEqual(["$30. sam paid. maya $15.", "sam's paid the last three bills."]);
   });
 
   it("reads back an N-ways split from who's been talking, and logs it on the payer's 👍", async () => {
@@ -212,15 +212,15 @@ describe("the group's tab", () => {
     await h.message(sam, "split 122 with dev");
     h.said();
     await h.message(maya, "nudge dev");
-    expect(h.said()).toEqual(["dev. $61 to sam. no rush. there's a little rush."]);
+    expect(h.said()).toEqual(["dev. $61 to sam. no rush."]);
     await h.message(maya, "nudge dev");
     expect(h.said()).toEqual(["already nudged dev today."]);
     vi.setSystemTime(start + 5 * day);
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual(["dev. you found $20 for nvda tuesday. sam's still waiting on $61."]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 5 days now. say pay sam to settle from your bluff wallet."]);
     vi.setSystemTime(start + 9 * day);
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual(["dev. $61 to sam, 9 days. that's not a tab anymore, that's a position."]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 9 days and still open."]);
     await h.message(sam, "nudge maya");
     expect(h.said()).toEqual(["maya's square. nudge someone who owes."]);
     await h.message(maya, "tabs");
@@ -243,8 +243,7 @@ describe("the group's tab", () => {
     vi.setSystemTime(start + 4 * day);
     h.said();
     await h.message(sam, "nudge dev");
-    const weekday = new Date(start + day).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase();
-    expect(h.said()).toEqual([`dev. you found $20 for nvda ${weekday}. sam's still waiting on $61.`]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 4 days now. say pay sam to settle from your bluff wallet."]);
   });
 
   it("settles a debtor's claim only on the creditor's 👍, and the creditor's word at once", async () => {

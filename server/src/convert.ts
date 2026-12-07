@@ -7,7 +7,7 @@ import { config } from "./basket/config.ts";
 import { inWindow, matchEvent, quoteClaim, sidePrice } from "./basket/event.ts";
 import { isEligiblePerp, quotePerp } from "./basket/perp.ts";
 import { recordedCatalog } from "./bot/catalog.ts";
-import { dareLine, offerCard } from "./bot/voice.ts";
+import { offerCard, offerLine } from "./bot/voice.ts";
 import { usdOf } from "./reader/cost.ts";
 import { readerConfig } from "./reader/config.ts";
 import { readMarkets } from "./reader/markets.ts";
@@ -132,7 +132,7 @@ for (const belief of reading.beliefs) {
   console.log(`  decision: offer, min ${formatMoney(minimumOf(basket))}`);
   for (const leg of basket.legs) console.log(`    ${describeLeg(leg)}`);
   console.log("  chat:");
-  for (const line of [dareLine(belief.messageIds[0] ?? "1"), ...offer.chatLines]) console.log(`    ${line}`);
+  for (const line of [offerLine, ...offer.chatLines]) console.log(`    ${line}`);
   console.log("  card (telegram html):");
   for (const line of (offerCard(offer, [], true) ?? "card too long").split("\n")) console.log(`    ${line}`);
 }

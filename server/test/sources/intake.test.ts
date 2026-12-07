@@ -77,7 +77,7 @@ describe("TakeIntakeService", () => {
     expect(beliefs).toHaveLength(2);
     expect(offer!.beliefs.map(({ id }) => id)).toEqual(["1#0", "1#1"]);
     expect(offer!.basket.also).toHaveLength(1);
-    expect(offer!.text.chatLines).toEqual(["long nvda and a yes and long btc and a yes. card's below. call?"]);
+    expect(offer!.text.chatLines).toEqual(["long nvda and a yes and long btc and a yes. card's below."]);
     expect(offer!.payoff.scenarios[1]!.summary).toBe("nvda flat, btc flat, no bet pays");
   });
 

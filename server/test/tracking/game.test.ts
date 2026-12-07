@@ -128,7 +128,7 @@ describe("roasts", () => {
     await h.tracker.tick();
     await h.tracker.tick();
     expect(h.said).toEqual([{
-      text: "sam. you said nvda rips. it's down 11%. good thing you didn't put a dollar on it.", replyTo: "take-1", id: "bluff-1",
+      text: "receipt check — sam called nvda up; it's down 11% since (unfunded).", replyTo: "take-1", id: "bluff-1",
     }]);
     expect(h.social.hasRoast("b-1")).toBe(true);
   });
@@ -148,7 +148,7 @@ describe("roasts", () => {
     await open.tracker.tick();
     expect(open.updates).toEqual([]);
     expect(open.said.map(({ text, replyTo }) => ({ text, replyTo }))).toEqual([
-      { text: `sam. nvda's up 14%. event leg's still open, so the basket's up $0.70 so far.\n${paper}`, replyTo: "take-b-mixed" },
+      { text: `receipt check — sam called nvda up; it's up 14% since. event leg's still open, so the basket's up $0.70 so far.\n${paper}`, replyTo: "take-b-mixed" },
     ]);
 
     // Once the event leg resolves, the same basket's take gets its verdict. The resolution line said the
@@ -161,7 +161,7 @@ describe("roasts", () => {
     await settled.tracker.tick();
     expect(settled.updates).toHaveLength(1);
     expect(settled.db.prepare("SELECT text FROM social_roasts WHERE belief_id = ?").get("b-settled"))
-      .toEqual({ text: expect.stringMatching(/^sam\. fine\. you called it\. nvda's up 14%, you're down \$4\.30\./) });
+      .toEqual({ text: expect.stringMatching(/^receipt check — sam called nvda up; it's up 14% since \(-\$4\.30\)\./) });
   });
 
   it("says nothing on a small move before the horizon", async () => {
@@ -182,7 +182,7 @@ describe("updates", () => {
     const { cardId } = await h.card("short", "b-short", [[sam, 5]]);
     h.setMark(88);
     await h.tracker.tick();
-    expect(h.updates).toEqual([{ replyTo: cardId, text: `sam. nvda's down 12% since you called it. you're up $0.60\n${paper}` }]);
+    expect(h.updates).toEqual([{ replyTo: cardId, text: `sam — nvda is down 12% since entry (+$0.60).\n${paper}` }]);
   });
 
   it("puts a card's callers and faders in one update, the percent the ticker's own move", async () => {
@@ -190,7 +190,7 @@ describe("updates", () => {
     const { cardId } = await h.card("long", "b-pair", [[sam, 5], [maya, 5, "fade"]]);
     h.setMark(116);
     await h.tracker.tick();
-    expect(h.updates).toEqual([{ replyTo: cardId, text: `nvda's up 16% since the call. sam +$0.80, maya -$0.80\n${paper}` }]);
+    expect(h.updates).toEqual([{ replyTo: cardId, text: `nvda is up 16% since entry. sam +$0.80, maya -$0.80.\n${paper}` }]);
   });
 
   it("never roasts a traded take the same tick its update went out, and still roasts all talk", async () => {
@@ -212,9 +212,9 @@ describe("updates", () => {
     h.setMark(112);
     await h.tracker.tick();
     await h.tracker.tick();
-    expect(h.updates).toEqual([{ replyTo: cardId, text: `sam. nvda's up 12% since you called it. you're up $0.60\n${paper}` }]);
+    expect(h.updates).toEqual([{ replyTo: cardId, text: `sam — nvda is up 12% since entry (+$0.60).\n${paper}` }]);
     expect(h.said.map(({ text, replyTo }) => ({ text, replyTo }))).toEqual([
-      { text: "maya. you said nvda dumps. it's up 12%. good thing you didn't put a dollar on it.", replyTo: "take-2" },
+      { text: "receipt check — maya called nvda down; it's up 12% since (unfunded).", replyTo: "take-2" },
     ]);
     // Judged once: it never comes back a tick later.
     expect(h.social.hasRoast("b-1")).toBe(true);

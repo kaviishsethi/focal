@@ -92,7 +92,7 @@ export function renderOffer(basket: Basket, marks: ReadonlyMap<string, bigint> =
   const amountMicros = previewAmount(minimumMicros);
   const kinds = new Set(basket.legs.map((leg) => leg.kind));
   return {
-    chatLines: [`${line}. card's below. call?`],
+    chatLines: [`${line}. card's below.`],
     card: {
       lines: [
         basket.belief.quote,
@@ -204,7 +204,7 @@ export function renderUpdate(
   const pnlDisplay = pnl < 0n ? divideUp(-pnl, MICRO_PER_CENT) * MICRO_PER_CENT : pnl;
   const result = pnlDisplay < MICRO_PER_CENT
     ? "flat"
-    : `${pnl < 0n ? "down" : "up"} ${formatMoney(pnlDisplay)}`;
+    : `${pnl < 0n ? "-" : "+"}${formatMoney(pnlDisplay)}`;
   const name = cleanChatText(memberName);
-  return `${name}. ${symbol.toLowerCase()}'s ${move} since you called it. you're ${result}`;
+  return `${name} — ${symbol.toLowerCase()} is ${move} since entry (${result}).`;
 }

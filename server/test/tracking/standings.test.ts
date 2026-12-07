@@ -51,9 +51,9 @@ describe("receipts standings", () => {
 
   it("says the two verdict lines from stored sides and results", () => {
     expect(verdictText({ ...forecast(), memberName: "maya" }, "yes"))
-      .toBe("maya. you called it. fed cuts rates in december resolved YES.");
+      .toBe("receipt check — maya called yes on fed cuts rates in december; it resolved yes.");
     expect(verdictText({ ...forecast({ side: "no" }), memberName: "sam" }, "yes"))
-      .toBe("sam. you called NO. it resolved YES.");
+      .toBe("receipt check — sam called no on fed cuts rates in december; it resolved yes.");
   });
 
   it("shows rank movement, W/L and one stored loss in the daily board", () => {
@@ -71,7 +71,7 @@ describe("receipts standings", () => {
       "receipts board",
       "1. maya 1-0, 100% right, won 1 (up 1)",
       "2. sam 1-1, 50% right, lost 1 (down 1)",
-      "sam. you called NO. it resolved YES.",
+      "receipt check — sam called no on fed cuts rates in december; it resolved yes.",
     ]);
     expect(movementWords(undefined, 1)).toBe("new");
     expect(movementWords(3, 1)).toBe("up 2");
@@ -118,7 +118,7 @@ describe("the frozen-call outbox", () => {
       return "posted-1";
     }), { warn: vi.fn() }, at);
     expect(sent).toEqual([{
-      text: "sam. you called it. fed cuts rates in december resolved YES.", options: { replyTo: "m-1", topicId: 4 },
+      text: "receipt check — sam called yes on fed cuts rates in december; it resolved yes.", options: { replyTo: "m-1", topicId: 4 },
     }]);
     const row = db.prepare("SELECT state, sent_message_id FROM forecast_deliveries WHERE belief_id = 'belief-1'").get();
     expect(row).toEqual({ state: "sent", sent_message_id: "posted-1" });

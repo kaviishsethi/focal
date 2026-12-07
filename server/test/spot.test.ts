@@ -97,7 +97,7 @@ describe("decideOffer with spot", () => {
 
   it("renders the spot leg on the card and in the chat line", () => {
     const text = renderOffer(offer());
-    expect(text.chatLines).toEqual(["buy wif spot. card's below. call?"]);
+    expect(text.chatLines).toEqual(["buy wif spot. card's below."]);
     expect(text.card.lines).toEqual([
       "wif to the moon",
       "bullish WIF · a few weeks · high",
@@ -251,7 +251,7 @@ describe("a thesis with a spot part", () => {
     const sized = sizeBasket(thesis, 40_000_000n);
     if (sized.kind !== "sized") throw new Error("expected sized");
     expect(spotOf(sized.basket)?.usdcMicros).toBe(20_000_000n);
-    expect(renderOffer(thesis).chatLines[0]).toMatch(/and buy wif spot\. card's below\. call\?$/);
+    expect(renderOffer(thesis).chatLines[0]).toMatch(/and buy wif spot\. card's below\.$/);
   });
 
   it("keeps a second part on the same token out", () => {

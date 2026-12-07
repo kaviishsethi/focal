@@ -6,42 +6,32 @@ import type { Leg, NoOfferReason, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, ExecutorOutcome } from "./executor.ts";
 
-const dares = ["you keep saying that", "never put a dollar on it"] as const;
-/** A member's first take on this subject: nothing to keep saying yet. */
-const firstDares = ["back it then", "never put a dollar on it"] as const;
 const assetNames = Object.values(assets).flatMap(({ aliases }) => [...aliases]);
 
-/** The line before a card. `saidBefore`: the member has taken this same subject before, so "you keep saying that" is true. */
-export function dareLine(messageId: string, saidBefore = true): string {
-  // Telegram IDs are numbers; iMessage's are msg_ IDs, so those pick by their characters.
-  const seed = /^\d+$/.test(messageId)
-    ? Number(messageId)
-    : [...messageId].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-  const pool = saidBefore ? dares : firstDares;
-  return seed % pool.length === 0 ? pool[0] : pool[1];
-}
+/** The line before a group's card: Bluff priced the take, and anyone may join or take the other side. */
+export const offerLine = "priced that on solana if anyone wants in.";
 
 export function stockLine(text: string): string | undefined {
   if (/\b(?:are|r) (?:you|u) (?:a )?(?:real )?bot\b|\bis this (?:a )?bot\b/i.test(text)) {
-    return "yeah. still better at this than you.";
+    return "yeah — an investing and money agent on solana.";
   }
   if (
     /\bwhat (?:should (?:i|we) buy|(?:do (?:i|we)|to) buy|would you buy)\b/i.test(text)
     || /\bshould (?:i|we) (?:buy|sell|long|short|fade|call|ape(?: into)?)\b/i.test(text)
   ) {
-    return "i don't do picks. say what you think and i'll back it.";
+    return "i don't make picks. tell me what you believe and i'll build the solana side.";
   }
   if (
     /\b(?:bullish or bearish|bearish or bullish)\b/i.test(text)
     || /\b(?:are|r) (?:you|u) (?:bullish|bearish|long|short)\b/i.test(text)
     || /\bis\s+(?:the\s+)?(?:\$?[a-z][a-z0-9]{0,9}|[a-z][a-z0-9 ]{1,24})\s+(?:a\s+)?(?:buy|sell|long|short|bullish|bearish)\b/i.test(text)
   ) {
-    return "i don't have takes. you do.";
+    return "i don't have takes — you do. tell me your view and i'll price it.";
   }
   const asset = text.match(/\b(?:what (?:do you think (?:of|about)|(?:is )?your take on)|thoughts on)\s+(.+?)[?!.\s]*$/i)?.[1];
   if (asset && (/^\$[a-z][a-z0-9]{0,9}$/i.test(asset) || /^[A-Z]{2,6}$/.test(asset)
     || assetNames.some((name) => name === asset.toLowerCase()))) {
-    return "i don't have takes. you do.";
+    return "i don't have takes — you do. tell me your view and i'll price it.";
   }
 }
 
@@ -98,7 +88,7 @@ export const lines = {
   noTarget: "can't see that one. reply to the take.",
   noTake: "i don't see a take in that.",
   readFailed: "couldn't read that. try again.",
-  noMarket: "nothing to back that with.",
+  noMarket: "no solana market fits that one.",
   dashboard: "everything you've called, live:",
   noDashboard: "dashboard's not set up here yet.",
 } as const;
@@ -267,7 +257,7 @@ export const boughtSpend = ({ legs }: Bought) => legs.reduce((sum, leg) => sum +
 /**
  * After the 👀, what a call bought, in one line: each leg at what it actually put in, then a first trade's gas swap
  * (it came out of the amount), then what's left of the amount when that's a cent or more.
- * "in. short btc $97.68, yes on btc dips to $47,500 by dec 31 $100. $2.32 stays in your wallet."
+ * "filled. short btc $97.68, yes on btc dips to $47,500 by dec 31 $100. $2.32 stays in your wallet."
  */
 export function boughtLine(bought: Bought, amountMicros: bigint): string {
   const spent = [
@@ -275,7 +265,7 @@ export function boughtLine(bought: Bought, amountMicros: bigint): string {
     ...bought.gasMicros > 0n ? [`${formatMoney(bought.gasMicros)} to sol for fees`] : [],
   ];
   const leftover = amountMicros - bought.gasMicros - boughtSpend(bought);
-  return `in. ${spent.join(", ")}.${leftover >= MICRO_PER_CENT ? ` ${formatMoney(leftover)} stays in your wallet.` : ""}`;
+  return `filled. ${spent.join(", ")}.${leftover >= MICRO_PER_CENT ? ` ${formatMoney(leftover)} stays in your wallet.` : ""}`;
 }
 
 /** in: it holds now. waiting: placed, the keeper hasn't filled it yet. unfilled: placed, never filled. */

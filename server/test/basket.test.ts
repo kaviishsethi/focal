@@ -113,7 +113,7 @@ describe("offer", () => {
       reason: "pays about $10.25 if nvda hits $176 by dec 31",
     }]);
     expect(text).toEqual({
-      chatLines: ["long nvda and a yes. card's below. call?"],
+      chatLines: ["long nvda and a yes. card's below."],
       card: {
         lines: [
           thread.quote, "bullish NVDA · a few weeks · medium", "long NVDA perp · $156.72", "yes 47¢ · NVDA hits $176 by dec 31",
@@ -140,7 +140,7 @@ describe("offer", () => {
     expect(quoteEvent({ ...recordedEvent("POLY-7405315"), sellYesPriceUsd: 340_000n }, instrument("NVDA"))).toBeNull();
     const perpOnly = offered(decide({ confidence: "high" }, recorded));
     expect(perpOnly.basket.legs).toMatchObject([{ kind: "perp" }]);
-    expect(perpOnly.text.chatLines).toEqual(["long nvda. card's below. call?"]);
+    expect(perpOnly.text.chatLines).toEqual(["long nvda. card's below."]);
     expect(perpOnly.text.card.lines.slice(2)).toEqual([
       "long NVDA perp · $156.72", "min $0.16", "at $20: right +$1.97 · flat $0 · max loss $19.96",
     ]);
@@ -154,7 +154,7 @@ describe("offer", () => {
         { kind: "perp", numBaseLots: 1n, collateral: 6_050_033n },
         { kind: "event", condition: "above", marketId: "POLY-7425153", deposit: 5_000_000n },
       ]);
-      expect(text.chatLines).toEqual(["long btc and a yes. card's below. call?"]);
+      expect(text.chatLines).toEqual(["long btc and a yes. card's below."]);
       // The perp takes what the $5 kicker leaves, so one $6.06 lot needs $11.06; a quarter of that is under $5.
       expect(text.card.lines.at(-2)).toBe("min $11.06");
     }
@@ -162,18 +162,18 @@ describe("offer", () => {
     const paused = { ...catalog, perps: catalog.perps.map((market) => market.symbol === "BTC" ? { ...market, marketStatus: "paused" } : market) };
     const eventOnly = offered(decide(btc, paused));
     expect(eventOnly.basket.legs).toMatchObject([{ kind: "event", condition: "above", marketId: "POLY-7425153" }]);
-    expect(eventOnly.text.chatLines).toEqual(["yes on btc. card's below. call?"]);
+    expect(eventOnly.text.chatLines).toEqual(["yes on btc. card's below."]);
     expect(eventOnly.text.card.lines.at(-2)).toBe("min $5");
     const bearish = offered(decide({ subject: "Bitcoin", horizon: "weeks", direction: "down", quote: "btc dumping" }, paused));
     expect(bearish.basket.legs).toMatchObject([{ kind: "event", condition: "hit_down", marketId: "POLY-7494887" }]);
-    expect(bearish.text.chatLines).toEqual(["yes on btc dips to $55,000 by dec 31. card's below. call?"]);
+    expect(bearish.text.chatLines).toEqual(["yes on btc dips to $55,000 by dec 31. card's below."]);
     expect(offered(decide(btc, { ...catalog, events: [] })).basket.legs).toMatchObject([{ kind: "perp", symbol: "BTC" }]);
   });
 
   it("gives a hedged, low-confidence take the same card, and never says the tell", () => {
     const hedged = offered(decide({ confidence: "low", tell: "  NFA! 👀  " }));
     expect(hedged.basket.legs).toEqual(offered(decide()).basket.legs);
-    expect(hedged.text.chatLines).toEqual(["long nvda and a yes. card's below. call?"]);
+    expect(hedged.text.chatLines).toEqual(["long nvda and a yes. card's below."]);
     expect(hedged.text.card.lines.slice(1)).toEqual([
       "bullish NVDA · a few weeks · low", "long NVDA perp · $156.72", "yes 47¢ · NVDA hits $176 by dec 31", "min $5.16",
       "at $20: right +$7.06 · flat -$5 · max loss $19.89",
@@ -561,7 +561,7 @@ describe("Call", () => {
     expect(requote(perp, catalog, now)).toEqual({ kind: "basket", basket: perp });
     const event = keepOnly(paired, "event")!;
     expect(event).toEqual({ ...paired, legs: [paired.legs[1]] });
-    expect(renderOffer(event).chatLines).toEqual(["yes on nvda. card's below. call?"]);
+    expect(renderOffer(event).chatLines).toEqual(["yes on nvda. card's below."]);
     expect(renderOffer(event).card.lines.at(-2)).toBe("min $5");
     expect(sizeBasket(event, 20n * MICRO_PER_USD)).toMatchObject({ kind: "sized", spentMicros: 20_000_000n });
     expect(keepOnly(event, "event")).toBe(event);
@@ -598,7 +598,7 @@ describe("event offer horizon", () => {
     if (!leg) throw new Error("Expected a leg");
     expect(leg.description).toBe("Will Anthropic's valuation hit $1.75T by December 31?");
     const text = renderOffer({ belief, instrument: null, offeredAt: now, legs: [leg] });
-    expect(text.chatLines).toEqual(["yes on anthropic's valuation hit $1.75t by december 31. card's below. call?"]);
+    expect(text.chatLines).toEqual(["yes on anthropic's valuation hit $1.75t by december 31. card's below."]);
     expect(text.card.lines.slice(2)).toEqual([
       "yes 47¢ · Will Anthropic's valuation hit $1.75T by December 31?", "min $5", "at $20: right +$21 · flat -$20 · max loss $20",
     ]);
@@ -613,10 +613,10 @@ describe("money and text", () => {
     expect(formatMoney(5_000_000n)).toBe("$5");
     expect(formatMoney(4_910_000n)).toBe("$4.91");
     expect(renderUpdate("Sam!", "NVDA", 100_000_000n, 105_500_000n, 300_000n)).toBe(
-      "sam. nvda's up 6% since you called it. you're up $0.30",
+      "sam — nvda is up 6% since entry (+$0.30).",
     );
     expect(renderUpdate("Sam", "NVDA", 100_000_000n, 92_000_000n, -399_999n)).toBe(
-      "sam. nvda's down 8% since you called it. you're down $0.40",
+      "sam — nvda is down 8% since entry (-$0.40).",
     );
     const { text } = offered(decide({ horizon: "unspecified", tell: "could be wrong" }));
     expect(text.card.lines[1]).toBe("bullish NVDA · medium");
@@ -624,7 +624,7 @@ describe("money and text", () => {
       expect(line).toBe(line.toLowerCase());
       expect(line).not.toMatch(/[!\p{Extended_Pictographic}]/u);
     }
-    expect(text.chatLines.at(-1)).toMatch(/call\?$/);
+    expect(text.chatLines.at(-1)).toMatch(/card's below\.$/);
   });
 
   it.each(["up", "down"] as const)(
@@ -713,7 +713,7 @@ describe("the NO mirror", () => {
       kind: "event", condition: "hit_up", outcome: "no", marketId: "POLY-7335898", averagePrice: 530_000n,
       description: "NVDA hits $176 by dec 31", reason: expect.stringMatching(/^pays about \$[\d.]+ if nvda doesn't hit \$176 by dec 31$/),
     }]);
-    expect(text.chatLines).toEqual(["no on nvda hits $176 by dec 31. card's below. call?"]);
+    expect(text.chatLines).toEqual(["no on nvda hits $176 by dec 31. card's below."]);
     expect(text.card.lines[2]).toBe("no 53¢ · NVDA hits $176 by dec 31");
   });
 

@@ -276,8 +276,8 @@ describe("the game in chat", () => {
     // $10 split across the short and the no: $4.92 of whole lots and Jupiter's $5.
     // What the fade bought and the rivalry it starts are one message, so its amount isn't said twice in a row.
     expect(h.said(from)).toEqual([[
-      "in. short nvda $4.92, no on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.",
-      "sam's in on nvda, maya faded it for $9.92. settle it.",
+      "filled. short nvda $4.92, no on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.",
+      "sam's in on nvda, maya faded it for $9.92. both sides are on the board.",
       paper,
     ].join("\n")]);
     // The fade is recorded at its confirmed amount, as a call is.
@@ -302,7 +302,7 @@ describe("the game in chat", () => {
     const fade = await h.message(maya, "fade 20", { replyTo: cardId });
     expect(h.reactions).toContainEqual({ messageId: fade, emoji: "👀" });
     expect(h.posted.slice(from)).toEqual([{
-      text: `in. short nvda $14.89, no on nvda hits $176 by dec 31 $5. $0.11 stays in your wallet.\n${paper}`, replyTo: fade, id: expect.any(String),
+      text: `filled. short nvda $14.89, no on nvda hits $176 by dec 31 $5. $0.11 stays in your wallet.\n${paper}`, replyTo: fade, id: expect.any(String),
     }]);
   });
 
@@ -450,8 +450,8 @@ describe("round 1 fixes", () => {
     const rivalry = h.posted.at(-1)!;
     // The announcement names what the fade actually put down: $12 is $11.97 once the short is whole lots.
     expect(rivalry.text.split("\n")).toEqual([
-      "in. short nvda $6.97, no on nvda hits $176 by dec 31 $5. $0.03 stays in your wallet.",
-      "sam's in on nvda, maya faded it for $11.97. settle it.",
+      "filled. short nvda $6.97, no on nvda hits $176 by dec 31 $5. $0.03 stays in your wallet.",
+      "sam's in on nvda, maya faded it for $11.97. both sides are on the board.",
       paper,
     ]);
   });
@@ -467,14 +467,12 @@ describe("round 1 fixes", () => {
     expect(h.said(from)[0]).toMatch(/^recap\n1 basket live, \$11\.97 in, down \$0\.43\n1 closed, down \$0\.90\n/);
   });
 
-  it("dares a first take without saying they keep saying it", async () => {
+  it("leads a card with the calm offer line", async () => {
     h = harness();
-    // "msg-2" picks the first dare.
     await h.message(maya, "morning");
-    const take = await h.message(sam, quote);
+    await h.message(sam, quote);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(take).toBe("msg-2");
-    expect(h.said(0)[0]).toBe("back it then");
+    expect(h.said(0)[0]).toBe("priced that on solana if anyone wants in.");
   });
 });
 
@@ -639,24 +637,23 @@ describe("round 2 fixes", () => {
     expect(evaluateBeliefOutcome(snap!, new Map(), new Map([[market.marketId, "yes"]]))).toMatchObject({ scored: true, right: true });
   });
 
-  it("says you keep saying that only for a subject the member has taken before (a first tsla take after an aapl one)", async () => {
+  it("leads every card with the same offer line, a first take on a subject or not", async () => {
     h = harness();
     h.readBeliefs.mockImplementation(priceTakes({
       "aapl to the moon": { subject: "Apple" }, "tsla rips": { subject: "Tesla" }, "tsla dumps now": { subject: "Tesla", direction: "down" },
     }));
-    // Message IDs whose dare seed picks the pool's first line: "back it then" or "you keep saying that".
     await h.message(sam, "aapl to the moon", { messageId: "1" });
     await vi.advanceTimersByTimeAsync(60_000);
     const tsla = h.since();
     await h.message(sam, "tsla rips", { messageId: "2" });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(h.said(tsla)[0]).toBe("back it then");
+    expect(h.said(tsla)[0]).toBe("priced that on solana if anyone wants in.");
     // A day on, the tsla card is gone, so the other side can get one.
     vi.setSystemTime(Date.now() + config.offerLifetimeMs);
     const again = h.since();
     await h.message(sam, "tsla dumps now", { messageId: "4" });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(h.said(again)[0]).toBe("you keep saying that");
+    expect(h.said(again)[0]).toBe("priced that on solana if anyone wants in.");
   });
 });
 
@@ -755,7 +752,7 @@ describe("round 4 fixes", () => {
     await h.message(sam, "recap");
     await h.message(sam, "fold");
     const [recap, fold] = h.said(more);
-    expect(recap).toBe("recap\n2 closed, down $0.87\ntop: sam +$4.13\nworst: maya -$5");
+    expect(recap).toBe("recap\n2 closed, down $0.87\ntop: sam +$4.13\nbottom: maya -$5");
     expect(fold).toBe(`nothing open to fold.\n${paper}`);
   });
 });

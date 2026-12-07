@@ -84,7 +84,7 @@ const demoAccount = demoMembers[0];
  *   - dev's Fed take (event only), called by sam and faded by maya, then resolved yes: a settled rivalry
  *   - sam's CPI take (event only), called by sam and faded by jo, then resolved yes: sam's own call, settled right
  *   - sam's gold take (perp only), called by sam; gold then moves up 3%
- *   - sam's Tesla short, all talk; Tesla then rallies 12%, and Bluff roasts it
+ *   - sam's Tesla short, all talk; Tesla then rallies 12%, and Bluff posts its receipt check
  *   - dev's hedged ETH take ("lowkey": low confidence), left open for anyone to call or fade
  * So the demo account opens with three live positions, two settled wins, a scored take gone wrong (a 75% hit rate on
  * four takes) and a live rivalry. A price move here leaves the tracker's clock alone, so every card is still open.

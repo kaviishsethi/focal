@@ -1,4 +1,4 @@
-// Every social game message, in Bluff's voice: lowercase, deadpan, no exclamation marks, no bullets,
+// Every social game message, in Bluff's voice: lowercase, calm, no exclamation marks, no bullets,
 // a handful of lines a chat can take. Every number comes from the deterministic rows passed in: a
 // gain rounded down to the cent, a loss rounded up, a move as a whole percent.
 import { MICRO_PER_CENT } from "../basket/config.ts";
@@ -54,7 +54,7 @@ export function formatLeaderboard(rows: readonly LeaderboardRow[]): string {
   const lines = rows.slice(0, boardRows).map((row) => {
     const parts = [`${name(row.name)} ${signedMoney(row.totalPnlMicros)}`];
     if (row.hitRatePct !== null) parts.push(`${row.hitRatePct}% right`);
-    if (row.totalVolumeMicros === 0n) parts.push("all talk");
+    if (row.totalVolumeMicros === 0n) parts.push("on paper");
     return parts.join(", ");
   });
   return ["leaderboard", ...lines].join("\n");
@@ -62,7 +62,7 @@ export function formatLeaderboard(rows: readonly LeaderboardRow[]): string {
 
 /** "all talk", then each member's beliefs and how often they were right. */
 export function formatAllTalk(rows: readonly AllTalkRow[]): string {
-  if (!rows.length) return "no all talk. everyone's put money down.";
+  if (!rows.length) return "nothing on paper only. everyone's put money behind their takes.";
   const lines = rows.slice(0, boardRows).map((row) => {
     const beliefs = `${row.beliefsLogged} ${row.beliefsLogged === 1 ? "belief" : "beliefs"}`;
     const right = row.hitRatePct === null ? "none scored" : `${row.hitRatePct}% right`;
@@ -71,12 +71,12 @@ export function formatAllTalk(rows: readonly AllTalkRow[]): string {
   return ["all talk", ...lines].join("\n");
 }
 
-/** A fade just landed: "sam's in on nvda, maya faded it for $20. settle it." */
+/** A fade just landed: "sam's in on nvda, maya faded it for $20. both sides are on the board." */
 export function formatRivalryAnnouncement(
   callerName: string, faderName: string, subject: string, faderAmountMicros: bigint,
 ): string {
   const what = clip(cleanChatText(subject));
-  const faded = `${name(faderName)} faded it for ${formatMoney(faderAmountMicros)}. settle it.`;
+  const faded = `${name(faderName)} faded it for ${formatMoney(faderAmountMicros)}. both sides are on the board.`;
   return what ? `${name(callerName)}'s in on ${what}, ${faded}` : `${name(callerName)}'s in, ${faded}`;
 }
 
@@ -109,7 +109,7 @@ export function formatRivalries(rivalries: readonly Rivalry[]): string {
 
 /**
  * "recap", then the group's live baskets (what's in them and where they stand), what closed ones made
- * ("2 closed, down $3.10"), top, bottom, rivalries and all talk.
+ * ("2 closed, down $3.10"), top, bottom, rivalries and who's most on paper.
  */
 export function formatRecap(recap: GroupRecap, closed?: { count: number; pnlMicros: bigint }): string {
   const lines: string[] = [];
@@ -120,12 +120,12 @@ export function formatRecap(recap: GroupRecap, closed?: { count: number; pnlMicr
   if (closed && closed.count > 0) lines.push(`${closed.count} closed, ${resultWords(closed.pnlMicros)}`);
   if (recap.topCaller) lines.push(`top: ${name(recap.topCaller.name)} ${signedMoney(recap.topCaller.totalPnlMicros)}`);
   if (recap.biggestLoser && recap.biggestLoser.handle !== recap.topCaller?.handle) {
-    lines.push(`worst: ${name(recap.biggestLoser.name)} ${signedMoney(recap.biggestLoser.totalPnlMicros)}`);
+    lines.push(`bottom: ${name(recap.biggestLoser.name)} ${signedMoney(recap.biggestLoser.totalPnlMicros)}`);
   }
   if (recap.activeRivalries > 0) {
     lines.push(`${recap.activeRivalries} ${recap.activeRivalries === 1 ? "rivalry" : "rivalries"} live`);
   }
-  if (recap.allTalkLeader) lines.push(`all talk: ${name(recap.allTalkLeader.name)}`);
+  if (recap.allTalkLeader) lines.push(`most on paper: ${name(recap.allTalkLeader.name)}`);
   if (!lines.length) return "nothing to recap yet.";
   return ["recap", ...lines].join("\n");
 }

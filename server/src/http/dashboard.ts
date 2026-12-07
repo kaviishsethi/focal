@@ -371,7 +371,7 @@ export function buildDashboard(
       beliefsRight += row.beliefsRight;
     }
     const phone = (handle: string) => (state.app && source.identities?.member(state.app, handle)) || handle;
-    // A scored take's verdict is the roast Bluff posted on it, when and as it said it; else the plain line, as of now.
+    // A scored take's verdict is the receipt check Bluff posted on it, when and as it said it; else the plain line, as of now.
     const roasts = new Map((source.social?.recentRoasts(state.groupId, 1_000) ?? []).map((roast) => [roast.beliefId, roast]));
     for (const snap of source.social?.snapshotsForGroup(state.groupId) ?? []) {
       if (phone(snap.memberId) !== me && !chatHandles.has(snap.memberId)) continue;
@@ -383,7 +383,7 @@ export function buildDashboard(
       settled.push({
         id: `take:${snap.beliefId}`, kind: "take", side: null, source: sourceKind, groupLabel, quote: snap.quote,
         outcome: verdict.right ? "right" : "wrong",
-        verdictLine: roast?.text ?? (verdict.right ? "right, with nothing on it." : "wrong. good thing it was free."),
+        verdictLine: roast?.text ?? (verdict.right ? "right, tracked on paper." : "wrong, unfunded."),
         pnlUsd: null, pnlDirection: "flat", settledAt: roast?.postedAt ?? Math.min(now, snap.deadlineAt),
         receiptId: receiptOf(snap.beliefId).receiptId,
       });

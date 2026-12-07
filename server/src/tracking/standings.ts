@@ -23,16 +23,14 @@ export const utcPeriod = (at: number): string => new Date(at).toISOString().slic
 /** The instant a UTC day began. */
 export const utcDayStart = (at: number): number => Date.parse(`${utcPeriod(at)}T00:00:00.000Z`);
 
-/** The line a frozen call gets once its market has a result: the stored side and the stored result. */
+/** The receipt check a frozen call gets once its market has a result: the stored side and the stored result. */
 export function verdictText(
   call: Pick<FrozenForecast, "marketTitle" | "side"> & { memberName: string },
   result: "yes" | "no",
 ): string {
   const name = cleanChatText(call.memberName) || "someone";
   const title = cleanChatText(call.marketTitle) || "that one";
-  return call.side === result
-    ? `${name}. you called it. ${title} resolved ${result.toUpperCase()}.`
-    : `${name}. you called ${call.side.toUpperCase()}. it resolved ${result.toUpperCase()}.`;
+  return `receipt check — ${name} called ${call.side} on ${title}; it resolved ${result}.`;
 }
 
 function streakWords(streak: number): string {

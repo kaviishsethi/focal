@@ -225,7 +225,7 @@ describe("triggers", () => {
     expect(h.posts).toEqual([]);
     h.setMark(110);
     await tracker.tick();
-    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `sam. nvda's up 10% since you called it. you're up $0.50\n${paper}` }]);
+    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `sam — nvda is up 10% since entry (+$0.50).\n${paper}` }]);
   });
 
   it("never posts in a member's DM with Bluff, beside a group's update on the same tick", async () => {
@@ -262,7 +262,7 @@ describe("triggers", () => {
     // A day on, $6.10 is $0.60 off the $5.50 reference.
     vi.setSystemTime(noon + day);
     await tracker.tick();
-    expect(h.posts.at(-1)?.text).toBe(`sam. nvda's up 22% since you called it. you're up $1.10\n${paper}`);
+    expect(h.posts.at(-1)?.text).toBe(`sam — nvda is up 22% since entry (+$1.10).\n${paper}`);
   });
 
   it("resets the reference after an update", async () => {
@@ -278,7 +278,7 @@ describe("triggers", () => {
     expect(h.posts).toHaveLength(1);
     h.setMark(99.99);
     await tracker.tick();
-    expect(h.posts.at(-1)?.text).toBe(`sam. nvda's flat since you called it. you're down $0.01\n${paper}`);
+    expect(h.posts.at(-1)?.text).toBe(`sam — nvda is flat since entry (-$0.01).\n${paper}`);
   });
 
   it("posts a resolution right away, within the day of a move, and says it once", async () => {
@@ -289,11 +289,11 @@ describe("triggers", () => {
     vi.setSystemTime(noon + 60_000);
     h.setMarket("POLY-1", book([0.44, 0.46]));
     await tracker.tick();
-    expect(h.posts.at(-1)?.text).toBe(`sam. your "25 bps decrease" bet is down 10% since you called it. you're down $0.50\n${paper}`);
+    expect(h.posts.at(-1)?.text).toBe(`sam — your "25 bps decrease" position is down 10% since entry (-$0.50).\n${paper}`);
     vi.setSystemTime(noon + hour);
     h.setMarket("POLY-1", { kind: "resolved", result: "yes" });
     await tracker.tick();
-    expect(h.posts.at(-1)?.text).toBe(`25 bps decrease. sam, you called it. you're up $5\n${paper}`);
+    expect(h.posts.at(-1)?.text).toBe(`25 bps decrease resolved yes. sam called it (+$5).\n${paper}`);
     h.market.mockClear();
     vi.setSystemTime(noon + 3 * day);
     await tracker.tick();
@@ -315,7 +315,7 @@ describe("triggers", () => {
     vi.setSystemTime(noon + 10 * 60_000);
     h.setMarket("POLY-1", book([0.35, 0.45]));
     await tracker.tick();
-    expect(h.posts.map(({ text }) => text)).toEqual([`sam. your "25 bps decrease" bet is down 20% since you called it. you're down $1\n${paper}`]);
+    expect(h.posts.map(({ text }) => text)).toEqual([`sam — your "25 bps decrease" position is down 20% since entry (-$1).\n${paper}`]);
   });
 
   it("skips a basket while its side is missing a bid or an ask", async () => {
@@ -354,7 +354,7 @@ describe("triggers", () => {
     // 9am in Los Angeles.
     vi.setSystemTime(Date.parse("2026-12-03T17:00:00Z"));
     await tracker.tick();
-    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam, you're down $5\n${paper}`]);
+    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam -$5.\n${paper}`]);
   });
 
   it("never posts an update twice across a restart, and never retries a failed send", async () => {
@@ -382,7 +382,7 @@ describe("messages", () => {
     const { cardId } = await h.card("price", [[sam, 5], [maya, 10]]);
     h.setMark(112);
     await h.boot().tick();
-    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `nvda's up 12% since the call. sam +$0.60, maya +$1.20\n${paper}` }]);
+    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `nvda is up 12% since entry. sam +$0.60, maya +$1.20.\n${paper}` }]);
   });
 
   it("names an all-event basket by its outcome in quotes, for several members too", async () => {
@@ -393,7 +393,7 @@ describe("messages", () => {
     vi.setSystemTime(noon + 60_000);
     h.setMarket("POLY-1", book([0.55, 0.57]));
     await tracker.tick();
-    expect(h.posts.map(({ text }) => text)).toEqual([`your "25 bps decrease" bets are up 12% since the call. sam +$0.60, maya +$1.20\n${paper}`]);
+    expect(h.posts.map(({ text }) => text)).toEqual([`the "25 bps decrease" positions are up 12% since entry. sam +$0.60, maya +$1.20.\n${paper}`]);
   });
 
   it("cuts a bet's name at 40 characters on a word, and keeps the ticker for a basket with a perp", () => {
@@ -412,7 +412,7 @@ describe("messages", () => {
     await h.card("price", [[sam, 5]]);
     h.setMark(88.9999);
     await h.boot().tick();
-    expect(h.posts[0]?.text).toBe(`sam. nvda's down 11% since you called it. you're down $0.56\n${paper}`);
+    expect(h.posts[0]?.text).toBe(`sam — nvda is down 11% since entry (-$0.56).\n${paper}`);
   });
 
   it("lists each member's result when a resolution has tailers", async () => {
@@ -420,11 +420,11 @@ describe("messages", () => {
     await h.card("event", [[sam, 5], [maya, 7.5]]);
     h.setMarket("POLY-1", { kind: "resolved", result: "no" });
     await h.boot().tick();
-    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam -$5, maya -$7.50\n${paper}`]);
+    expect(h.posts.map(({ text }) => text)).toEqual([`it resolved no. sam -$5, maya -$7.50.\n${paper}`]);
   });
 
   it("names the outcome the market names, else says how it resolved", () => {
-    expect(resolutionPhrase(eventLeg, "yes")).toBe("25 bps decrease");
+    expect(resolutionPhrase(eventLeg, "yes")).toBe("25 bps decrease resolved yes");
     expect(resolutionPhrase(eventLeg, "no")).toBe("it resolved no");
     expect(resolutionPhrase({ ...eventLeg, title: eventLeg.eventTitle }, "yes")).toBe("it resolved yes");
     // A price template's title is its strike, not an outcome.
@@ -433,13 +433,13 @@ describe("messages", () => {
 
   it("carries the event's subject when the market title is only a threshold", () => {
     const anthropic = { ...eventLeg, eventTitle: "Will Anthropic's valuation hit __ by December 31?", title: "↑$1.75T" };
-    expect(resolutionPhrase(anthropic, "yes")).toBe("anthropic's valuation hit $1.75t by december 31");
+    expect(resolutionPhrase(anthropic, "yes")).toBe("anthropic's valuation hit $1.75t by december 31 resolved yes");
     expect(resolutionPhrase(anthropic, "no")).toBe("it resolved no");
     const subject = basketSubject({ ...basket("event", noon), legs: [anthropic] });
     expect(subject).toEqual({ bet: "anthropic's valuation hit $1.75t" });
     expect("bet" in subject && subject.bet.endsWith(" by")).toBe(false);
     const rate = { ...eventLeg, eventTitle: "November Unemployment Rate", title: "4.2%" };
-    expect(resolutionPhrase(rate, "yes")).toBe("november unemployment rate 4.2%");
+    expect(resolutionPhrase(rate, "yes")).toBe("november unemployment rate 4.2% resolved yes");
   });
 
   it("uses Bluff's member record for names, and a live basket has no paper label", async () => {
@@ -458,7 +458,7 @@ describe("messages", () => {
     h.members.setName("imessage", maya, "Maya", noon);
     h.setMark(90);
     await h.boot().tick();
-    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: "maya. nvda's down 10% since you called it. you're down $0.50" }]);
+    expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: "maya — nvda is down 10% since entry (-$0.50)." }]);
   });
 
   it("replies to the card through the chat loop's pacing", async () => {
@@ -479,7 +479,7 @@ describe("messages", () => {
     await h.boot(loop).tick();
     expect(sent).toEqual([]);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(sent).toEqual([{ text: `sam. nvda's up 12% since you called it. you're up $0.60\n${paper}`, replyTo: cardId }]);
+    expect(sent).toEqual([{ text: `sam — nvda is up 12% since entry (+$0.60).\n${paper}`, replyTo: cardId }]);
     await loop.stop();
   });
 });

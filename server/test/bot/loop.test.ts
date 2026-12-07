@@ -34,8 +34,8 @@ const isCard = (text: string) => /\ncall \d+(?: · [^\n]+)?$/.test(text);
 /** A reply about a call: the line, then the paper label. */
 const labelled = (line: string) => `${line}\n${paper}`;
 /** What a paper "call 10" and "call 20" buy on the harness's card: the event a quarter or $5, the perp the rest in whole lots. */
-const bought10 = labelled("in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.");
-const bought20 = labelled("in. long nvda $14.89, yes on nvda hits $176 by dec 31 $5. $0.11 stays in your wallet.");
+const bought10 = labelled("filled. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.");
+const bought20 = labelled("filled. long nvda $14.89, yes on nvda hits $176 by dec 31 $5. $0.11 stays in your wallet.");
 
 /** A belief for every message that is the quote, so each member's take can make its own card. */
 function beliefs(window: ChatWindow): Belief[] {
@@ -284,8 +284,8 @@ describe("bare amounts", () => {
     const loose = await h.message(maya, "200$");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(last(h.posted)).toMatchObject({ text: labelled("say call 200 to back it."), replyTo: loose.messageId });
-    // A reply to one of Bluff's other lines ("card's below. call?") is loose too.
-    const chatLine = h.posted.find((item) => item.kind === "send" && item.text.endsWith("card's below. call?"));
+    // A reply to one of Bluff's other lines ("card's below.") is loose too.
+    const chatLine = h.posted.find((item) => item.kind === "send" && item.text.endsWith("card's below."));
     const threaded = await h.message(maya, "7.50", { replyTo: chatLine?.kind === "send" ? chatLine.id : "", directed: true });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(last(h.posted)).toMatchObject({ text: labelled("say call 7.50 to back it."), replyTo: threaded.messageId });
@@ -379,7 +379,7 @@ describe("offers", () => {
     await h.offer();
     const take = "msg-1";
     const card = h.posted.at(-1)!;
-    expect(h.sends().slice(0, 2)).toEqual([expect.any(String), "long nvda and a yes. card's below. call?"]);
+    expect(h.sends().slice(0, 2)).toEqual([expect.any(String), "long nvda and a yes. card's below."]);
     expect(card).toMatchObject({ kind: "send", replyTo: take });
     // The card names its instruments and the least a call takes, never an amount.
     expect(card.kind === "send" && card.text.split("\n")).toEqual([
@@ -807,7 +807,7 @@ describe("calls", () => {
       expect(h.db.prepare("SELECT outcome FROM chat_calls").all()).toEqual([{ outcome: "done" }]);
       expect(h.sends().filter((text) => text.includes("already in"))).toEqual([]);
       // One answer, whichever process gave it: never a second bought line.
-      expect(h.sends().filter((text) => text.startsWith("in. "))).toEqual([bought10]);
+      expect(h.sends().filter((text) => text.startsWith("filled. "))).toEqual([bought10]);
       expect(h.sends().at(-1)).toBe(bought10);
       if (resumes === undefined) expect(resumed).not.toHaveBeenCalled();
       else expect(resumed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resumed: resumes, amountMicros: 10_000_000n }));
@@ -1054,7 +1054,7 @@ describe("what a call bought", () => {
     } });
   });
 
-  const perpOnly = labelled("in. long nvda $19.96. $0.04 stays in your wallet.");
+  const perpOnly = labelled("filled. long nvda $19.96. $0.04 stays in your wallet.");
   it.each<[string, (cardId: string) => Promise<InboundMessage>, string]>([
     ["call 20", () => h!.message(maya, "call 20"), bought20],
     ["20 in reply to the card", (cardId) => h!.message(maya, "20", { replyTo: cardId }), bought20],
@@ -1067,7 +1067,7 @@ describe("what a call bought", () => {
     ["call 20 perp", (cardId) => h!.message(maya, "call 20 perp", { replyTo: cardId }), perpOnly],
     ["call 20 without event", (cardId) => h!.message(maya, "call 20 without event", { replyTo: cardId }), perpOnly],
     // The event takes the whole $20, so nothing's left to mention.
-    ["call 20 event", (cardId) => h!.message(maya, "call 20 event", { replyTo: cardId }), labelled("in. yes on nvda hits $176 by dec 31 $20.")],
+    ["call 20 event", (cardId) => h!.message(maya, "call 20 event", { replyTo: cardId }), labelled("filled. yes on nvda hits $176 by dec 31 $20.")],
   ])("says it for %s", async (_how, call, line) => {
     h = harness();
     const { cardId } = await h.offer();

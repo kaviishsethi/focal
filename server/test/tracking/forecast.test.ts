@@ -102,12 +102,12 @@ describe("grading a frozen call", () => {
     h.setClock(noon + hour);
     await tracker.tick();
     expect(h.social.verdict(call.beliefId)).toMatchObject({ result: "yes", gradedAt: noon + hour });
-    expect(h.posts.filter(({ text }) => text.includes("you called it"))).toEqual([{
-      groupId, text: "sam. you called it. fed cuts rates in december resolved YES.", replyTo: call.messageId, topicId: 4,
+    expect(h.posts.filter(({ text }) => text.includes("receipt check"))).toEqual([{
+      groupId, text: "receipt check — sam called yes on fed cuts rates in december; it resolved yes.", replyTo: call.messageId, topicId: 4,
     }]);
     await tracker.tick();
     expect(h.social.verdictsForGroup(groupId)).toHaveLength(1);
-    expect(h.posts.filter(({ text }) => text.includes("you called it"))).toHaveLength(1);
+    expect(h.posts.filter(({ text }) => text.includes("receipt check"))).toHaveLength(1);
     await tracker.stop();
     expect(() => new BotStorage(h.db)).not.toThrow();
   });
@@ -122,7 +122,7 @@ describe("grading a frozen call", () => {
 
     h.setClock(Date.parse("2026-12-03T09:30:00Z"));
     await tracker.tick();
-    expect(h.posts.map(({ text }) => text)).toEqual(["sam. you called it. fed cuts rates in december resolved YES."]);
+    expect(h.posts.map(({ text }) => text)).toEqual(["receipt check — sam called yes on fed cuts rates in december; it resolved yes."]);
     await tracker.stop();
   });
 

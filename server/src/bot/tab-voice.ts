@@ -66,9 +66,8 @@ export function waysReadback(
 export const iouLine = (debtor: string, creditor: string, amountCents: bigint, label: string | undefined) =>
   `${debtor} owes ${creditor} ${formatCents(amountCents)}.${label ? ` for ${label}.` : ""}`;
 
-/** "sam's paid the last three. sam, you're the group's bank now." */
-export const bankQuip = (payer: string, streak: number) =>
-  `${payer}'s paid the last ${count(streak)}. ${payer}, you're the group's bank now.`;
+/** "sam's paid the last three bills." */
+export const bankQuip = (payer: string, streak: number) => `${payer}'s paid the last ${count(streak)} bills.`;
 
 export interface BalanceLine {
   from: string;
@@ -77,9 +76,9 @@ export interface BalanceLine {
   since: number;
 }
 
-/** "tabs\nmaya owes sam $21\ndev owes sam $61, 9 days", or "nobody owes anybody. weird." */
+/** "tabs\nmaya owes sam $21\ndev owes sam $61, 9 days", or "nobody owes anybody." */
 export function tabsLine(balances: readonly BalanceLine[], now: number): string {
-  if (!balances.length) return "nobody owes anybody. weird.";
+  if (!balances.length) return "nobody owes anybody.";
   return ["tabs", ...balances.map((b) => `${b.from} owes ${b.to} ${formatCents(b.amountCents)}${age(b.since, now)}`)].join("\n");
 }
 
@@ -93,7 +92,7 @@ export function myTabLine(name: string, owes: readonly BalanceLine[], owed: read
   return `${name}. ${parts.join(" ")}`;
 }
 
-/** The debtor's recent trade, for the 3 to 7 day roast. */
+/** The debtor's recent trade, for the 3 to 7 day nudge: they've a funded bluff wallet to pay from. */
 export interface RecentTrade {
   asset: string;
   amountUsd: number;
@@ -102,21 +101,18 @@ export interface RecentTrade {
 
 /**
  * The nudge, by how long it's been:
- *   - under 3 days: "dev. $61 to sam. no rush. there's a little rush."
- *   - 3 to 7 days, after a call since the tab opened: "dev. you found $20 for nvda tuesday. sam's still waiting on $61."
+ *   - under 3 days: "dev. $61 to sam. no rush."
+ *   - 3 to 7 days, after a call since the tab opened: "dev. $61 to sam, 5 days now. say pay sam to settle from your bluff wallet."
  *   - 3 to 7 days: "dev. $61 to sam, 5 days now."
- *   - over 7 days: "dev. $61 to sam, 9 days. that's not a tab anymore, that's a position."
+ *   - over 7 days: "dev. $61 to sam, 9 days and still open."
  */
 export function nudgeLine(debtor: string, creditor: string, amountCents: bigint, since: number, now: number, trade?: RecentTrade | null): string {
   const days = daysSince(since, now);
   const owed = formatCents(amountCents);
-  if (days < 3) return `${debtor}. ${owed} to ${creditor}. no rush. there's a little rush.`;
-  if (days > 7) return `${debtor}. ${owed} to ${creditor}, ${days} days. that's not a tab anymore, that's a position.`;
-  if (trade && trade.amountUsd > 0) {
-    const found = formatCents(BigInt(Math.round(trade.amountUsd * 100)));
-    return `${debtor}. you found ${found} for ${trade.asset.toLowerCase()} ${trade.dayLabel}. ${creditor}'s still waiting on ${owed}.`;
-  }
-  return `${debtor}. ${owed} to ${creditor}, ${days} days now.`;
+  if (days < 3) return `${debtor}. ${owed} to ${creditor}. no rush.`;
+  if (days > 7) return `${debtor}. ${owed} to ${creditor}, ${days} days and still open.`;
+  const line = `${debtor}. ${owed} to ${creditor}, ${days} days now.`;
+  return trade && trade.amountUsd > 0 ? `${line} say pay ${creditor} to settle from your bluff wallet.` : line;
 }
 
 /** "maya's square with sam." / "maya's down to $11 with sam." */

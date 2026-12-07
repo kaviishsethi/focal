@@ -18,16 +18,15 @@ function cents(pnl: bigint): bigint {
   return pnl < 0n ? -divideUp(-pnl, MICRO_PER_CENT) * MICRO_PER_CENT : pnl / MICRO_PER_CENT * MICRO_PER_CENT;
 }
 
-/** "up $0.60", "down $5", "flat". */
-function resultWords(pnl: bigint): string {
+/** "+$0.60", "-$0.55", "$0". */
+function signedMoney(pnl: bigint): string {
   const shown = cents(pnl);
-  return shown === 0n ? "flat" : `${shown < 0n ? "down" : "up"} ${formatMoney(abs(shown))}`;
+  return `${shown > 0n ? "+" : ""}${formatMoney(shown)}`;
 }
 
 /** "sam +$0.60", "maya -$0.55", "dev $0". */
 function signed({ name, pnl }: { name: string; pnl: bigint }): string {
-  const shown = cents(pnl);
-  return `${cleanChatText(name)} ${shown > 0n ? "+" : ""}${formatMoney(shown)}`;
+  return `${cleanChatText(name)} ${signedMoney(pnl)}`;
 }
 
 /** "up 12%", "down 11%", "flat": the change on what went in. */
@@ -89,9 +88,10 @@ export function basketSubject(basket: Basket): Subject {
   return { ticker: tidy(basket.instrument?.symbol ?? position?.symbol ?? "") };
 }
 
-/** "nvda's", or "your "25 bps decrease" bet is" (bets are, for several members). */
+/** "nvda is", or "your "25 bps decrease" position is" ("the … positions are", for several members). */
 function subjectWords(subject: Subject, several: boolean): string {
-  return "ticker" in subject ? `${subject.ticker}'s` : `your "${subject.bet}" ${several ? "bets are" : "bet is"}`;
+  if ("ticker" in subject) return `${subject.ticker} is`;
+  return several ? `the "${subject.bet}" positions are` : `your "${subject.bet}" position is`;
 }
 
 /** What the percent measures when it isn't the baskets' value: the ticker's mark, from entry to now. */
@@ -101,47 +101,46 @@ export interface Move {
 }
 
 /**
- * A move, since the call. One member: "sam. nvda's up 12% since you called it. you're up $0.60", or
- * "sam. your "25 bps decrease" bet is down 10% since you called it. you're down $0.50". Several on one
- * card: "nvda's up 12% since the call. sam +$0.60, maya +$1.20", the percent on their baskets together.
+ * A move, since entry. One member: "sam — nvda is up 12% since entry (+$0.60).", or "sam — your "25 bps
+ * decrease" position is down 10% since entry (-$0.50).". Several on one card: "nvda is up 12% since entry.
+ * sam +$0.60, maya +$1.20.", the percent on their baskets together.
  *
  * With `tickerMove`, the percent is the ticker's own move (entry mark to the mark now), so a short that
- * gained when nvda fell says "nvda's down 12%. you're up $0.60", never the gain as the ticker's move.
+ * gained when nvda fell says "nvda is down 12% since entry (+$0.60).", never the gain as the ticker's move.
  */
 export function moveLine(subject: Subject, results: readonly Result[], tickerMove?: Move): string {
   const [only] = results;
   const percent = (inMicros: bigint, valueMicros: bigint) =>
     tickerMove && tickerMove.entry > 0n ? moveWords(tickerMove.entry, tickerMove.current) : moveWords(inMicros, valueMicros);
   if (only && results.length === 1) {
-    return `${cleanChatText(only.name)}. ${subjectWords(subject, false)} ${percent(only.inMicros, only.valueMicros)} since you called it. `
-      + `you're ${resultWords(only.valueMicros - only.inMicros)}`;
+    return `${cleanChatText(only.name)} — ${subjectWords(subject, false)} ${percent(only.inMicros, only.valueMicros)} since entry `
+      + `(${signedMoney(only.valueMicros - only.inMicros)}).`;
   }
   const total = (key: "inMicros" | "valueMicros") => results.reduce((sum, result) => sum + result[key], 0n);
-  return `${subjectWords(subject, true)} ${percent(total("inMicros"), total("valueMicros"))} since the call. `
-    + results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ");
+  return `${subjectWords(subject, true)} ${percent(total("inMicros"), total("valueMicros"))} since entry. `
+    + `${results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ")}.`;
 }
 
 /**
  * The outcome as the market names it: a claim market whose title names one outcome of its event says
- * it when it resolves yes ("25 bps decrease", "anthropic's valuation hit $1.75t by december 31").
+ * it when it resolves yes ("25 bps decrease resolved yes", "anthropic's valuation hit $1.75t by december 31 resolved yes").
  * Otherwise "it resolved yes" or "it resolved no".
  */
 export function resolutionPhrase(leg: Pick<EventLeg, "condition" | "eventTitle" | "title">, result: "yes" | "no"): string {
   const title = cleanChatText(claimBet(leg)).replace(/[?.]+$/, "");
   const named = leg.condition === null && leg.title.trim() !== leg.eventTitle.trim() && title !== "" && title !== "yes" && title !== "no";
-  return result === "yes" && named ? title : `it resolved ${result}`;
+  return result === "yes" && named ? `${title} resolved yes` : `it resolved ${result}`;
 }
 
 /**
  * An event leg's market resolved; each result is that leg's own (what it paid against what went in).
- * Won: "it resolved yes. sam, you called it. you're up $4.10". Lost: "it resolved no. sam, you're
- * down $5". Several on one card: "it resolved yes. sam +$4.10, maya +$2.05".
+ * Won: "25 bps decrease resolved yes. sam called it (+$4.10).". Lost: "it resolved no. sam -$5.". Several on one
+ * card: "it resolved yes. sam +$4.10, maya +$2.05.".
  */
 export function resolutionLine(phrase: string, won: boolean, results: readonly Result[]): string {
   const [only] = results;
-  if (only && results.length === 1) {
-    const name = cleanChatText(only.name);
-    return `${phrase}. ${won ? `${name}, you called it.` : `${name},`} you're ${resultWords(only.valueMicros - only.inMicros)}`;
+  if (only && results.length === 1 && won) {
+    return `${phrase}. ${cleanChatText(only.name)} called it (${signedMoney(only.valueMicros - only.inMicros)}).`;
   }
-  return `${phrase}. ${results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ")}`;
+  return `${phrase}. ${results.map((result) => signed({ name: result.name, pnl: result.valueMicros - result.inMicros })).join(", ")}.`;
 }

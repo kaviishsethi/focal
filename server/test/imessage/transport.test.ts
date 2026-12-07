@@ -196,7 +196,7 @@ describe("iMessage through messages.dev", () => {
     expect(requests.filter(({ path }) => path === "/reactions").map(({ body }) => body))
       .toEqual([{ from: line, to: chatId, message_id: "msg_tail", type: "like" }]);
     expect(messageSends().at(-1)!.body).toMatchObject({
-      reply_to: "msg_tail", text: "in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.\npaper mode. no real money moves.",
+      reply_to: "msg_tail", text: "filled. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.\npaper mode. no real money moves.",
     });
     // A reply to a message the line never saw keeps its GUID and matches no card.
     expect(await h.inbound("message.received", { id: "msg_old", guid: "GUID-old", sender: maya, text: "call", reply_to_guid: "UNSEEN", sent_at: Date.now() }))
@@ -338,7 +338,7 @@ describe("iMessage through messages.dev", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(db.prepare("SELECT handle, ref, amount_micros FROM money_confirmations").all())
       .toEqual([{ handle: sam, ref: card.offerId, amount_micros: 20_000_000 }]);
-    expect(String(messageSends().at(-1)!.body!.text)).toMatch(/^in\. /);
+    expect(String(messageSends().at(-1)!.body!.text)).toMatch(/^filled\. /);
     expect(messageSends().every(({ body }) => body!.to === directChat)).toBe(true);
   });
 

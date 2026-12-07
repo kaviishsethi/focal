@@ -1,6 +1,6 @@
 // Neutral, deadpan factual lookups when Bluff is tagged ("@bluff why is nvda dumping?", "@bluff nvda price").
 // Every price and probability comes deterministically from the live venue catalog; optional web search supplies only
-// a single neutral factual sentence, never advice or a directional take, and Bluff always tosses the take back.
+// a single neutral factual sentence, never advice or a directional take, and nothing after the facts.
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
@@ -130,15 +130,8 @@ export function sanitizeCatalyst(raw: string | null | undefined): string | null 
   return /[.…]$/.test(clipped) ? clipped : `${clipped}.`;
 }
 
-/** Tosses the take back to the group without ever expressing an opinion. */
-function promptBack(query: LookupQuery): string {
-  if (query.move === "down") return "overreaction or cooked?";
-  if (query.move === "up") return "chasing or fading?";
-  return "so where are you on it?";
-}
-
 /**
- * Formats a neutral, deadpan 1- or 2-message lookup reply.
+ * Formats a neutral, calm one-message lookup reply: the facts, with no hook after them.
  * Every price/probability comes from `snapshot`; `catalyst` is already sanitized (or null).
  */
 export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, catalyst: string | null): string[] {
@@ -158,7 +151,7 @@ export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, c
     const subject = cleanChatText(query.subject).toLowerCase();
     return [`nothing clear on the tape for ${subject}.`];
   }
-  return [facts.join(" "), promptBack(query)];
+  return [facts.join(" ")];
 }
 
 export interface CatalystSearcherDeps {

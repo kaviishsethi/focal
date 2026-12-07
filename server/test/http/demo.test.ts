@@ -58,8 +58,8 @@ describe("the demo's opening scenario", () => {
     const ethCard = openCards.find(({ quote }) => quote === "lowkey think eth rips this month");
     expect(ethCard).toMatchObject({ authorName: "dev", callersCount: 0, fadersCount: 0 });
     expect(ethCard?.legs.map(({ kind }) => kind)).toEqual(["perp", "event"]);
-    // The tracker roasted the tesla short in the chat, as a reply to the take; that roast is its verdict here.
-    const roastLine = "sam. you said tsla dumps. it's up 12%. good thing you didn't put a dollar on it.";
+    // The tracker posted the tesla short's receipt check in the chat, as a reply to the take; that's its verdict here.
+    const roastLine = "receipt check — sam called tsla down; it's up 12% since (unfunded).";
     expect(settled).toMatchObject([
       { kind: "take", side: null, outcome: "wrong", quote: "tesla tanking this week", pnlUsd: null, verdictLine: roastLine },
       { kind: "position", side: "call", outcome: "right", quote: "cpi prints hot, above 2.8 easy" },

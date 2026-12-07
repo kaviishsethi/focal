@@ -506,7 +506,7 @@ describe("cent conservation and settlement authority", () => {
     const bill = h.posts.at(-1)!.id;
     await h.message(sam, "undo", { groupId: otherGroup, replyTo: bill });
     await h.message(sam, "tabs", { groupId: otherGroup });
-    expect(h.posts.at(-1)?.text).toBe("nobody owes anybody. weird.");
+    expect(h.posts.at(-1)?.text).toBe("nobody owes anybody.");
     await h.message(sam, "split 10 with maya", { groupId: otherGroup });
     await h.message(maya, "pay sam 40");
     const payment = h.snapshot().settlements[0]!;
@@ -520,7 +520,7 @@ describe("cent conservation and settlement authority", () => {
     h.said();
     await h.message(sam, "nudge maya");
     await h.message(sam, "nudge maya", { groupId: otherGroup });
-    expect(h.said()).toEqual(["maya. $40 to sam. no rush. there's a little rush.", "maya. $5 to sam. no rush. there's a little rush."]);
+    expect(h.said()).toEqual(["maya. $40 to sam. no rush.", "maya. $5 to sam. no rush."]);
   });
 });
 
@@ -723,20 +723,20 @@ describe("ledger and trading isolation", () => {
     h.said();
     await h.message(sam, "board");
     const board = h.said();
-    const weekday = new Date(call.at).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase();
-    const roast = `dev. you found $20 for nvda ${weekday}. sam's still waiting on $61.`;
+    // dev's call since the tab opened means a funded bluff wallet, so the nudge says how to pay from it.
+    const nudge = (days: number) => `dev. $61 to sam, ${days} days now. say pay sam to settle from your bluff wallet.`;
     vi.setSystemTime(start + 3 * day);
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual([roast]);
+    expect(h.said()).toEqual([nudge(3)]);
     vi.setSystemTime(start + 4 * day - 1);
     await h.message(maya, "nudge dev");
     expect(h.said()).toEqual(["already nudged dev today."]);
     vi.setSystemTime(start + 4 * day);
     await h.message(maya, "nudge dev");
-    expect(h.said()).toEqual([roast]);
+    expect(h.said()).toEqual([nudge(4)]);
     vi.setSystemTime(start + 9 * day);
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual(["dev. $61 to sam, 9 days. that's not a tab anymore, that's a position."]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 9 days and still open."]);
     await h.message(sam, "board");
     expect(board).not.toEqual([]);
     expect(h.said()).toEqual(board);
@@ -814,7 +814,7 @@ describe("ledger and trading isolation", () => {
     h.said();
     await h.message(sam, "nudge maya");
     expect(h.owed()).toBe(2_000n);
-    expect(h.said()).toEqual(["maya. $20 to sam. no rush. there's a little rush."]);
+    expect(h.said()).toEqual(["maya. $20 to sam. no rush."]);
   });
 
   it("can reinitialize bot storage after writing a tab on the shared database", async () => {

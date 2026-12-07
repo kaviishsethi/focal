@@ -116,7 +116,7 @@ describe("deciding an event leg", () => {
       description: "November Unemployment Rate — 4.2%", reason: "pays about $6.63 if no by dec 4",
     }]);
     expect(text).toEqual({
-      chatLines: ["no on this one. card's below. call?"],
+      chatLines: ["no on this one. card's below."],
       card: {
         lines: [
           claim.quote, "says it won't · this week · high", "no 74¢ · November Unemployment Rate — 4.2%", "min $5",
@@ -250,7 +250,7 @@ describe("event baskets", () => {
       expect(text.card.lines.at(-2)).toBe("min $5");
     }
     const hedged = offered(decide({ tell: "NFA!" }));
-    expect(hedged.text.chatLines).toEqual(["no on this one. card's below. call?"]);
+    expect(hedged.text.chatLines).toEqual(["no on this one. card's below."]);
     expect(offered(decide({ horizon: "unspecified" })).text.card.lines[1]).toBe("says it won't · high");
   });
 
@@ -323,7 +323,7 @@ describe("event baskets", () => {
     const repriced = moved({ buyNoPriceUsd: 760_000n, noAsks: depth(760_000n) });
     if (repriced.kind !== "basket") throw new Error(repriced.reason);
     expect(repriced.basket.legs).toMatchObject([{ outcome: "no", averagePrice: 760_000n }]);
-    expect(renderOffer(repriced.basket).chatLines).toEqual(["no on this one. card's below. call?"]);
+    expect(renderOffer(repriced.basket).chatLines).toEqual(["no on this one. card's below."]);
     expect(moved({ buyNoPriceUsd: 860_000n })).toEqual({ kind: "none", reason: "price_moved" });
     expect(moved({ noAsks: [] })).toEqual({ kind: "none", reason: "price_moved" });
     expect(moved({ status: "closed" })).toEqual({ kind: "none", reason: "market_closed" });

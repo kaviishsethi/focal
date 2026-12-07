@@ -540,25 +540,6 @@ export class BotStorage {
     return [...takes.values()].some((followed) => !followed);
   }
 
-  /**
-   * Whether the member has another stored take on the same thing: a price take naming the same ticker
-   * or subject, or an event take sharing a topic. Only then is "you keep saying that" true.
-   */
-  hasPriorTake(belief: Belief): boolean {
-    const rows = this.db.prepare(`
-      SELECT subject, ticker, topics FROM beliefs WHERE memberId = ? AND kind = ? AND id != ?
-    `).all(belief.memberId, belief.kind, belief.id);
-    if (belief.kind === "event") {
-      const topics = new Set(topicKeys(belief.topics));
-      return rows.some((row) => row.topics !== null
-        && topicKeys(JSON.parse(String(row.topics)) as string[]).some((topic) => topics.has(topic)));
-    }
-    const names = (...values: unknown[]) => values.flatMap((value) =>
-      typeof value === "string" && value.trim() !== "" ? [value.trim().toLowerCase()] : []);
-    const mine = new Set(names(belief.subject, belief.ticker));
-    return rows.some((row) => names(row.subject, row.ticker).some((name) => mine.has(name)));
-  }
-
   markCalled(id: string): void {
     this.db.prepare("UPDATE offers SET status = 'called' WHERE id = ?").run(id);
   }

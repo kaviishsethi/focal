@@ -83,8 +83,8 @@ import type { BalanceLine, RecentTrade, ShareLine } from "./tab-voice.ts";
 import { handleFallback } from "./transport.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import {
-  balanceLine, belowMinimumLine, boughtLine, boughtSpend, dareLine, dmCard, dmLines, foldLine, hintLine, howMuchLine, lines,
-  noLegLine, noOfferLine, nudgeLines, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
+  balanceLine, belowMinimumLine, boughtLine, boughtSpend, dmCard, dmLines, foldLine, hintLine, howMuchLine, lines,
+  noLegLine, noOfferLine, nudgeLines, offerCard, offerLine, outcomeLine, receiptsLine, stockLine, textCard,
 } from "./voice.ts";
 import type { SetupLines } from "./voice.ts";
 
@@ -359,33 +359,30 @@ export function createChatLoop({
     const candidates = offers.flatMap((offer) => {
       const [primary] = offer.beliefs as [Belief];
       const source = sources.get(primary.id)!;
-      // Another take from them on this same ticker or topic (this read's included): they've said it before.
-      const saidBefore = storage.hasPriorTake(primary);
       const card = cardOf(offer.text);
       if (card === undefined) {
         logger.warn("offer card too long", { groupId, beliefId: primary.id });
         return [];
       }
-      return [{ ...source, offer, card, saidBefore }];
+      return [{ ...source, offer, card }];
     });
     candidates.sort((a, b) => b.index - a.index);
     const locked = logBeliefs(newBeliefs, decided, catalog.forTime(now));
     if (freezesHere) stampBeliefs(newBeliefs, locked);
 
     const chosen = candidates[0];
-    if (chosen) postOffer(groupId, chosen.source, chosen.offer, chosen.card, chosen.saidBefore, false);
+    if (chosen) postOffer(groupId, chosen.source, chosen.offer, chosen.card, false);
   }, (groupId) => logger.warn("belief read failed", { groupId }), { instant });
 
   /**
-   * Reserves an offer and posts it: the dare, the chat line, then the card as a reply to the take (and the take's
+   * Reserves an offer and posts it: the offer line, the chat line, then the card as a reply to the take (and the take's
    * author sent to setup after it, once a day). Synchronous up to the reservation, so a caller that decided the offer
    * without awaiting reserves it on the history it was decided on. `prompt` for an offer a member asked for.
    */
   function postOffer(
-    groupId: string, source: GroupMessage & { memberName: string }, offer: TakeOffer, card: string, saidBefore: boolean,
-    prompt: boolean,
+    groupId: string, source: GroupMessage & { memberName: string }, offer: TakeOffer, card: string, prompt: boolean,
   ): void {
-    // A DM's card is all there is: no dare or chat line before it, and its setup nudge is the DM's.
+    // A DM's card is all there is: no offer or chat line before it, and its setup nudge is the DM's.
     const dm = isDmGroup(groupId);
     // The reply quotes the take's words when they're only part of its message; a plain reply already shows a whole one.
     const { quote } = offer.basket.belief;
@@ -397,7 +394,7 @@ export function createChatLoop({
     const { topicId } = source;
     let cardAttempted = false;
     void pacing.enqueue(groupId, topicId, [
-      ...(dm ? [] : [dareLine(source.messageId, saidBefore), ...offer.text.chatLines]).map((line) => send(groupId, line, { topicId })),
+      ...(dm ? [] : [offerLine, ...offer.text.chatLines]).map((line) => send(groupId, line, { topicId })),
       async (signal) => {
         cardAttempted = true;
         let posted: string;
@@ -471,7 +468,7 @@ export function createChatLoop({
     }
     const card = cardOf(offer.text);
     if (card === undefined) return reply(lines.noMarket);
-    postOffer(groupId, target, offer, card, storage.hasPriorTake(offer.basket.belief), true);
+    postOffer(groupId, target, offer, card, true);
   }
 
   /**
@@ -1351,7 +1348,7 @@ export function createChatLoop({
     }
     const card = dmCard(offer.text, labels, transport.cardFormat === "html");
     if (card === undefined) return reply(lines.noMarket);
-    postOffer(groupId, self, offer, card, false, true);
+    postOffer(groupId, self, offer, card, true);
   }
 
   /** A DM's own words: the member's account, or a line saying a group's boards, fades and tabs are for a group. */

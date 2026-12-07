@@ -337,8 +337,8 @@ describe("offers", () => {
     expect(testBot.db.prepare("SELECT quote, createdAt FROM beliefs").get())
       .toEqual({ quote: demoQuote, createdAt: start + 45_000 });
     expect(testBot.sends()).toEqual([
-      expect.objectContaining({ text: "never put a dollar on it" }),
-      expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
+      expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
+      expect.objectContaining({ text: "long nvda and a yes. card's below." }),
       {
         chat_id: String(group.id),
         // The reply shows the take, so the card opens on its summary.
@@ -364,8 +364,8 @@ describe("offers", () => {
     // Their first nvda take: a sol take before it is a different subject, so nothing to keep saying.
     // A tell never changes the card, so it says nothing about one.
     expect(testBot.sends().slice(0, 2)).toEqual([
-      expect.objectContaining({ text: "back it then" }),
-      expect.objectContaining({ text: "long nvda and a yes. card's below. call?" }),
+      expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
+      expect.objectContaining({ text: "long nvda and a yes. card's below." }),
     ]);
     expect(testBot.sends()[2]).toMatchObject({
       text: expect.stringMatching(/^bullish NVDA · /),
@@ -483,8 +483,8 @@ describe("event offers", () => {
     const row = testBot.db.prepare("SELECT offerId AS id, kind, key, side FROM offer_keys").get()!;
     expect(row).toMatchObject({ kind: "event", key: "POLY-1357780", side: "no" });
     expect(testBot.sends().slice(0, 3)).toEqual([
-      expect.objectContaining({ text: "never put a dollar on it" }),
-      expect.objectContaining({ text: "no on this one. card's below. call?" }),
+      expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
+      expect.objectContaining({ text: "no on this one. card's below." }),
       expect.objectContaining({
         text: "says it won't · this week · high\n"
           + "no 74¢ · November Unemployment Rate — 4.2%\nmin $5\n"
@@ -546,10 +546,10 @@ describe("stock replies", () => {
     await testBot.message("@BluffBot are you a bot?");
     await vi.advanceTimersByTimeAsync(21_000);
     expect(testBot.sends()).toEqual([
-      expect.objectContaining({ text: "never put a dollar on it" }),
-      expect.objectContaining({ text: expect.stringContaining("call?") }),
+      expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
+      expect.objectContaining({ text: expect.stringContaining("card's below.") }),
       expect.objectContaining({ text: expect.stringContaining("test prices from dec 2") }),
-      expect.objectContaining({ text: "yeah. still better at this than you." }),
+      expect.objectContaining({ text: "yeah — an investing and money agent on solana." }),
     ]);
   });
 
@@ -571,9 +571,9 @@ describe("stock replies", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(testBot.sends()).toEqual([
-      expect.objectContaining({ text: "yeah. still better at this than you." }),
-      expect.objectContaining({ text: "i don't do picks. say what you think and i'll back it." }),
-      expect.objectContaining({ text: "i don't have takes. you do." }),
+      expect.objectContaining({ text: "yeah — an investing and money agent on solana." }),
+      expect.objectContaining({ text: "i don't make picks. tell me what you believe and i'll build the solana side." }),
+      expect.objectContaining({ text: "i don't have takes — you do. tell me your view and i'll price it." }),
     ]);
   });
 
@@ -640,7 +640,7 @@ describe("calls in the chat", () => {
       expect.objectContaining({ message_id: 4, reaction: [{ type: "emoji", emoji: "👀" }] }),
     ]);
     expect(testBot.sends().at(-1)).toMatchObject({
-      text: "in. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.\npaper mode. no real money moves.",
+      text: "filled. long nvda $4.92, yes on nvda hits $176 by dec 31 $5. $0.08 stays in your wallet.\npaper mode. no real money moves.",
       reply_parameters: { message_id: 4, allow_sending_without_reply: true },
     });
 

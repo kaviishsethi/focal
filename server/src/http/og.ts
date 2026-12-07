@@ -162,7 +162,7 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
     if (area === "g" && id !== undefined) {
       const key = query.get("k");
       return {
-        title: "a group's board · bluff", description: "who has skin in the game, and who's all talk.",
+        title: "a group's board · bluff", description: "every take in the group, funded or on paper.",
         image: key ? `/api/groups/${encodeURIComponent(id)}/card.png?k=${encodeURIComponent(key)}` : cover,
         path: key ? `${route}?k=${encodeURIComponent(key)}` : route,
       };
