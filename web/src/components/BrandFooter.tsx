@@ -30,7 +30,7 @@ export function BrandFooter({ illustrative = false }: { illustrative?: boolean }
             <img src={mark} alt="" width={28} height={28} />
             <span>focal</span>
           </a>
-          <p>RWAs, perps, prediction markets, and spot — by text.</p>
+          <p>Markets by text. Quiet after 11&nbsp;PM.</p>
         </div>
         <div className="ft-col">
           <p className="ft-label">Product</p>

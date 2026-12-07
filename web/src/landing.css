@@ -64,13 +64,9 @@
   text-wrap: balance;
 }
 .lp-h3 { margin: 0; font: var(--t-h3); letter-spacing: -0.02em; }
-/* The italic serif accent, one per headline: optically a touch larger than the sans around it. */
-.lp-display .serif-accent,
-.lp-h2 .serif-accent,
-.lp-close-title .serif-accent { font-size: 1.06em; letter-spacing: -0.025em; padding-right: 0.04em; }
+/* The italic serif accent, once on the page (the hero): optically a touch larger than the sans around it. */
+.lp-display .serif-accent { font-size: 1.06em; letter-spacing: -0.025em; padding-right: 0.04em; }
 .lp-line { display: block; }
-/* A headline's second line: quieter than the first, still plainly ink. */
-.lp-soft { color: var(--ink-2); }
 .lp-center { margin-inline: auto; text-align: center; }
 
 /* Lift: a band below the fold waits a step down (still at full opacity) and rises into place as it scrolls in. */
@@ -190,38 +186,25 @@
 
 /* --- Band 2: the ribbon ---------------------------------------------------------------------------------------- */
 
-/* Two copies of the list side by side; sliding the pair left by one copy's width loops without a seam. The edges fade
-   out rather than cut, and a pointer resting on it stops it. */
+/* Real texts as the blue bubbles you'd send, wrapped and still: all of them readable at once. */
 .ribbon {
-  position: relative;
-  overflow: hidden;
-  padding-block: 18px;
+  padding: 22px var(--pad);
   border-block: 1px solid var(--line);
   background: var(--band);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
 }
-.ribbon-track { display: flex; width: max-content; animation: ribbon 64s linear infinite; }
-.ribbon:hover .ribbon-track { animation-play-state: paused; }
-.ribbon-run { display: flex; gap: 12px; margin: 0; padding: 0 12px 0 0; list-style: none; }
+.ribbon-run { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 1240px; margin: 0 auto; padding: 0; list-style: none; }
 .ribbon-run li {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 42px;
-  padding: 0 18px 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04);
-  color: var(--ink);
-  font: 500 0.9375rem/1 var(--font-ui);
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 19px 19px 6px 19px;
+  background: var(--imessage);
+  color: #ffffff;
+  font: 400 1rem/1 var(--font-ui);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.ribbon-iris { flex: none; overflow: visible; }
-.ribbon-iris circle { fill: var(--ink-2); }
-.ribbon-iris .ribbon-pupil { fill: var(--focal-light); }
 
 /* --- Band 3: the 24-hour radar --------------------------------------------------------------------------------- */
 
@@ -445,16 +428,6 @@
   box-shadow: 0 8px 20px -12px rgba(28, 27, 27, 0.12);
   transform-origin: 50% 0;
 }
-.day-note::before {
-  content: "";
-  position: absolute;
-  top: 18px;
-  bottom: 18px;
-  left: -1px;
-  width: 2.5px;
-  border-radius: 0 2px 2px 0;
-  background: var(--gain);
-}
 .day-note-avatar { flex: none; border-radius: 9px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .day-note-body { display: grid; gap: 4px; }
 .day-from { color: var(--ink-2); font: 600 0.8125rem/1.3 var(--font-ui); }
@@ -486,17 +459,6 @@
   border-left: 1px solid var(--line);
 }
 .lp-pillar p { max-width: 36ch; margin: 0; color: var(--ink-2); font: var(--t-body); }
-.lp-pillar-icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface);
-  color: var(--gain);
-}
 @property --spot { syntax: "<number>"; inherits: false; initial-value: 0; }
 .lp-pillar::before,
 .lp-pillar::after,
@@ -583,7 +545,7 @@
    value springs in, the old one, drawn from an attribute, leaves the other way. */
 .vi-roll { position: relative; display: inline-block; padding-block: 0.14em; margin-block: -0.14em; clip-path: inset(0 -2em); }
 .vi-roll > span { display: inline-block; }
-.vi-roll-in { animation: roll-in-up 540ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards; }
+.vi-roll-in { animation: roll-in-up 540ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .vi-roll-out { position: absolute; top: 0.14em; left: 0; white-space: nowrap; animation: roll-out-up 360ms var(--ease) forwards; }
 .vi-roll-out::before { content: attr(data-v); }
 .vi-roll[data-dir="down"] .vi-roll-in { animation-name: roll-in-down; }
@@ -601,7 +563,7 @@
   .vi-spot:hover .vi-col { animation: col-wave 3.4s cubic-bezier(0.45, 0, 0.25, 1) calc(var(--c) * 45ms) infinite; }
 }
 .vi-guide-g,
-.vi-beacon { transition: transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1); }
+.vi-beacon { transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
 .vi-beacon-halo { fill: rgba(212, 245, 196, 0.14); transform-box: fill-box; transform-origin: center; transform: scale(0.8); transition: transform var(--slow) var(--ease); }
 .vi-scrub[data-scrub] .vi-beacon-halo { transform: scale(1.2); }
 .vi-beacon-ping {
@@ -645,7 +607,7 @@
   --wd: calc(var(--c) * 12ms + var(--r) * 9ms);
   transform-box: fill-box;
   transform-origin: center;
-  transition: fill 280ms var(--ease) var(--wd), transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--wd);
+  transition: fill 280ms var(--ease) var(--wd), transform 560ms cubic-bezier(0.22, 1, 0.36, 1) var(--wd);
 }
 .vi-w-off { fill: rgba(28, 27, 27, 0.11); transform: scale(0.7); }
 .vi-w-on { fill: var(--gain); }
@@ -828,7 +790,7 @@
   animation: spin 720ms linear infinite;
 }
 .vault-status { display: inline-block; color: var(--ink-3); font-size: 0.8125rem; white-space: nowrap; }
-.vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status { animation: status-in 420ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards; }
+.vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status { animation: status-in 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .vault-checks li[data-state="run"] .vault-status { color: var(--gain); }
 .vault-checks li[data-state="done"] .vault-status { color: var(--gain); }
 .vault-term-foot { display: flex; align-items: center; gap: 16px; padding: 10px 12px 12px 18px; border-top: 1px solid var(--line); }
@@ -863,7 +825,7 @@
 .vault-bar-head::before {
   background: var(--gain);
   box-shadow: 0 0 8px rgba(72, 102, 53, 0.35);
-  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .vault-bar-head::after { --ping: 1; border: 1.5px solid rgba(72, 102, 53, calc(0.6 * (1 - var(--ping)))); }
 .vault-term[data-running] .vault-bar-head::after { animation: head-ping 1s cubic-bezier(0.22, 0.61, 0.36, 1) infinite; }
@@ -902,8 +864,7 @@
   bottom: -1px;
   height: 4px;
   border-radius: 2px 2px 0 0;
-  background: #1c1b1b;
-  box-shadow: 0 0 12px 2px rgba(153, 179, 131, calc(0.45 * var(--slot)));
+  background: color-mix(in srgb, #99b383 calc(var(--slot) * 70%), #1c1b1b);
 }
 /* As the slip feeds, the slot lights for a beat, like a print head warming. */
 .vault-print[data-printed] .vault-mouth::after { animation: slot-glow 1150ms var(--ease) both; }
@@ -919,7 +880,7 @@
 .vault-print[data-printed] .vault-receipt .dot-confirm circle {
   transform-box: fill-box;
   transform-origin: center;
-  animation: dot-bloom 520ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(680ms + var(--row) * 110ms + var(--i) * 150ms) backwards;
+  animation: dot-bloom 520ms cubic-bezier(0.22, 1, 0.36, 1) calc(680ms + var(--row) * 110ms + var(--i) * 150ms) backwards;
 }
 
 /* What focal can't do: as heavy as the hero, clay × on strong hairlines. */
@@ -981,7 +942,7 @@
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(28, 27, 27, 0.22);
   transform-origin: left center;
-  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .access-switch[aria-checked="true"] .access-knob-face { transform-origin: right center; }
 .access-switch:active .access-knob-face { transform: scaleX(1.16); transition-duration: 120ms; transition-timing-function: var(--ease); }
@@ -1014,52 +975,26 @@
 .access-note { color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); }
 .access-link { justify-self: start; font-size: 0.9375rem; }
 
-/* --- Band 6: the iris close ------------------------------------------------------------------------------------ */
+/* --- Band 6: the close --------------------------------------------------------------------------------------- */
 
+/* focal's own line, set as the incoming message it would be: avatar, sender, then a grey bubble at display size. */
 .lp-close {
-  position: relative;
-  isolation: isolate;
   display: grid;
-  align-content: center;
   justify-items: center;
-  gap: clamp(32px, 3.4vw, 48px);
-  min-height: 92svh;
-  padding: clamp(120px, 12vw, 180px) var(--pad);
-  overflow: hidden;
-  text-align: center;
-  background: radial-gradient(46% 40% at 50% 38%, rgba(153, 179, 131, 0.16), rgba(153, 179, 131, 0.04) 55%, transparent 75%), var(--bg);
+  gap: clamp(36px, 4vw, 56px);
+  padding: clamp(56px, 6vw, 96px) var(--pad) clamp(96px, 10vw, 152px);
+  background: radial-gradient(46% 50% at 50% 42%, rgba(153, 179, 131, 0.14), transparent 72%), var(--bg);
 }
-.lp-optic { position: relative; display: grid; place-items: center; width: clamp(220px, 25vw, 360px); aspect-ratio: 1; margin-bottom: clamp(36px, 6vw, 88px); }
-/* A precision lens at rest: the tick barrel turns clockwise every 44s, the dashed outer ring counter-clockwise every
-   68s, both held while off screen ([data-spin] absent) or paused. Aiming at the iris or the close's key (--aim) tightens
-   the rings to 96% on a spring and lights the ticks, while the lean springs them concentric. */
-@property --aim { syntax: "<number>"; inherits: true; initial-value: 0; }
-.lp-rings {
-  position: absolute;
-  inset: -50%;
-  width: 200%;
-  height: 200%;
-  overflow: visible;
-  pointer-events: none;
-  transition: transform 720ms cubic-bezier(0.34, 1.4, 0.64, 1), --aim 420ms var(--ease);
-}
-.lp-rings-tight { transform: scale(0.97); }
-.lp-close:has(.lp-optic:hover, .lp-close-actions .btn-primary:hover, .lp-close-actions .btn-primary:focus-visible) .lp-rings { --aim: 1; transform: scale(0.96); }
-.lp-close:has(.lp-optic:hover, .lp-close-actions .btn-primary:hover, .lp-close-actions .btn-primary:focus-visible) .lp-rings-tight { transform: scale(0.94); }
-.lp-ring-spin { transform-origin: 100px 100px; }
-.lp-ring-cw { animation: ring-spin 44s linear infinite; }
-.lp-ring-ccw { animation: ring-spin 68s linear infinite reverse; }
-.lp-rings:not([data-spin]) .lp-ring-spin { animation-play-state: paused; }
-.lp-ring circle { fill: none; vector-effect: non-scaling-stroke; }
-.lp-ring line { vector-effect: non-scaling-stroke; stroke: rgba(50, 48, 47, calc(0.24 + 0.3 * var(--aim))); stroke-width: 1; }
-.lp-ring .lp-tick-long { stroke: rgba(50, 48, 47, calc(0.45 + 0.35 * var(--aim))); }
-.lp-ring-1 circle { stroke: rgba(50, 48, 47, calc(0.14 + 0.1 * var(--aim))); stroke-width: 1; }
-.lp-ring-3 circle { stroke: rgba(50, 48, 47, calc(0.1 + 0.09 * var(--aim))); stroke-width: 1; stroke-dasharray: 2 5; }
-.lp-iris { position: relative; width: 100%; height: auto; }
+.lp-close-msg { display: flex; align-items: flex-end; gap: 14px; max-width: min(100%, 980px); }
+.lp-close-avatar { flex: none; width: 40px; height: 40px; }
+.lp-close-from { margin: 0 0 8px 20px; color: var(--ink-2); font: 500 0.875rem/1 var(--font-ui); }
 .lp-close-title {
-  max-width: 11em;
+  width: fit-content;
   margin: 0;
-  font: 600 clamp(44px, 6.6vw, 108px) / 0.96 var(--font-display);
+  padding: 0.34em 0.5em 0.4em;
+  border-radius: 0.62em 0.62em 0.62em 0.16em;
+  background: var(--raised);
+  font: 600 clamp(36px, 6.2vw, 96px) / 1.02 var(--font-display);
   letter-spacing: -0.05em;
   text-wrap: balance;
 }
@@ -1087,7 +1022,6 @@
   0% { stroke-dashoffset: var(--run-from); }
   42%, 100% { stroke-dashoffset: var(--run-to); }
 }
-@keyframes ribbon { to { transform: translateX(-50%); } }
 @keyframes roll-in-up { from { transform: translateY(125%); } }
 @keyframes roll-out-up { to { transform: translateY(-125%); } }
 @keyframes roll-in-down { from { transform: translateY(-125%); } }
@@ -1139,7 +1073,6 @@
   from { --ping: 0; transform: scale(1); }
   to { --ping: 1; transform: scale(1.16, 1.55); }
 }
-@keyframes ring-spin { to { transform: rotate(360deg); } }
 
 /* True Black (#000000) dark-mode overrides for landing canvas instruments */
 :root[data-theme="dark"] .lp::before { border-inline-color: rgba(255, 255, 255, 0.055); }
@@ -1157,13 +1090,9 @@
 :root[data-theme="dark"] .vi-matrix circle:not(.dot-lit) { fill: rgba(255, 255, 255, 0.12); }
 :root[data-theme="dark"] .vi-lev-thumb { background: #222222; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 :root[data-theme="dark"] .vault-mouth { border-color: #242424; background: #141414; }
-:root[data-theme="dark"] .vault-mouth::after { background: #000000; }
+:root[data-theme="dark"] .vault-mouth::after { background: color-mix(in srgb, #99b383 calc(var(--slot) * 70%), #000000); }
 :root[data-theme="dark"] .access-knob-face { background: #fcfcfc; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55); }
 :root[data-theme="dark"] .access-switch[aria-checked="true"] .access-knob-face { background: #000000; }
-:root[data-theme="dark"] .lp-ring line { stroke: rgba(252, 252, 252, calc(0.24 + 0.3 * var(--aim))); }
-:root[data-theme="dark"] .lp-ring .lp-tick-long { stroke: rgba(252, 252, 252, calc(0.45 + 0.35 * var(--aim))); }
-:root[data-theme="dark"] .lp-ring-1 circle { stroke: rgba(255, 255, 255, calc(0.14 + 0.1 * var(--aim))); }
-:root[data-theme="dark"] .lp-ring-3 circle { stroke: rgba(255, 255, 255, calc(0.1 + 0.09 * var(--aim))); }
 
 /* --- Narrower -------------------------------------------------------------------------------------------------- */
 
@@ -1213,19 +1142,15 @@
   .day-pulse, .day-guide, .day-comet, .vi-lock-ring, .access-ripple, .vault-checks li[data-state="done"] .vault-glyph::after { display: none; }
   .day-plot { cursor: auto; }
   .day-guide { transition: none; }
-  .vi-wave circle, .vi-matrix circle, .vi-more-body, .vi-more-toggle svg, .vault-bar-fill, .vault-bar-head, .vault-bar-head::before, .lp-rings,
+  .vi-wave circle, .vi-matrix circle, .vi-more-body, .vi-more-toggle svg, .vault-bar-fill, .vault-bar-head, .vault-bar-head::before,
   .vi-guide-g, .vi-beacon, .vi-beacon-halo, .vi-specular, .access-knob-face { transition: none; }
   .vi-w-off { transform: none; }
   .access-switch:active .access-knob-face { transform: none; }
   .vault-term[data-running] .vault-dot, .vault-checks li[data-state="run"] .vault-spin { animation: none; }
   .vi-scrub[data-scrub] .vi-beacon-ping, .vi-matrix[data-ripple] circle, .vault-term[data-running] .vault-bar-head::after,
   .vault-checks li[data-state="done"] .vault-glyph path, .vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status,
-  .vault-print[data-printed] .vault-mouth::after, .lp-ring-spin,
+  .vault-print[data-printed] .vault-mouth::after,
   .vault-print[data-printed] .vault-receipt :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot),
   .vault-print[data-printed] .vault-receipt .dot-confirm circle { animation: none; }
-  .ribbon { -webkit-mask-image: none; mask-image: none; }
-  .ribbon-track { width: auto; animation: none; }
-  .ribbon-run { flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 16px; }
-  .ribbon-run + .ribbon-run { display: none; }
   .lp-hero[data-focus] .lp-stage-wrap::after { animation: none; }
 }

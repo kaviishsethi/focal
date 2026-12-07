@@ -1,10 +1,10 @@
 // The landing, in seven bands, each its own geometry, never two alike in a row:
 //   1. the Aperture: a centred monument over the living iris field, with the glass chat stage rising out of it
-//   2. a drifting ribbon of what focal does
+//   2. a still thread of things members actually text focal
 //   3. the 24-hour radar (#how): a left-set head over a full-bleed glass chart of the day it texts first
 //   4. the venue triptych (#venues): a centred head over three working instruments
 //   5. the vault (#security): a split of the live policy check and what focal can't do, with the Access preview
-//   6. the iris close, inside its aperture rings
+//   6. the close: focal's own line, as it would text it
 //   7. the sculptural footer
 // The page shares three bits of state: the stage's scene (the lead's rolling noun), its confirms (the field's focus
 // pull), and the vault's switch (pausing the page's motion). Nothing here touches the network: every figure is an
@@ -12,18 +12,17 @@
 // Motion is layered on top and never load-bearing: scroll stays native (the hero's depth reads the scroll, it never
 // drives it), every loop rests off screen and under the vault's switch, and reduced motion gets still, whole frames.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
-import { AnimatePresence, motion, useScroll, useSpring, useTransform } from "motion/react";
+import { AnimatePresence, motion, useScroll, useTransform } from "motion/react";
 import { useFocalMark } from "../lib/theme.ts";
 import { ApertureField } from "../components/ApertureField.tsx";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ChatStage } from "../components/ChatStage.tsx";
-import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { AccessSwitch, PolicyVault } from "../components/PolicyVault.tsx";
 import { MagneticLink, SiteNav } from "../components/SiteNav.tsx";
 import { VenueInteractive } from "../components/VenueInteractive.tsx";
-import { HORIZON_PITCH, horizonColumn, irisDots, ridge } from "../lib/dots.ts";
-import { canMove, SPRING_OBJECT, SPRING_UI, useOnScreen, useReveal } from "../lib/motion.ts";
+import { HORIZON_PITCH, horizonColumn, ridge } from "../lib/dots.ts";
+import { canMove, SPRING_UI, useOnScreen, useReveal } from "../lib/motion.ts";
 import "../landing.css";
 
 export function Landing() {
@@ -167,13 +166,13 @@ function Hero({
       <div className="lp-hero-inner wrap">
         <div className="lp-hero-copy" data-aperture-calm>
           <h1 id="lp-title" className="lp-display">
-            <Words text="One contact for" />{" "}
+            <Words text="Text a hunch." />{" "}
             <em className="serif-accent">
-              <Words text="all your money." from={3} />
+              <Words text="Own the portfolio." from={3} />
             </em>
           </h1>
           <p className="lp-lead">
-            Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.
+            A contact in iMessage. Say what you think happens next; it builds the trade and waits for your 👍.
           </p>
           <div ref={actions} className="lp-actions">
             <MagneticLink href="/setup" className="btn-primary">
@@ -196,46 +195,26 @@ function Hero({
 
 // --- Band 2: the ribbon ------------------------------------------------------------------------------------------
 
-/** What focal does, drifting. No prices: nothing here is live. */
-const FEED = [
-  "Trade RWAs: NVDA, TSLA, gold & FX",
-  "Long or short perps (up to 20x)",
-  "Prediction markets at live odds",
-  "Hold SOL & spot crypto on-chain",
-  "24/7 NVDA analyst agent",
-  "Group calls with receipts",
-  "Confirm every dollar",
+/** Real things members text focal, word for word, as the blue bubbles they send. No prices: nothing here is live. */
+const TEXTS = [
+  "make focal my nvda analyst",
+  "alert me if sol drops below $190",
+  "fed cuts in december",
+  "short btc",
+  "split 84 with sam maya",
+  "invest 100",
+  "portfolio",
 ];
 
-const MINI_IRIS = irisDots(26);
-/** The iris as a 14px separator: geometry only, lit by its colour. */
-function MiniIris() {
-  return (
-    <svg className="ribbon-iris" viewBox="0 0 100 100" width="14" height="14" aria-hidden="true">
-      {MINI_IRIS.map((d, i) => (
-        <circle key={i} cx={d.x} cy={d.y} r={d.r * 1.5} />
-      ))}
-      <circle className="ribbon-pupil" cx="50" cy="50" r="12" />
-    </svg>
-  );
-}
-
-/** Two copies of the list, so the drift loops seamlessly; the second is for the eye only. */
+/** The texts sit still, wrapped like a thread: every one readable at once, nothing scrolling past. */
 function Ribbon() {
   return (
     <div className="ribbon">
-      <div className="ribbon-track">
-        {[0, 1].map((copy) => (
-          <ul key={copy} className="ribbon-run" aria-label={copy ? undefined : "What focal does"} aria-hidden={copy ? true : undefined}>
-            {FEED.map((f) => (
-              <li key={f}>
-                <MiniIris />
-                {f}
-              </li>
-            ))}
-          </ul>
+      <ul className="ribbon-run" aria-label="Things you can text focal">
+        {TEXTS.map((t) => (
+          <li key={t}>{t}</li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -404,9 +383,7 @@ function Radar() {
       <div ref={head} className="wrap lp-radar-head" data-lift={lifted(rise)}>
         <h2 id="lp-how-title" className="lp-h2">
           It watches the market.{" "}
-          <span className="lp-line">
-            And texts you <em className="serif-accent">first.</em>
-          </span>
+          <span className="lp-line">You go to dinner.</span>
         </h2>
         <p className="lp-aside">focal checks in when a position moves 10% or an event settles. Never between 11 PM and 9 AM.</p>
       </div>
@@ -500,51 +477,19 @@ function Radar() {
       </div>
       <ul ref={pillars} className="wrap lp-pillars">
         <li className="lp-pillar">
-          <PillarIcon kind="radar" />
-          <h3 className="lp-h3">Your own AI analysts</h3>
-          <p>Make focal your NVDA analyst or set a price trigger. It watches live markets and news, and texts you when it matters.</p>
+          <h3 className="lp-h3">An analyst per ticker</h3>
+          <p>Text “make focal my nvda analyst.” It reads the news and the tape, and only texts when something actually moved.</p>
         </li>
         <li className="lp-pillar">
-          <PillarIcon kind="belief" />
-          <h3 className="lp-h3">Beliefs into portfolios</h3>
-          <p>Text what you believe about the world. focal researches the thesis, builds a real portfolio, and tracks every position.</p>
+          <h3 className="lp-h3">Beliefs, made buyable</h3>
+          <p>Say what you think happens next. focal builds the positions, and tells you what it left out and why.</p>
         </li>
         <li className="lp-pillar">
-          <PillarIcon kind="split" />
-          <h3 className="lp-h3">Everyday money, handled</h3>
-          <p>Split dinner, track who owes whom, and settle up in USDC with a thumbs-up, in the same thread.</p>
+          <h3 className="lp-h3">The dinner tab, settled</h3>
+          <p>Text “split 84 with sam maya.” focal keeps the tab, nudges once, and settles in USDC on a 👍.</p>
         </li>
       </ul>
     </section>
-  );
-}
-
-function PillarIcon({ kind }: { kind: "radar" | "belief" | "split" }) {
-  return (
-    <span className="lp-pillar-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        {kind === "radar" && (
-          <>
-            <circle cx="12" cy="12" r="8.5" />
-            <circle cx="12" cy="12" r="4.5" />
-            <path d="M12 12 18 6" />
-            <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-          </>
-        )}
-        {kind === "belief" && (
-          <>
-            <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z" />
-            <path d="M12 8.2v2.6M10.7 9.5h2.6" />
-          </>
-        )}
-        {kind === "split" && (
-          <>
-            <path d="M12 20v-7M12 13 6.5 7.5M12 13l5.5-5.5" />
-            <path d="M6.5 11V7.5H10M17.5 11V7.5H14" />
-          </>
-        )}
-      </svg>
-    </span>
   );
 }
 
@@ -557,7 +502,7 @@ function Venues() {
     <section id="venues" className="lp-band lp-venues" aria-labelledby="lp-venues-title">
       <div ref={head} className="wrap" data-lift={lifted(rise)}>
         <h2 id="lp-venues-title" className="lp-h2 lp-center">
-          Spot, perps, and <em className="serif-accent">prediction markets.</em> <span className="lp-line lp-soft">One wallet.</span>
+          Stocks, crypto, and the Fed’s next move. <span className="lp-line">One wallet.</span>
         </h2>
         <VenueInteractive />
       </div>
@@ -575,10 +520,10 @@ function Vault({ paused, onPausedChange }: { paused: boolean; onPausedChange: (p
       <div ref={head} className="wrap lp-vault-grid" data-lift={lifted(rise)}>
         <div className="lp-vault-left">
           <h2 id="lp-guard-title" className="lp-h2">
-            Every dollar approved by <em className="serif-accent">you.</em> <span className="lp-line lp-soft">Never a cent more.</span>
+            It can’t spend a cent you didn’t type.
           </h2>
           <p className="lp-vault-sub">
-            Non-custodial Privy policy signing enforces your exact dollar cap on every trade—and you can pause or revoke access anytime.
+            The wallet is yours, through Privy. focal signs only the amount you texted, and you can pause or revoke it in Access.
           </p>
           <AccessSwitch paused={paused} onChange={onPausedChange} />
         </div>
@@ -590,111 +535,26 @@ function Vault({ paused, onPausedChange }: { paused: boolean; onPausedChange: (p
   );
 }
 
-// --- Band 6: the iris close --------------------------------------------------------------------------------------
+// --- Band 6: the close ------------------------------------------------------------------------------------------
 
-/** Lens-barrel ticks for the middle ring: 72, every fifth one longer. */
-const TICKS = Array.from({ length: 72 }, (_, i) => {
-  const a = (i / 72) * Math.PI * 2;
-  const long = i % 5 === 0;
-  const r1 = 75;
-  const r2 = long ? 81 : 78;
-  return { x1: 100 + r1 * Math.cos(a), y1: 100 + r1 * Math.sin(a), x2: 100 + r2 * Math.cos(a), y2: 100 + r2 * Math.sin(a), long };
-});
-
-/**
- * Aperture rings around the iris, a precision lens at rest: the tick barrel turns clockwise once every 44s and the
- * dashed outer ring counter-clockwise every 68s, both resting off screen. They counter the pointer's lean and the
- * barrel turns ±4° with it; aiming at the iris or the close's key pulls them concentric (the lean springs home) while
- * the CSS tightens them to 96% and lights the ticks.
- */
-function ApertureRings({ tight }: { tight: boolean }) {
-  const host = useRef<SVGSVGElement>(null);
-  const spinning = useOnScreen(host);
-  const turn = useSpring(0, SPRING_OBJECT);
-  const ox = useSpring(0, SPRING_OBJECT);
-  const oy = useSpring(0, SPRING_OBJECT);
-  useEffect(() => {
-    const el = host.current;
-    if (!el || !canMove() || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-    let frame = 0;
-    let last: globalThis.PointerEvent | null = null;
-    const apply = () => {
-      frame = 0;
-      if (!last) return;
-      if ((last.target as Element | null)?.closest?.(".lp-optic, .lp-close-actions .btn-primary")) {
-        ox.set(0);
-        oy.set(0);
-        turn.set(0);
-        return;
-      }
-      const box = el.getBoundingClientRect();
-      const dx = last.clientX - (box.left + box.width / 2);
-      const dy = last.clientY - (box.top + box.height / 2);
-      const d = Math.hypot(dx, dy) || 1;
-      const lean = Math.min(1, d / 700) * 7;
-      ox.set((-dx / d) * lean);
-      oy.set((-dy / d) * lean);
-      turn.set(Math.max(-4, Math.min(4, (dx / window.innerWidth) * 8)));
-    };
-    const onMove = (e: globalThis.PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      last = e;
-      if (!frame) frame = requestAnimationFrame(apply);
-    };
-    window.addEventListener("pointermove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [turn, ox, oy]);
-  return (
-    <svg
-      ref={host}
-      className={`lp-rings${tight ? " lp-rings-tight" : ""}`}
-      viewBox="0 0 200 200"
-      aria-hidden="true"
-      data-spin={spinning || undefined}
-    >
-      <motion.g style={{ x: ox, y: oy }} className="lp-ring lp-ring-1">
-        <circle cx="100" cy="100" r="61" />
-      </motion.g>
-      <motion.g style={{ rotate: turn }} className="lp-ring lp-ring-2">
-        <g className="lp-ring-spin lp-ring-cw">
-          {TICKS.map((t, i) => (
-            <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} className={t.long ? "lp-tick-long" : undefined} />
-          ))}
-        </g>
-      </motion.g>
-      <motion.g style={{ x: ox, y: oy }} className="lp-ring lp-ring-3">
-        <g className="lp-ring-spin lp-ring-ccw">
-          <circle cx="100" cy="100" r="93" />
-        </g>
-      </motion.g>
-    </svg>
-  );
-}
-
+/** The page ends on focal talking, in the lowercase it texts in: its one rule about picks, from the character bible. */
 function Close() {
   const close = useRef<HTMLElement>(null);
   const rise = useLift(close);
-  const [tight, setTight] = useState(false);
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  function lock() {
-    if (!canMove()) return;
-    setTight(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setTight(false), 620);
-  }
+  const irisSrc = useFocalMark();
   return (
     <section ref={close} className="lp-close" aria-labelledby="lp-close-title" data-lift={lifted(rise)}>
-      <div className="lp-optic" onPointerDown={lock}>
-        <ApertureRings tight={tight} />
-        <FocalIris className="lp-iris" />
+      <div className="lp-close-msg">
+        <img className="lp-close-avatar" src={irisSrc} alt="" width={40} height={40} />
+        <div>
+          <p className="lp-close-from">focal</p>
+          <h2 id="lp-close-title" className="lp-close-title">
+            i don’t have takes.{" "}
+            <br />
+            you do.
+          </h2>
+        </div>
       </div>
-      <h2 id="lp-close-title" className="lp-close-title">
-        Where conviction comes into <em className="serif-accent">focus.</em>
-      </h2>
       <div className="lp-close-actions">
         <MagneticLink href="/setup" className="btn-primary">
           Text focal

@@ -21,7 +21,7 @@
   --ink: #1c1b1b;       /* Text: body text */
   --ink-soft: #4a4846;
   --ink-2: #686664;     /* Grey: muted text · placeholders */
-  --ink-3: #94908d;     /* Slate 60: faint text */
+  --ink-3: #74706d;     /* Slate 60: faint text, AA on every light surface */
   --line: #e4e2e1;      /* Slate 90: hairlines · dividers */
   --line-strong: #afaaa7; /* Outline active: active borders */
   --press: #f1f0f0;     /* Fog: hover · table highlight */
@@ -37,7 +37,7 @@
   --loss: #a43d12;             /* Error: losses · error text */
   --loss-soft: rgba(255, 138, 113, 0.2);  /* Terracotta 70 soft wash */
   --terracotta: #ff8a71;       /* Terracotta 70: warm accent tint */
-  --imessage: #007aff;
+  --imessage: #006ee6; /* iMessage blue, deepened a step so white text clears AA */
 
   --action: #32302f;           /* Dune: brand colour · primary button */
   --action-press: #1c1b1b;
@@ -100,7 +100,7 @@
   --ink: #fcfcfc;
   --ink-soft: #c6c2be;
   --ink-2: #94908d;
-  --ink-3: #686664;
+  --ink-3: #84807d;
   --line: #1f1f1f;
   --line-strong: #383635;
   --press: #141414;
@@ -115,7 +115,7 @@
   --loss: #ff8a71;
   --loss-soft: rgba(255, 138, 113, 0.16);
   --terracotta: #ff8a71;
-  --imessage: #0a84ff;
+  --imessage: #0a6ee0;
 
   --action: #fcfcfc;
   --action-press: #e4e2e1;

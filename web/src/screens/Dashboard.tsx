@@ -1150,22 +1150,22 @@ function Kpis({ data }: { data: DashboardSummaryResponse }) {
   const basis = metrics.totalDeployedUsd;
   return (
     <dl className="db-kpis" aria-label="account figures">
-      <div className="db-kpi db-glow">
+      <div className="db-kpi">
         <dt>Buying power</dt>
         <dd className="num">{member.balanceUsd === null ? "—" : usd(member.balanceUsd, true)}</dd>
         <dd className="db-kpi-sub">USDC</dd>
       </div>
-      <div className="db-kpi db-glow">
+      <div className="db-kpi">
         <dt>Invested</dt>
         <dd className="num">{usd(basis, true)}</dd>
         <dd className="db-kpi-sub num">{metrics.openCount} open</dd>
       </div>
-      <div className="db-kpi db-glow" data-tone={open.tone}>
+      <div className="db-kpi" data-tone={open.tone}>
         <dt>Unrealized P&amp;L</dt>
         <dd className={`num tone-${open.tone}`}>{open.text}</dd>
         <dd className={`db-kpi-sub num tone-${open.tone}`}>{basis > 0 ? signedPct((metrics.unrealizedPnlUsd / basis) * 100) : "Nothing in play"}</dd>
       </div>
-      <div className="db-kpi db-glow" data-tone={realized.tone}>
+      <div className="db-kpi" data-tone={realized.tone}>
         <dt>Realized P&amp;L</dt>
         <dd className={`num tone-${realized.tone}`}>{realized.text}</dd>
         <dd className="db-kpi-sub num">{metrics.closedCount} closed</dd>

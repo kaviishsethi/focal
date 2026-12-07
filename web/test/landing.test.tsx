@@ -86,13 +86,13 @@ describe("landing page", () => {
   it("lays out seven bands under the glass nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1.textContent).toBe("One contact for all your money.");
+    expect(h1.textContent).toBe("Text a hunch. Own the portfolio.");
     // The accent half is the serif italic, and every word rises on its own.
-    expect(h1.querySelector("em.serif-accent")!.textContent).toBe("all your money.");
+    expect(h1.querySelector("em.serif-accent")!.textContent).toBe("Own the portfolio.");
     expect(h1.querySelectorAll(".kw")).toHaveLength(6);
     // The lead states what focal does in one clear line.
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
-      "Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.",
+      "A contact in iMessage. Say what you think happens next; it builds the trade and waits for your 👍.",
     );
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -100,7 +100,7 @@ describe("landing page", () => {
     ]);
     // While the hero's key is on screen, the nav's rests as dark glass: one lit key in view.
     expect(within(nav).getByRole("link", { name: "Text focal" }).classList.contains("btn-nav-quiet")).toBe(true);
-    const hero = screen.getByRole("region", { name: "One contact for all your money." });
+    const hero = screen.getByRole("region", { name: "Text a hunch. Own the portfolio." });
     // One primary action above the fold, one label site-wide.
     expect(within(hero).getAllByRole("link", { name: "Text focal" })).toHaveLength(1);
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
@@ -109,25 +109,26 @@ describe("landing page", () => {
     expect(hero.querySelector("canvas.aperture")!.getAttribute("aria-hidden")).toBe("true");
     expect(hero.querySelector("[data-aperture-anchor]")!.classList.contains("stage")).toBe(true);
     expect(document.querySelectorAll(".film-grain")).toHaveLength(1);
-    // Four h2s, each with exactly one serif accent word.
+    // Four h2s in focal's own voice. The serif accent is the hero's alone, so it stays a moment, not a formula.
     const h2s = screen.getAllByRole("heading", { level: 2 });
     expect(h2s.map((h) => h.textContent)).toEqual([
-      "It watches the market. And texts you first.",
-      "Spot, perps, and prediction markets. One wallet.",
-      "Every dollar approved by you. Never a cent more.",
-      "Where conviction comes into focus.",
+      "It watches the market. You go to dinner.",
+      "Stocks, crypto, and the Fed’s next move. One wallet.",
+      "It can’t spend a cent you didn’t type.",
+      "i don’t have takes. you do.",
     ]);
-    expect(h2s.map((h) => [...h.querySelectorAll(".serif-accent")].map((e) => e.textContent))).toEqual([["first."], ["prediction markets."], ["you."], ["focus."]]);
+    expect(document.querySelectorAll(".serif-accent")).toHaveLength(1);
     // Band 3's pillars are the page's first h3s.
     expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 3).map((h) => h.textContent)).toEqual([
-      "Your own AI analysts", "Beliefs into portfolios", "Everyday money, handled",
+      "An analyst per ticker", "Beliefs, made buyable", "The dinner tab, settled",
     ]);
-    const ribbon = within(screen.getByRole("list", { name: "What focal does" }));
+    // The ribbon is real texts, word for word as the bot parses them.
+    const ribbon = within(screen.getByRole("list", { name: "Things you can text focal" }));
     expect(ribbon.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Trade RWAs: NVDA, TSLA, gold & FX", "Long or short perps (up to 20x)", "Prediction markets at live odds", "Hold SOL & spot crypto on-chain",
-      "24/7 NVDA analyst agent", "Group calls with receipts", "Confirm every dollar",
+      "make focal my nvda analyst", "alert me if sol drops below $190", "fed cuts in december", "short btc", "split 84 with sam maya",
+      "invest 100", "portfolio",
     ]);
-    const close = screen.getByRole("region", { name: "Where conviction comes into focus." });
+    const close = screen.getByRole("region", { name: "i don’t have takes. you do." });
     expect(within(close).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Text focal", "/setup"], ["Open dashboard →", "/dashboard"],
     ]);
@@ -272,7 +273,7 @@ describe("landing page", () => {
 
   it("makes the three venues working instruments, with honest leverage", async () => {
     const { user } = openLanding();
-    const venues = screen.getByRole("region", { name: "Spot, perps, and prediction markets. One wallet." });
+    const venues = screen.getByRole("region", { name: "Stocks, crypto, and the Fed’s next move. One wallet." });
     expect(within(venues).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Trade RWAs & perps", "Trade prediction markets", "Plus spot crypto",
     ]);
@@ -318,7 +319,7 @@ describe("landing page", () => {
 
   it("runs the policy check, says what focal can't do, and pauses the page from the Access preview", async () => {
     const { user } = openLanding();
-    const guard = screen.getByRole("region", { name: "Every dollar approved by you. Never a cent more." });
+    const guard = screen.getByRole("region", { name: "It can’t spend a cent you didn’t type." });
     const check = within(guard).getByRole("group", { name: "Policy check" });
     expect([...check.querySelectorAll("li")].map((li) => [li.querySelector(".vault-what")!.textContent, li.querySelector(".vault-status")!.textContent])).toEqual([
       ["Venue allowlisted (Jupiter · Phoenix)", "✓ verified"],
@@ -392,12 +393,6 @@ describe("landing page", () => {
     expect(badge.querySelector(".access-ripple")!.getAttribute("aria-hidden")).toBe("true");
     expect(badge.textContent).toBe("Paused (preview)");
     await user.click(toggle);
-
-    // The close's lens: a 72-tick barrel and a dashed outer ring, each on its own spin, resting while not on screen.
-    const close = screen.getByRole("region", { name: "Where conviction comes into focus." });
-    expect(close.querySelectorAll(".lp-ring-cw line")).toHaveLength(72);
-    expect(close.querySelectorAll(".lp-ring-ccw circle")).toHaveLength(1);
-    expect(close.querySelector(".lp-rings")!.hasAttribute("data-spin")).toBe(false);
 
     // After all of that, nothing on the page holds an inline opacity below full.
     const dimmed = [...document.querySelectorAll<HTMLElement>(".lp *")].filter((el) => el.style.opacity !== "" && Number(el.style.opacity) < 1);
