@@ -66,8 +66,9 @@ const FEED = [
   "Hold SOL outright",
   "Bet on Fed cuts",
   "Turn a belief into a portfolio",
+  "Make focal your NVDA analyst",
+  "Ping if SOL drops below $190",
   "Split dinner 4 ways",
-  "Alerts on 10% moves",
   "You confirm every dollar",
 ];
 
@@ -237,8 +238,8 @@ function Rhythm() {
         </figure>
         <ul className="lp-rules">
           <li>
-            <h3 className="lp-h3">When something moves</h3>
-            <p>If a holding swings 10% or a bet settles, focal pings you—no spam, never during quiet hours.</p>
+            <h3 className="lp-h3">Your own analysts &amp; alerts</h3>
+            <p>Make focal your NVDA analyst or set a price trigger. It pings you when something moves—never during quiet hours.</p>
           </li>
           <li>
             <h3 className="lp-h3">When the group makes a call</h3>

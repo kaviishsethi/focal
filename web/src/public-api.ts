@@ -485,6 +485,43 @@ export interface GuardVerificationInput extends CardActionInput {
   walletAddress?: string;
 }
 
+// --- Agents and watchers (the server's /api/dashboard/agents routes) --------------------------------------------
+
+/** What a trigger agent watches: a price or an event's odds crossing a line, and the trade it readies when it does. */
+export interface DashboardAgentTrigger {
+  kind: "price" | "odds";
+  symbol: string;
+  direction: "above" | "below";
+  targetValue: number;
+  currentValue: number | null;
+  action?: { side: "buy" | "long" | "short" | "yes" | "no"; amountUsd: number; leverage?: number };
+}
+
+/** One "make focal your ___" agent: an analyst on a beat, or a watcher on a trigger. It texts; it never trades alone. */
+export interface DashboardAgent {
+  id: string;
+  name: string;
+  /** The mandate as the member put it. */
+  focus: string;
+  kind: "analyst" | "trigger";
+  symbols: string[];
+  status: "live" | "paused" | "triggered";
+  trigger: DashboardAgentTrigger | null;
+  lastCheckedAt: number | null;
+  lastAlertAt: number | null;
+  lastAlertText: string | null;
+  createdAt: number;
+}
+
+export interface DashboardAgentsResponse {
+  agents: DashboardAgent[];
+}
+
+export interface DashboardAgentMutationResponse {
+  agent: DashboardAgent;
+  agents: DashboardAgent[];
+}
+
 // --- Read-only payment receipt & status (the server's /api/payments routes) -------------------------
 // Payments are confirmed and executed directly in chat from the member's Bluff Privy wallet.
 // Cents come as decimal strings ("2100"), exact past a JS number's range; the page shows only the labels.
@@ -571,6 +608,22 @@ export const actOnDashboardCard = (offerId: string, input: CardActionInput, toke
 /** Buys, shorts, or takes a side on one asset directly from /dashboard under the member's private scope. */
 export const buyDashboardAsset = (input: DashboardBuyInput, token: string) =>
   request<DashboardActionResponse>("POST", "/api/dashboard/buy", input, token);
+
+/** The member's agents and watchers. */
+export const fetchDashboardAgents = (token: string) =>
+  request<DashboardAgentsResponse>("GET", "/api/dashboard/agents", undefined, token);
+
+/** Makes focal a new agent from a plain-English mandate ("cover everything on NVDA"). */
+export const createDashboardAgent = (input: { focus: string; name?: string }, token: string) =>
+  request<DashboardAgentMutationResponse>("POST", "/api/dashboard/agents", input, token);
+
+/** Pauses an agent, or sets it live again (which re-arms a triggered one). */
+export const setDashboardAgentStatus = (id: string, status: "live" | "paused", token: string) =>
+  request<DashboardAgentMutationResponse>("POST", "/api/dashboard/agents/status", { id, status }, token);
+
+/** Removes an agent; the answer is the list without it. */
+export const deleteDashboardAgent = (id: string, token: string) =>
+  request<DashboardAgentsResponse>("POST", "/api/dashboard/agents/delete", { id }, token);
 
 /** Reads and prices a take; 429 when the studio is busy. */
 export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse>("POST", "/api/takes", input);

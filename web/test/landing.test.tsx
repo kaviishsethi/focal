@@ -100,6 +100,13 @@ describe("landing page", () => {
       "focal does the legwork. You say the word.",
       "Text what you believe. Own what comes next.",
     ]);
+    // Band 2's rules: watchers and analysts first, then the group, then settling up. The ribbon names both.
+    expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 3).map((h) => h.textContent)).toEqual([
+      "Your own analysts & alerts", "When the group makes a call", "When it’s time to settle up",
+    ]);
+    const ribbon = within(screen.getByRole("list", { name: "What focal works with" }));
+    expect(ribbon.getByText("Make focal your NVDA analyst")).toBeTruthy();
+    expect(ribbon.getByText("Ping if SOL drops below $190")).toBeTruthy();
     // The footer: the lockup, the three routes, the one disclaimer, and nothing repeated from the page.
     const footer = screen.getByRole("contentinfo");
     expect(within(screen.getByRole("navigation", { name: "site" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([

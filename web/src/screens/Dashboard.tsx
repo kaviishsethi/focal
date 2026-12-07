@@ -2,7 +2,8 @@
 // net equity in mono figures, a horizon of net P&L you can scrub, a hairline KPI bar, then underline tabs over one
 // holdings table: every position named by what it holds, its share of the whole, and idle cash as the last row (each
 // row opens into its legs, where the venue and receipt live; fold only after the dollar figure is read back), cards
-// waiting on the member, friends on the other side, and the settled ledger. The right rail sticks beside it: one
+// waiting on the member, the agents and watchers focal runs for them, friends on the other side, and the settled
+// ledger. The right rail sticks beside it: one
 // ticket that trades any single asset by hand or builds a portfolio from a belief, then buying power and wallets.
 // Nothing on the page is grouped by venue. Below 1040px the rail stacks under the column and a Trade link jumps to it.
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -24,11 +25,17 @@ import { shortAddress, useSolanaWallet, type WalletState } from "../lib/solana-w
 import {
   actOnDashboardCard,
   buyDashboardAsset,
+  createDashboardAgent,
+  deleteDashboardAgent,
+  fetchDashboardAgents,
   fetchDashboardSummary,
   fetchLiveMarkets,
   fetchWalletBalance,
   foldDashboardPosition,
   PublicApiError,
+  setDashboardAgentStatus,
+  type DashboardAgent,
+  type DashboardAgentsResponse,
   type DashboardBuyInput,
   type DashboardLeg,
   type DashboardOpenCard,
@@ -43,12 +50,14 @@ import { SessionContext, type Session } from "../session.ts";
 import { AddFunds } from "./AddFunds.tsx";
 import "../sheet.css";
 
-type Tab = "positions" | "waiting" | "friends" | "settled";
+type Tab = "positions" | "waiting" | "agents" | "friends" | "settled";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
 type Source = "all" | SourceKind;
 type Token = () => Promise<string>;
 type Landed = (next: DashboardSummaryResponse, message: string, then?: Tab) => void;
 type Ticket = "trade" | "build";
+/** The member's agents: never in the way of the dashboard, so a server without them just reads as offline. */
+type Agents = { state: "loading" } | { state: "ready"; list: DashboardAgent[] } | { state: "offline" };
 
 const SOURCES: readonly SourceKind[] = ["imessage", "telegram", "web", "x"];
 const PRESETS = [10, 20, 50, 100] as const;
@@ -118,6 +127,8 @@ function DashboardAccount({ session }: { session: Session }) {
   const [ticket, setTicket] = useState<Ticket>("trade");
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
+  const [agents, setAgents] = useState<Agents>({ state: "loading" });
+  const [agentReads, setAgentReads] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -135,6 +146,23 @@ function DashboardAccount({ session }: { session: Session }) {
     };
     // session changes identity only when sign-in does
   }, [session, loads]);
+
+  // Agents load beside the summary and never hold it up: a refresh that fails keeps the list already on screen.
+  useEffect(() => {
+    let live = true;
+    token().then(fetchDashboardAgents).then(
+      (res) => {
+        if (live) setAgents({ state: "ready", list: res.agents });
+      },
+      () => {
+        if (live) setAgents((was) => (was.state === "ready" ? was : { state: "offline" }));
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // session changes identity only when sign-in does
+  }, [session, loads, agentReads]);
 
   // Refresh when the member returns after making a call elsewhere.
   useEffect(() => {
@@ -207,7 +235,22 @@ function DashboardAccount({ session }: { session: Session }) {
         <div className="db-wrap db-work">
           <div className="db-col">
             <Performance data={data} />
-            <Tabs data={data} tab={tab} setTab={setTab} notice={notice} token={token} landed={landed} onFund={fund} onBuild={startBuild} />
+            <Tabs
+              data={data}
+              agents={agents}
+              onAgents={(list) => setAgents({ state: "ready", list })}
+              onAgentsRetry={() => {
+                setAgents({ state: "loading" });
+                setAgentReads((n) => n + 1);
+              }}
+              tab={tab}
+              setTab={setTab}
+              notice={notice}
+              token={token}
+              landed={landed}
+              onFund={fund}
+              onBuild={startBuild}
+            />
           </div>
           <aside ref={rail} className="db-rail" aria-label="account">
             <TicketModule ticket={ticket} setTicket={setTicket} member={data.member} token={token} traded={traded} />
@@ -391,6 +434,9 @@ function signedPct(value: number): string {
 
 function Tabs(props: {
   data: DashboardSummaryResponse;
+  agents: Agents;
+  onAgents: (list: DashboardAgent[]) => void;
+  onAgentsRetry: () => void;
   tab: Tab;
   setTab: (t: Tab) => void;
   notice: string | null;
@@ -402,9 +448,12 @@ function Tabs(props: {
   const { data, tab } = props;
   const base = useId();
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const tabs: { key: Tab; label: string; count: number }[] = [
+  // Agents counts only the live ones, and says nothing when none are.
+  const liveAgents = props.agents.state === "ready" ? props.agents.list.filter((a) => a.status === "live").length : 0;
+  const tabs: { key: Tab; label: string; count: number | null }[] = [
     { key: "positions", label: "Positions", count: data.positions.length },
     { key: "waiting", label: "Waiting", count: data.openCards.length },
+    { key: "agents", label: "Agents", count: liveAgents > 0 ? liveAgents : null },
     { key: "friends", label: "Friends", count: data.rivalries.length },
     { key: "settled", label: "Settled", count: data.settled.length },
   ];
@@ -445,7 +494,8 @@ function Tabs(props: {
               className="db-tab"
               onClick={() => props.setTab(t.key)}
             >
-              {t.label} <span className="db-count num">{t.count}</span>
+              {t.label}
+              {t.count !== null && <> <span className="db-count num">{t.count}</span></>}
             </button>
           ))}
         </div>
@@ -460,6 +510,7 @@ function Tabs(props: {
       )}
       {panel("positions", <Positions data={data} token={props.token} landed={props.landed} onFund={props.onFund} onBuild={props.onBuild} />)}
       {panel("waiting", <WaitingCards data={data} token={props.token} landed={props.landed} />)}
+      {panel("agents", <AgentsPanel agents={props.agents} token={props.token} onList={props.onAgents} retry={props.onAgentsRetry} />)}
       {panel("friends", <Friends rivalries={data.rivalries} member={data.member.displayName} />)}
       {panel("settled", <History data={data} />)}
     </section>
@@ -929,6 +980,210 @@ function CardRow(props: { card: DashboardOpenCard; now: number; token: Token; bl
 /** Time left on a card: "40m", "3h", "2d". */
 function until(ms: number): string {
   return ms < 60_000 ? "1m" : ago(0, ms);
+}
+
+// --- Agents ------------------------------------------------------------------------------------------------------
+
+/** One tap fills the field with a mandate to edit or send as is. */
+const STARTERS = ["Cover everything on NVDA", "If SOL drops below $190, text me to buy $50", "If Fed cut odds cross 70%, message me"];
+const AGENT_STATUS: Record<DashboardAgent["status"], string> = { live: "Live", paused: "Paused", triggered: "Triggered" };
+
+/** A price line or mark: "$190" when whole, else "$218.50" or "$0.01234". */
+const level = (v: number) => (Number.isInteger(v) && v >= 1 ? usd(v) : price(v));
+
+/** "just now", "2h ago". */
+function since(at: number): string {
+  const said = ago(at, Date.now());
+  return said === "just now" ? said : `${said} ago`;
+}
+
+/** Odds as cents, whether the server sends 0.7 or 70. */
+const oddsCents = (v: number) => `${Math.round(v <= 1 ? v * 100 : v)}¢`;
+
+/**
+ * What an agent watches, read off live: "Below $190 · now $218.50 · ready $50 buy", "Odds ≥ 70¢ · now 62¢", or an
+ * analyst's beat, "Watching NVDA, SOL". Null for an analyst with no symbols yet.
+ */
+export function agentReadout(agent: Pick<DashboardAgent, "trigger" | "symbols">): string | null {
+  const t = agent.trigger;
+  if (!t) return agent.symbols.length ? `Watching ${agent.symbols.join(", ")}` : null;
+  const fmt = t.kind === "odds" ? oddsCents : level;
+  const line = t.kind === "odds" ? `Odds ${t.direction === "above" ? "≥" : "≤"} ${fmt(t.targetValue)}` : `${t.direction === "above" ? "Above" : "Below"} ${fmt(t.targetValue)}`;
+  const now = t.currentValue === null ? "no read yet" : `now ${fmt(t.currentValue)}`;
+  const lev = t.action?.leverage ?? 1;
+  const ready = t.action ? ` · ready ${usd(t.action.amountUsd)} ${t.action.side}${lev > 1 ? ` ${lev}x` : ""}` : "";
+  return `${line} · ${now}${ready}`;
+}
+
+function AgentsPanel(props: { agents: Agents; token: Token; onList: (list: DashboardAgent[]) => void; retry: () => void }) {
+  const field = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [focus, setFocus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (props.agents.state === "loading") return <p className="db-empty">Loading your agents…</p>;
+  if (props.agents.state === "offline") {
+    return (
+      <div className="db-agents-off">
+        <p className="db-quiet">Agents are offline right now. Your portfolio is unaffected.</p>
+        <button type="button" className="calm-link" onClick={props.retry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  const list = props.agents.list;
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const text = focus.trim();
+    if (text.length < 3) return setError("Say what to watch, like “NVDA analyst”.");
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await createDashboardAgent({ focus: text }, await props.token());
+      props.onList(res.agents);
+      setFocus("");
+    } catch (err) {
+      setError(problem(err, "Couldn’t add that agent. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <form className="db-make" onSubmit={(e) => void add(e)}>
+        <label className="db-tk-label" htmlFor={field}>
+          Make focal your…
+        </label>
+        <div className="db-make-row">
+          <div className="db-search">
+            <input
+              ref={input}
+              id={field}
+              value={focus}
+              placeholder="e.g. NVDA analyst, or if SOL drops below $190 text me to buy $50"
+              autoComplete="off"
+              maxLength={280}
+              onChange={(e) => {
+                setFocus(e.target.value);
+                setError(null);
+              }}
+            />
+          </div>
+          <button type="submit" className="calm-btn calm-btn-ink" disabled={busy} aria-busy={busy}>
+            Add agent
+          </button>
+        </div>
+        <ul className="db-chips" aria-label="starters">
+          {STARTERS.map((s) => (
+            <li key={s}>
+              <button
+                type="button"
+                className="db-chip"
+                title={s}
+                onClick={() => {
+                  setFocus(s);
+                  setError(null);
+                  input.current?.focus();
+                }}
+              >
+                {s}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {error ? (
+          <p className="db-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="db-meta">Texts you in iMessage — nothing trades until you confirm.</p>
+        )}
+      </form>
+      {list.length === 0 ? (
+        <p className="db-empty">No agents yet. Start from one above, or say your own.</p>
+      ) : (
+        <ul className="db-rows db-agents" aria-label="agents">
+          {list.map((agent) => (
+            <AgentRow key={agent.id} agent={agent} token={props.token} onList={props.onList} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function AgentRow(props: { agent: DashboardAgent; token: Token; onList: (list: DashboardAgent[]) => void }) {
+  const { agent } = props;
+  const [busy, setBusy] = useState<"status" | "remove" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Pause a live agent; Resume a paused one; Re-arm one that fired, which sets it live again.
+  const toggle = agent.status === "live" ? "Pause" : agent.status === "paused" ? "Resume" : "Re-arm";
+  const readout = agentReadout(agent);
+
+  async function run(kind: "status" | "remove", call: (bearer: string) => Promise<DashboardAgentsResponse>) {
+    setBusy(kind);
+    setError(null);
+    try {
+      props.onList((await call(await props.token())).agents);
+    } catch (e) {
+      setError(problem(e, "Didn’t go through. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <li className="db-agent">
+      <div className="db-agent-what">
+        <p className="db-agent-head">
+          <span className="db-asset">{agent.name}</span>
+          <span className={`db-agent-state db-agent-${agent.status}`}>
+            <span className="db-dot" aria-hidden="true" />
+            {AGENT_STATUS[agent.status]}
+          </span>
+          <span className="db-tag">{agent.kind === "analyst" ? "Analyst" : "Trigger"}</span>
+        </p>
+        <p className="db-agent-focus">{agent.focus}</p>
+        {readout && <p className="db-agent-read num">{readout}</p>}
+        {agent.lastAlertText && (
+          <p className="db-meta">
+            Last text{agent.lastAlertAt ? ` · ${since(agent.lastAlertAt)}` : ""} · “{agent.lastAlertText}”
+          </p>
+        )}
+        {error && (
+          <p className="db-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="db-agent-act">
+        <button
+          type="button"
+          className="calm-btn calm-btn-sm"
+          aria-label={`${toggle} ${agent.name}`}
+          disabled={busy !== null}
+          aria-busy={busy === "status"}
+          onClick={() => void run("status", (bearer) => setDashboardAgentStatus(agent.id, agent.status === "live" ? "paused" : "live", bearer))}
+        >
+          {toggle}
+        </button>
+        <button
+          type="button"
+          className="calm-btn calm-btn-sm"
+          aria-label={`Remove ${agent.name}`}
+          disabled={busy !== null}
+          aria-busy={busy === "remove"}
+          onClick={() => void run("remove", (bearer) => deleteDashboardAgent(agent.id, bearer))}
+        >
+          Remove
+        </button>
+      </div>
+    </li>
+  );
 }
 
 // --- Friends -----------------------------------------------------------------------------------------------------
