@@ -199,7 +199,7 @@ function open(path: string, session: Session | null = path === "/dashboard" ? me
 }
 
 const panelOf = (name: RegExp) => screen.getByRole("tabpanel", { name });
-const positionsOf = () => panelOf(/^Positions/);
+const positionsOf = () => panelOf(/^Portfolio/);
 const railOf = () => screen.getByRole("complementary", { name: "account" });
 const ticketOf = () => within(railOf()).getByRole("region", { name: "ticket" });
 const tradeOf = () => within(ticketOf()).getByRole("tabpanel", { name: "Trade" });
@@ -216,7 +216,7 @@ describe("/dashboard", () => {
     open("/dashboard");
     expect(await screen.findByText("$124")).toBeTruthy();
     expect(screen.getByText(".80")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Net equity");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Portfolio value");
     // At rest the delta is all-time net P&L, the series the horizon plots.
     expect(within(deltaOf()).getByText("▲ +$14.20").classList.contains("tone-gain")).toBe(true);
     expect(within(deltaOf()).getByText("Net P&L · All time")).toBeTruthy();
@@ -226,32 +226,35 @@ describe("/dashboard", () => {
     expect(screen.getByRole("link", { name: "sam · Active" }).getAttribute("href")).toBe("/access");
     expect(screen.getByText("iMessage · Telegram · Web")).toBeTruthy();
 
-    // Four figures under the chart: cash, what's in, open P&L against it ($3.10 on $30), and the settled hit rate.
+    // Four figures under the chart: cash, what's invested, open P&L against it ($3.10 on $30), and what's been banked.
     const kpis = screen.getByLabelText("account figures");
     const figure = (term: string) => within(kpis).getByText(term).parentElement!;
+    expect(within(kpis).getAllByRole("term").map((t) => t.textContent)).toEqual(["Buying power", "Invested", "Unrealized P&L", "Realized P&L"]);
     expect(within(figure("Buying power")).getByText("$412.00")).toBeTruthy();
-    expect(within(figure("Deployed")).getByText("$30.00")).toBeTruthy();
-    expect(within(figure("Deployed")).getByText("2 open")).toBeTruthy();
+    expect(within(figure("Invested")).getByText("$30.00")).toBeTruthy();
+    expect(within(figure("Invested")).getByText("2 open")).toBeTruthy();
     expect(within(figure("Unrealized P&L")).getByText("▲ +$3.10").classList.contains("tone-gain")).toBe(true);
     expect(within(figure("Unrealized P&L")).getByText("+10.3%").classList.contains("tone-gain")).toBe(true);
-    expect(within(figure("Settled hit rate")).getByText("62%")).toBeTruthy();
-    expect(within(figure("Settled hit rate")).getByText("3 settled")).toBeTruthy();
+    expect(within(figure("Realized P&L")).getByText("▲ +$11.10").classList.contains("tone-gain")).toBe(true);
+    expect(within(figure("Realized P&L")).getByText("3 closed")).toBeTruthy();
 
-    // Agents counts only live agents, and shows no count when there are none (this server has no agents route).
-    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Waiting 1", "Agents", "Friends 1", "Settled 1"]);
-    expect(screen.getByRole("tab", { name: "Positions 2" }).getAttribute("aria-selected")).toBe("true");
+    // Portfolio, Agents and Activity always; Ideas only because a group chat has one open. Agents counts only live
+    // agents, and shows no count when there are none (this server has no agents route).
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Portfolio 2", "Agents", "Activity 1", "Ideas 1"]);
+    expect(screen.getByRole("tab", { name: "Portfolio 2" }).getAttribute("aria-selected")).toBe("true");
     // The summary and the agents beside it, then the live markets the ticket trades.
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary", "GET /api/dashboard/agents", "GET /api/markets/live"]);
     expect(seen[0]!.auth).toBe("Bearer token-1");
 
-    // Each row is named by what it holds, then how it was said; its share of everything, value over cost, the return.
+    // Each row is named by what it holds, then the idea and where it was said; its share of everything, value over
+    // cost, the return.
     const positions = positionsOf();
     expect(within(positions).getAllByText(/./, { selector: ".db-pos-main .db-asset" }).map((t) => t.textContent)).toEqual([
-      "NVDA + Nvda hits $200 by dec 31 · Yes",
+      "NVDA + NVDA hits $200 by dec 31 · Yes",
       "Fed cuts in december · No",
     ]);
-    const nvdaRow = within(positions).getByRole("button", { name: /^NVDA \+ Nvda hits/ }).closest("li")!;
-    expect(within(nvdaRow).getByText("Call · “lol jensen's cooking again, i'm not selling” · iMessage", { exact: false })).toBeTruthy();
+    const nvdaRow = within(positions).getByRole("button", { name: /^NVDA \+ NVDA hits/ }).closest("li")!;
+    expect(nvdaRow.querySelector(".db-meta")!.textContent).toBe("“lol jensen's cooking again, i'm not selling” · iMessage · vs maya · you're ahead");
     expect(within(nvdaRow).getByText("$24.20")).toBeTruthy();
     expect(within(nvdaRow).getByText("$20.00 cost")).toBeTruthy();
     expect(within(nvdaRow).getByText("▲ +$4.20").closest(".tone-gain")).toBeTruthy();
@@ -267,8 +270,33 @@ describe("/dashboard", () => {
     expect(within(positions).queryByRole("img", { name: /^Allocation/ })).toBeNull();
     // The shared nav marks where the member is.
     expect(within(screen.getByRole("navigation", { name: "main" })).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBe("page");
-    // No fake-terminal labels left on the sheet.
+    // No fake-terminal labels and no poker words left on the sheet.
     expect(document.body.textContent).not.toMatch(/#(control|holdings|thesis|proposed)|\/belief|\/legs/);
+    expect(document.body.textContent).not.toMatch(/\b(Fold|Folded|Fade|Faded|Call|Waiting|Friends|Settled hit rate|hit rate)\b/);
+  });
+
+  it("keeps a solo investor's tabs to Portfolio, Agents and Activity, with no zero counts", async () => {
+    server({ "GET /api/dashboard/summary": () => ({ json: summary({ openCards: [], rivalries: [], settled: [] }) }) });
+    open("/dashboard");
+    await screen.findByText("$124");
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Portfolio 2", "Agents", "Activity"]);
+    expect(screen.queryByRole("tabpanel", { name: /^Ideas/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Waiting|Friends|Settled 0/);
+  });
+
+  it("prints a multi-leg holding's shared ticker in capitals", async () => {
+    const btc: DashboardPosition = {
+      ...nvda,
+      id: "46",
+      legs: [
+        { ...nvda.legs[0]!, symbol: "BTC", side: "short", label: "short btc" },
+        { ...nvda.legs[1]!, symbol: "BTC-47500", label: "yes on btc dips to $47,500 by dec 31" },
+      ],
+    };
+    server({ "GET /api/dashboard/summary": () => ({ json: summary({ positions: [btc], rivalries: [] }) }) });
+    open("/dashboard");
+    await screen.findByText("$124");
+    expect(within(positionsOf()).getByText("BTC · Short + BTC dips to $47,500 by dec 31 · Yes")).toBeTruthy();
   });
 
   it("keeps the Trade | Build ticket and buying power in the rail, and splits nothing by venue", async () => {
@@ -319,14 +347,14 @@ describe("/dashboard", () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    screen.getByRole("tab", { name: "Positions 2" }).focus();
+    screen.getByRole("tab", { name: "Portfolio 2" }).focus();
     await user.keyboard("{ArrowRight}");
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Waiting 1" }));
-    expect(screen.getByRole("tabpanel", { name: "Waiting 1" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Agents" }));
+    expect(screen.getByRole("tabpanel", { name: "Agents" })).toBeTruthy();
     await user.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Agents" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Activity 1" }).getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-    expect(screen.getByRole("tab", { name: "Settled 1" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Ideas 1" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("tones the chart and the change clay when it's down, and says when the signer is paused", async () => {
@@ -344,9 +372,9 @@ describe("/dashboard", () => {
     const wallets = screen.getByRole("region", { name: "wallets" });
     expect(within(wallets).getByText("Paused")).toBeTruthy();
     expect(within(wallets).getByRole("link", { name: "Manage access" }).getAttribute("href")).toBe("/access");
-    await openTab(user, "Waiting");
+    await openTab(user, "Ideas");
     expect(screen.getByText("focal is paused. Turn it back on in Access.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Call $20" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Invest $20" }).hasAttribute("disabled")).toBe(true);
     // The ticket can't trade either, and says where to turn it back on.
     const trade = within(tradeOf());
     expect((await trade.findByRole("button", { name: "Buy NVDA · $20" })).hasAttribute("disabled")).toBe(true);
@@ -369,8 +397,8 @@ describe("/dashboard", () => {
     await user.click(go);
     expect(seen.some((s) => s.method === "POST")).toBe(false);
     expect(within(screen.getByRole("region", { name: "wallets" })).getByRole("link", { name: "Set up signer" }).getAttribute("href")).toBe("/setup");
-    await openTab(user, "Waiting");
-    expect(screen.getByText("Finish setup to call from here.")).toBeTruthy();
+    await openTab(user, "Ideas");
+    expect(screen.getByText("Finish setup to invest from here.")).toBeTruthy();
   });
 
   it("filters positions by source", async () => {
@@ -439,7 +467,7 @@ describe("/dashboard", () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    const row = screen.getByRole("button", { name: /^NVDA \+ Nvda hits/ });
+    const row = screen.getByRole("button", { name: /^NVDA \+ NVDA hits/ });
     expect(row.getAttribute("aria-expanded")).toBe("false");
     await user.click(row);
     expect(row.getAttribute("aria-expanded")).toBe("true");
@@ -449,9 +477,9 @@ describe("/dashboard", () => {
     // Asset first; where it was filled is the quiet proof under it.
     expect(within(detail).getByText("Phoenix 1x isolated · gains as nvda rises.")).toBeTruthy();
     expect(within(detail).getByText("Event · pays $1 a contract if it closes above.")).toBeTruthy();
-    expect(cells(/^NVDA/)).toEqual(["$182.40", "$190.10", "$15.00", "▲ +$0.63"]);
+    expect(cells(/^NVDA(?! hits)/)).toEqual(["$182.40", "$190.10", "$15.00", "▲ +$0.63"]);
     // The server's dash for an unreadable mark is said in words.
-    expect(cells(/^Nvda hits \$200 by dec 31 · Yes/)).toEqual(["44¢", "no mark yet", "$5.00", "▲ +$3.57"]);
+    expect(cells(/^NVDA hits \$200 by dec 31 · Yes/)).toEqual(["44¢", "no mark yet", "$5.00", "▲ +$3.57"]);
     expect(within(detail).getByRole("link", { name: "Receipt" }).getAttribute("href")).toBe("/r/rcpt-nvda");
     expect(within(detail).getByRole("link", { name: "Solscan ↗" }).getAttribute("href")).toBe("https://solscan.io/tx/abc");
 
@@ -492,47 +520,47 @@ describe("/dashboard", () => {
     ]);
   });
 
-  it("folds only after reading the dollar figure back, then shows the new summary", async () => {
-    const afterFold = summary({ positions: [fed], metrics: { ...summary().metrics, openCount: 1 } });
+  it("closes only after reading the dollar figure back, then shows the new summary", async () => {
+    const afterClose = summary({ positions: [fed], metrics: { ...summary().metrics, openCount: 1 } });
     const seen = server({
       "GET /api/dashboard/summary": () => ({ json: summary() }),
-      "POST /api/dashboard/fold": () => ({ json: { realizedPnlUsd: 4.2, pnlDirection: "up", message: "folded. +$4.20 back to you.", summary: afterFold } }),
+      "POST /api/dashboard/fold": () => ({ json: { realizedPnlUsd: 4.2, pnlDirection: "up", message: "folded. +$4.20 back to you.", summary: afterClose } }),
     });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await user.click(screen.getByRole("button", { name: /^Fold NVDA \+ Nvda hits/ }));
-    expect(screen.getByText("Fold for ~$24.20?")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Close NVDA \+ NVDA hits/ }));
+    expect(screen.getByText("Close for ~$24.20?")).toBeTruthy();
     expect(seen.some((s) => s.method === "POST")).toBe(false);
 
-    // Cancel puts the fold button back, and nothing moved.
+    // Cancel puts the Close button back, and nothing moved.
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByText("Fold for ~$24.20?")).toBeNull();
+    expect(screen.queryByText("Close for ~$24.20?")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /^Fold NVDA \+ Nvda hits/ }));
-    await user.click(screen.getByRole("button", { name: "Confirm fold" }));
+    await user.click(screen.getByRole("button", { name: /^Close NVDA \+ NVDA hits/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "folded. +$4.20 back to you.");
     const fold = seen.find((s) => s.method === "POST")!;
     expect(fold.url).toBe("/api/dashboard/fold");
     expect(fold.body).toEqual({ positionId: "41", confirm: true });
     expect(screen.queryByText(/lol jensen's cooking again, i'm not selling/)).toBeNull();
-    expect(screen.getByRole("tab", { name: "Positions 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Portfolio 1" })).toBeTruthy();
   });
 
-  it("says a refused fold inline, next to the row", async () => {
+  it("says a refused close inline, next to the row", async () => {
     server({
       "GET /api/dashboard/summary": () => ({ json: summary() }),
       "POST /api/dashboard/fold": () => ({ status: 409, json: { error: "that one's already folded." } }),
     });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await user.click(screen.getByRole("button", { name: /^Fold NVDA \+ Nvda hits/ }));
-    await user.click(screen.getByRole("button", { name: "Confirm fold" }));
+    await user.click(screen.getByRole("button", { name: /^Close NVDA \+ NVDA hits/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("that one's already folded.");
-    expect(alert.closest("li")!.contains(screen.getByRole("button", { name: /^NVDA \+ Nvda hits/ }))).toBe(true);
+    expect(alert.closest("li")!.contains(screen.getByRole("button", { name: /^NVDA \+ NVDA hits/ }))).toBe(true);
   });
 
-  it("calls a waiting card at a chosen amount and moves it into open positions", async () => {
+  it("invests in an open group idea at a chosen amount and moves it into the portfolio", async () => {
     const called: DashboardPosition = { ...nvda, id: "43", offerId: "card-sol", cardOfferId: "card-sol", source: "web", quote: solCard.quote, amountUsd: 50, pnlUsd: 0, pnlPct: 0 };
     const seen = server({
       "GET /api/dashboard/summary": () => ({ json: summary() }),
@@ -542,69 +570,85 @@ describe("/dashboard", () => {
     });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "Waiting 1");
-    const waiting = panelOf(/^Waiting/);
+    await openTab(user, "Ideas 1");
+    const waiting = panelOf(/^Ideas/);
     expect(within(waiting).getByText("“lowkey think sol pumps this week”")).toBeTruthy();
     expect(within(waiting).getByText("maya · Web · market group")).toBeTruthy();
     expect(within(waiting).getByText("SOL · 1x Long")).toBeTruthy();
-    expect(within(waiting).getByText(/^Min \$7 · 1 called · 0 faded · \dh left$/)).toBeTruthy();
+    expect(within(waiting).getByText(/^Min \$7 · 1 in · 0 on the other side · \dh left$/)).toBeTruthy();
     expect(within(within(waiting).getByRole("radiogroup", { name: "amount" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["$10", "$20", "$50", "$100"]);
 
     // Under the minimum is refused before anything is sent.
     await user.type(within(waiting).getByLabelText("other amount"), "5");
-    await user.click(within(waiting).getByRole("button", { name: "Call $5" }));
+    await user.click(within(waiting).getByRole("button", { name: "Invest $5" }));
     expect(screen.getByRole("alert").textContent).toBe("$5 is under the $7 minimum.");
     expect(seen.some((s) => s.method === "POST")).toBe(false);
 
     await user.click(within(within(waiting).getByRole("radiogroup", { name: "amount" })).getByRole("radio", { name: "$50" }));
     await user.click(within(within(waiting).getByRole("radiogroup", { name: "legs" })).getByRole("radio", { name: "Drop event" }));
-    expect(within(waiting).getByText("A fade takes the whole card.")).toBeTruthy();
-    expect(within(waiting).getByRole("button", { name: "Fade $50" }).hasAttribute("disabled")).toBe(true);
-    await user.click(within(waiting).getByRole("button", { name: "Call $50" }));
+    expect(within(waiting).getByText("The other side takes the whole idea.")).toBeTruthy();
+    expect(within(waiting).getByRole("button", { name: "Take other side $50" }).hasAttribute("disabled")).toBe(true);
+    await user.click(within(waiting).getByRole("button", { name: "Invest $50" }));
 
     expect(await screen.findByText(/👀 in\. long sol/)).toBeTruthy();
     const action = seen.find((s) => s.method === "POST")!;
     expect(action.url).toBe("/api/dashboard/action");
     expect(action.auth).toBe("Bearer token-1");
     expect(action.body).toEqual({ offerId: "card-sol", side: "call", amountUsd: 50, dropLeg: "event" });
-    // It lands on Positions, with the new one in it and nothing left waiting.
-    expect(screen.getByRole("tab", { name: "Positions 3" }).getAttribute("aria-selected")).toBe("true");
-    expect(within(positionsOf()).getByText(/Call · “lowkey think sol/)).toBeTruthy();
-    await openTab(user, "Waiting 0");
-    expect(screen.getByText("Nothing waiting on you.")).toBeTruthy();
+    // It lands on the portfolio, with the new one in it; the idea is gone, and its head-to-head keeps Ideas up.
+    expect(screen.getByRole("tab", { name: "Portfolio 3" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(positionsOf()).getByText(/^“lowkey think sol pumps this week” · Web$/)).toBeTruthy();
+    await openTab(user, "Ideas");
+    expect(within(panelOf(/^Ideas/)).queryByRole("list", { name: "open ideas" })).toBeNull();
+    expect(within(panelOf(/^Ideas/)).getByRole("list", { name: "head to head" })).toBeTruthy();
   });
 
-  it("fades a waiting card at its preview amount", async () => {
+  it("drops the Ideas tab once the last group idea is taken, landing on the portfolio", async () => {
+    server({
+      "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [] }) }),
+      "POST /api/dashboard/action": () => ({ json: { positionId: "47", message: "in. $20 on it.", summary: summary({ openCards: [], rivalries: [] }) } }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await openTab(user, "Ideas 1");
+    await user.click(screen.getByRole("button", { name: "Invest $20" }));
+    expect(await screen.findByText("in. $20 on it.")).toBeTruthy();
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Portfolio 2", "Agents", "Activity 1"]);
+    expect(screen.getByRole("tab", { name: "Portfolio 2" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("takes the other side of a group idea at its preview amount", async () => {
     const seen = server({
       "GET /api/dashboard/summary": () => ({ json: summary() }),
       "POST /api/dashboard/action": () => ({ json: { positionId: "45", message: "faded. $20 against it.", summary: summary({ openCards: [] }) } }),
     });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "Waiting");
-    await user.click(screen.getByRole("button", { name: "Fade $20" }));
+    await openTab(user, "Ideas");
+    await user.click(screen.getByRole("button", { name: "Take other side $20" }));
     expect(await screen.findByText("faded. $20 against it.")).toBeTruthy();
     expect(seen.find((s) => s.method === "POST")!.body).toEqual({ offerId: "card-sol", side: "fade", amountUsd: 20 });
   });
 
-  it("shows the settled ledger, realized P&L and the hit rate in the Settled tab", async () => {
+  it("shows the closed-trade ledger and realized P&L in the Activity tab", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "Settled");
-    const settled = panelOf(/^Settled/);
-    expect(settled.querySelector(".db-summary")!.textContent).toBe("▲ +$11.10 realized · 62% hit rate");
+    await openTab(user, "Activity");
+    const settled = panelOf(/^Activity/);
+    expect(settled.querySelector(".db-summary")!.textContent).toBe("▲ +$11.10 realized · 3 closed");
+    expect([...settled.querySelectorAll(".db-thead span")].map((h) => h.textContent)).toEqual(["Date", "Asset", "Direction", "Status", "Realized P&L", "Receipt"]);
     const row = within(settled).getByText("“btc 100k this month”").closest("li")!;
     expect(within(row).getByText("Dec 2")).toBeTruthy();
     expect(within(row).getByText("fine. you called it.")).toBeTruthy();
-    expect(within(row).getByText("Call").classList.contains("db-side-call")).toBe(true);
+    expect(within(row).getByText("Long").classList.contains("db-side-long")).toBe(true);
     expect(within(row).getByText("Right")).toBeTruthy();
     expect(within(row).getByText("▲ +$6.40").classList.contains("tone-gain")).toBe(true);
     expect(within(row).getByRole("link", { name: "Receipt" }).getAttribute("href")).toBe("/r/rcpt-btc");
-    expect(screen.queryByRole("tabpanel", { name: /^Positions/ })).toBeNull();
+    expect(screen.queryByRole("tabpanel", { name: /^Portfolio/ })).toBeNull();
   });
 
-  it("lists friends: the take, the split, both sides and who's ahead", async () => {
+  it("lists head-to-head group ideas under Ideas: the idea, the split, both sides and who's ahead", async () => {
     const settledFed = {
       offerId: "card-fed", quote: "fed cuts in december, lock it", subject: "25 bps decrease", leader: "faders" as const, settled: true, cardPngUrl: "/f.png",
       callers: [{ name: "dev", amountLabel: "$10", pnlLabel: "-$10" }], faders: [{ name: "sam", amountLabel: "$10", pnlLabel: "+$6.20" }, { name: "jo", amountLabel: "$5", pnlLabel: "+$3.10" }],
@@ -612,27 +656,28 @@ describe("/dashboard", () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [...summary().rivalries, settledFed] }) }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "Friends 2");
-    const friends = panelOf(/^Friends/);
+    await openTab(user, "Ideas");
+    const friends = panelOf(/^Ideas/);
+    expect(within(friends).getByRole("heading", { name: "Head to head" })).toBeTruthy();
     const [nvdaRival, fedRival] = within(friends).getAllByRole("listitem").filter((li) => li.classList.contains("db-rival"));
     expect(within(nvdaRival!).getByText("“lol jensen's cooking again”")).toBeTruthy();
-    expect(nvdaRival!.querySelector(".db-rival-line")!.textContent).toBe("nvda · Live · Callers ahead");
-    expect(within(nvdaRival!).getByRole("img", { name: "1 called, 1 faded" })).toBeTruthy();
-    expect(within(nvdaRival!).getByText("1 called · $20.00")).toBeTruthy();
-    expect(within(nvdaRival!).getByText("1 faded · $10.00")).toBeTruthy();
+    expect(nvdaRival!.querySelector(".db-rival-line")!.textContent).toBe("nvda · Live · Invested ahead");
+    expect(within(nvdaRival!).getByRole("img", { name: "1 invested, 1 on the other side" })).toBeTruthy();
+    expect(within(nvdaRival!).getByText("1 invested · $20.00")).toBeTruthy();
+    expect(within(nvdaRival!).getByText("1 other side · $10.00")).toBeTruthy();
     expect(within(nvdaRival!).getByText("sam (you)")).toBeTruthy();
     expect(within(nvdaRival!).getByText("maya")).toBeTruthy();
     expect(within(nvdaRival!).getByText("▲ +$4.20")).toBeTruthy();
     expect(within(nvdaRival!).getByText("▼ −$2.10")).toBeTruthy();
 
-    expect(fedRival!.querySelector(".db-rival-line")!.textContent).toBe("25 bps decrease · Settled · Faders won");
-    expect(within(fedRival!).getByRole("img", { name: "1 called, 2 faded" })).toBeTruthy();
-    expect(within(fedRival!).getByText("2 faded · $15.00")).toBeTruthy();
+    expect(fedRival!.querySelector(".db-rival-line")!.textContent).toBe("25 bps decrease · Closed · Other side won");
+    expect(within(fedRival!).getByRole("img", { name: "1 invested, 2 on the other side" })).toBeTruthy();
+    expect(within(fedRival!).getByText("2 other side · $15.00")).toBeTruthy();
     expect(within(fedRival!).getByText("▼ −$10")).toBeTruthy();
   });
 
   it("says who an open position is up against, from its card's live rivalry", async () => {
-    // sam's fade on the fed card is up against dev, and behind; the nvda call is ahead of maya.
+    // sam's other side of the fed idea is up against dev, and behind; the nvda position is ahead of maya.
     const fedRival = {
       offerId: "card-fed", quote: "fed cuts in december, lock it", subject: "fed", leader: "callers" as const, settled: false, cardPngUrl: "/f.png",
       callers: [{ name: "dev", amountLabel: "$10", pnlLabel: "+$1.10" }], faders: [{ name: "sam", amountLabel: "$10", pnlLabel: "-$1.10" }],
@@ -644,13 +689,14 @@ describe("/dashboard", () => {
     expect(screen.getByText("· vs dev · you're behind")).toBeTruthy();
   });
 
-  it("leaves the friends cue off a position nobody's on the other side of", async () => {
+  it("leaves the head-to-head cue off a position nobody's on the other side of", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [] }) }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
     expect(screen.queryByText(/vs .* · you're/)).toBeNull();
-    await openTab(user, "Friends 0");
-    expect(screen.getByText("No group calls with friends yet. Back or fade a card in a group chat.")).toBeTruthy();
+    // An open idea keeps the Ideas tab, but with no money on both sides there's no head-to-head under it.
+    await openTab(user, "Ideas 1");
+    expect(within(panelOf(/^Ideas/)).queryByRole("heading", { name: "Head to head" })).toBeNull();
   });
 
   it("switches the ticket to Build and builds a portfolio from a belief", async () => {
@@ -691,8 +737,8 @@ describe("/dashboard", () => {
     // Each holding is its own row by share; nothing sums them up by venue.
     expect(within(builder).queryByRole("img", { name: /^Allocation/ })).toBeNull();
     // The ticket keeps its work while the member moves around the tabs.
-    await openTab(user, "Settled");
-    await openTab(user, "Positions");
+    await openTab(user, "Activity");
+    await openTab(user, "Portfolio");
     expect(within(builder).getByRole("list", { name: "proposed holdings" })).toBeTruthy();
   });
 
@@ -708,24 +754,24 @@ describe("/dashboard", () => {
     const user = open("/dashboard");
     expect(await screen.findAllByText("$0")).toHaveLength(2);
     expect(within(screen.getByLabelText("account figures")).getByText("Nothing in play")).toBeTruthy();
-    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 0", "Waiting 1", "Agents", "Friends 0", "Settled 1"]);
-    expect(screen.getByRole("tab", { name: "Positions 0" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Portfolio", "Agents", "Activity 1", "Ideas 1"]);
+    expect(screen.getByRole("tab", { name: "Portfolio" }).getAttribute("aria-selected")).toBe("true");
     // Nothing open, so no exposure to break down.
     expect(screen.queryByRole("region", { name: "Exposure" })).toBeNull();
 
     const steps = within(positionsOf()).getByRole("list", { name: "get started" });
     expect(within(steps).getAllByRole("listitem")).toHaveLength(3);
-    expect(within(steps).getByRole("link", { name: /^Text focal an idea in iMessage/ }).getAttribute("href")).toBe("/setup");
+    expect(within(steps).getByRole("link", { name: /^Text focal an investment idea/ }).getAttribute("href")).toBe("/setup");
 
     // Funding opens the add-money sheet; closing it reads the account again.
-    await user.click(within(steps).getByRole("button", { name: /^Fund your wallet/ }));
+    await user.click(within(steps).getByRole("button", { name: /^Add funds/ }));
     expect(screen.getByRole("dialog", { name: "add money" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "close" }));
     expect(screen.queryByRole("dialog", { name: "add money" })).toBeNull();
     await vi.waitFor(() => expect(loads).toBe(2));
 
     // The last step opens Build and puts the cursor in its field.
-    await user.click(within(steps).getByRole("link", { name: /^Or build your first portfolio/ }));
+    await user.click(within(steps).getByRole("link", { name: /^Build your first portfolio/ }));
     expect(document.activeElement).toBe(screen.getByLabelText("your belief"));
     const ideas = within(railOf()).getByRole("list", { name: "ideas" });
     await user.click(within(ideas).getByRole("button", { name: "fed cuts rates before the end of the year" }));
@@ -794,7 +840,7 @@ describe("/dashboard", () => {
     expect(buy.auth).toBe("Bearer token-1");
     expect(buy.body).toEqual({ kind: "spot", symbol: "SOL", side: "buy", amountUsd: 20 });
     // The summary it came back with is the page now: SOL in the table, the cash it came from.
-    expect(screen.getByRole("tab", { name: "Positions 3" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Portfolio 3" }).getAttribute("aria-selected")).toBe("true");
     expect(within(positionsOf()).getByRole("button", { name: /^SOL/ })).toBeTruthy();
     expect(within(within(positionsOf()).getByRole("listitem", { name: "cash" })).getByText("$392.00")).toBeTruthy();
   });

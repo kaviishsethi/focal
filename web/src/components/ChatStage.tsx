@@ -1,4 +1,4 @@
-// The landing's live stage: four scripted iMessage threads (Build · Check-in · Group call · Split), played on a
+// The landing's live stage: four scripted iMessage threads (Invest · Agents · Markets · Split), played on a
 // timer with no network, model or randomness. Every focal line is a real one, from docs/CHARACTER.md §7 and
 // server/src/bot/tab-voice.ts; "you" are sam throughout. Typing the amount is a trade's confirmation, so only Split,
 // where a thumbs-up tapback really is the payer's approval, shows one. The first scene is complete on first paint, so nothing
@@ -35,8 +35,8 @@ const GROUP = { title: "the group", group: true };
 
 export const SCENES: readonly Scene[] = [
   {
-    key: "build",
-    label: "Build",
+    key: "invest",
+    label: "Invest",
     thread: DM,
     stamp: "Today 9:02 AM",
     steps: [
@@ -47,26 +47,24 @@ export const SCENES: readonly Scene[] = [
     ],
   },
   {
-    key: "checkin",
-    label: "Check-in",
+    key: "agents",
+    label: "Agents",
     thread: DM,
     stamp: "Today 2:18 PM",
     steps: [
-      { wait: 1100, kind: "text", from: "focal", text: "sam — nvda is up 12% since entry (+$3.99)." },
+      { wait: 1100, kind: "text", from: "focal", text: "nvidia analyst — nvda is up 12% since entry (+$3.99)." },
       { wait: 1900, kind: "text", from: "you", text: "portfolio" },
       { wait: 1100, kind: "card", from: "focal", card: "holding" },
     ],
   },
   {
-    key: "group",
-    label: "Group call",
-    thread: GROUP,
+    key: "markets",
+    label: "Markets",
+    thread: DM,
     stamp: "Today 4:52 PM",
     steps: [
-      { wait: 300, kind: "text", from: "maya", text: "fed cuts in december, calling it" },
-      { wait: 1200, kind: "text", from: "dev", text: "no shot" },
-      { wait: 2200, kind: "text", from: "focal", text: "priced that if anyone wants in." },
-      { wait: 900, kind: "card", from: "focal", card: "event" },
+      { wait: 300, kind: "text", from: "you", text: "odds on fed cuts in december?" },
+      { wait: 1400, kind: "card", from: "focal", card: "event" },
       { wait: 1800, kind: "text", from: "you", text: "invest 20" },
       { wait: 1400, kind: "filled", from: "focal", text: "filled. yes on fed cuts in december $20.", dots: 1, note: "1 position filled" },
     ],
@@ -385,7 +383,7 @@ function ChatCard({ card }: { card: Card }) {
           <span className="num tone-gain">▲ +$3.99</span>
         </span>
         <HorizonChart className="ccard-chart tone-gain" values={CHECKIN_PATH} label="example: the portfolio's path since entry, up $3.99" />
-        <span className="ccard-foot">fold closes it.</span>
+        <span className="ccard-foot">reply close to exit.</span>
       </span>
     );
   }
@@ -400,7 +398,7 @@ function ChatCard({ card }: { card: Card }) {
           <span>pays $1 if it happens</span>
         </span>
       </span>
-      <span className="ccard-foot num">min $5 · invest 20 · fade 20</span>
+      <span className="ccard-foot num">min $5 · invest 20</span>
     </span>
   );
 }

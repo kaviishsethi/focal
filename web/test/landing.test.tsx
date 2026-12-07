@@ -85,28 +85,40 @@ const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
 describe("landing page", () => {
   it("lays out six bands under the shared nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("One contact for all your money.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your AI investor, in iMessage.");
+    expect(document.querySelector(".lp-lead")!.textContent).toBe(
+      "Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.",
+    );
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "One contact for all your money." });
+    const hero = screen.getByRole("region", { name: "Your AI investor, in iMessage." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     // The dashboard is already in the nav and the footer; the hero's second action explains instead.
     expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "It texts you first. Only when it matters.",
-      "Buy it, short it, or bet on it. One wallet.",
-      "focal does the legwork. You say the word.",
-      "Text what you believe. Own what comes next.",
+      "It watches the market. And texts you first.",
+      "Stocks, crypto, and live odds. One wallet.",
+      "focal does the work. You just say yes.",
+      "Your investing life, one text away.",
     ]);
-    // Band 2's rules: watchers and analysts first, then the group, then settling up. The ribbon names both.
+    // Band 2's pillars: analysts first, then beliefs into portfolios, then everyday money.
     expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 3).map((h) => h.textContent)).toEqual([
-      "Your own analysts & alerts", "When the group makes a call", "When it’s time to settle up",
+      "Your own AI analysts", "Beliefs into portfolios", "Everyday money, handled",
     ]);
-    const ribbon = within(screen.getByRole("list", { name: "What focal works with" }));
-    expect(ribbon.getByText("Make focal your NVDA analyst")).toBeTruthy();
-    expect(ribbon.getByText("Ping if SOL drops below $190")).toBeTruthy();
+    const ribbon = within(screen.getByRole("list", { name: "What focal does" }));
+    expect(ribbon.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Turn a belief into a portfolio", "Buy or short NVDA", "Hold SOL outright", "Make focal your NVDA analyst",
+      "Ping if SOL drops below $190", "Split dinner 4 ways", "You confirm every dollar",
+    ]);
+    // The close: Text focal, with the dashboard a quiet link beside it.
+    const close = screen.getByRole("region", { name: "Your investing life, one text away." });
+    expect(within(close).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Text focal", "/setup"], ["Open dashboard →", "/dashboard"],
+    ]);
+    // An investing app: no betting or poker words anywhere on the page.
+    expect(document.body.textContent).not.toMatch(/\b(fold|folds|fade|faded|bet|bets|calling it|group call)\b/i);
     // The footer: the lockup, the three routes, the one disclaimer, and nothing repeated from the page.
     const footer = screen.getByRole("contentinfo");
     expect(within(screen.getByRole("navigation", { name: "site" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -129,13 +141,13 @@ describe("landing page", () => {
     for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(12);
   });
 
-  it("opens the stage on a whole Build scene, in focal's own words", () => {
+  it("opens the stage on a whole Invest scene, in focal's own words", () => {
     openLanding();
     const tabs = within(screen.getByRole("tablist", { name: "scenes" })).getAllByRole("tab");
     expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
-      ["Build", "true"], ["Check-in", "false"], ["Group call", "false"], ["Split", "false"],
+      ["Invest", "true"], ["Agents", "false"], ["Markets", "false"], ["Split", "false"],
     ]);
-    const thread = screen.getByRole("log", { name: "Build: an iMessage thread with focal" });
+    const thread = screen.getByRole("log", { name: "Invest: an iMessage thread with focal" });
     // Every thread opens on Messages' centred service-and-time line.
     expect(thread.querySelector(".msg-time")!.textContent).toBe("iMessage · Today 9:02 AM");
     expect(within(thread).getByText("rate cuts send money back into ai and crypto this year, no memes")).toBeTruthy();
@@ -163,38 +175,40 @@ describe("landing page", () => {
     expect(within(split).getByText("paid $21 to dev. maya's square with dev.")).toBeTruthy();
 
     await user.keyboard("{ArrowLeft}");
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Group call" }));
-    const group = screen.getByRole("log", { name: "Group call: an iMessage thread with focal" });
-    expect(within(group).getByText("priced that if anyone wants in.")).toBeTruthy();
-    expect(within(group).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
-    expect(within(group).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
-    expect(within(group).queryByRole("img", { name: "thumbs up" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Markets" }));
+    const markets = screen.getByRole("log", { name: "Markets: an iMessage thread with focal" });
+    expect(within(markets).getByText("Fed cuts in December")).toBeTruthy();
+    expect(within(markets).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
+    expect(within(markets).getByText("min $5 · invest 20")).toBeTruthy();
+    expect(within(markets).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
+    expect(within(markets).queryByRole("img", { name: "thumbs up" })).toBeNull();
 
     await user.keyboard("{ArrowLeft}");
-    const checkin = screen.getByRole("log", { name: "Check-in: an iMessage thread with focal" });
-    expect(within(checkin).getByText("sam — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
-    expect(within(checkin).getByText("$103.81")).toBeTruthy();
+    const agents = screen.getByRole("log", { name: "Agents: an iMessage thread with focal" });
+    expect(within(agents).getByText("nvidia analyst — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
+    expect(within(agents).getByText("$103.81")).toBeTruthy();
+    expect(within(agents).getByText("reply close to exit.")).toBeTruthy();
   });
 
   it("marks the day's two check-ins on the horizon and reads each one back", async () => {
     const { user } = openLanding();
     const day = screen.getByRole("figure", { name: "An example day with focal" });
-    // The chart and the check-in agree: NVDA, 12% since entry, the same line the Check-in scene sends.
+    // The chart and the check-in agree: NVDA, 12% since entry, the same line the Agents scene sends.
     expect(within(day).getByText("NVDA since entry")).toBeTruthy();
-    expect(within(day).getByText("sam — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
+    expect(within(day).getByText("nvidia analyst — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
     expect(within(day).getByRole("button", { name: "+12% move check-in 2:18 PM" })).toBeTruthy();
     expect(within(day).getByText("Quiet hours")).toBeTruthy();
     expect(within(day).getByText("11 PM – 9 AM")).toBeTruthy();
     await user.click(within(day).getByRole("button", { name: "Event settled 6:04 PM" }));
     expect(within(day).getByRole("button", { name: "Event settled 6:04 PM" }).getAttribute("aria-pressed")).toBe("true");
-    expect(within(day).getByText("25 bps decrease resolved yes. sam called it (+$5.00).")).toBeTruthy();
+    expect(within(day).getByText("25 bps decrease resolved yes. sam +$5.00.")).toBeTruthy();
   });
 
   it("shows what focal can't do beside a still picture of the Access switch, which links to the real one", () => {
     openLanding();
-    const guard = screen.getByRole("region", { name: "focal does the legwork. You say the word." });
+    const guard = screen.getByRole("region", { name: "focal does the work. You just say yes." });
     expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
-      "focal builds it", "You call the amount", "Your wallet caps the spend", "Settled to your wallet",
+      "focal builds the trade", "You confirm the amount", "Your wallet enforces the cap", "Settled to your wallet",
     ]);
     const cant = within(guard).getByText("Never places a trade you didn’t confirm.").closest("ul")!;
     expect(within(cant).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -212,15 +226,20 @@ describe("landing page", () => {
     expect(within(guard).getByRole("link", { name: "Manage in Access →" }).getAttribute("href")).toBe("/access");
   });
 
-  it("draws the three trade modes in the same dot language", () => {
+  it("draws the three ways to invest in the same dot language", () => {
     openLanding();
-    const venues = screen.getByRole("region", { name: "Buy it, short it, or bet on it. One wallet." });
+    const venues = screen.getByRole("region", { name: "Stocks, crypto, and live odds. One wallet." });
+    expect(within(venues).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Own crypto outright", "Go long or short", "Invest in real-world odds",
+    ]);
     const art = venues.querySelectorAll("svg.venue-dots");
     expect(art).toHaveLength(3);
     // One dot size everywhere.
     expect(new Set([...venues.querySelectorAll("svg.venue-dots circle")].map((c) => c.getAttribute("r")))).toEqual(new Set(["3"]));
     expect(within(venues).getByRole("img", { name: "Example: 62 in 100 odds" }).querySelectorAll("circle.dot-on")).toHaveLength(62);
-    expect([...venues.querySelectorAll(".venue-fact .num")].map((n) => n.textContent)).toEqual(["10 tokens", "1x default", "$1 or $0"]);
+    expect([...venues.querySelectorAll(".venue-fact")].map((n) => n.textContent)).toEqual([
+      "10 tokens settled spot on-chain.", "Up to 20x isolated margin.", "Pays $1 or $0 at settlement.",
+    ]);
   });
 });
 

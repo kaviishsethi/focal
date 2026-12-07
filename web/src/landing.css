@@ -315,6 +315,7 @@
 .lp-close { display: grid; justify-items: center; gap: 32px; padding-block: clamp(96px, 9.5vw, 152px); text-align: center; }
 .lp-iris { width: clamp(220px, 22vw, 320px); height: auto; aspect-ratio: 1; margin-bottom: 8px; }
 .lp-close-title { max-width: 12em; margin: 0; font: 500 clamp(2.5rem, 5.4vw, 4.75rem) / 1 var(--font-display); letter-spacing: -0.035em; text-wrap: balance; }
+.lp-close-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 28px; }
 
 @keyframes flow-travel {
   0% { opacity: 0; transform: translateX(0); }
