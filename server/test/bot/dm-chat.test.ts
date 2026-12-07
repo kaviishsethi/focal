@@ -139,6 +139,9 @@ describe("conversational DM router (dmChat)", () => {
       if (input.message === "hey") {
         return { action: "reply", reply: "hey — what's on your mind? ask about any market or drop a take." };
       }
+      if (input.message === "help me setup") {
+        return { action: "command", command: "setup" };
+      }
       if (input.message === "yeah i think it rips this month") {
         return { action: "price_take", scope: "single", thesis: "nvda rips this month" };
       }
@@ -183,6 +186,10 @@ describe("conversational DM router (dmChat)", () => {
     await h.say("keep an eye on nvda for me");
     expect(h.agents.list(sam)).toHaveLength(1);
     expect(h.agents.list(sam)[0]!.name).toBe("NVDA Analyst");
+
+    // Natural account asks ("help me setup") route cleanly to deterministic dmAnswer.
+    await h.say("help me setup");
+    expect(h.sent.at(-1)).toBe(dmLines.setUp);
   });
 
   it("never sends deterministic stockLine refusals or account commands to dmChat", async () => {

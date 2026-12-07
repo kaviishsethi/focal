@@ -1521,6 +1521,11 @@ export function createChatLoop({
         logger.warn("dm chat failed", { groupId });
       }
       if (pacing.stopped) return;
+      if (decision?.action === "command") {
+        rememberDmTurn(groupId, "user", words);
+        await dmAnswer(event, decision.command);
+        return;
+      }
       if (decision?.action === "reply") {
         reply(decision.reply);
         rememberDmTurn(groupId, "user", words);

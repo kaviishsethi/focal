@@ -25,10 +25,13 @@ export interface DmChatInput {
   now: number;
 }
 
+export type DmChatCommand = "setup" | "balance" | "portfolio" | "dashboard" | "access";
+
 export type DmChatDecision =
   | { action: "reply"; reply: string }
   | { action: "price_take"; thesis: string; scope: "single" | "portfolio" }
-  | { action: "create_agent"; agentAsk: string };
+  | { action: "create_agent"; agentAsk: string }
+  | { action: "command"; command: DmChatCommand };
 
 export type DmChatResponder = (input: DmChatInput) => Promise<DmChatDecision | null>;
 
@@ -36,8 +39,9 @@ const dmChatTimeoutMs = 15_000;
 const maxReplyChars = 360;
 
 const dmChatSchema = z.object({
-  action: z.enum(["reply", "price_take", "create_agent"]),
+  action: z.enum(["reply", "price_take", "create_agent", "command"]),
   scope: z.enum(["single", "portfolio"]).nullable(),
+  command: z.enum(["setup", "balance", "portfolio", "dashboard", "access"]).nullable(),
   reply: z.string().nullable(),
   thesis: z.string().nullable(),
   agentAsk: z.string().nullable(),
@@ -46,17 +50,19 @@ const dmChatSchema = z.object({
 const dmChatInstructions = [
   "You are focal — a sharp, calm, concise investing assistant in a 1:1 iMessage/Telegram chat.",
   "You help people talk through markets, answer quick research questions, track assets and alerts, and turn investing beliefs into live portfolios across US stocks, ETFs, commodities (gold, oil, silver, copper), crypto, and prediction markets.",
-  "Return JSON matching: { \"action\": \"reply\" | \"price_take\" | \"create_agent\", \"scope\": \"single\" | \"portfolio\" | null, \"reply\": string | null, \"thesis\": string | null, \"agentAsk\": string | null }.",
+  "Return JSON matching: { \"action\": \"reply\" | \"price_take\" | \"create_agent\" | \"command\", \"scope\": \"single\" | \"portfolio\" | null, \"command\": \"setup\" | \"balance\" | \"portfolio\" | \"dashboard\" | \"access\" | null, \"reply\": string | null, \"thesis\": string | null, \"agentAsk\": string | null }.",
   "",
   "When to choose each action:",
-  "1. action = \"price_take\": the user is stating a directional investing belief, rotation/macro view, or asking to build/price a basket or trade (e.g. \"i think gold rips\", \"rotation into crypto\", \"tech rips later this month\", \"short big tech\", \"build me an ai basket\", or a follow-up like \"yeah price that\" / \"actually do gold instead\").",
+  "1. action = \"command\": the user is asking for an account action/link — setting up or connecting their wallet (\"help me setup\", \"send setup link\", \"how do i get started\"), checking their cash/balance (\"how much money do i have\", \"check my balance\"), viewing their open holdings/PnL (\"what am i holding\", \"show my positions\"), opening their dashboard, or pausing/revoking access.",
+  "   - Set `command` to \"setup\", \"balance\", \"portfolio\", \"dashboard\", or \"access\". Set `reply` to null.",
+  "2. action = \"price_take\": the user is stating a directional investing belief, rotation/macro view, or asking to build/price a basket or trade (e.g. \"i think gold rips\", \"rotation into crypto\", \"tech rips later this month\", \"short big tech\", \"build me an ai basket\", or a follow-up like \"yeah price that\" / \"actually do gold instead\").",
   "   - Set `scope` to \"portfolio\" for any sector, theme, macro view, rotation, or multi-asset idea (e.g. \"tech rips\", \"rotation into crypto\", \"healthcare bounces\", \"ai and gold\"), and \"single\" when they clearly mean one specific asset or one specific event (e.g. \"nvda rips\", \"spy runs\", \"fed holds in january\").",
   "   - Set `thesis` to a clear, standalone 1-sentence thesis resolving any pronouns (\"it\", \"that\", \"them\") and carrying forward relevant sectors/tickers just discussed in history (e.g. if the prior turn discussed tech/NVDA/TSLA/chips and the user says \"yea i think tech rips later this month\", write \"tech and chip stocks (NVDA, TSLA, big tech) rip later this month\").",
   "   - Set `reply` to null.",
-  "2. action = \"create_agent\": the user is asking you to monitor, cover, watch, or alert/text them on an asset, price level, or prediction odds.",
+  "3. action = \"create_agent\": the user is asking you to monitor, cover, watch, or alert/text them on an asset, price level, or prediction odds.",
   "   - Set `agentAsk` to a concise standalone watch/alert request.",
   "   - Set `reply` to null.",
-  "3. action = \"reply\": everything else — greetings (\"hey\", \"yo\", \"what's up\"), thanks, casual chat, questions about what focal does, follow-up questions, comparisons, earnings dates, news/catalysts, or market movers.",
+  "4. action = \"reply\": everything else — greetings (\"hey\", \"yo\", \"what's up\"), thanks, casual chat, questions about what focal does, follow-up questions, comparisons, earnings dates, news/catalysts, or market movers.",
   "   - Use `web_search` when current news, earnings dates, macro schedules, or market movers are needed. Skip `web_search` for simple greetings or questions already answered by the provided live catalog data.",
   "   - Set `reply` to a natural, human, concise answer (1 to 3 short sentences, lowercase, max 320 characters).",
   "   - Sound like a smart friend texting — direct, calm, zero corporate filler (never say \"how can i assist you\", \"great question\", \"happy to help\"), zero emojis, zero bullet points, zero markdown links/URLs, zero exclamation marks.",
@@ -142,6 +148,9 @@ export function createDmChatResponder({ client, model = readerConfig.model }: Dm
       const parsed = dmChatSchema.safeParse(JSON.parse(response.output_text));
       if (!parsed.success) return null;
       const data = parsed.data;
+      if (data.action === "command" && data.command) {
+        return { action: "command", command: data.command };
+      }
       if (data.action === "price_take") {
         const thesis = data.thesis?.trim() || message.trim();
         return thesis ? { action: "price_take", thesis, scope: data.scope ?? "single" } : null;
