@@ -907,7 +907,7 @@ describe("/dashboard", () => {
     expect(titleOf()).toBe("Agents");
     await go(user, "Home");
     // The banner opens Explore's builder with the cursor in its field.
-    expect(within(pageOf()).getByText("Have a market thesis?")).toBeTruthy();
+    expect(within(pageOf()).getByText("Got a view?")).toBeTruthy();
     await user.click(within(pageOf()).getByRole("button", { name: "Build portfolio" }));
     expect(titleOf()).toBe("Explore");
     expect(document.activeElement).toBe(screen.getByLabelText("your belief"));
@@ -1278,7 +1278,7 @@ describe("/dashboard explore", () => {
     }
     expect(within(within(pageOf()).getByLabelText("featured movers")).queryByText(/Fed cuts/)).toBeNull();
     // The leverage on offer is said once, by class, and honestly: stocks stop at 10x.
-    expect(within(pageOf()).getByText("Isolated leverage up to 10x on stocks · 20x on crypto · 20x on commodities & FX. Max loss is what you put in.")).toBeTruthy();
+    expect(within(pageOf()).getByText("Leverage up to 10x on stocks · 20x on crypto · 20x on commodities & FX.")).toBeTruthy();
   });
 
   it("searches markets by ticker, name or event", async () => {
@@ -1586,7 +1586,7 @@ describe("/dashboard agents", () => {
 
     // Said once, under the page's title; the page takes the width, with no rail beside it.
     expect(titleOf()).toBe("Agents");
-    expect(panel.getAllByText(/Texts you in iMessage and Telegram — nothing trades until you confirm\.$/)).toHaveLength(1);
+    expect(panel.getAllByText(/Nothing trades until you confirm\.$/)).toHaveLength(1);
     expect(within(pageOf()).getByText("1 live ·")).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "account" })).toBeNull();
   });

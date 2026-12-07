@@ -1282,9 +1282,9 @@ function HomeView(props: {
         </span>
         <p className="db-banner-copy">
           <span id={`${base}-build`} className="db-banner-title">
-            Have a market thesis?
+            Got a view?
           </span>{" "}
-          <span className="db-quiet">Build a portfolio from any belief.</span>
+          <span className="db-quiet">Turn it into a portfolio.</span>
         </p>
         <button type="button" className="btn-primary db-composer-btn" onClick={props.onBuild}>
           Build portfolio
@@ -1469,7 +1469,7 @@ function AgentStrip({ agents, token, onList, onAgents }: { agents: Agents; token
   if (shown.length === 0) {
     return (
       <div className="db-agents-off">
-        <p className="db-quiet">Make focal your analyst, or have it text you when a price or the odds cross a line.</p>
+        <p className="db-quiet">Analysts and price alerts, by text.</p>
         <button type="button" className="calm-btn calm-btn-sm" onClick={onAgents}>
           New agent
         </button>
@@ -1608,7 +1608,7 @@ function leverageCaps(assets: readonly Asset[]): string | null {
   const caps = new Map<Exclude<Shelf, "events">, number>();
   for (const a of assets) if (a.kind === "price" && a.perp && a.shelf) caps.set(a.shelf, Math.max(caps.get(a.shelf) ?? 1, a.perp.maxLeverage));
   const said = (Object.keys(CAP_NAME) as Exclude<Shelf, "events">[]).filter((k) => caps.has(k)).map((k) => `${caps.get(k)}x on ${CAP_NAME[k]}`);
-  return said.length ? `Isolated leverage up to ${said.join(" · ")}. Max loss is what you put in.` : null;
+  return said.length ? `Leverage up to ${said.join(" · ")}.` : null;
 }
 
 /**
@@ -1807,7 +1807,7 @@ function ExploreView(props: { markets: Markets; sparklines: SparkMap; retry: () 
       )}
       <section id={BUILD_ID} className="db-section db-build" aria-labelledby={`${base}-build`}>
         <SectionHead id={`${base}-build`} title="Build a portfolio from a belief" />
-        <p className="db-meta db-section-note">Say what you think will happen and focal picks the holdings. Nothing moves until you confirm.</p>
+        <p className="db-meta db-section-note">Say what happens next. focal picks the holdings.</p>
         <PortfolioStudio key={props.seed?.n ?? 0} seed={props.seed?.text} />
       </section>
     </>
@@ -1897,7 +1897,7 @@ function AgentsView(props: { agents: Agents; token: Token; onList: (list: Dashbo
         sub={
           <>
             {live > 0 && <span className="db-page-count">{live} live · </span>}
-            Make focal your analyst or set live price and odds triggers. Texts you in iMessage and Telegram — nothing trades until you confirm.
+            Analysts and price alerts. Nothing trades until you confirm.
           </>
         }
       />
@@ -1909,7 +1909,7 @@ function AgentsView(props: { agents: Agents; token: Token; onList: (list: Dashbo
 function IdeasView({ data, token, landed }: { data: DashboardSummaryResponse; token: Token; landed: Landed }) {
   return (
     <>
-      <PageHead title="Ideas" sub="Ideas open in your group chats, and who's ahead on the ones with money on both sides." />
+      <PageHead title="Ideas" sub="Open ideas from your group chats." />
       <Ideas data={data} token={token} landed={landed} />
     </>
   );
@@ -2031,7 +2031,7 @@ function GetStarted({ data, onFund, onBuild }: { data: DashboardSummaryResponse;
     },
     {
       title: "Text focal an investment idea",
-      detail: data.metrics.beliefsLogged > 0 ? `${data.metrics.beliefsLogged} ideas sent so far` : "Say what you think will happen. focal builds the portfolio in iMessage.",
+      detail: data.metrics.beliefsLogged > 0 ? `${data.metrics.beliefsLogged} ideas sent so far` : "Say what happens next. focal builds it.",
       done: data.metrics.beliefsLogged > 0,
     },
     { title: "Build your first portfolio", detail: "Say a belief on Explore and see what it would hold.", done: false },

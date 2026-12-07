@@ -10,7 +10,7 @@ describe("/access", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Access" })).toBeTruthy();
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Acting on your confirmed calls.")).toBeTruthy();
-    expect(screen.getByText("focal only acts on trades and payments you confirm. It never spends past the amount you type.")).toBeTruthy();
+    expect(screen.getByText("It only spends what you confirm.")).toBeTruthy();
     expect(screen.queryByText(/limit/i)).toBeNull();
   });
 

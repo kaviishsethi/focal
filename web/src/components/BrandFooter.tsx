@@ -19,8 +19,6 @@ const ACCOUNT = [
   { label: "Access", href: "/access" },
 ] as const;
 
-const SAFEGUARDS = ["Non-custodial Privy wallet", "You confirm every dollar", "Receipts on Solana", "Pause anytime in Access"] as const;
-
 export function BrandFooter({ illustrative = false }: { illustrative?: boolean }) {
   return (
     <footer className="ft brand">
@@ -55,14 +53,6 @@ export function BrandFooter({ illustrative = false }: { illustrative?: boolean }
               ))}
             </ul>
           </nav>
-        </div>
-        <div className="ft-col">
-          <p className="ft-label">Safeguards</p>
-          <ul className="ft-facts">
-            {SAFEGUARDS.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
         </div>
       </div>
       <div className="ft-base">

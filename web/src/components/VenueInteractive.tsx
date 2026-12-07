@@ -233,12 +233,12 @@ function SpotCard() {
           </svg>
         </div>
       </div>
-      <h3 className="lp-h3">Plus spot crypto</h3>
-      <p className="vi-copy">Hold SOL, JUP, WBTC, and top spot tokens straight in your own wallet.</p>
+      <h3 className="lp-h3">Spot crypto</h3>
+      <p className="vi-copy">SOL, JUP, WBTC and more, in your own wallet.</p>
       <p className="venue-fact">
-        <span className="num">10</span> curated tokens settled spot on-chain.
+        <span className="num">10</span> curated tokens.
       </p>
-      <HowItWorks>Jupiter routes the swap and the tokens settle to your non-custodial Privy wallet. Sell any time with a text.</HowItWorks>
+      <HowItWorks>Jupiter swaps into your Privy wallet. Sell with a text.</HowItWorks>
     </TiltCard>
   );
 }
@@ -350,9 +350,9 @@ function PerpCard() {
         </div>
       </div>
       <h3 className="lp-h3">Trade RWAs &amp; perps</h3>
-      <p className="vi-copy">Long or short NVDA, TSLA, SPY, gold, FX, and BTC on isolated margin.</p>
-      <p className="venue-fact">1x by default, up to 20x isolated where the market allows (stocks up to 10x).</p>
-      <HowItWorks>Phoenix isolated margin: each position keeps its own collateral, separate from the rest of your wallet. Leverage caps are set per market.</HowItWorks>
+      <p className="vi-copy">Long or short NVDA, TSLA, gold, FX and BTC.</p>
+      <p className="venue-fact">1x default. Up to 20x (stocks 10x).</p>
+      <HowItWorks>Phoenix isolated margin: each position has its own collateral.</HowItWorks>
     </TiltCard>
   );
 }
@@ -448,11 +448,11 @@ function OddsCard() {
         </div>
       </div>
       <h3 className="lp-h3">Trade prediction markets</h3>
-      <p className="vi-copy">Take a position on Fed cuts, earnings, and macro events at live market odds.</p>
+      <p className="vi-copy">Fed cuts, earnings and macro, at live odds.</p>
       <p className="venue-fact">
         Pays <span className="num">$1 or $0</span> at settlement.
       </p>
-      <HowItWorks>Each contract pays $1 if its side happens and $0 if not. The price is the market&rsquo;s odds, in cents.</HowItWorks>
+      <HowItWorks>Price is the odds, in cents.</HowItWorks>
     </TiltCard>
   );
 }

@@ -161,7 +161,7 @@ export function AccessSwitch({ paused, onChange }: { paused: boolean; onChange: 
           <span className="access-badge-dot" aria-hidden="true" />
           {on ? "Active" : "Paused (preview)"}
         </span>
-        <span className="access-note">This preview pauses the page&rsquo;s motion. The real switch lives in Access.</span>
+        <span className="access-note">Preview. Pauses this page&rsquo;s motion.</span>
       </div>
       <a className="arrow-link access-link" href="/access">
         Manage in Access →

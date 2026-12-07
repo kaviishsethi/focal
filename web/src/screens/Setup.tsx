@@ -281,14 +281,14 @@ function SetupStart({ contact }: { contact: SetupContact | null }) {
   const smsHref = imessageHandle ? `sms:${encodeURIComponent(imessageHandle)}?&body=setup` : "sms:?&body=setup";
 
   return (
-    <Hero title="Set up focal" sub="Text setup to focal, then connect your wallet with Privy.">
+    <Hero title="Set up focal" sub="Two steps.">
       <ol className="setup-steps" aria-label="How setup works">
         <li className="setup-step">
           <span className="setup-step-num" aria-hidden="true">1</span>
           <div className="setup-step-body">
             <h2 className="setup-step-title">Text “setup” to focal</h2>
             <p className="setup-step-sub">
-              Telegram and Apple ID chats get a private link back. iMessage phone numbers can jump straight to step 2.
+              iMessage numbers can skip to step 2.
             </p>
             <div className="setup-channels">
               <a className="setup-channel" href={smsHref}>
@@ -314,7 +314,7 @@ function SetupStart({ contact }: { contact: SetupContact | null }) {
           <div className="setup-step-body">
             <h2 className="setup-step-title">Connect your wallet with Privy</h2>
             <p className="setup-step-sub">
-              Sign in with the number you text focal from. Creates a non-custodial Solana wallet, or lets you import your own.
+              Use the number you text from. Makes a Solana wallet you own.
             </p>
           </div>
         </li>
@@ -324,7 +324,7 @@ function SetupStart({ contact }: { contact: SetupContact | null }) {
         busy={busy}
         onPress={signIn}
         error={error}
-        note="You can import an existing Solana wallet right after sign-in."
+        note="Have a wallet? Import it after sign-in."
       />
     </Hero>
   );

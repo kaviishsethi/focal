@@ -172,7 +172,7 @@ function Hero({
             </em>
           </h1>
           <p className="lp-lead">
-            A contact in iMessage. Say what you think happens next; it builds the trade and waits for your 👍.
+            A financial companion in your contacts. It researches, invests, trades and pays friends, all by text.
           </p>
           <div ref={actions} className="lp-actions">
             <MagneticLink href="/setup" className="btn-primary">
@@ -385,7 +385,7 @@ function Radar() {
           It watches the market.{" "}
           <span className="lp-line">You go to dinner.</span>
         </h2>
-        <p className="lp-aside">focal checks in when a position moves 10% or an event settles. Never between 11 PM and 9 AM.</p>
+        <p className="lp-aside">Texts on a 10% move or a settled event. Never 11 PM–9 AM.</p>
       </div>
       <div className="lp-radar">
         <figure
@@ -477,16 +477,16 @@ function Radar() {
       </div>
       <ul ref={pillars} className="wrap lp-pillars">
         <li className="lp-pillar">
-          <h3 className="lp-h3">An analyst per ticker</h3>
-          <p>Text “make focal my nvda analyst.” It reads the news and the tape, and only texts when something actually moved.</p>
+          <h3 className="lp-h3">An analyst for anything</h3>
+          <p>A stock, a coin, an election. Text “make focal my election analyst.” It texts when something moves.</p>
         </li>
         <li className="lp-pillar">
           <h3 className="lp-h3">Beliefs, made buyable</h3>
-          <p>Say what you think happens next. focal builds the positions, and tells you what it left out and why.</p>
+          <p>Say what happens next. It builds the positions and says what it skipped.</p>
         </li>
         <li className="lp-pillar">
           <h3 className="lp-h3">The dinner tab, settled</h3>
-          <p>Text “split 84 with sam maya.” focal keeps the tab, nudges once, and settles in USDC on a 👍.</p>
+          <p>Text “split 84 with sam maya.” It keeps the tab and settles in USDC.</p>
         </li>
       </ul>
     </section>
@@ -523,7 +523,7 @@ function Vault({ paused, onPausedChange }: { paused: boolean; onPausedChange: (p
             It can’t spend a cent you didn’t type.
           </h2>
           <p className="lp-vault-sub">
-            The wallet is yours, through Privy. focal signs only the amount you texted, and you can pause or revoke it in Access.
+            Your Privy wallet. focal signs only the amount you text. Pause it anytime.
           </p>
           <AccessSwitch paused={paused} onChange={onPausedChange} />
         </div>

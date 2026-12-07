@@ -84,7 +84,7 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
           </button>
         </div>
       </div>
-      <p className="card-note">focal only acts on trades and payments you confirm. It never spends past the amount you type.</p>
+      <p className="card-note">It only spends what you confirm.</p>
 
       <WalletControl state={state} onChange={onChange} />
 

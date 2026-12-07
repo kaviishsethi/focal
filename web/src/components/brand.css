@@ -703,7 +703,7 @@
 .ft .lockup { color: #fcfcfc; }
 .ft-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
   gap: 40px 32px;
   width: min(var(--wrap), calc(100% - 2 * var(--pad)));
   margin: 0 auto;
@@ -713,10 +713,9 @@
 .ft-brand p { max-width: 24ch; color: var(--ink-2); font: var(--t-body); }
 .ft-col { display: grid; align-content: start; gap: 10px; }
 .ft .ft-label { color: var(--ink-3); font: 500 0.8125rem/1.3 var(--font-ui); letter-spacing: 0.005em; }
-.ft-links, .ft-facts { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; font: var(--t-small); }
+.ft-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; font: var(--t-small); }
 .ft-links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; color: var(--ink); text-decoration: none; transition: color var(--fast) var(--ease); }
 .ft-links a:hover { color: var(--focal-light); }
-.ft-facts li { display: flex; align-items: center; min-height: 44px; color: var(--ink-2); }
 .ft p { margin: 0; color: var(--ink-2); font: var(--t-small); }
 .ft-base {
   display: flex;
@@ -739,11 +738,10 @@
   font-family: var(--font-display);
 }
 
-/* Narrower: the brand and the safeguards take full rows; Product and Account stay side by side down to phones. */
+/* Narrower: the brand takes a full row; Product and Account stay side by side down to phones. */
 @media (max-width: 900px) {
   .ft-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ft-brand,
-  .ft-col:last-child { grid-column: 1 / -1; }
+  .ft-brand { grid-column: 1 / -1; }
 }
 @media (max-width: 420px) {
   .ft-grid { gap: 28px 16px; }

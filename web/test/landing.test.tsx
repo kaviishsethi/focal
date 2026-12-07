@@ -92,7 +92,7 @@ describe("landing page", () => {
     expect(h1.querySelectorAll(".kw")).toHaveLength(6);
     // The lead states what focal does in one clear line.
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
-      "A contact in iMessage. Say what you think happens next; it builds the trade and waits for your 👍.",
+      "A financial companion in your contacts. It researches, invests, trades and pays friends, all by text.",
     );
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -120,7 +120,7 @@ describe("landing page", () => {
     expect(document.querySelectorAll(".serif-accent")).toHaveLength(1);
     // Band 3's pillars are the page's first h3s.
     expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 3).map((h) => h.textContent)).toEqual([
-      "An analyst per ticker", "Beliefs, made buyable", "The dinner tab, settled",
+      "An analyst for anything", "Beliefs, made buyable", "The dinner tab, settled",
     ]);
     // The ribbon is real texts, word for word as the bot parses them.
     const ribbon = within(screen.getByRole("list", { name: "Things you can text focal" }));
@@ -136,7 +136,7 @@ describe("landing page", () => {
     const text = document.body.textContent!;
     expect(text).not.toMatch(/\b(fold|folds|bet|bets|betting|wager|gamble)\b/i);
     expect(text).not.toMatch(/trusted by|testimonial|\bAUM\b|connected balances|\b\d[\d,.]*\s?[kKmM]?\+?\s(users|members|customers)\b|raised \$/i);
-    // The footer: four columns, the account routes as the site nav, the one disclaimer.
+    // The footer: brand, product, account, and the one disclaimer.
     const footer = screen.getByRole("contentinfo");
     expect(within(screen.getByRole("navigation", { name: "site" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Dashboard", "/dashboard"], ["Setup", "/setup"], ["Access", "/access"],
@@ -275,12 +275,12 @@ describe("landing page", () => {
     const { user } = openLanding();
     const venues = screen.getByRole("region", { name: "Stocks, crypto, and the Fed’s next move. One wallet." });
     expect(within(venues).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Trade RWAs & perps", "Trade prediction markets", "Plus spot crypto",
+      "Trade RWAs & perps", "Trade prediction markets", "Spot crypto",
     ]);
     expect([...venues.querySelectorAll(".venue-fact")].map((n) => n.textContent)).toEqual([
-      "1x by default, up to 20x isolated where the market allows (stocks up to 10x).",
+      "1x default. Up to 20x (stocks 10x).",
       "Pays $1 or $0 at settlement.",
-      "10 curated tokens settled spot on-chain.",
+      "10 curated tokens.",
     ]);
     expect(within(venues).getByText("Example data · 7 Dec 2026. Live quotes in chat.")).toBeTruthy();
 
