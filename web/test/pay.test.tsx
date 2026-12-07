@@ -80,7 +80,7 @@ describe("/pay/:id read-only receipt", () => {
     expect(await screen.findByRole("heading", { name: "pay sam" })).toBeTruthy();
     expect(screen.getByText("tab settlement")).toBeTruthy();
     expect(screen.getByText("waiting for 👍 in chat")).toBeTruthy();
-    expect(screen.getByText("confirm with 👍 in chat to send from your bluff wallet.")).toBeTruthy();
+    expect(screen.getByText("confirm with 👍 in chat to send from your focal wallet.")).toBeTruthy();
     expect(calls).toEqual([{ method: "GET", path: "/api/payments/set_1", auth: "Bearer token-1" }]);
     expect(screen.queryByRole("button", { name: /review transaction|sign and pay/i })).toBeNull();
   });
@@ -106,13 +106,13 @@ describe("/pay/:id read-only receipt", () => {
     expect(screen.getByText("direct send")).toBeTruthy();
     expect(screen.getByText("coffee")).toBeTruthy();
     expect(screen.getByText("submitted")).toBeTruthy();
-    expect(screen.getByText("sent from maya's bluff wallet — waiting on solana to finalize.")).toBeTruthy();
+    expect(screen.getByText("sent from maya's focal wallet — waiting on solana to finalize.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "view on solscan ↗" }).getAttribute("href")).toBe("https://solscan.io/tx/sig1234567890abcdef");
 
     await user.click(screen.getByRole("button", { name: "refresh status" }));
     expect(await screen.findByText("paid on chain")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "sent to jo" })).toBeTruthy();
-    expect(screen.getByText("paid from maya's bluff wallet — confirmed in chat.")).toBeTruthy();
+    expect(screen.getByText("paid from maya's focal wallet — confirmed in chat.")).toBeTruthy();
     expect(calls).toEqual([
       { method: "GET", path: "/api/payments/set_1", auth: "Bearer token-1" },
       { method: "GET", path: "/api/payments/set_1/verify", auth: "Bearer token-1" },
@@ -137,7 +137,7 @@ describe("/pay/:id read-only receipt", () => {
     const r1 = setup({ view: { status: 200, body: payment({ expiresAt: Date.now() - 1 }) } });
     expect(await screen.findByText("expired")).toBeTruthy();
     expect(screen.getByText("no money moved.")).toBeTruthy();
-    expect(screen.getByText("this payment expired. ask bluff for a new one in the chat.")).toBeTruthy();
+    expect(screen.getByText("this payment expired. ask focal for a new one in the chat.")).toBeTruthy();
     expect(r1.calls).toHaveLength(1);
   });
 
@@ -145,6 +145,6 @@ describe("/pay/:id read-only receipt", () => {
     setup({ view: { status: 200, body: payment({ status: "failed" }) } });
     expect(await screen.findByText("failed")).toBeTruthy();
     expect(screen.getByText("no money moved.")).toBeTruthy();
-    expect(screen.getByText("that payment didn't go through. ask bluff for a new one in the chat.")).toBeTruthy();
+    expect(screen.getByText("that payment didn't go through. ask focal for a new one in the chat.")).toBeTruthy();
   });
 });

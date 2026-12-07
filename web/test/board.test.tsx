@@ -95,7 +95,7 @@ describe("the board", () => {
     serve({ "/api/groups/g1/board?k=key1": board });
     render(<App path="/g/g1?k=key1" />);
     const money = await screen.findByRole("region", { name: "money down" });
-    expect(within(money).getByText(/p&l on baskets members called through bluff/)).toBeTruthy();
+    expect(within(money).getByText(/p&l on baskets members called through focal/)).toBeTruthy();
     expect(within(money).getByText("▲ +$12.40")).toBeTruthy();
     const receipts = screen.getByRole("region", { name: "recent receipts" });
     const links = within(receipts).getAllByRole("link");

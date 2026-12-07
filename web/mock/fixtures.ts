@@ -4,7 +4,7 @@ import type { SignerGrant } from "../src/contract.ts";
 // A random ed25519 public key made for these fixtures. Nobody holds it.
 export const MEMBER_ADDRESS = "BG1Ch1rkDv6473VC31HRJFg7zzfAGvsMGvMnHnAXJK1b";
 
-/** Bluff's signer as the mock server hands it out. */
+/** focal's signer as the mock server hands it out. */
 export const GRANTS: SignerGrant[] = [{ signerId: "kq_bluff_mock", policyIds: ["pol_bluff_mock"] }];
 
 export interface Preset {

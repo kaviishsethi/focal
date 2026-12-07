@@ -1,18 +1,18 @@
-// Typed client for the Bluff server's setup API. Same origin; every call carries the member's
+// Typed client for the focal server's setup API. Same origin; every call carries the member's
 // Privy access token when they're signed in.
 import type { LinkPreview, SetupState } from "./contract.ts";
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
-    super(`bluff api ${status}`);
+    super(`focal api ${status}`);
   }
 }
 
 export interface Api {
   state(): Promise<SetupState>;
-  /** Saves what Bluff calls the member. */
+  /** Saves what focal calls the member. */
   name(name: string): Promise<SetupState>;
-  /** Asks the server to check Bluff's signer on the wallet and record it. */
+  /** Asks the server to check focal's signer on the wallet and record it. */
   signer(): Promise<SetupState>;
   pause(): Promise<SetupState>;
   resume(): Promise<SetupState>;

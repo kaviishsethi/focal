@@ -1,13 +1,8 @@
-// The conviction card: what Bluff posts in the chat, on the web. Author, the quote, what it backs, then a tear line
-// with one pair of 8px notches above the stub (Call/Fade, a tally, or Bluff's line). BRAND_KIT.md §3 and §7.
+// The conviction card: what focal posts in the chat, on the web. Author, the quote, what it backs, then a tear line
+// with one pair of 8px notches above the stub (Call/Fade, a tally, or focal's line).
 import type { ReactNode } from "react";
-import nod from "../../../docs/brand/bluff-nod.svg";
-import pokerFace from "../../../docs/brand/bluff-poker-face.svg";
-import smirk from "../../../docs/brand/bluff-smirk.svg";
+import avatar from "../../../docs/brand/focal-avatar.svg";
 import "./brand.css";
-
-export type Expression = "poker" | "smirk" | "nod";
-const FACES: Record<Expression, string> = { poker: pokerFace, smirk, nod };
 
 export interface TicketLeg {
   label: string;
@@ -19,7 +14,7 @@ export interface TicketLeg {
 
 export function ConvictionTicket(props: {
   author: string;
-  authorAvatar?: "initial" | "tell";
+  authorAvatar?: "initial" | "focal";
   /** "imessage · 2h" */
   meta?: string;
   quote: string;
@@ -27,7 +22,6 @@ export function ConvictionTicket(props: {
   read?: string;
   legs: readonly TicketLeg[];
   stub?: ReactNode;
-  face?: Expression;
   /** Clamp the quote to four lines (lists only). */
   clamp?: boolean;
   /** Fold the legs away, for a card that's still being assembled. */
@@ -44,7 +38,7 @@ export function ConvictionTicket(props: {
           {props.authorAvatar === "initial" ? (
             <span className="ticket-initial" aria-hidden="true">{initial.toLowerCase()}</span>
           ) : (
-            <img className="ticket-face" src={FACES[props.face ?? "poker"]} alt="" width={32} height={32} />
+            <img className="ticket-face" src={avatar} alt="" width={32} height={32} />
           )}
           <p className="ticket-author">
             <span className="ticket-name">{props.author}</span>
@@ -75,7 +69,7 @@ export function ConvictionTicket(props: {
 }
 
 /**
- * Call against fade, as a single bar: crimson for the money behind the take, ink for the money against it. With
+ * Call against fade, as a single bar: sage for the money behind the take, muted ink for the money against it. With
  * nothing called or faded it's the empty track, so no money shows on either side.
  */
 export function ConvictionSplit(props: { callers: number; faders: number; callLabel?: string; fadeLabel?: string }) {

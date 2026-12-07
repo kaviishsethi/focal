@@ -1,21 +1,16 @@
-// The pieces the board, a member's profile and a receipt share: the dark page, an avatar, the standings, a receipt
+// The pieces the board, a member's profile and a receipt share: the graphite page, an avatar, the standings, a receipt
 // row, a verdict pill and the one call to action. Styles live in record.css, scoped under .rc.
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { BoardStanding, Grading, PublicBoardResponse } from "../public-api.ts";
 import { accuracyLabel, initials, recordLabel, safeHttps, streakView, verdictView, when } from "../lib/record.ts";
 import { BrandHeader, type NavLink } from "./BrandHeader.tsx";
 import "./record.css";
 
-/** The dark page: obsidian edge to edge, the night header, a centred column. */
+/** The graphite page: the shared header, a centred column. */
 export function NightPage({ links, label, children }: { links: readonly NavLink[]; label: string; children: ReactNode }) {
-  useEffect(() => {
-    const body = document.body;
-    body.classList.add("rc-night");
-    return () => body.classList.remove("rc-night");
-  }, []);
   return (
-    <div className="rc brand brand-dark">
-      <BrandHeader night links={[...links, { label: "dashboard", href: "/dashboard" }]} action={false} />
+    <div className="rc brand">
+      <BrandHeader links={[...links, { label: "dashboard", href: "/dashboard" }]} action={false} />
       <main className="rc-main" aria-label={label}>
         {children}
       </main>

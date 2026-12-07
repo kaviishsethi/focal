@@ -11,7 +11,7 @@ export interface Session {
   /** Opens phone sign-in when needed. Resolves to the wallet address, or null if the member backs out. */
   signIn(): Promise<string | null>;
   accessToken(): Promise<string | null>;
-  /** Adds Bluff's signer to the member's wallet, exactly as given. */
+  /** Adds focal's signer to the member's wallet, exactly as given. */
   addSigners(signers: SignerGrant[]): Promise<void>;
   /** Removes every signer from the member's wallet. */
   removeSigners(): Promise<void>;

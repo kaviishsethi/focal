@@ -1,9 +1,9 @@
 // /pay/:id: read-only payment receipt & on-chain status view.
-// Payments are confirmed and executed directly in chat through the member's same Bluff Privy wallet,
+// Payments are confirmed and executed directly in chat through the member's same focal Privy wallet,
 // so this screen never prompts for browser signing — it shows payer, payee, amount, purpose, live
 // chain status, and the Solscan link to its two participants only (anyone else gets a 403).
 import { useEffect, useState, type ReactNode } from "react";
-import chip from "../../../docs/brand/bluff-poker-face.svg";
+import chip from "../../../docs/brand/focal-mark-mid.svg";
 import { ApiError } from "../api.ts";
 import { fetchPayment, verifyPayment, type PaymentView } from "../public-api.ts";
 import { useSession } from "../session.ts";
@@ -93,10 +93,10 @@ export function Pay({ id }: { id: string }) {
 
 function footerNote(payment: PaymentView, status: string): string {
   if (status === "expired" || status === "failed") return "no money moved.";
-  if (status === "settled") return `paid from ${payment.from}'s bluff wallet — confirmed in chat.`;
-  if (status === "submitted") return `sent from ${payment.from}'s bluff wallet — waiting on solana to finalize.`;
+  if (status === "settled") return `paid from ${payment.from}'s focal wallet — confirmed in chat.`;
+  if (status === "submitted") return `sent from ${payment.from}'s focal wallet — waiting on solana to finalize.`;
   return payment.role === "payer"
-    ? "confirm with 👍 in chat to send from your bluff wallet."
+    ? "confirm with 👍 in chat to send from your focal wallet."
     : `waiting on ${payment.from} to confirm in chat.`;
 }
 
@@ -126,7 +126,7 @@ function SignInToView() {
     }
   }
   return (
-    <Hero title="a payment receipt" sub="sign in with the number you text bluff from.">
+    <Hero title="a payment receipt" sub="sign in with the number you text focal from.">
       <ActionBar label="sign in to view receipt" busy={busy} onPress={() => void signIn()} error={error} />
     </Hero>
   );
@@ -135,13 +135,13 @@ function SignInToView() {
 function LoadFailed({ error, retry }: { error: unknown; retry: () => void }) {
   const status = error instanceof ApiError ? error.status : null;
   if (status === 403) {
-    return <Hero title="this payment isn't yours" sub="only the two people on it can open it. sign in with the number you text bluff from." />;
+    return <Hero title="this payment isn't yours" sub="only the two people on it can open it. sign in with the number you text focal from." />;
   }
-  if (status === 404) return <Hero title="no payment here" sub="check the link bluff sent in the chat." />;
-  if (status === 410) return <Hero title="that link's expired" sub="ask bluff for a new one in the chat." />;
+  if (status === 404) return <Hero title="no payment here" sub="check the link focal sent in the chat." />;
+  if (status === 410) return <Hero title="that link's expired" sub="ask focal for a new one in the chat." />;
   return (
     <Hero title="couldn't load this payment">
-      <ActionBar label="try again" onPress={retry} error={status === 401 ? "sign in didn't stick. try again." : "couldn't reach bluff. try again."} />
+      <ActionBar label="try again" onPress={retry} error={status === 401 ? "sign in didn't stick. try again." : "couldn't reach focal. try again."} />
     </Hero>
   );
 }
@@ -166,8 +166,8 @@ function Outcome(props: { payment: PaymentView; expired: boolean; checking: bool
       </>
     );
   }
-  if (props.expired) return <p className="hero-sub">this payment expired. ask bluff for a new one in the chat.</p>;
-  if (payment.status === "failed") return <p className="hero-sub">that payment didn't go through. ask bluff for a new one in the chat.</p>;
+  if (props.expired) return <p className="hero-sub">this payment expired. ask focal for a new one in the chat.</p>;
+  if (payment.status === "failed") return <p className="hero-sub">that payment didn't go through. ask focal for a new one in the chat.</p>;
   if (!payment.livePaymentsEnabled) return <p className="hero-sub">on-chain payments aren't enabled on this server yet.</p>;
   return null;
 }
@@ -215,10 +215,10 @@ function paymentProblem(e: unknown): string {
     if (e.status === 401) return "sign in didn't stick. try again.";
     if (e.status === 403) return "this payment isn't yours.";
     if (e.status === 404) return "that payment's gone. check the chat.";
-    if (e.status === 410) return "this payment expired. ask bluff for a new one in the chat.";
+    if (e.status === 410) return "this payment expired. ask focal for a new one in the chat.";
     if (e.status === 503) return "on-chain payments aren't enabled on this server yet.";
   }
-  return "couldn't reach bluff. try again.";
+  return "couldn't reach focal. try again.";
 }
 
 function short(value: string): string {

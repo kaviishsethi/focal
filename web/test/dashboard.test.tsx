@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
-import { ridge } from "../src/lib/bayer.ts";
+import { ridge } from "../src/lib/dots.ts";
 import { pnlPath } from "../src/screens/Dashboard.tsx";
 import type {
   DashboardOpenCard,
@@ -237,7 +237,7 @@ describe("/dashboard", () => {
     expect(screen.getByRole("img", { name: /^net p&l over time/ }).classList.contains("tone-loss")).toBe(true);
     expect(screen.getByRole("link", { name: "Signer paused" }).getAttribute("href")).toBe("/access");
     await openTab(user, "Waiting");
-    expect(screen.getByText("Bluff is paused. Turn it back on in Access.")).toBeTruthy();
+    expect(screen.getByText("focal is paused. Turn it back on in Access.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Call $20" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -560,7 +560,7 @@ describe("/dashboard", () => {
   it("offers sign-in without fetching an account when signed out", () => {
     const seen = server({});
     open("/dashboard", null);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your Bluff portfolio");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your focal portfolio");
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/setup");
     expect(seen).toEqual([]);
   });
@@ -588,7 +588,7 @@ describe("/dashboard", () => {
     expect(await screen.findByText("$124")).toBeTruthy();
   });
 
-  it("displays the signed-in member's Bluff wallet and its balance", async () => {
+  it("displays the signed-in member's focal wallet and its balance", async () => {
     const seen = server({
       "GET /api/dashboard/summary": () => ({ json: summary({ mode: "paper", member: { ...summary().member, displayName: "kai", walletAddress: "7xKqAbCdEfGh3fP2", balanceUsd: 88 } }) }),
     });
@@ -699,7 +699,7 @@ describe("/t/:id", () => {
     expect(within(verify).getByText("phoenix · 15 lots at $96,400 · 1x isolated")).toBeTruthy();
     expect(within(verify).getByText("jupiter · about 11.4 contracts at 44¢ · pays up to $11.36")).toBeTruthy();
     expect(within(verify).getAllByRole("img", { name: "passed" })).toHaveLength(2);
-    expect(within(verify).getByText("bluff's guards would sign this.")).toBeTruthy();
+    expect(within(verify).getByText("focal's guards would sign this.")).toBeTruthy();
 
     const verifies = () => seen.filter((s) => s.url === "/api/takes/tk1/verify").map((s) => s.body);
     await user.click(within(screen.getByRole("radiogroup", { name: "amount" })).getByRole("radio", { name: "$50" }));

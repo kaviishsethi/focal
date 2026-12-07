@@ -1,11 +1,9 @@
-/* The board, a member's profile and a receipt: obsidian pages (BRAND_KIT.md §4 dark values via .brand-dark), mobile
-   first. Every rule is scoped under .rc so nothing leaks into the older pages. The proof ticket inside stays card stock. */
-
-body.rc-night { background: #0b0c0e; }
+/* The board, a member's profile and a receipt: graphite pages, mobile first. Every rule is scoped under .rc so nothing
+   leaks into the older pages. */
 
 .rc {
   min-height: 100dvh;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink);
   color-scheme: dark;
 }
@@ -41,10 +39,10 @@ body.rc-night { background: #0b0c0e; }
   gap: 8px;
   padding: 24px;
   border-radius: 18px;
-  background: var(--card);
+  background: var(--surface);
 }
 
-.rc-problem-title { margin: 0; font: 800 24px/28px var(--font-display); font-stretch: 112%; }
+.rc-problem-title { margin: 0; font: 600 24px/28px var(--font-display); }
 .rc-problem-line { margin: 0 0 8px; color: var(--ink-2); font: 400 16px/24px var(--font-ui); }
 .rc-empty { margin: 0; color: var(--ink-2); font: 400 15px/22px var(--font-ui); }
 
@@ -62,9 +60,8 @@ body.rc-night { background: #0b0c0e; }
 
 .rc-title {
   margin: 0;
-  font: 800 clamp(30px, 8vw, 44px) / 1.05 var(--font-display);
-  font-stretch: 118%;
-  letter-spacing: -0.01em;
+  font: 500 clamp(30px, 8vw, 44px) / 1.05 var(--font-display);
+  letter-spacing: -0.05em;
   overflow-wrap: anywhere;
 }
 
@@ -83,7 +80,7 @@ body.rc-night { background: #0b0c0e; }
   border-bottom: 2px solid var(--ink);
 }
 
-.rc-h2 { margin: 0; font: 800 20px/24px var(--font-display); font-stretch: 112%; }
+.rc-h2 { margin: 0; font: 600 20px/24px var(--font-display); letter-spacing: -0.035em; }
 .rc-count { color: var(--ink-2); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
 .rc-provenance { margin: -4px 0 0; color: var(--ink-2); font: 400 13px/18px var(--font-ui); }
 .rc-meta { color: var(--ink-2); font: 400 13px/18px var(--font-ui); }
@@ -96,10 +93,10 @@ body.rc-night { background: #0b0c0e; }
   place-items: center;
   flex: none;
   border-radius: 50%;
-  background: var(--sunk);
+  background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--ink);
-  font: 700 14px/1 var(--font-ui);
+  font: 600 14px/1 var(--font-ui);
 }
 
 .rc-avatar-sm { width: 36px; height: 36px; }
@@ -127,19 +124,19 @@ body.rc-night { background: #0b0c0e; }
   transition: background-color var(--fast) var(--ease);
 }
 
-a.rc-stand:hover { background: var(--card); }
+a.rc-stand:hover { background: var(--surface); }
 .rc-stand-head { min-height: 0; padding-top: 0; color: var(--ink-3); font: 600 11px/16px var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; }
 .rc-stand-head .rc-acc { font: inherit; }
 .rc-col { display: none; text-align: right; white-space: nowrap; font: 600 15px/20px var(--font-ui); }
 
-.rc-rank { color: var(--ink-3); font: 700 14px/1 var(--font-ui); }
+.rc-rank { color: var(--ink-3); font: 600 14px/1 var(--font-ui); }
 .rc-stand-top .rc-rank { color: var(--ink); }
-.rc-stand-top .rc-avatar { background: var(--crimson); box-shadow: none; color: var(--on-crimson); }
+.rc-stand-top .rc-avatar { background: var(--action); box-shadow: none; color: var(--on-action); }
 
 .rc-who { display: grid; gap: 2px; min-width: 0; }
 .rc-name { overflow: hidden; font: 600 16px/22px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
 .rc-sub { color: var(--ink-2); font: 400 13px/18px var(--font-ui); }
-.rc-acc { text-align: right; font: 800 22px/1 var(--font-ui); }
+.rc-acc { text-align: right; font: 600 22px/1 var(--font-ui); }
 
 @media (min-width: 640px) {
   .rc-stand { grid-template-columns: 32px 36px minmax(0, 1fr) 72px 72px 72px; }
@@ -159,7 +156,7 @@ a.rc-stand:hover { background: var(--card); }
   border-bottom: 1px solid var(--line);
 }
 
-.rc-pnl { font: 700 16px/22px var(--font-ui); white-space: nowrap; }
+.rc-pnl { font: 600 16px/22px var(--font-ui); white-space: nowrap; }
 
 /* Receipts */
 
@@ -174,7 +171,7 @@ a.rc-stand:hover { background: var(--card); }
   transition: background-color var(--fast) var(--ease);
 }
 
-a.rc-receipt:hover { background: var(--card); }
+a.rc-receipt:hover { background: var(--surface); }
 .rc-receipt-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .rc-hash { margin-left: auto; color: var(--ink-3); font: 500 12px/16px var(--font-ui); }
 .rc-quote { margin: 0; font: 500 16px/24px var(--font-ui); overflow-wrap: anywhere; }
@@ -185,21 +182,21 @@ a.rc-receipt:hover { background: var(--card); }
   min-height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  font: 700 11px/1 var(--font-ui);
+  font: 600 11px/1 var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
 /* Right and wrong are fills with ink-dark words; pending is an outline. The word always says it, not the colour. */
-.rc-pill-right { background: var(--gain); color: #0b0c0e; }
-.rc-pill-wrong { background: var(--loss); color: #0b0c0e; }
+.rc-pill-right { background: var(--gain); color: var(--bg); }
+.rc-pill-wrong { background: var(--loss); color: var(--bg); }
 .rc-pill-pending { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-2); }
 .rc-pill-paper { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
 
 /* Rivalries */
 
-.rc-rival { display: grid; gap: 8px; padding: 16px; border-radius: 16px; background: var(--card); }
+.rc-rival { display: grid; gap: 8px; padding: 16px; border-radius: 16px; background: var(--surface); }
 .rc-rival + .rc-rival { margin-top: 12px; }
 .rc-rival-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .rc-rival-side { display: grid; align-content: start; gap: 6px; }
@@ -217,7 +214,7 @@ a.rc-receipt:hover { background: var(--card); }
   gap: 12px 16px;
   padding: 16px;
   border-radius: 18px;
-  background: var(--card);
+  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
@@ -239,9 +236,9 @@ a.rc-receipt:hover { background: var(--card); }
   margin: 0;
 }
 
-.rc-stat { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: var(--card); }
+.rc-stat { display: grid; gap: 6px; padding: 14px; border-radius: 14px; background: var(--surface); }
 .rc-stat dt { color: var(--ink-2); font: 600 12px/16px var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; }
-.rc-stat dd { margin: 0; font: 800 clamp(22px, 6vw, 30px) / 1 var(--font-ui); white-space: nowrap; }
+.rc-stat dd { margin: 0; font: 600 clamp(22px, 6vw, 30px) / 1 var(--font-ui); white-space: nowrap; }
 
 /* Receipt: the verdict, what was said, the market, then the position and the proof. */
 
@@ -252,7 +249,7 @@ a.rc-receipt:hover { background: var(--card); }
   gap: 6px;
   padding: 20px;
   border-radius: 18px;
-  background: var(--card);
+  background: var(--surface);
   box-shadow: inset 4px 0 0 var(--line-strong);
 }
 
@@ -261,9 +258,8 @@ a.rc-receipt:hover { background: var(--card); }
 
 .rc-verdict-word {
   margin: 0;
-  font: 900 clamp(48px, 16vw, 88px) / 0.95 var(--font-display);
-  font-stretch: 125%;
-  letter-spacing: -0.01em;
+  font: 600 clamp(48px, 16vw, 88px) / 0.95 var(--font-display);
+  letter-spacing: -0.05em;
   text-transform: uppercase;
 }
 
@@ -274,9 +270,8 @@ a.rc-receipt:hover { background: var(--card); }
 .rc-said-quote {
   margin: 0;
   padding-left: 16px;
-  border-left: 4px solid var(--crimson);
-  font: 700 clamp(22px, 6vw, 30px) / 1.25 var(--font-display);
-  font-stretch: 106%;
+  border-left: 4px solid var(--gain);
+  font: 600 clamp(22px, 6vw, 30px) / 1.25 var(--font-display);
   overflow-wrap: anywhere;
 }
 
@@ -284,7 +279,7 @@ a.rc-receipt:hover { background: var(--card); }
 .rc-said-by .b-link { color: var(--ink); }
 
 .rc-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.rc-facts li { padding: 4px 10px; border-radius: 999px; background: var(--sunk); color: var(--ink-2); font: 500 13px/18px var(--font-ui); }
+.rc-facts li { padding: 4px 10px; border-radius: 999px; background: var(--raised); color: var(--ink-2); font: 500 13px/18px var(--font-ui); }
 
 .rc-evidence { display: grid; gap: 0; margin: 0; }
 .rc-evidence > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }

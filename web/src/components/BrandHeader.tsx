@@ -1,7 +1,7 @@
 // The one nav every consumer page shares: the lockup left, a couple of links and one action right.
-// Transparent at the top of the page (over the obsidian stage when `dark`), then a raised card surface with a hairline
-// once the page scrolls.
+// Transparent at the top of the page, then a raised surface with a hairline once the page scrolls.
 import { useEffect, useState } from "react";
+import mark from "../../../docs/brand/focal-mark-mid.svg";
 import "./brand.css";
 
 export interface NavLink {
@@ -11,18 +11,7 @@ export interface NavLink {
 
 const DEFAULT_LINKS: readonly NavLink[] = [];
 
-/**
- * `auto` follows the visitor's light or dark scheme (the dashboard); `dark` sits over an obsidian stage until scrolled;
- * `night` stays dark scrolled or not (the board, a member's profile and a receipt).
- */
-export function BrandHeader(props: {
-  dark?: boolean;
-  auto?: boolean;
-  night?: boolean;
-  links?: readonly NavLink[];
-  action?: NavLink | false;
-  landingSections?: readonly NavLink[];
-}) {
+export function BrandHeader(props: { links?: readonly NavLink[]; action?: NavLink | false }) {
   const [raised, setRaised] = useState(false);
   useEffect(() => {
     let frame = 0;
@@ -40,19 +29,14 @@ export function BrandHeader(props: {
       if (frame) cancelAnimationFrame(frame);
     };
   }, []);
-  const overDark = (Boolean(props.dark) && !raised) || Boolean(props.night);
   const action = props.action ?? { label: "open dashboard", href: "/dashboard" };
   return (
-    <header className={`bh brand${props.auto ? " brand-auto" : ""}${overDark ? " brand-dark" : ""}${overDark && !props.night ? " bh-over-dark" : ""}${raised ? " bh-raised" : ""}${props.landingSections ? " bh-landing" : ""}`}>
+    <header className={`bh brand${raised ? " bh-raised" : ""}`}>
       <nav className="bh-inner" aria-label="main">
-        <a className="bh-lockup" href="/" aria-label="bluff home">
-          <span className="brand-wordmark">bluff</span>
+        <a className="bh-lockup" href="/" aria-label="focal home">
+          <img src={mark} alt="" width={26} height={26} />
+          <span>focal</span>
         </a>
-        {props.landingSections && (
-          <div className="bh-sections">
-            {props.landingSections.map(({ href, label }) => <a key={href} className="bh-link" href={href}>{label}</a>)}
-          </div>
-        )}
         <div className="bh-links">
           {(props.links ?? DEFAULT_LINKS).map((l) => (
             <a key={l.href} className="bh-link" href={l.href}>

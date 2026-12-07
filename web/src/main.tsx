@@ -22,7 +22,7 @@ async function withSession(app: ReactNode): Promise<ReactNode> {
     window.fetch = backend.fetch();
     return <MockWalletProvider backend={backend}>{app}</MockWalletProvider>;
   }
-  return <p className="page-note">bluff isn't set up here.</p>;
+  return <p className="page-note">focal isn't set up here.</p>;
 }
 
 createRoot(document.getElementById("root")!).render(<StrictMode>{await withSession(<App />)}</StrictMode>);

@@ -1,10 +1,14 @@
 /* /demo: live playable group chat (left) beside live standings, rivalries, and market nudges (right).
-   Uses Bluff's .brand tokens (BRAND_KIT.md §4–§8): bone, card, sunk, obsidian, crimson, emerald, Archivo + Inter. */
+   focal's Night Graphite tokens around the panes; the threads themselves keep Apple's dark iMessage chrome. */
 
 .dm {
+  --im-bg: #000000;
+  --im-in: #262629;
+  --im-out: #0a84ff;
+  --im-text: #ffffff;
   min-height: 100svh;
   padding-top: 64px;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink);
 }
 
@@ -35,7 +39,7 @@
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--sunk);
+  background: var(--raised);
 }
 
 .dm-modes button {
@@ -53,7 +57,7 @@
 .dm-modes button:hover { color: var(--ink); }
 
 .dm-modes button[aria-selected="true"] {
-  background: var(--card);
+  background: var(--surface);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -88,7 +92,7 @@
   margin: 0;
   padding: 12px 16px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--crimson) 10%, var(--card));
+  background: color-mix(in srgb, var(--loss) 10%, var(--surface));
   color: var(--loss);
   font: 500 14px/20px var(--font-ui);
 }
@@ -125,7 +129,7 @@
   height: min(780px, calc(100svh - 140px));
   min-height: 540px;
   border-radius: 20px;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -158,7 +162,7 @@
 
 .dm-chat-title {
   margin: 0;
-  font: 800 18px/22px var(--font-display);
+  font: 600 18px/22px var(--font-display);
   letter-spacing: -0.02em;
 }
 
@@ -189,19 +193,19 @@
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink);
   font: 500 13px/1 var(--font-ui);
   cursor: pointer;
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
-.dm-member:hover { border-color: var(--line-strong); background: var(--sunk); }
+.dm-member:hover { border-color: var(--line-strong); background: var(--raised); }
 
 .dm-member[aria-pressed="true"] {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--bone);
+  color: var(--bg);
 }
 
 .dm-member-bal {
@@ -218,7 +222,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: color-mix(in srgb, var(--bone) 45%, var(--card));
+  background: var(--im-bg);
 }
 
 .dm-msg {
@@ -247,9 +251,9 @@
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: var(--sunk);
+  background: var(--raised);
   color: var(--ink);
-  font: 700 12px/1 var(--font-display);
+  font: 600 12px/1 var(--font-display);
 }
 
 .dm-avatar-spacer {
@@ -276,33 +280,25 @@
 .dm-bubble {
   position: relative;
   padding: 10px 14px;
-  border-radius: 16px 16px 16px 4px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  color: var(--ink);
+  border-radius: 18px 18px 18px 4px;
+  background: var(--im-in);
+  color: var(--im-text);
   font: 400 14px/20px var(--font-ui);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
 .dm-msg-mine .dm-bubble {
-  border-radius: 16px 16px 4px 16px;
-  background: var(--obsidian);
-  border-color: var(--obsidian);
-  color: #f3f0ea;
-}
-
-.dm-msg-bluff .dm-bubble {
-  background: var(--sunk);
-  border-color: transparent;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--im-out);
 }
 
 .dm-reply-ref {
   margin-bottom: 6px;
   padding: 4px 8px;
   border-radius: 8px;
-  background: rgba(17, 18, 20, 0.06);
-  color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.64);
   font: 400 12px/16px var(--font-ui);
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -311,8 +307,8 @@
 }
 
 .dm-msg-mine .dm-reply-ref {
-  background: rgba(243, 240, 234, 0.12);
-  color: #a7a49d;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .dm-reply-ref strong { font-weight: 600; margin-right: 4px; }
@@ -412,7 +408,7 @@
   padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--card);
+  background: var(--surface);
   color: var(--ink);
   font: 500 12px/1 var(--font-ui);
   cursor: pointer;
@@ -453,7 +449,7 @@
 .dm-composer {
   padding: 10px 16px 14px;
   border-top: 1px solid var(--line);
-  background: var(--card);
+  background: var(--surface);
   display: grid;
   gap: 8px;
 }
@@ -473,7 +469,7 @@
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink-2);
   font: 500 12px/1 var(--font-ui);
   cursor: pointer;
@@ -481,7 +477,7 @@
 }
 
 .dm-quick:hover:not(:disabled) {
-  background: var(--sunk);
+  background: var(--raised);
   border-color: var(--line-strong);
   color: var(--ink);
 }
@@ -495,7 +491,7 @@
   gap: 8px;
   padding: 6px 10px;
   border-radius: 10px;
-  background: var(--sunk);
+  background: var(--raised);
   color: var(--ink-2);
   font: 400 12px/16px var(--font-ui);
 }
@@ -528,15 +524,15 @@
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink);
   font: 400 14px/20px var(--font-ui);
-  caret-color: var(--crimson);
+  caret-color: var(--action);
 }
 
 .dm-input:focus {
   outline: 0;
-  background: var(--card);
+  background: var(--surface);
   border-color: var(--ink);
 }
 
@@ -555,7 +551,7 @@
   height: min(780px, calc(100svh - 140px));
   min-height: 540px;
   border-radius: 20px;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -593,7 +589,7 @@
   right: 12px;
   bottom: -1px;
   height: 2px;
-  background: var(--crimson);
+  background: var(--action);
 }
 
 .dm-side-body {
@@ -619,7 +615,7 @@
 
 .dm-h2 {
   margin: 0;
-  font: 700 16px/20px var(--font-display);
+  font: 600 16px/20px var(--font-display);
   letter-spacing: -0.015em;
 }
 
@@ -635,7 +631,7 @@
   gap: 8px;
   padding: 14px;
   border-radius: 14px;
-  background: var(--bone);
+  background: var(--bg);
   border: 1px solid var(--line);
 }
 
@@ -653,7 +649,7 @@
   min-width: 0;
 }
 
-.dm-nudge-sym { font: 700 14px/18px var(--font-ui); }
+.dm-nudge-sym { font: 600 14px/18px var(--font-ui); }
 .dm-nudge-mark { color: var(--ink-2); font: 400 13px/18px var(--font-ui); }
 .dm-nudge-chg { font: 600 13px/18px var(--font-ui); text-align: right; }
 
@@ -667,7 +663,7 @@
   padding: 0 9px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--card);
+  background: var(--surface);
   color: var(--ink);
   font: 600 12px/1 var(--font-ui);
   cursor: pointer;
@@ -677,7 +673,7 @@
 .dm-mini:hover:not(:disabled) {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--bone);
+  color: var(--bg);
 }
 
 .dm-mini:disabled { opacity: 0.4; cursor: default; }
@@ -705,7 +701,7 @@
 
 .dm-stand-rank {
   color: var(--ink-3);
-  font: 700 14px/1 var(--font-display);
+  font: 600 14px/1 var(--font-display);
 }
 
 .dm-stand-row:first-child .dm-stand-rank { color: var(--ink); font-size: 16px; }
@@ -713,19 +709,19 @@
 .dm-stand-who { display: grid; gap: 1px; min-width: 0; }
 .dm-stand-name { font: 600 14px/18px var(--font-ui); }
 .dm-stand-sub { color: var(--ink-3); font: 400 12px/16px var(--font-ui); }
-.dm-stand-pnl { font: 700 15px/20px var(--font-ui); text-align: right; white-space: nowrap; }
+.dm-stand-pnl { font: 600 15px/20px var(--font-ui); text-align: right; white-space: nowrap; }
 
 .dm-stand-track {
   grid-column: 2 / -1;
   height: 3px;
   border-radius: 999px;
-  background: var(--sunk);
+  background: var(--raised);
   overflow: hidden;
 }
 
 .dm-stand-bar { display: block; height: 100%; border-radius: 999px; transition: width var(--slow) var(--ease); }
-.dm-stand-bar-gain { background: var(--emerald); }
-.dm-stand-bar-loss { background: var(--crimson); }
+.dm-stand-bar-gain { background: var(--gain); }
+.dm-stand-bar-loss { background: var(--loss); }
 .dm-stand-bar-flat { background: var(--line-strong); }
 
 /* Rivalries inside the live board */
@@ -738,7 +734,7 @@
 .dm-rival {
   padding: 12px 14px;
   border-radius: 14px;
-  background: var(--bone);
+  background: var(--bg);
   border: 1px solid var(--line);
   display: grid;
   gap: 8px;
@@ -762,12 +758,12 @@
 .dm-rival-col { display: grid; gap: 3px; }
 .dm-rival-label { color: var(--ink-3); font-weight: 600; }
 
-/* All talk compact obsidian card */
+/* All talk: a compact card on the canvas */
 
 .dm-talk {
   padding: 16px;
   border-radius: 14px;
-  background: var(--bone);
+  background: var(--bg);
   color: var(--ink);
   display: grid;
   gap: 10px;
@@ -775,7 +771,7 @@
 
 .dm-talk-quote {
   margin: 0;
-  font: 700 16px/21px var(--font-display);
+  font: 600 16px/21px var(--font-display);
   letter-spacing: -0.015em;
 }
 
@@ -790,7 +786,7 @@
 
 .dm-talk-zero {
   color: var(--loss);
-  font: 800 18px/1 var(--font-display);
+  font: 600 18px/1 var(--font-display);
 }
 
 /* Markets tab rows */
@@ -832,7 +828,7 @@
 .dm-resolved {
   padding: 4px 8px;
   border-radius: 8px;
-  background: var(--sunk);
+  background: var(--raised);
   color: var(--ink-2);
   font: 600 12px/1 var(--font-ui);
 }
@@ -907,7 +903,7 @@
   gap: 14px;
 }
 
-/* A tab request's one pay button, under Bluff's message */
+/* A tab request's one pay button, under focal's message */
 
 .dm-pay {
   margin-top: 6px;
@@ -917,7 +913,7 @@
   font-size: 13px;
 }
 
-/* ---------- 1-on-1 DM: one private iMessage thread with Bluff ---------- */
+/* ---------- 1-on-1 DM: one private iMessage thread with focal ---------- */
 
 .dm-dm {
   display: grid;
@@ -928,7 +924,7 @@
   height: min(820px, calc(100svh - 150px));
   min-height: 560px;
   border-radius: 20px;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -970,7 +966,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: color-mix(in srgb, var(--bone) 45%, var(--card));
+  background: var(--im-bg);
 }
 
 .dm-dm .dm-msg { max-width: 86%; }
@@ -984,14 +980,14 @@
 
 .dm-dm .dm-composer { padding: 10px 16px 14px; }
 
-/* The proposal: a paper card with a hairline ledger and a tear line above the confirm. */
+/* The proposal: a graphite card with a hairline ledger and a tear line above the confirm. */
 
 .dm-proposal {
   width: 100%;
   padding: 16px 18px 14px;
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: var(--bone);
+  background: var(--bg);
   display: grid;
   gap: 10px;
 }
@@ -1018,7 +1014,7 @@
 
 .dm-proposal-name {
   margin: 0;
-  font: 800 20px/25px var(--font-display);
+  font: 600 20px/25px var(--font-display);
   letter-spacing: -0.02em;
 }
 
@@ -1086,7 +1082,7 @@
   align-items: baseline;
   gap: 6px;
   color: var(--ink);
-  font: 700 13px/17px var(--font-ui);
+  font: 600 13px/17px var(--font-ui);
   white-space: nowrap;
 }
 
@@ -1101,7 +1097,7 @@
 .dm-leftout {
   padding: 9px 11px;
   border-radius: 10px;
-  background: var(--sunk);
+  background: var(--raised);
 }
 
 .dm-leftout-title {
@@ -1163,7 +1159,7 @@
   font-size: 13px;
 }
 
-/* The fill: the same paper stock, a shorter ledger, and the receipt line. */
+/* The fill: the same card, a row of sage dots for the confirmed fill, a shorter ledger, and the receipt line. */
 
 .dm-fill {
   width: 100%;
@@ -1171,14 +1167,14 @@
   padding: 14px 16px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
-  background: var(--card);
+  background: var(--surface);
   display: grid;
   gap: 8px;
 }
 
 .dm-fill-title {
   margin: 0;
-  font: 700 15px/20px var(--font-ui);
+  font: 600 15px/20px var(--font-ui);
 }
 
 .dm-fill-legs {
@@ -1211,7 +1207,7 @@
   margin: 0;
   padding: 7px 9px;
   border-radius: 8px;
-  background: var(--sunk);
+  background: var(--raised);
   color: var(--ink-2);
   font: 500 11px/16px var(--font-ui);
 }
@@ -1247,7 +1243,7 @@
     gap: 4px;
     padding: 4px;
     border-radius: 12px;
-    background: var(--sunk);
+    background: var(--raised);
   }
   .dm-mobile-tabs button {
     min-height: 36px;
@@ -1259,7 +1255,7 @@
     cursor: pointer;
   }
   .dm-mobile-tabs button[aria-selected="true"] {
-    background: var(--card);
+    background: var(--surface);
     color: var(--ink);
   }
   .dm-shell { grid-template-columns: minmax(0, 1fr); }

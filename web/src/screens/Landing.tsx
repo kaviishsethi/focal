@@ -2,8 +2,8 @@
 // quiet sections (the DM, the guard, the group) and a one-row footer. The group proof is read from the server, or says
 // plainly that there's nothing yet.
 import { useEffect, useState, type ReactNode } from "react";
-import mark from "../../../docs/brand/bluff-mark.svg";
-import { BayerEye } from "../components/BayerEye.tsx";
+import mark from "../../../docs/brand/focal-mark-mid.svg";
+import { FocalIris } from "../components/FocalIris.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { ago, SOURCE_NAME } from "../lib/cards.ts";
 import { fetchBoard, fetchPublicTakes, type PublicBoardResponse, type PublicTakeResponse } from "../public-api.ts";
@@ -34,19 +34,19 @@ export function Landing() {
           <span className="lp-nav-links">
             <a className="lp-nav-link" href="/demo">Demo</a>
             <a className="lp-nav-link lp-nav-wide" href="/dashboard">Dashboard</a>
-            <a className="calm-btn calm-btn-sm" href="/setup">Text Bluff</a>
+            <a className="calm-btn calm-btn-sm" href="/setup">Text focal</a>
           </span>
         </nav>
       </header>
       <main>
         <section className="lp-hero lp-row" aria-labelledby="lp-title">
-          <BayerEye className="lp-eye" />
+          <FocalIris className="lp-iris" />
           <h1 id="lp-title" className="lp-title">
-            <span>Text what you believe.</span> <span>Own it on Solana.</span>
+            <span>Where conviction</span> <span>comes into focus.</span>
           </h1>
-          <p className="lp-sub">Spot tokens, 1x stock perps, and prediction markets — straight from iMessage.</p>
+          <p className="lp-sub">Text what you believe. Own tokens, 1x stock perps, and prediction markets on Solana.</p>
           <div className="lp-cta">
-            <a className="calm-btn calm-btn-ink" href="/setup">Text Bluff</a>
+            <a className="calm-btn calm-btn-ink" href="/setup">Text focal</a>
             <a className="calm-btn" href="/demo">Try demo</a>
           </div>
         </section>
@@ -80,7 +80,7 @@ export function Landing() {
           <a href="/setup">Setup</a>
           <a href="/access">Access</a>
         </nav>
-        <span className="lp-foot-copy">© 2026 bluff</span>
+        <span className="lp-foot-copy">© 2026 focal</span>
       </footer>
     </div>
   );
@@ -88,9 +88,9 @@ export function Landing() {
 
 function Lockup() {
   return (
-    <a className="lp-lockup" href="/" aria-label="bluff home">
+    <a className="lp-lockup" href="/" aria-label="focal home">
       <img src={mark} alt="" width={24} height={24} />
-      <span>bluff</span>
+      <span>focal</span>
     </a>
   );
 }
@@ -118,7 +118,7 @@ const THREAD_HOLDINGS = [
 
 function Thread() {
   return (
-    <figure className="lp-thread" aria-label="an iMessage thread with Bluff">
+    <figure className="lp-thread" aria-label="an iMessage thread with focal">
       <p className="lp-bubble lp-out">AI infra + Solana DeFi, no TSLA</p>
       <div className="lp-bubble lp-in lp-card">
         <p className="lp-card-name">AI infra + Solana DeFi</p>

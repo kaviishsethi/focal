@@ -116,12 +116,12 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
       )}
 
       <figure className="rc-card-frame">
-        <img src={receipt.cardPngUrl} alt={`the bluff card quoting ${receipt.memberName}: “${receipt.quote}”`} />
+        <img src={receipt.cardPngUrl} alt={`the focal card quoting ${receipt.memberName}: “${receipt.quote}”`} />
         <figcaption className="rc-meta">this card is the receipt. the quote is verbatim from the chat.</figcaption>
       </figure>
 
       <div className="rc-actions">
-        <a className="btn btn-ink" href={receipt.cardPngUrl} download={`bluff-${receipt.beliefId.slice(0, 8) || "receipt"}.png`}>
+        <a className="btn btn-ink" href={receipt.cardPngUrl} download={`focal-${receipt.beliefId.slice(0, 8) || "receipt"}.png`}>
           download the card
         </a>
         <button className="btn btn-fade" type="button" onClick={copyLink}>
@@ -204,6 +204,7 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
             )}
           </div>
           <div className="ticket-stub receipt-stamp">
+            {receipt.status === "stamped" && <span className="dot-row" aria-hidden="true" />}
             <p className="receipt-stamp-title">{stamp}</p>
             {receipt.signature && (
               <button

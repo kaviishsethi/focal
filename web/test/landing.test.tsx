@@ -76,19 +76,19 @@ function open(routes: Record<string, Route>) {
 describe("landing page", () => {
   it("lays out the page: one nav row, the pitch and its two ways in, three short sections and a one-row footer", async () => {
     const { fetch } = open({ "GET /api/takes": { takes: [] }, "GET /api/groups/demo-harbor-crew/board": board() });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Text what you believe. Own it on Solana.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Where conviction comes into focus.");
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["bluff", "/"], ["Demo", "/demo"], ["Dashboard", "/dashboard"], ["Text Bluff", "/setup"],
+      ["focal", "/"], ["Demo", "/demo"], ["Dashboard", "/dashboard"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "Text what you believe. Own it on Solana." });
-    expect(within(hero).getByRole("link", { name: "Text Bluff" }).getAttribute("href")).toBe("/setup");
+    const hero = screen.getByRole("region", { name: "Where conviction comes into focus." });
+    expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     expect(within(hero).getByRole("link", { name: "Try demo" }).getAttribute("href")).toBe("/demo");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Text a belief. Get a portfolio.", "Nothing moves until you confirm.", "Same contact. Whole group chat.",
     ]);
     // The DM, drawn: equal weights, as the code splits them.
-    const thread = screen.getByRole("figure", { name: "an iMessage thread with Bluff" });
+    const thread = screen.getByRole("figure", { name: "an iMessage thread with focal" });
     expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
     expect(within(thread).getByText("Filled on Solana.")).toBeTruthy();
     const safety = screen.getByRole("region", { name: "Nothing moves until you confirm." });
@@ -97,7 +97,7 @@ describe("landing page", () => {
     ]);
     const footer = screen.getByRole("navigation", { name: "site" });
     expect(within(footer).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/demo", "/dashboard", "/setup", "/access"]);
-    expect(screen.getByText("© 2026 bluff")).toBeTruthy();
+    expect(screen.getByText("© 2026 focal")).toBeTruthy();
     // No old rails: no composer beside the studio, no fake-terminal prefixes.
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/(^|\s)[#/][a-z]/);

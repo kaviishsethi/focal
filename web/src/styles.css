@@ -1,20 +1,49 @@
+/* focal's Night Graphite tokens (docs/brand/REBRAND_EXPLORATION.md §3.04): one dark-first palette for every page. */
 :root {
-  /* The older pages' names on BRAND_KIT.md §4's values: chip → crimson, cream → bone, paper → card, muted → ink-2. */
-  --chip: #d7263d;
-  --emerald: #0f7b57;
-  --cream: #f7f4ee;
-  --ink: #111214;
-  --paper: #ffffff;
-  --muted: #55534e;
-  --line: rgba(17, 18, 20, 0.1);
-  --press: rgba(17, 18, 20, 0.06);
+  --bg: #111312;
+  --surface: #1a1d1b;
+  --raised: #202421;
+  --ink: #ece9e1;
+  --ink-2: #9a9c95;
+  --ink-3: #8b8d86;
+  --line: #2c302d;
+  --line-strong: #3c413d;
+  --press: rgba(236, 233, 225, 0.06);
+  --gain: #8dc6a0;
+  --loss: #e2977c;
+  --action: #cfe3bf;
+  --action-press: #bcd6a9;
+  --on-action: #111312;
+  --focus: #cfe3bf;
+
+  --font-ui: "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: var(--font-ui);
+  --font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 140ms;
+  --slow: 240ms;
+
   --gutter: 20px;
   --bar: calc(120px + env(safe-area-inset-bottom));
-  color-scheme: light;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: dark;
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+}
+
+/* Money, prices and weights: tabular mono figures. `html` lifts it over a component's own font shorthand. */
+html .num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* A confirmed fill: one crisp row of sage dots. */
+.dot-row {
+  display: block;
+  height: 6px;
+  background: radial-gradient(circle at 3px 3px, var(--gain) 2px, transparent 2.5px) 0 0 / 10px 6px repeat-x;
 }
 
 * {
@@ -24,7 +53,7 @@
 html,
 body {
   margin: 0;
-  background: var(--cream);
+  background: var(--bg);
   color: var(--ink);
 }
 
@@ -61,7 +90,7 @@ svg circle {
 
 .page-note {
   margin: 40px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 15px;
   text-align: center;
 }
@@ -71,7 +100,7 @@ svg circle {
   align-items: center;
   gap: 10px;
   height: 44px;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 17px;
   letter-spacing: -0.01em;
 }
@@ -94,7 +123,7 @@ svg circle {
   margin: 28px 0 0;
   font-size: 32px;
   line-height: 1.12;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
@@ -103,7 +132,7 @@ svg circle {
   margin: 12px 0 0;
   font-size: 17px;
   line-height: 1.4;
-  color: var(--muted);
+  color: var(--ink-2);
   text-wrap: balance;
 }
 
@@ -111,7 +140,7 @@ svg circle {
   margin-top: 20px;
   display: inline-flex;
   align-items: center;
-  color: var(--chip);
+  color: var(--action);
   text-decoration: none;
   font-weight: 600;
 }
@@ -141,8 +170,8 @@ svg circle {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(215, 38, 61, 0.1);
-  color: var(--chip);
+  background: color-mix(in srgb, var(--action) 12%, transparent);
+  color: var(--action);
 }
 
 /* Access: a card of rows with right-aligned values (Claude's Permissions, oth_vd3d4), an action
@@ -160,8 +189,8 @@ svg circle {
 .card {
   margin-top: 20px;
   border-radius: 20px;
-  background: var(--paper);
-  box-shadow: 0 1px 2px rgba(27, 27, 31, 0.06);
+  background: var(--surface);
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 
@@ -182,7 +211,7 @@ svg circle {
 }
 
 .card-value {
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .pill {
@@ -203,17 +232,17 @@ svg circle {
   margin: 10px 16px 0;
   font-size: 13px;
   line-height: 1.4;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .destructive {
-  color: var(--chip);
+  color: var(--loss);
 }
 
 main > .text-link {
   display: block;
   margin: 16px 16px 0;
-  color: var(--chip);
+  color: var(--action);
   font-weight: 600;
   text-decoration: none;
 }
@@ -230,7 +259,7 @@ main > .text-link {
 
 .action-group {
   border-radius: 14px;
-  background: var(--paper);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -239,7 +268,7 @@ main > .text-link {
   padding: 16px 16px 14px;
   font-size: 13px;
   line-height: 1.35;
-  color: var(--muted);
+  color: var(--ink-2);
   text-align: center;
   border-bottom: 1px solid var(--line);
 }
@@ -260,7 +289,7 @@ main > .text-link {
 
 .action-cancel {
   border-radius: 14px;
-  background: var(--paper);
+  background: var(--surface);
   font-weight: 600;
 }
 
@@ -281,7 +310,7 @@ main > .text-link {
   margin: 0;
   font-size: 24px;
   line-height: 1.2;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
   text-align: center;
 }
@@ -301,11 +330,11 @@ main > .text-link {
   letter-spacing: -0.02em;
   text-align: center;
   outline: none;
-  caret-color: var(--chip);
+  caret-color: var(--action);
 }
 
 .name-field::placeholder {
-  color: var(--muted);
+  color: var(--ink-2);
   opacity: 0.6;
 }
 
@@ -320,7 +349,7 @@ main > .text-link {
   margin: 0 auto;
   padding: 12px calc(var(--gutter) + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
     calc(var(--gutter) + env(safe-area-inset-left));
-  background: linear-gradient(to bottom, rgba(244, 235, 217, 0), var(--cream) 18px);
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -331,8 +360,8 @@ main > .text-link {
   width: 100%;
   height: 54px;
   border-radius: 16px;
-  background: var(--chip);
-  color: var(--cream);
+  background: var(--action);
+  color: var(--on-action);
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -353,7 +382,7 @@ main > .text-link {
 .action-note {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ink-2);
   text-align: center;
 }
 
@@ -367,7 +396,7 @@ main > .text-link {
 .text-link {
   min-height: 36px;
   font-size: 15px;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 /* Add money */
@@ -376,7 +405,7 @@ main > .text-link {
   position: fixed;
   inset: 0;
   z-index: 10;
-  background: var(--cream);
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -416,7 +445,7 @@ main > .text-link {
   margin: 4vh 0 0;
   text-align: center;
   font-size: 64px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -430,7 +459,7 @@ main > .text-link {
   margin: 14px auto 0;
   padding: 8px 14px;
   border-radius: 999px;
-  background: var(--paper);
+  background: var(--surface);
   font-size: 15px;
   font-weight: 600;
 }
@@ -449,7 +478,7 @@ main > .text-link {
 .chip {
   height: 40px;
   border-radius: 12px;
-  background: var(--paper);
+  background: var(--surface);
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -485,13 +514,13 @@ main > .text-link {
   width: 232px;
   height: 232px;
   border-radius: 18px;
-  background: #fff;
+  background: #efece4;
   padding: 10px;
 }
 
 .qr path {
   stroke: none;
-  fill: var(--ink);
+  fill: #111312;
 }
 
 .address {
@@ -509,14 +538,14 @@ main > .text-link {
 .receive-hint {
   margin: 10px 0 0;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(27, 27, 31, 0.32);
+  background: rgba(0, 0, 0, 0.56);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -528,7 +557,7 @@ main > .text-link {
   max-width: 430px;
   padding: 8px var(--gutter) calc(16px + env(safe-area-inset-bottom));
   border-radius: 22px 22px 0 0;
-  background: var(--cream);
+  background: var(--bg);
 }
 
 .sheet-grabber {
@@ -577,7 +606,7 @@ main > .text-link {
   display: block;
   margin-top: 2px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 /* Linked: a short confirmation card over the page (PiyoLog's Google Link Success, Appllama onb_nja2s) */
@@ -589,14 +618,14 @@ main > .text-link {
   display: grid;
   place-items: center;
   padding: var(--gutter);
-  background: rgba(27, 27, 31, 0.32);
+  background: rgba(0, 0, 0, 0.56);
 }
 
 .alert {
   width: 100%;
   max-width: 300px;
   border-radius: 14px;
-  background: var(--paper);
+  background: var(--surface);
   text-align: center;
   overflow: hidden;
 }
@@ -611,7 +640,7 @@ main > .text-link {
   margin: 6px 16px 18px;
   font-size: 13px;
   line-height: 1.35;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .alert-ok {
@@ -620,7 +649,7 @@ main > .text-link {
   border-top: 1px solid var(--line);
   font-size: 17px;
   font-weight: 600;
-  color: var(--chip);
+  color: var(--action);
 }
 
 /* Public pages: receipts and the group board. Same cream, ink and chip red; the wide
@@ -654,7 +683,7 @@ main > .text-link {
   color: var(--ink);
   text-decoration: none;
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -667,7 +696,7 @@ main > .text-link {
   align-items: center;
   min-height: 36px;
   padding: 0 10px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 14px;
   text-decoration: none;
   border-radius: 9px;
@@ -680,7 +709,7 @@ main > .text-link {
 
 .bar-note {
   display: none;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -699,8 +728,8 @@ main > .text-link {
 }
 
 .button-primary {
-  background: var(--chip);
-  color: var(--cream);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 .button-primary:active {
@@ -709,7 +738,7 @@ main > .text-link {
 
 .button-ghost {
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--surface);
   color: var(--ink);
 }
 
@@ -718,7 +747,7 @@ main > .text-link {
 }
 
 .button-ghost.destructive {
-  color: var(--chip);
+  color: var(--loss);
 }
 
 .button-ghost:disabled {
@@ -727,7 +756,7 @@ main > .text-link {
 
 .fineprint {
   margin: 12px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12.5px;
   line-height: 1.45;
 }
@@ -743,20 +772,20 @@ main > .text-link {
   padding: 28px 24px;
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: var(--paper);
+  background: var(--surface);
   text-align: center;
 }
 
 .empty-title {
   margin: 0;
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 .empty-sub {
   margin: 8px 0 18px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 15px;
   line-height: 1.45;
 }
@@ -782,14 +811,14 @@ main > .text-link {
   margin: 0;
   font-size: 27px;
   line-height: 1.22;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.025em;
   text-wrap: pretty;
 }
 
 .receipt-by {
   margin: 12px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -811,7 +840,7 @@ main > .text-link {
   padding: 5px 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--paper);
+  background: var(--surface);
   font-size: 13px;
   font-weight: 600;
 }
@@ -820,7 +849,7 @@ main > .text-link {
   margin-top: 22px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--paper);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -836,7 +865,7 @@ main > .text-link {
 }
 
 .trade-status {
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .trade-pnl {
@@ -848,11 +877,11 @@ main > .text-link {
 }
 
 .delta-down {
-  color: var(--chip);
+  color: var(--loss);
 }
 
 .delta-flat {
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .legs {
@@ -879,7 +908,7 @@ main > .text-link {
 }
 
 .leg-amount {
-  color: var(--muted);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -887,7 +916,7 @@ main > .text-link {
 .leg-empty {
   margin: 0;
   padding: 14px 16px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -896,7 +925,7 @@ main > .text-link {
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: var(--paper);
+  background: var(--surface);
 }
 
 .receipt-card-frame img {
@@ -904,7 +933,7 @@ main > .text-link {
   width: 100%;
   height: auto;
   border-radius: 12px;
-  background: var(--cream);
+  background: var(--bg);
 }
 
 .receipt-card-frame .fineprint {
@@ -926,7 +955,7 @@ main > .text-link {
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: var(--paper);
+  background: var(--surface);
 }
 
 .verify-head {
@@ -939,7 +968,7 @@ main > .text-link {
 .panel-title {
   margin: 0;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .badge {
@@ -956,23 +985,23 @@ main > .text-link {
 .badge-ink {
   border-color: var(--ink);
   background: var(--ink);
-  color: var(--cream);
+  color: var(--bg);
 }
 
 .badge-chip {
-  border-color: var(--chip);
-  background: var(--chip);
-  color: var(--cream);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 .badge-outline {
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .badge-emerald {
-  border-color: var(--emerald);
-  background: var(--emerald);
-  color: var(--cream);
+  border-color: var(--gain);
+  background: var(--gain);
+  color: var(--bg);
 }
 
 .payload-details {
@@ -984,7 +1013,7 @@ main > .text-link {
 
 .payload-details summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .payload-json {
@@ -1017,7 +1046,7 @@ main > .text-link {
 
 .verify-label {
   margin: 0;
-  color: var(--muted);
+  color: var(--ink-2);
   white-space: nowrap;
 }
 
@@ -1043,7 +1072,7 @@ main > .text-link {
 
 .verify-note {
   margin: 12px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1070,13 +1099,13 @@ main > .text-link {
   margin: 0;
   font-size: 40px;
   line-height: 1.08;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.03em;
 }
 
 .board-sub {
   margin: 8px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -1088,7 +1117,7 @@ main > .text-link {
 .panel {
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: var(--paper);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -1102,21 +1131,21 @@ main > .text-link {
 }
 
 .panel-count {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .panel-aside {
   margin-left: 4px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-weight: 500;
 }
 
 .panel-empty {
   margin: 0;
   padding: 18px 20px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 14px;
 }
 
@@ -1124,7 +1153,7 @@ main > .text-link {
   margin: 0;
   padding: 12px 20px;
   border-top: 1px solid var(--line);
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12.5px;
 }
 
@@ -1140,7 +1169,7 @@ main > .text-link {
 
 .board-table th {
   padding: 10px 14px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -1175,7 +1204,7 @@ main > .text-link {
 }
 
 .rank {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
 }
 
@@ -1187,7 +1216,7 @@ main > .text-link {
 .member-sub {
   display: block;
   margin-top: 2px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 11.5px;
   font-weight: 400;
 }
@@ -1215,7 +1244,7 @@ main > .text-link {
 }
 
 .talk-stats {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -1229,7 +1258,7 @@ main > .text-link {
 .receipt-meta {
   display: block;
   margin: 6px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 11.5px;
 }
 
@@ -1246,7 +1275,7 @@ main > .text-link {
   padding: 15px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--paper);
+  background: var(--surface);
 }
 
 .rival-quote {
@@ -1258,7 +1287,7 @@ main > .text-link {
 
 .rival-subject {
   margin: 6px 0 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
 }
 
@@ -1276,15 +1305,15 @@ main > .text-link {
 }
 
 .rival-side.leading {
-  border-color: rgba(215, 38, 61, 0.3);
-  background: rgba(215, 38, 61, 0.05);
+  border-color: color-mix(in srgb, var(--action) 40%, transparent);
+  background: color-mix(in srgb, var(--action) 6%, transparent);
 }
 
 .rival-label {
   margin: 0 0 6px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.05em;
 }
 
@@ -1303,21 +1332,21 @@ main > .text-link {
 }
 
 .rival-numbers {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .rival-empty {
   margin: 0;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 12px;
 }
 
 .rival-link {
   margin-top: auto;
   padding-top: 12px;
-  color: var(--chip);
+  color: var(--action);
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -1346,17 +1375,17 @@ main > .text-link {
   height: 7px;
   margin-top: 6px;
   border-radius: 50%;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--ink-2);
 }
 
 .status-dot.status-stamped {
-  border-color: var(--ink);
-  background: var(--ink);
+  border-color: var(--gain);
+  background: var(--gain);
 }
 
 .status-dot.status-failed {
-  border-color: var(--chip);
-  background: var(--chip);
+  border-color: var(--loss);
+  background: var(--loss);
 }
 
 .receipt-row-main {
@@ -1375,7 +1404,7 @@ main > .text-link {
   padding: 1px 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 10.5px;
   white-space: nowrap;
 }
@@ -1389,7 +1418,7 @@ main > .text-link {
 
 .receipt-arrow {
   flex: none;
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -1398,7 +1427,7 @@ main > .text-link {
   text-align: center;
 }
 
-/* The receipt's one tear line: the checks on card stock, the stamp on felt below the notches (BRAND_KIT.md §3). */
+/* The receipt's one tear line: the checks above, the stamp below the notches, led by a row of sage dots. */
 
 .receipt-ticket .ticket-body {
   display: grid;
@@ -1407,20 +1436,16 @@ main > .text-link {
 }
 
 .ticket-stub.receipt-stamp {
-  --ink: #f3f0ea;
-  --ink-2: #a7a49d;
-  --line: rgba(243, 240, 234, 0.18);
-  --focus: #f3f0ea;
   display: grid;
   gap: 8px;
   padding: 20px;
-  background: #0e3b2e;
+  background: var(--raised);
   color: var(--ink);
 }
 
 .receipt-stamp-title {
   margin: 0;
-  font: 700 18px/24px var(--font-display);
+  font: 600 18px/24px var(--font-display);
 }
 
 .receipt-stamp-sig {

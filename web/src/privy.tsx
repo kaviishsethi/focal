@@ -1,10 +1,10 @@
-// The real session: Privy phone sign-in, the member's embedded Solana wallet, Bluff's signer on
-// it (useSigners), and Privy's onramp. The browser only authenticates and approves Bluff's one-time
+// The real session: Privy phone sign-in, the member's embedded Solana wallet, focal's signer on
+// it (useSigners), and Privy's onramp. The browser only authenticates and approves focal's one-time
 // wallet policy during /setup; after setup, trades, bill splits, and direct P2P sends all execute
 // from that same Privy wallet after the member's confirmation in chat.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PrivyProvider, useDepositFunds, useLogin, usePrivy, useSigners } from "@privy-io/react-auth";
-import chip from "../../docs/brand/bluff-poker-face.svg";
+import logo from "../../docs/brand/focal-avatar.svg";
 import { bounded } from "./contract.ts";
 import { USDC_MINT } from "./money.ts";
 import { SessionContext, type Session } from "./session.ts";
@@ -16,9 +16,9 @@ export function PrivySession(props: { appId: string; children: ReactNode }) {
     () => ({
       loginMethods: ["sms" as const],
       appearance: {
-        theme: "#F4EBD9" as const,
-        accentColor: "#D7263D" as const,
-        logo: chip,
+        theme: "#111312" as const,
+        accentColor: "#CFE3BF" as const,
+        logo,
         landingHeader: "sign in with your number",
         walletChainType: "solana-only" as const,
       },
@@ -90,7 +90,7 @@ function PrivyBridge(props: { children: ReactNode }) {
       },
       accessToken: () => latest.current.getAccessToken(),
       async addSigners(signers) {
-        // An empty policy list would make Bluff's signer unlimited.
+        // An empty policy list would make focal's signer unlimited.
         if (!bounded(signers)) throw new Error("refusing a signer without a policy");
         await latest.current.addSigners({ address: owner(), signers });
       },

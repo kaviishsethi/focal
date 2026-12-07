@@ -1,7 +1,7 @@
-// /demo: a playable 1-on-1 DM with Bluff beside the live group chat. The group side comes back from the server sandbox;
+// /demo: a playable 1-on-1 DM with focal beside the live group chat. The group side comes back from the server sandbox;
 // the DM side is a browser simulation of the same rules (belief -> researched portfolio -> confirm -> fill -> fold).
 import { useEffect, useRef, useState } from "react";
-import avatar from "../../../docs/brand/bluff-avatar.svg";
+import avatar from "../../../docs/brand/focal-avatar.svg";
 import { ApiError } from "../api.ts";
 import { BrandHeader } from "../components/BrandHeader.tsx";
 import { ConvictionTicket, type TicketLeg } from "../components/ConvictionTicket.tsx";
@@ -201,7 +201,7 @@ export function Demo() {
                       <img src={avatar} alt="" width={32} height={32} />
                       <div>
                         <h1 className="dm-chat-title">harbor crew</h1>
-                        <p className="dm-chat-sub">one bluff wallet per friend — trade takes, split tabs, or send dollars in chat.</p>
+                        <p className="dm-chat-sub">one focal wallet per friend — trade takes, split tabs, or send dollars in chat.</p>
                       </div>
                     </div>
                   </div>
@@ -249,7 +249,7 @@ export function Demo() {
                       />
                     );
                   })}
-                  {busy && <p className="dm-typing">bluff is reading…</p>}
+                  {busy && <p className="dm-typing">focal is reading…</p>}
                 </div>
 
                 <form
@@ -262,7 +262,7 @@ export function Demo() {
                   {replyTarget && (
                     <div className="dm-reply-bar">
                       <span>
-                        replying to <strong>{replyTarget.senderName}</strong> · {firstLine(replyTarget.text)}
+                        replying to <strong>{senderLabel(replyTarget)}</strong> · {firstLine(replyTarget.text)}
                       </span>
                       <button type="button" className="dm-reply-cancel" aria-label="cancel reply" onClick={() => setReplyTo(undefined)}>
                         ×
@@ -300,7 +300,7 @@ export function Demo() {
               </section>
 
               <aside className="dm-side" aria-label="live group state">
-                <div className="dm-side-tabs" role="tablist" aria-label="what bluff is tracking">
+                <div className="dm-side-tabs" role="tablist" aria-label="what focal is tracking">
                   {(
                     [
                       { id: "board", label: "live board" },
@@ -396,6 +396,16 @@ function cleanMessageText(text: string): string {
     .trim();
 }
 
+/** The agent's sender id on the wire: "bluff" from servers that predate the rename, "focal" after. */
+function isAgent(senderId: string): boolean {
+  return senderId === "bluff" || senderId === "focal";
+}
+
+/** The name a member sees for a message's sender: always "focal" for the agent. */
+function senderLabel(message: Pick<DemoMessage, "senderId" | "senderName">): string {
+  return isAgent(message.senderId) ? "focal" : message.senderName;
+}
+
 function firstLine(text: string): string {
   return text.split("\n")[0]?.trim() ?? text;
 }
@@ -414,7 +424,7 @@ function ChatItem(props: {
   onPay: (settlementId: string) => void;
 }) {
   const { message, mine, first, last, memberId, replyTo, busy } = props;
-  const bluff = message.senderId === "bluff";
+  const agent = isAgent(message.senderId);
   const groups = groupReactions(message.reactions);
 
   if (message.isCard) {
@@ -425,8 +435,8 @@ function ChatItem(props: {
           <span className="dm-avatar dm-avatar-spacer dm-card-spacer" aria-hidden="true" />
           <div className="dm-msg-body dm-ticket">
             <ConvictionTicket
-              author={replyTo?.senderName ?? "bluff"}
-              authorAvatar={replyTo ? "initial" : "tell"}
+              author={replyTo ? senderLabel(replyTo) : "focal"}
+              authorAvatar={replyTo ? "initial" : "focal"}
               meta={clock(message.at)}
               quote={parsed.quote}
               read={parsed.read}
@@ -467,13 +477,13 @@ function ChatItem(props: {
     }
   }
 
-  const bodyText = bluff ? cleanMessageText(message.text) : message.text;
+  const bodyText = agent ? cleanMessageText(message.text) : message.text;
 
   return (
-    <div className={`dm-msg${mine ? " dm-msg-mine" : ""}${bluff ? " dm-msg-bluff" : ""}${first ? "" : " dm-msg-cont"}`}>
+    <div className={`dm-msg${mine ? " dm-msg-mine" : ""}${first ? "" : " dm-msg-cont"}`}>
       {!last ? (
         <span className="dm-avatar dm-avatar-spacer" aria-hidden="true" />
-      ) : bluff ? (
+      ) : agent ? (
         <img className="dm-avatar" src={avatar} alt="" width={26} height={26} />
       ) : (
         <span className="dm-avatar" aria-hidden="true">
@@ -481,11 +491,11 @@ function ChatItem(props: {
         </span>
       )}
       <div className="dm-msg-body">
-        {first && !mine && <p className="dm-sender">{message.senderName}</p>}
+        {first && !mine && <p className="dm-sender">{senderLabel(message)}</p>}
         <div className="dm-bubble">
           {replyTo && (
             <div className="dm-reply-ref">
-              <strong>{replyTo.senderName}</strong>
+              <strong>{senderLabel(replyTo)}</strong>
               {firstLine(replyTo.text)}
             </div>
           )}
@@ -496,7 +506,7 @@ function ChatItem(props: {
             </a>
           )}
         </div>
-        {bluff && message.payAction && (
+        {agent && message.payAction && (
           <button
             type="button"
             className="btn btn-ink dm-pay"
@@ -520,7 +530,7 @@ function ChatItem(props: {
                 key={group.emoji}
                 className={`dm-tapback${group.by.includes(memberId) ? " dm-tapback-mine" : ""}`}
                 disabled={busy}
-                aria-label={`react ${group.emoji} to ${message.senderName}`}
+                aria-label={`react ${group.emoji} to ${senderLabel(message)}`}
                 onClick={() => props.onReact(group.emoji)}
               >
                 {group.emoji}
@@ -700,7 +710,7 @@ function MarketsTab({ data, busy, onMove }: { data: DemoStateResponse; busy: boo
           <h2 id="dm-perps-title" className="dm-h2">phoenix perps</h2>
           <span className="dm-count num">{data.markets.perps.length} live</span>
         </div>
-        <p className="dm-hint">nudge any price to trigger Bluff's live tracker and roasts in the chat.</p>
+        <p className="dm-hint">nudge any price to trigger focal's live tracker and roasts in the chat.</p>
         <div className="dm-market-list">
           {data.markets.perps.map((p) => (
             <div className="dm-market-row" key={p.symbol}>
@@ -827,7 +837,7 @@ function TabsTab(props: {
           <h2 id="dm-tab-title" className="dm-h2">who owes who</h2>
           {balances.length > 0 && <span className="dm-count num">{balances.length} open</span>}
         </div>
-        <p className="dm-hint">split a bill in the chat. bluff keeps the tab and nets it down.</p>
+        <p className="dm-hint">split a bill in the chat. focal keeps the tab and nets it down.</p>
         {!tab ? (
           <p className="dm-empty">the tab isn't on this server yet.</p>
         ) : balances.length === 0 && pending.length === 0 ? (
@@ -904,10 +914,10 @@ function problem(e: unknown): string {
   if (e instanceof PublicApiError && e.reason) return e.reason;
   if (e instanceof ApiError) {
     if (e.status === 404) return "the demo isn't on this server yet.";
-    if (e.status === 400) return "bluff couldn't read that one.";
+    if (e.status === 400) return "focal couldn't read that one.";
     if (e.status === 409) return "that already happened.";
   }
-  return "bluff didn't answer. check the server and try again.";
+  return "focal didn't answer. check the server and try again.";
 }
 
 function clock(ms: number): string {
@@ -984,9 +994,9 @@ interface DmTheme {
 }
 
 type DmEntryInput =
-  | { from: "bluff" | "you"; kind: "text"; text: string }
-  | { from: "bluff"; kind: "proposal"; proposal: DmProposal }
-  | { from: "bluff"; kind: "fill"; position: DmPosition };
+  | { from: "focal" | "you"; kind: "text"; text: string }
+  | { from: "focal"; kind: "proposal"; proposal: DmProposal }
+  | { from: "focal"; kind: "fill"; position: DmPosition };
 
 type DmEntry = DmEntryInput & { id: number };
 
@@ -1276,7 +1286,7 @@ function useDmSession(): DmSession {
   const [entries, setEntries] = useState<DmEntry[]>(() => [
     {
       id: 1,
-      from: "bluff",
+      from: "focal",
       kind: "text",
       text:
         "i'm your line. text me a belief — solana, ai infrastructure, a fed call — and i'll build the portfolio across "
@@ -1297,7 +1307,7 @@ function useDmSession(): DmSession {
   }
 
   function text(value: string) {
-    say({ from: "bluff", kind: "text", text: value });
+    say({ from: "focal", kind: "text", text: value });
   }
 
   function invest(amountUsd: number) {
@@ -1312,7 +1322,7 @@ function useDmSession(): DmSession {
     setPositions((prev) => [...prev, position]);
     setFunded((prev) => [...prev, proposal.id]);
     setCashUsd((prev) => dmFloorCents(prev - amountUsd));
-    say({ from: "bluff", kind: "fill", position });
+    say({ from: "focal", kind: "fill", position });
   }
 
   function fold() {
@@ -1360,7 +1370,7 @@ function useDmSession(): DmSession {
     const built = buildDmProposal(said);
     setProposal(built);
     text(`read: “${said}” · ${built.holdings.length} holdings, equal weight. here's the portfolio and what i left out.`);
-    say({ from: "bluff", kind: "proposal", proposal: built });
+    say({ from: "focal", kind: "proposal", proposal: built });
   }
 
   return { entries, proposal, funded, send };
@@ -1376,11 +1386,11 @@ function DmPane({ session }: { session: DmSession }) {
   }, [session.entries.length]);
 
   return (
-    <section className="dm-dm" aria-label="1-on-1 chat with bluff">
+    <section className="dm-dm" aria-label="1-on-1 chat with focal">
       <header className="dm-dm-head">
         <img src={avatar} alt="" width={36} height={36} />
         <div className="dm-dm-id">
-          <h1 className="dm-chat-title">bluff</h1>
+          <h1 className="dm-chat-title">focal</h1>
           <p className="dm-chat-sub">solana investing · 1:1 · imessage</p>
         </div>
         <span className="dm-private">private</span>
@@ -1414,7 +1424,7 @@ function DmPane({ session }: { session: DmSession }) {
           }
           const mine = entry.from === "you";
           return (
-            <div className={`dm-msg${mine ? " dm-msg-mine" : " dm-msg-bluff"}`} key={entry.id}>
+            <div className={`dm-msg${mine ? " dm-msg-mine" : ""}`} key={entry.id}>
               {!mine && <img className="dm-avatar" src={avatar} alt="" width={26} height={26} />}
               <div className="dm-msg-body">
                 <div className="dm-bubble">
@@ -1446,8 +1456,8 @@ function DmPane({ session }: { session: DmSession }) {
             className="dm-input"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="text bluff a belief…"
-            aria-label="message bluff"
+            placeholder="text focal a belief…"
+            aria-label="message focal"
             autoComplete="off"
           />
           <button className="btn btn-ink dm-send" type="submit" disabled={!draft.trim()}>
@@ -1521,6 +1531,7 @@ function DmProposalCard(props: { proposal: DmProposal; funded: boolean; onInvest
 function DmFillCard({ position }: { position: DmPosition }) {
   return (
     <div className="dm-fill">
+      <span className="dot-row" aria-hidden="true" />
       <p className="dm-fill-title">
         filled <span className="num">{dmUsd(position.amountUsd)}</span>
       </p>
