@@ -133,6 +133,8 @@ export const dmLines = {
   nudge: "one link and you're set. then say invest 20.",
   /** After a few DM messages (research, quotes, agents) from a member with no wallet: the link follows. */
   chatNudge: "ready to put money behind a take? one link to set up your wallet:",
+  /** Hard gate once an unfunded DM user exhausts their free preview messages: no more LLM calls until set up. */
+  setupGate: "finish setting up your wallet to keep chatting and trading:",
   setUp: "you're set up.",
   balanceUnknown: "couldn't read your balance. it's on your dashboard.",
   addFunds: "add funds here:",

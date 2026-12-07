@@ -99,7 +99,12 @@ function harness(dmChat: DmChatResponder) {
     await loop.flush();
   }
 
-  return { sent, agents, readBeliefs, say, stop: async () => { await loop.stop(); db.close(); } };
+  const fund = () => {
+    wallets.saveMember({ handle: sam, privyUserId: "did:privy:sam", walletId: "w-sam", address: "addr-sam" }, Date.now());
+    wallets.setSigner(sam, "active", Date.now());
+  };
+
+  return { sent, agents, readBeliefs, fund, say, stop: async () => { await loop.stop(); db.close(); } };
 }
 
 describe("sanitizeDmReply", () => {
@@ -163,7 +168,13 @@ describe("conversational DM router (dmChat)", () => {
       "https://focal.example/setup",
     ]);
 
-    // Follow-up pronoun take routes cleanly into dmPrice with resolved thesis.
+    // 4th message while still unfunded is hard-gated with ZERO LLM calls burned.
+    await h.say("what about amd?");
+    expect(dmChat).toHaveBeenCalledTimes(2);
+    expect(h.sent.slice(-2)).toEqual([dmLines.setupGate, "https://focal.example/setup"]);
+
+    // Once set up, follow-up pronoun take & agent routing unlock immediately.
+    h.fund();
     await h.say("yeah i think it rips this month");
     expect(h.readBeliefs).toHaveBeenCalled();
     expect(h.sent.at(-1)).toContain("invest 20");

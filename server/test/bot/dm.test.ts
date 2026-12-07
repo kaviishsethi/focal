@@ -281,7 +281,7 @@ describe("investing in a DM", () => {
     expect(h.confirmations()).toEqual([]);
   });
 
-  it("nudges an unfunded DM member to set up after 3 messages, once per day", async () => {
+  it("nudges an unfunded DM member on message 3 and gates further messages behind setup", async () => {
     h = harness();
     await h.message("nvda price");
     expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^nvda's at \$/)]);
@@ -293,7 +293,14 @@ describe("investing in a DM", () => {
       dmLines.chatNudge,
       "https://bluff.example/setup",
     ]);
-    // 4th message does not double-nudge within the daily window.
+    // 4th message is hard-gated behind setup until the wallet is activated (no LLM or market lookups burned).
+    await h.message("btc price");
+    expect(h.fresh().map(([, text]) => text)).toEqual([
+      dmLines.setupGate,
+      "https://bluff.example/setup",
+    ]);
+    // Once set up, full access unlocks immediately.
+    h.fund();
     await h.message("btc price");
     expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^btc's at \$/)]);
   });

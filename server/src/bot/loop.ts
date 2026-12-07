@@ -766,6 +766,13 @@ export function createChatLoop({
   }
 
   const dmSetupNudgeAt = 3;
+  const dmFreeMessageLimit = 3;
+
+  function dmMessageCount(groupId: string, handle: string): number {
+    const row = storage.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE groupId = ? AND memberId = ?")
+      .get(groupId, handle) as { n?: number } | undefined;
+    return row?.n ?? 0;
+  }
 
   /**
    * After a few DM messages from a member without a wallet (e.g. research questions, quotes, or agent asks before
@@ -773,9 +780,7 @@ export function createChatLoop({
    */
   async function maybeNudgeDmSetup(event: InboundMessage): Promise<void> {
     if (!setupUrl || activeWallet(event.handle)) return;
-    const row = storage.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE groupId = ? AND memberId = ?")
-      .get(event.groupId, event.handle) as { n?: number } | undefined;
-    if ((row?.n ?? 0) < dmSetupNudgeAt) return;
+    if (dmMessageCount(event.groupId, event.handle) < dmSetupNudgeAt) return;
     if (!storage.claimNudge(event.groupId, event.handle, Date.now())) return;
     try {
       const texts = await setupTexts(event.groupId, undefined, event.messageId, event.handle, {
@@ -787,6 +792,23 @@ export function createChatLoop({
     } catch {
       if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: event.groupId });
     }
+  }
+
+  /** Hard-gates an unfunded DM user after `dmFreeMessageLimit` messages so they can't burn LLM calls without setting up. */
+  async function enforceDmSetupGate(event: InboundMessage): Promise<boolean> {
+    if (!setupUrl || activeWallet(event.handle)) return false;
+    if (dmMessageCount(event.groupId, event.handle) <= dmFreeMessageLimit) return false;
+    try {
+      const texts = await setupTexts(event.groupId, undefined, event.messageId, event.handle, {
+        setup: dmLines.setupGate, sentLink: lines.sentLink, textFirst: lines.textFirst,
+      });
+      if (texts.length) await answer(event.groupId, undefined, texts).catch(() => {
+        if (!pacing.stopped) logger.warn("reply failed", { groupId: event.groupId });
+      });
+    } catch {
+      if (!pacing.stopped) logger.warn("reply failed", { groupId: event.groupId });
+    }
+    return true;
   }
 
   /**
@@ -1440,6 +1462,7 @@ export function createChatLoop({
     if (!live || !event.original) return;
     if (dmTab?.command.kind === "raw_address_refusal") return reply(tabLines.rawAddress);
     if (command) return dmAnswer(event, command);
+    if (await enforceDmSetupGate(event)) return;
     const agentCommand = agents ? parseAgentCommand(words) : undefined;
     if (agents && agentCommand) {
       const member = identities.member(app, handle) ?? handle;
