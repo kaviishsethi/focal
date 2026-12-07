@@ -3,8 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
 import { ridge } from "../src/lib/dots.ts";
-import { assetName, assetsOf, routeOf, pnlPath, weightsOf, type Asset } from "../src/screens/Dashboard.tsx";
+import { agentReadout, assetName, assetsOf, routeOf, pnlPath, weightsOf, type Asset } from "../src/screens/Dashboard.tsx";
 import type {
+  DashboardAgent,
   DashboardLeg,
   DashboardOpenCard,
   DashboardPosition,
@@ -236,10 +237,11 @@ describe("/dashboard", () => {
     expect(within(figure("Settled hit rate")).getByText("62%")).toBeTruthy();
     expect(within(figure("Settled hit rate")).getByText("3 settled")).toBeTruthy();
 
-    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Waiting 1", "Friends 1", "Settled 1"]);
+    // Agents counts only live agents, and shows no count when there are none (this server has no agents route).
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Waiting 1", "Agents", "Friends 1", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Positions 2" }).getAttribute("aria-selected")).toBe("true");
-    // The summary, then the live markets the ticket trades.
-    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary", "GET /api/markets/live"]);
+    // The summary and the agents beside it, then the live markets the ticket trades.
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary", "GET /api/dashboard/agents", "GET /api/markets/live"]);
     expect(seen[0]!.auth).toBe("Bearer token-1");
 
     // Each row is named by what it holds, then how it was said; its share of everything, value over cost, the return.
@@ -321,7 +323,9 @@ describe("/dashboard", () => {
     await user.keyboard("{ArrowRight}");
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Waiting 1" }));
     expect(screen.getByRole("tabpanel", { name: "Waiting 1" })).toBeTruthy();
-    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Agents" }).getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "Settled 1" }).getAttribute("aria-selected")).toBe("true");
   });
 
@@ -704,7 +708,7 @@ describe("/dashboard", () => {
     const user = open("/dashboard");
     expect(await screen.findAllByText("$0")).toHaveLength(2);
     expect(within(screen.getByLabelText("account figures")).getByText("Nothing in play")).toBeTruthy();
-    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 0", "Waiting 1", "Friends 0", "Settled 1"]);
+    expect(within(screen.getByRole("tablist", { name: "dashboard" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 0", "Waiting 1", "Agents", "Friends 0", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Positions 0" }).getAttribute("aria-selected")).toBe("true");
     // Nothing open, so no exposure to break down.
     expect(screen.queryByRole("region", { name: "Exposure" })).toBeNull();
@@ -938,6 +942,213 @@ describe("/dashboard", () => {
     expect(await navigator.clipboard.readText()).toBe("7xKqAbCdEfGh3fP2");
     expect(within(wallets).getByRole("button", { name: "Address copied" }).textContent).toBe("Copied");
     expect(seen[0]).toMatchObject({ url: "/api/dashboard/summary", auth: "Bearer token-1" });
+  });
+});
+
+describe("/dashboard agents", () => {
+  const nvdaAnalyst: DashboardAgent = {
+    id: "ag-1",
+    name: "Nvidia Analyst",
+    focus: "Cover everything on NVDA",
+    kind: "analyst",
+    symbols: ["NVDA", "SOL"],
+    status: "live",
+    trigger: null,
+    lastCheckedAt: Date.now() - 60_000,
+    lastAlertAt: Date.now() - 2 * 3_600_000,
+    lastAlertText: "nvda guided above the street; up 4% after hours.",
+    createdAt: Date.now() - 86_400_000,
+  };
+  const solDip: DashboardAgent = {
+    id: "ag-2",
+    name: "SOL Dip Watcher",
+    focus: "If SOL drops below $190, text me to buy $50",
+    kind: "trigger",
+    symbols: ["SOL"],
+    status: "paused",
+    trigger: { kind: "price", symbol: "SOL", direction: "below", targetValue: 190, currentValue: 218.5, action: { side: "buy", amountUsd: 50 } },
+    lastCheckedAt: null,
+    lastAlertAt: null,
+    lastAlertText: null,
+    createdAt: Date.now() - 3_600_000,
+  };
+  const fedOdds: DashboardAgent = {
+    id: "ag-3",
+    name: "Fed Cut Watcher",
+    focus: "If Fed cut odds cross 70%, message me",
+    kind: "trigger",
+    symbols: ["FED-DEC"],
+    status: "triggered",
+    trigger: { kind: "odds", symbol: "FED-DEC", direction: "above", targetValue: 70, currentValue: 72 },
+    lastCheckedAt: null,
+    lastAlertAt: null,
+    lastAlertText: null,
+    createdAt: Date.now() - 7_200_000,
+  };
+  const agentsOf = () => panelOf(/^Agents/);
+  const rowOf = (name: string) => within(agentsOf()).getByText(name).closest("li")!;
+
+  it("lists each agent with its status, kind, mandate and live readout", async () => {
+    server({ "GET /api/dashboard/summary": () => ({ json: summary() }), "GET /api/dashboard/agents": () => ({ json: { agents: [nvdaAnalyst, solDip, fedOdds] } }) });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    // One agent is live: the tab counts it.
+    await openTab(user, "Agents 1");
+    const panel = within(agentsOf());
+    expect(panel.getAllByText(/./, { selector: ".db-agent-head .db-asset" }).map((n) => n.textContent)).toEqual(["Nvidia Analyst", "SOL Dip Watcher", "Fed Cut Watcher"]);
+
+    const analyst = within(rowOf("Nvidia Analyst"));
+    expect(analyst.getByText("Live").classList.contains("db-agent-live")).toBe(true);
+    expect(analyst.getByText("Analyst")).toBeTruthy();
+    expect(analyst.getByText("Watching NVDA, SOL")).toBeTruthy();
+    expect(analyst.getByText("Last text · 2h ago · “nvda guided above the street; up 4% after hours.”")).toBeTruthy();
+    expect(analyst.getByRole("button", { name: "Pause Nvidia Analyst" })).toBeTruthy();
+
+    const dip = within(rowOf("SOL Dip Watcher"));
+    expect(dip.getByText("Paused")).toBeTruthy();
+    expect(dip.getByText("Trigger")).toBeTruthy();
+    expect(dip.getByText("Below $190 · now $218.50 · ready $50 buy")).toBeTruthy();
+    expect(dip.getByRole("button", { name: "Resume SOL Dip Watcher" })).toBeTruthy();
+
+    const fired = within(rowOf("Fed Cut Watcher"));
+    expect(fired.getByText("Triggered").classList.contains("db-agent-triggered")).toBe(true);
+    expect(fired.getByText("Odds ≥ 70¢ · now 72¢")).toBeTruthy();
+    expect(fired.getByRole("button", { name: "Re-arm Fed Cut Watcher" })).toBeTruthy();
+
+    // Said once for the whole list; the rail keeps only the ticket and the wallets.
+    expect(panel.getAllByText("Texts you in iMessage — nothing trades until you confirm.")).toHaveLength(1);
+    expect(within(railOf()).queryByText(/agent/i)).toBeNull();
+  });
+
+  it("fills the field from a starter and adds the agent it makes", async () => {
+    const made: DashboardAgent = { ...solDip, id: "ag-9", status: "live", focus: "If SOL drops below $190, text me to buy $50" };
+    const seen = server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "GET /api/dashboard/agents": () => ({ json: { agents: [] } }),
+      "POST /api/dashboard/agents": () => ({ json: { agent: made, agents: [made] } }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await openTab(user, "Agents");
+    const panel = within(agentsOf());
+    expect(panel.getByText("No agents yet. Start from one above, or say your own.")).toBeTruthy();
+    const field = panel.getByLabelText<HTMLInputElement>("Make focal your…");
+    expect(field.placeholder).toBe("e.g. NVDA analyst, or if SOL drops below $190 text me to buy $50");
+    expect(within(panel.getByRole("list", { name: "starters" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Cover everything on NVDA",
+      "If SOL drops below $190, text me to buy $50",
+      "If Fed cut odds cross 70%, message me",
+    ]);
+
+    await user.click(panel.getByRole("button", { name: "If SOL drops below $190, text me to buy $50" }));
+    expect(field.value).toBe("If SOL drops below $190, text me to buy $50");
+    expect(document.activeElement).toBe(field);
+    expect(seen.some((s) => s.method === "POST")).toBe(false);
+
+    await user.click(panel.getByRole("button", { name: "Add agent" }));
+    expect(await panel.findByText("SOL Dip Watcher")).toBeTruthy();
+    expect(seen.find((s) => s.method === "POST")).toMatchObject({
+      url: "/api/dashboard/agents",
+      body: { focus: "If SOL drops below $190, text me to buy $50" },
+      auth: "Bearer token-1",
+    });
+    expect(field.value).toBe("");
+    expect(screen.getByRole("tab", { name: "Agents 1" })).toBeTruthy();
+  });
+
+  it("asks for words before adding, and says a refused add inline", async () => {
+    const seen = server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "GET /api/dashboard/agents": () => ({ json: { agents: [] } }),
+      "POST /api/dashboard/agents": () => ({ status: 422, json: { error: "couldn't read a watch in that." } }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await openTab(user, "Agents");
+    const panel = within(agentsOf());
+    await user.click(panel.getByRole("button", { name: "Add agent" }));
+    expect(panel.getByRole("alert").textContent).toBe("Say what to watch, like “NVDA analyst”.");
+    expect(seen.some((s) => s.method === "POST")).toBe(false);
+    await user.type(panel.getByLabelText("Make focal your…"), "vibes");
+    await user.click(panel.getByRole("button", { name: "Add agent" }));
+    expect((await panel.findByRole("alert")).textContent).toBe("couldn't read a watch in that.");
+    expect(panel.getByLabelText<HTMLInputElement>("Make focal your…").value).toBe("vibes");
+  });
+
+  it("pauses, resumes and re-arms an agent", async () => {
+    let list = [nvdaAnalyst, solDip, fedOdds];
+    const seen = server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "GET /api/dashboard/agents": () => ({ json: { agents: list } }),
+      "POST /api/dashboard/agents/status": (body) => {
+        const { id, status } = body as { id: string; status: DashboardAgent["status"] };
+        list = list.map((a) => (a.id === id ? { ...a, status } : a));
+        return { json: { agent: list.find((a) => a.id === id), agents: list } };
+      },
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await openTab(user, "Agents 1");
+
+    await user.click(within(rowOf("Nvidia Analyst")).getByRole("button", { name: "Pause Nvidia Analyst" }));
+    expect(await within(rowOf("Nvidia Analyst")).findByRole("button", { name: "Resume Nvidia Analyst" })).toBeTruthy();
+    expect(within(rowOf("Nvidia Analyst")).getByText("Paused")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Agents" }).getAttribute("aria-selected")).toBe("true");
+
+    await user.click(within(rowOf("SOL Dip Watcher")).getByRole("button", { name: "Resume SOL Dip Watcher" }));
+    expect(await within(rowOf("SOL Dip Watcher")).findByRole("button", { name: "Pause SOL Dip Watcher" })).toBeTruthy();
+
+    await user.click(within(rowOf("Fed Cut Watcher")).getByRole("button", { name: "Re-arm Fed Cut Watcher" }));
+    expect(await within(rowOf("Fed Cut Watcher")).findByText("Live")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Agents 2" })).toBeTruthy();
+
+    expect(seen.filter((s) => s.method === "POST").map((s) => [s.url, s.body, s.auth])).toEqual([
+      ["/api/dashboard/agents/status", { id: "ag-1", status: "paused" }, "Bearer token-1"],
+      ["/api/dashboard/agents/status", { id: "ag-2", status: "live" }, "Bearer token-1"],
+      ["/api/dashboard/agents/status", { id: "ag-3", status: "live" }, "Bearer token-1"],
+    ]);
+  });
+
+  it("removes an agent", async () => {
+    const seen = server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "GET /api/dashboard/agents": () => ({ json: { agents: [nvdaAnalyst, solDip] } }),
+      "POST /api/dashboard/agents/delete": () => ({ json: { agents: [nvdaAnalyst] } }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    await openTab(user, "Agents");
+    await user.click(within(rowOf("SOL Dip Watcher")).getByRole("button", { name: "Remove SOL Dip Watcher" }));
+    expect(await within(agentsOf()).findByText("Nvidia Analyst")).toBeTruthy();
+    await vi.waitFor(() => expect(within(agentsOf()).queryByText("SOL Dip Watcher")).toBeNull());
+    expect(seen.find((s) => s.method === "POST")).toMatchObject({ url: "/api/dashboard/agents/delete", body: { id: "ag-2" } });
+  });
+
+  it("keeps the dashboard whole when agents aren't there, and tries again", async () => {
+    let reads = 0;
+    server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "GET /api/dashboard/agents": () => (++reads === 1 ? { status: 404, json: { error: "not here" } } : { json: { agents: [nvdaAnalyst] } }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    expect(within(positionsOf()).getByRole("listitem", { name: "cash" })).toBeTruthy();
+    await openTab(user, "Agents");
+    const panel = within(agentsOf());
+    expect(await panel.findByText("Agents are offline right now. Your portfolio is unaffected.")).toBeTruthy();
+    expect(panel.queryByLabelText("Make focal your…")).toBeNull();
+    await user.click(panel.getByRole("button", { name: "Try again" }));
+    expect(await panel.findByText("Nvidia Analyst")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Agents 1" })).toBeTruthy();
+  });
+
+  it("reads a trigger's line and readiness in plain figures", () => {
+    expect(agentReadout(solDip)).toBe("Below $190 · now $218.50 · ready $50 buy");
+    expect(agentReadout({ symbols: [], trigger: { ...solDip.trigger!, direction: "above", currentValue: null, action: { side: "long", amountUsd: 20, leverage: 3 } } })).toBe(
+      "Above $190 · no read yet · ready $20 long 3x",
+    );
+    expect(agentReadout({ symbols: [], trigger: { kind: "odds", symbol: "FED-DEC", direction: "below", targetValue: 0.3, currentValue: 0.62 } })).toBe("Odds ≤ 30¢ · now 62¢");
+    expect(agentReadout({ symbols: [], trigger: null })).toBeNull();
   });
 });
 
