@@ -1,8 +1,21 @@
 // How a card reads in words, shared by the landing studio, the arena, /t/:id and /dashboard.
 import type { CardLeg, PublicTakeResponse } from "../public-api.ts";
 
+const VENUE: Record<CardLeg["kind"], string> = { perp: "phoenix · 1x", event: "jupiter prediction", spot: "jupiter · spot" };
+
 /** The venue in a leg's detail line; venues are never logos. */
-export const legDetail = (leg: Pick<CardLeg, "kind">) => (leg.kind === "perp" ? "phoenix · 1x" : "jupiter prediction");
+export const legDetail = (leg: Pick<CardLeg, "kind">) => VENUE[leg.kind];
+
+/**
+ * A leg as a ticker, symbol then how it's held: "SOL→SPOT", "NVDA→1X", "TSLA→1X S", "FED→YES". An event's market ID
+ * keeps its first part ("NVDA-200" reads NVDA).
+ */
+export function legTicker(leg: { kind: CardLeg["kind"]; symbol: string; side: CardLeg["side"] }): string {
+  const symbol = (leg.kind === "event" ? leg.symbol.split(/[-_:]/)[0] || leg.symbol : leg.symbol).toUpperCase();
+  if (leg.kind === "spot") return `${symbol}→SPOT`;
+  if (leg.kind === "perp") return `${symbol}→1X${leg.side === "short" ? " S" : ""}`;
+  return `${symbol}→${leg.side.toUpperCase()}`;
+}
 
 /** "bullish nvda · by dec 31 · medium" */
 export function readOf(take: Pick<PublicTakeResponse, "beliefs">): string | undefined {

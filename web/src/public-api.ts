@@ -1,5 +1,7 @@
 // The browser client for receipts, group boards, takes, market prices and the signed-in dashboard.
 import { ApiError } from "./api.ts";
+import { NO_OFFER, readOf } from "./lib/cards.ts";
+import { legShares } from "./lib/payoff.ts";
 
 /** How a call is scored against its market: pending until the cutoff, then right or wrong by how it resolved. */
 export interface Grading {
@@ -215,12 +217,15 @@ export interface PayoffView {
   curve: { kind: "moves"; points: { movePct: number; pnlUsd: number }[] } | { kind: "binary"; rightUsd: number; wrongUsd: number };
 }
 
+/** Where a leg trades: a Phoenix 1x perp, a Jupiter prediction market, or a token swapped on Jupiter and held spot. */
+export type VenueKind = "perp" | "event" | "spot";
+
 /** One leg of a card, before anyone's in. */
 export interface CardLeg {
-  kind: "perp" | "event";
-  /** "long nvda", "yes on nvda closes above $150 on dec 31" */
+  kind: VenueKind;
+  /** "long nvda", "yes on nvda closes above $150 on dec 31", "hold sol" */
   label: string;
-  /** The perp's Phoenix symbol, or the event's Jupiter market ID. */
+  /** The perp's Phoenix symbol, the event's Jupiter market ID, or the spot token's symbol. */
   symbol: string;
   side: "long" | "short" | "yes" | "no";
   /** What the leg does for the take. */
@@ -230,7 +235,7 @@ export interface CardLeg {
 /** One leg a member holds. */
 export interface DashboardLeg extends CardLeg {
   spendUsd: number;
-  /** "$142.00" a perp's entry mark, "44¢" an event leg's average price. */
+  /** "$142.00" a perp's or spot token's entry price, "44¢" an event leg's average price. */
   entryLabel: string;
   /** The mark or mid now, "resolved yes", or "—" when it can't be read this moment. */
   markLabel: string;
@@ -403,6 +408,53 @@ export interface TakeInput {
   url?: string;
 }
 
+// --- Belief to portfolio (server/src/portfolio, POST /api/portfolio/build) ------------------------------------------
+
+/** One holding the build put in: code decided it, its share and that it can be held; the model only wrote the why. */
+export interface PortfolioHolding {
+  /** The Phoenix or spot symbol, or the event's Jupiter market ID. */
+  symbol: string;
+  name: string;
+  venueKind: VenueKind;
+  side: "long" | "short" | "yes" | "no";
+  /** Its share of the portfolio in basis points; every holding's sum to 10,000. */
+  targetBps: number;
+  /** One plain line on why it fits the belief. */
+  rationale: string;
+}
+
+/** Something the belief named or suggested that didn't go in, and why ("you asked to leave it out"). */
+export interface PortfolioLeftOut {
+  ticker: string;
+  name?: string;
+  reason: string;
+}
+
+export interface PortfolioBuildResponse {
+  id: string;
+  /** A short title for the portfolio. */
+  name: string;
+  /** The belief as given. */
+  thesis: string;
+  /** One sentence on the thesis the holdings express. */
+  summary: string;
+  holdings: PortfolioHolding[];
+  leftOut: PortfolioLeftOut[];
+  /** What the build looked at, in plain words. */
+  coverage: string;
+  /** Asked for more than could be held, or why there's no portfolio. */
+  shortfall?: string;
+  minCallUsd?: number | null;
+  previewUsd?: number | null;
+  /** The perp and event holdings as a public card: its payoff and receipt. */
+  take?: PublicTakeResponse | null;
+  /**
+   * Who proposed the holdings. "take" is this page's fallback on a server without the portfolio route: the belief was
+   * read as one take (POST /api/takes) and its legs are the holdings.
+   */
+  engine: "model" | "deterministic" | "take";
+}
+
 // --- Live markets, guard preview and wallet reads (markets-live.ts, guard-preview.ts, wallet-read.ts) ------------
 
 export interface PolicySummary {
@@ -573,6 +625,43 @@ export const actOnDashboardCard = (offerId: string, input: CardActionInput, toke
 
 /** Reads and prices a take; 429 when the studio is busy. */
 export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse>("POST", "/api/takes", input);
+
+/**
+ * Reads a belief into a researched Solana portfolio. On a server without the portfolio route (404) the belief is
+ * priced as one take instead, and that take's legs come back as the holdings.
+ */
+export async function buildPortfolio(belief: string, amountUsd?: number): Promise<PortfolioBuildResponse> {
+  try {
+    return await request<PortfolioBuildResponse>("POST", "/api/portfolio/build", amountUsd === undefined ? { belief } : { belief, amountUsd });
+  } catch (e) {
+    if (!(e instanceof PublicApiError && e.status === 404)) throw e;
+  }
+  return portfolioOfTake(await submitPublicTake({ text: belief, source: "web" }));
+}
+
+/** A priced take as a portfolio: its legs, each its share of the preview (equal when the split can't be read). */
+export function portfolioOfTake(take: PublicTakeResponse): PortfolioBuildResponse {
+  const shares = take.previewUsd ? legShares(take, take.previewUsd) : null;
+  const total = shares?.reduce((sum, share) => sum + share, 0) ?? 0;
+  const bps = take.legs.map((_, i) => (shares && total > 0 ? Math.round((shares[i]! / total) * 10_000) : Math.floor(10_000 / take.legs.length)));
+  if (bps.length) bps[bps.length - 1]! += 10_000 - bps.reduce((sum, b) => sum + b, 0);
+  return {
+    id: take.id,
+    name: take.quote,
+    thesis: take.quote,
+    summary: readOf(take) ?? "",
+    holdings: take.legs.map((leg, i) => ({
+      symbol: leg.symbol, name: leg.label, venueKind: leg.kind, side: leg.side, targetBps: bps[i]!, rationale: leg.reason,
+    })),
+    leftOut: [],
+    coverage: "Read as one take and priced on Phoenix and Jupiter.",
+    ...(take.legs.length ? {} : { shortfall: NO_OFFER[take.noOfferReason ?? ""] ?? "nothing to back this one with yet." }),
+    minCallUsd: take.minCallUsd,
+    previewUsd: take.previewUsd,
+    take,
+    engine: "take",
+  };
+}
 
 /** The Live Arena: the newest public takes. */
 export const fetchPublicTakes = () => request<PublicTakesResponse>("GET", "/api/takes");

@@ -1,11 +1,16 @@
-import { useContext, useEffect, useId, useState } from "react";
-import { BrandFooter } from "../components/BrandFooter.tsx";
-import { BrandHeader } from "../components/BrandHeader.tsx";
-import { ConvictionSplit, ConvictionTicket } from "../components/ConvictionTicket.tsx";
-import { WalletConnect } from "../components/WalletConnect.tsx";
+// The member's Solana sheet: a masthead with who's signed in, a halftone skyline of net P&L under the equity figure,
+// then two columns. Left, positions and baskets (open or settled, by source) that expand into legs and payoff and
+// fold only after the dollar figure is read back. Right, the belief → portfolio builder, the cards waiting on the
+// member (call or fade at an amount), rivalries, and a read-only browser wallet.
+import { useContext, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import bluffMark from "../../../docs/brand/bluff-mark.svg";
+import { BayerChart } from "../components/BayerChart.tsx";
+import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
+import { HoldingTiles, LeftOut, usePortfolioBuild } from "../components/PortfolioBuild.tsx";
 import { Segmented } from "../components/Segmented.tsx";
-import { ago, legDetail } from "../lib/cards.ts";
+import { WalletConnect } from "../components/WalletConnect.tsx";
+import { ago, legDetail, legTicker } from "../lib/cards.ts";
 import { signedUsd, usd } from "../lib/payoff.ts";
 import { shortAddress, useSolanaWallet, type WalletState } from "../lib/solana-wallet.ts";
 import {
@@ -22,41 +27,59 @@ import {
   type WalletBalanceResponse,
 } from "../public-api.ts";
 import { SessionContext, type Session } from "../session.ts";
-import "../dashboard.css";
+import "../sheet.css";
 
-type Section = "active" | "rivalries" | "cards" | "history";
+type View = "open" | "settled";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
 type Source = "all" | SourceKind;
+type Token = () => Promise<string>;
+type Landed = (next: DashboardSummaryResponse, message: string, then?: View) => void;
 
 const SOURCES: readonly Source[] = ["all", "imessage", "telegram", "web", "x"];
 const PRESETS = [10, 20, 50] as const;
 /** The server's ceiling for one call (CardActionInput). */
 const MAX_CALL_USD = 10_000;
 
-type Token = () => Promise<string>;
-
 export function Dashboard() {
   const session = useContext(SessionContext);
   if (session?.ready && session.address) return <DashboardAccount key={session.address} session={session} />;
   return (
-    <div className="db brand">
-      <BrandHeader dark action={false} />
-      <main className="db-page">
-        <div className="db-overview brand-dark">
-          <div className="db-wrap">
-            <h1 className="db-title">baskets &amp; fades</h1>
-            {session && !session.ready ? (
-              <p className="db-member-sub" role="status">loading account</p>
-            ) : (
-              <div className="db-empty">
-                <p className="db-line">sign in to see your baskets and fades.</p>
-                <a className="btn btn-call" href="/setup">sign in</a>
-              </div>
-            )}
-          </div>
-        </div>
-      </main>
-      <BrandFooter />
+    <Sheet>
+      <section className="is-signin" aria-labelledby="is-signin-title">
+        <h1 id="is-signin-title" className="is-col-title">Your Solana sheet</h1>
+        {session && !session.ready ? (
+          <p className="is-line" role="status">loading account</p>
+        ) : (
+          <>
+            <p className="is-line">sign in to see your portfolio, baskets and receipts.</p>
+            <a className="is-btn is-btn-ink" href="/setup">sign in</a>
+          </>
+        )}
+      </section>
+    </Sheet>
+  );
+}
+
+/** The masthead, the page and the footer every state shares. */
+function Sheet({ member, children }: { member?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="is brand">
+      <header className="is-head">
+        <a className="is-masthead" href="/" aria-label="bluff home">
+          <span className="is-serif" aria-hidden="true">
+            Bluff
+            <br />
+            Solana Sheet
+          </span>
+          <img src={bluffMark} alt="" width={22} height={22} />
+        </a>
+        <div className="is-colophon">{member ?? <span>personal portfolio &amp; group receipts</span>}</div>
+      </header>
+      <main className="is-page">{children}</main>
+      <footer className="is-foot">
+        <span>bluff · non-custodial solana investing</span>
+        <span>© 2026</span>
+      </footer>
     </div>
   );
 }
@@ -71,7 +94,7 @@ function DashboardAccount({ session }: { session: Session }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("active");
+  const [view, setView] = useState<View>("open");
   const [source, setSource] = useState<Source>("all");
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
@@ -100,262 +123,212 @@ function DashboardAccount({ session }: { session: Session }) {
     return () => window.removeEventListener("focus", again);
   }, []);
 
-  function landed(next: DashboardSummaryResponse, message: string, then?: Section) {
+  const landed: Landed = (next, message, then) => {
     setData(next);
     setNotice(message);
-    if (then) setSection(then);
-  }
+    if (then) setView(then);
+  };
 
   return (
-    <div className="db brand">
-      <BrandHeader dark action={false} />
-      <main className="db-page">
-        <div className="db-overview brand-dark">
-          <div className="db-wrap">
-            <div className="db-overview-head">
-              <div>
-                <h1 className="db-title">baskets &amp; fades</h1>
-                <p className="db-member-sub">{data ? data.member.displayName : "loading account"}{data?.mode === "paper" && " · paper account"}</p>
-              </div>
-            </div>
-
-            {failure && !data && (
-              <div className="db-empty">
-                <p className="db-line">{failure}</p>
-                <button type="button" className="btn btn-fade" onClick={() => setLoads((n) => n + 1)}>
-                  try again
-                </button>
-              </div>
-            )}
-            {!data && !failure && <Skeleton />}
-            {data && <EquityStrip data={data} wallet={wallet} />}
-          </div>
-        </div>
-
-        {data && (
-          <div className="db-sheet">
-            <div className="db-wrap">
-              <Workspace
-                data={data}
-                token={token}
-                section={section}
-                setSection={setSection}
-                source={source}
-                setSource={setSource}
-                notice={notice}
-                landed={landed}
-              />
+    <Sheet member={data && <MemberLine data={data} />}>
+      {failure && !data && (
+        <section className="is-signin">
+          <p className="is-line">{failure}</p>
+          <button type="button" className="is-btn" onClick={() => setLoads((n) => n + 1)}>
+            try again
+          </button>
+        </section>
+      )}
+      {!data && !failure && (
+        <section className="is-chart is-chart-loading" aria-busy="true">
+          <p className="is-line">loading your numbers</p>
+        </section>
+      )}
+      {data && (
+        <>
+          <EquityChart data={data} />
+          <div className="is-grid">
+            <Positions data={data} view={view} setView={setView} source={source} setSource={setSource} notice={notice} token={token} landed={landed} />
+            <div className="is-col">
+              <Builder />
+              <WaitingCards data={data} token={token} landed={landed} />
+              <Rivalries rivalries={data.rivalries} member={data.member.displayName} />
+              <BrowserWallet wallet={wallet} />
             </div>
           </div>
-        )}
-      </main>
-      <BrandFooter />
-    </div>
+        </>
+      )}
+    </Sheet>
   );
 }
 
-// --- The equity strip ------------------------------------------------------------------------------------------
+// --- Masthead ----------------------------------------------------------------------------------------------------
 
-function EquityStrip({ data, wallet }: { data: DashboardSummaryResponse; wallet: WalletState }) {
-  const { metrics, member } = data;
-  const [dollars, cents] = equityParts(metrics.totalEquityUsd);
-  const net = signedUsd(metrics.netPnlUsd);
+function MemberLine({ data }: { data: DashboardSummaryResponse }) {
+  const { member } = data;
+  const on = member.signer === "active" && !member.paused;
   return (
-    <section className="db-strip" aria-label="your numbers">
-      <div className="db-signer-bar">
-        <p className="db-signer">
-          <span className={`db-dot db-dot-${signerTone(member)}`} aria-hidden="true" />
-          <span>{signerLine(member)}</span>
-          {member.walletAddress && (
-            <span className="db-wallet addr">
+    <>
+      <span>
+        <span>{member.displayName}</span>
+        {data.mode === "paper" && " · paper account"}
+        {member.walletAddress && (
+          <>
+            {" · "}
+            <span className="addr">
               {shortAddress(member.walletAddress)}
               {member.balanceUsd !== null && ` · ${usd(member.balanceUsd, true)} usdc`}
             </span>
+          </>
+        )}
+      </span>
+      <span className="is-colophon-links">
+        <a href="/setup">add money</a>
+        <a href={member.signer === "none" ? "/setup" : "/access"} className="is-signer">
+          <span className={`is-dot${on ? " is-dot-on" : ""}`} aria-hidden="true" />
+          {member.paused ? "signer paused · turn on" : member.signer === "active" ? "signer active · pause" : "signer off · finish setup"}
+        </a>
+      </span>
+    </>
+  );
+}
+
+// --- Equity ------------------------------------------------------------------------------------------------------
+
+/** Net P&L over time: zero, then the running total as each basket or take settled, then where it stands now. */
+export function pnlPath(data: Pick<DashboardSummaryResponse, "settled" | "metrics">): number[] {
+  const settled = data.settled.filter((s) => s.pnlUsd !== null).sort((a, b) => a.settledAt - b.settledAt);
+  let total = 0;
+  return [0, ...settled.map((s) => (total += s.pnlUsd!)), data.metrics.netPnlUsd];
+}
+
+function EquityChart({ data }: { data: DashboardSummaryResponse }) {
+  const { metrics } = data;
+  const [whole, cents] = equityParts(metrics.totalEquityUsd);
+  const net = signedUsd(metrics.netPnlUsd);
+  const open = signedUsd(metrics.unrealizedPnlUsd);
+  const basis = metrics.totalDeployedUsd;
+  const tone = metrics.pnlDirection === "up" ? "gain" : metrics.pnlDirection === "down" ? "loss" : "ink";
+  return (
+    <section className="is-chart" aria-label="your numbers">
+      <BayerChart values={pnlPath(data)} label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`} />
+      <div className="is-chart-overlay">
+        <p className="is-pair">portfolio → usd</p>
+        <p className={`is-big num is-tone-${tone}`}>
+          {whole}
+          <span className="is-cents">{cents}</span>
+        </p>
+        <p className="is-delta num">
+          {basis > 0 ? (
+            <>
+              <b className={`tone-${open.tone}`}>{arrowPct((metrics.unrealizedPnlUsd / basis) * 100)}</b> vs cost basis · {open.text}
+            </>
+          ) : (
+            "nothing open against a cost basis"
           )}
         </p>
-        <div className="db-quick">
-          <WalletConnect wallet={wallet} />
-          <a className="db-pill-link" href="/setup">add funds</a>
-          <a className="db-pill-link" href="/access">access</a>
-        </div>
       </div>
-      {wallet.address && <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} />}
-      <div className="db-figures">
-        <div className="db-stat db-equity">
-          <p className="db-label">net equity</p>
-          <p className="db-equity-figure num">
-            {dollars}
-            <span className="db-cents">{cents}</span>
-          </p>
+      <dl className="is-chart-facts num">
+        <div>
+          <dt>net p&amp;l · {usd(metrics.realizedPnlUsd, true)} banked</dt>
+          <dd className={`tone-${net.tone}`}>{net.text}</dd>
         </div>
-        <div className="db-stat db-fact">
-          <p className="db-label">net p&amp;l · {usd(metrics.realizedPnlUsd, true)} banked</p>
-          <p className={`db-fact-figure num tone-${net.tone}`}>{net.text}</p>
+        <div>
+          <dt>in play · {metrics.openCount} open</dt>
+          <dd>{usd(basis, true)}</dd>
         </div>
-        <div className="db-stat db-fact">
-          <p className="db-label">in play · {metrics.openCount} open</p>
-          <p className="db-fact-figure num">{usd(metrics.totalDeployedUsd, true)}</p>
+        <div>
+          <dt>hit rate · {metrics.beliefsLogged} {metrics.beliefsLogged === 1 ? "take" : "takes"}</dt>
+          <dd>{metrics.hitRatePct === null ? "none yet" : `${metrics.hitRatePct}%`}</dd>
         </div>
-        <div className="db-stat db-fact">
-          <p className="db-label">
-            hit rate · {metrics.beliefsLogged} {metrics.beliefsLogged === 1 ? "take" : "takes"} logged
-          </p>
-          <p className="db-fact-figure num">{metrics.hitRatePct === null ? "none yet" : `${metrics.hitRatePct}%`}</p>
-        </div>
-      </div>
+      </dl>
     </section>
   );
 }
 
-/** A connected browser wallet, read from Solana mainnet through the server: SOL, USDC and the RPC it came from. */
-function Mainnet({ address, onDisconnect }: { address: string; onDisconnect: () => void }) {
-  const [read, setRead] = useState<{ address: string; balance?: WalletBalanceResponse; error?: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    fetchWalletBalance(address).then(
-      (balance) => live && setRead({ address, balance }),
-      (e: unknown) => live && setRead({ address, error: problem(e, "couldn't reach solana right now.") }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [address]);
-  const now = read?.address === address ? read : null;
-  return (
-    <p className="db-mainnet" aria-live="polite">
-      <span className="addr db-mainnet-addr" title={address}>
-        {shortAddress(address)}
-      </span>
-      {now?.balance ? (
-        <>
-          <span className="num">{now.balance.solBalance.toLocaleString("en-US", { maximumFractionDigits: 4 })} sol</span>
-          <span className="num">{usd(now.balance.usdcBalance, true)} usdc</span>
-          <span className="db-mainnet-rpc">
-            {now.balance.rpcHost} · {now.balance.cluster}
-          </span>
-        </>
-      ) : now?.error ? (
-        <span className="tone-loss">{now.error}</span>
-      ) : (
-        <span>reading mainnet</span>
-      )}
-      <button type="button" className="b-link wc-btn" onClick={onDisconnect}>
-        disconnect
-      </button>
-    </p>
-  );
-}
-
-function signerTone(member: DashboardSummaryResponse["member"]): "on" | "off" {
-  return member.signer === "active" && !member.paused ? "on" : "off";
-}
-
-function signerLine(member: DashboardSummaryResponse["member"]): string {
-  if (member.paused) return "paused. bluff won't act on your calls.";
-  if (member.signer === "active") return "bluff can act on your calls.";
-  return "bluff can't act on your calls yet.";
-}
-
-/** "$1,240" and ".50": the cents are dimmed on the equity numeral only. */
+/** "1,240" and ".50": the cents are dimmed on the equity numeral only. */
 function equityParts(value: number): [string, string] {
   const cents = Math.round(Math.abs(value) * 100);
   const whole = Math.floor(cents / 100).toLocaleString("en-US");
-  return [`${value < 0 ? "−" : ""}$${whole}`, `.${String(cents % 100).padStart(2, "0")}`];
+  return [`${value < 0 ? "−" : ""}${whole}`, `.${String(cents % 100).padStart(2, "0")}`];
 }
 
-// --- The workspace ---------------------------------------------------------------------------------------------
+/** "▲ +14.6%", "▼ −3.8%", "0%". */
+function arrowPct(value: number): string {
+  const pct = signedPct(value);
+  return pct === "0%" ? pct : `${pct.startsWith("+") ? "▲" : "▼"} ${pct}`;
+}
 
-function Workspace(props: {
+/** "+6.2%", "−3%", "0%". */
+function signedPct(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  if (rounded === 0) return "0%";
+  return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded)}%`;
+}
+
+// --- Positions & baskets -----------------------------------------------------------------------------------------
+
+function Positions(props: {
   data: DashboardSummaryResponse;
-
-  token: Token;
-  section: Section;
-  setSection: (s: Section) => void;
+  view: View;
+  setView: (v: View) => void;
   source: Source;
   setSource: (s: Source) => void;
   notice: string | null;
-  landed: (next: DashboardSummaryResponse, message: string, then?: Section) => void;
+  token: Token;
+  landed: Landed;
 }) {
-  const { data, section, source } = props;
-  // A rivalry is a card's two sides across members, not one source's: that tab has no source filter.
-  const items: Record<Section, readonly object[]> = {
-    active: data.positions,
-    rivalries: data.rivalries,
-    cards: data.openCards,
-    history: data.settled,
-  };
-  const keep = <T extends { source: SourceKind }>(list: readonly T[]) => (source === "all" ? list : list.filter((i) => i.source === source));
-  const count = (s: Source) => (s === "all" ? items[section].length : items[section].filter((i) => "source" in i && i.source === s).length);
-  // Only sources with something in this section (and the one picked); no control at all when one source has it all.
-  const filled = section === "rivalries" ? [] : SOURCES.filter((s) => s !== "all" && count(s) > 0);
+  const { data, view, source } = props;
+  const list: readonly { source: SourceKind }[] = view === "open" ? data.positions : data.settled;
+  const count = (s: Source) => (s === "all" ? list.length : list.filter((i) => i.source === s).length);
+  const keep = <T extends { source: SourceKind }>(items: readonly T[]) => (source === "all" ? items : items.filter((i) => i.source === source));
+  // Only sources with something in this view (and the one picked); no control at all when one source has it all.
+  const filled = SOURCES.filter((s) => s !== "all" && count(s) > 0);
   const tabs = SOURCES.filter((s) => s === "all" || s === source || count(s) > 0);
-  const member = data.member;
-  const blocked = member.paused
-    ? "you paused me. /access to turn me back on."
-    : member.signer !== "active"
-      ? "finish setup to call from here."
-      : null;
 
   return (
-    <section className="db-work" aria-label="baskets and fades">
-      <div className="db-controls">
+    <section className="is-col" aria-labelledby="is-positions-title">
+      <header className="is-col-head">
+        <h2 id="is-positions-title" className="is-col-title">Solana positions &amp; baskets</h2>
+      </header>
+      <p className="is-subhash">#control</p>
+      <div className="is-controls">
         <Segmented
-          label="section"
-          className="db-sections"
+          label="view"
           options={[
-            { value: "active", label: `active ${data.positions.length}` },
-            { value: "rivalries", label: `rivalries ${data.rivalries.length}` },
-            { value: "cards", label: `open cards ${data.openCards.length}` },
-            { value: "history", label: `history ${data.settled.length}` },
+            { value: "open", label: `open ${data.positions.length}` },
+            { value: "settled", label: `settled ${data.settled.length}` },
           ]}
-          value={section}
-          onChange={props.setSection}
+          value={view}
+          onChange={props.setView}
         />
-        {section !== "rivalries" && (filled.length > 1 || source !== "all") && (
-          <Segmented
-            label="source"
-            className="db-sources"
-            options={tabs.map((s) => ({ value: s, label: `${s} ${count(s)}` }))}
-            value={source}
-            onChange={props.setSource}
-          />
+        {(filled.length > 1 || source !== "all") && (
+          <Segmented label="source" options={tabs.map((s) => ({ value: s, label: `${s} ${count(s)}` }))} value={source} onChange={props.setSource} />
         )}
       </div>
-
       {props.notice && (
-        <p className="db-notice" role="status">
+        <p className="is-notice" role="status">
           {props.notice}
         </p>
       )}
-
-      {section === "active" && (
-        <Positions positions={keep(data.positions)} rivalries={data.rivalries} member={data.member.displayName} token={props.token} landed={props.landed} />
+      <p className="is-subhash">
+        <span>#{view === "open" ? "holdings" : "settled"}</span>
+        <span>phoenix · jupiter</span>
+      </p>
+      {view === "open" ? (
+        keep(data.positions).length ? (
+          <ul className="is-tiles">
+            {keep(data.positions).map((pos) => (
+              <PositionTile key={pos.id} pos={pos} rivalry={rivalryCue(pos, data.rivalries, data.member.displayName)} token={props.token} landed={props.landed} />
+            ))}
+          </ul>
+        ) : (
+          <p className="is-line">nothing open. call a card, or say something in the chat.</p>
+        )
+      ) : (
+        <History settled={keep(data.settled)} />
       )}
-      {section === "rivalries" && <Rivalries rivalries={data.rivalries} member={data.member.displayName} />}
-      {section === "cards" && (
-        <OpenCards cards={keep(data.openCards)} token={props.token} blocked={blocked} landed={props.landed} />
-      )}
-      {section === "history" && <History settled={keep(data.settled)} />}
     </section>
-  );
-}
-
-// --- Active positions ------------------------------------------------------------------------------------------
-
-function Positions(props: {
-  positions: readonly DashboardPosition[];
-  rivalries: readonly Rivalry[];
-  member: string;
-  token: Token;
-  landed: (next: DashboardSummaryResponse, message: string) => void;
-}) {
-  if (props.positions.length === 0) return <p className="db-line db-empty">nothing open. call a card, or say something in the chat.</p>;
-  return (
-    <ul className="db-rows">
-      {props.positions.map((pos) => (
-        <PositionRow key={pos.id} pos={pos} rivalry={rivalryCue(pos, props.rivalries, props.member)} token={props.token} landed={props.landed} />
-      ))}
-    </ul>
   );
 }
 
@@ -373,7 +346,7 @@ function rivalryCue(pos: DashboardPosition, rivalries: readonly Rivalry[], membe
   return `rivalry · ${standing} · against ${others.join(", ")}`;
 }
 
-function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; token: Token; landed: (next: DashboardSummaryResponse, message: string) => void }) {
+function PositionTile(props: { pos: DashboardPosition; rivalry: string | null; token: Token; landed: Landed }) {
   const { pos } = props;
   const panel = useId();
   const [open, setOpen] = useState(false);
@@ -397,69 +370,71 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
   }
 
   return (
-    <li className="db-row">
-      <div className="db-row-line">
-        <button type="button" className="db-row-main" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
-          <span className="db-row-what">
-            <span className="db-row-quote">
-              <span className={`db-side db-side-${pos.side}`}>{pos.side}</span>{" "}
-              <span className="db-row-quote-text">“{pos.quote}”</span>
-            </span>
-            <span className="db-row-meta">
-              {pos.source} · {pos.groupLabel} · {pos.legs.map((l) => l.label).join(" · ")}
-            </span>
-            {props.rivalry && <span className="db-row-rival">{props.rivalry}</span>}
+    <li className="is-tile is-pos">
+      <div className="is-pos-line">
+        <button type="button" className="is-pos-main" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
+          <span className="is-pos-quote">
+            <span className={`is-side is-side-${pos.side}`}>{pos.side}</span> “{pos.quote}”
           </span>
-          <span className="db-row-money">
-            <span className={`db-row-pnl num tone-${pnl.tone}`}>{pnl.text}</span>
-            <span className="db-row-sub num">
-              {usd(pos.amountUsd, true)} in · {signedPct(pos.pnlPct)} since the {pos.side}
-            </span>
+          <span className="is-sym">{pos.legs.map(legTicker).join(" · ")}</span>
+          <span className="is-meta">
+            {pos.source} · {pos.groupLabel}
           </span>
+          {props.rivalry && <span className="is-rival-cue">{props.rivalry}</span>}
         </button>
-        <div className="db-fold">
-          {confirming ? (
-            <span className="db-confirm">
-              <span className="db-confirm-ask num">fold for ~{usd(pos.currentValueUsd, true)}?</span>
-              <button type="button" className="db-text-btn db-text-strong" disabled={busy} aria-busy={busy} onClick={() => void fold()}>
-                confirm fold
-              </button>
-              <button type="button" className="db-text-btn" disabled={busy} onClick={() => setConfirming(false)}>
-                cancel
-              </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="db-fold-btn"
-              aria-label={`fold “${pos.quote}”`}
-              onClick={() => {
-                setError(null);
-                setConfirming(true);
-              }}
-            >
-              fold
+        <span className="is-pos-money">
+          <span className={`is-num num tone-${pnl.tone}`}>{plain(pos.currentValueUsd)}</span>
+          <span className="is-sub num">
+            <b className={`tone-${pnl.tone}`}>{arrowPct(pos.pnlPct)}</b> · <span className={`tone-${pnl.tone}`}>{pnl.text}</span>
+          </span>
+          <span className="is-sub num">{usd(pos.amountUsd, true)} in</span>
+        </span>
+      </div>
+      <div className="is-fold">
+        {confirming ? (
+          <span className="is-confirm">
+            <span className="num">fold for ~{usd(pos.currentValueUsd, true)}?</span>
+            <button type="button" className="is-text-btn is-text-strong" disabled={busy} aria-busy={busy} onClick={() => void fold()}>
+              confirm fold
             </button>
-          )}
-        </div>
+            <button type="button" className="is-text-btn" disabled={busy} onClick={() => setConfirming(false)}>
+              cancel
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="is-text-btn"
+            aria-label={`fold “${pos.quote}”`}
+            onClick={() => {
+              setError(null);
+              setConfirming(true);
+            }}
+          >
+            fold
+          </button>
+        )}
       </div>
       {error && (
-        <p className="db-error" role="alert">
+        <p className="is-error" role="alert">
           {error}
         </p>
       )}
       {open && (
-        <div className="db-panel" id={panel}>
-          <ul className="db-legs">
+        <div className="is-panel" id={panel}>
+          <ul className="is-legs">
             {pos.legs.map((leg) => {
               const legPnl = signedUsd(leg.pnlUsd);
               return (
-                <li key={`${leg.kind}-${leg.symbol}-${leg.side}`} className="db-leg">
-                  <span className="db-leg-what">
-                    <span className="db-leg-label">{leg.label}</span>
-                    <span className="db-leg-reason">{leg.reason}</span>
+                <li key={`${leg.kind}-${leg.symbol}-${leg.side}`} className="is-leg">
+                  <span className="is-leg-what">
+                    <span className="is-sym">
+                      {legTicker(leg)} · {legDetail(leg)}
+                    </span>
+                    <span className="is-leg-label">{leg.label}</span>
+                    <span className="is-leg-why">{leg.reason}</span>
                   </span>
-                  <span className="db-leg-nums num">
+                  <span className="is-leg-nums num">
                     <span>
                       {usd(leg.spendUsd, true)} · {mark(leg.entryLabel)} → {mark(leg.markLabel)}
                     </span>
@@ -470,19 +445,15 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
             })}
           </ul>
           {pos.payoff && (
-            <div className="db-payoff">
+            <div className="is-payoff">
               <PayoffScrubber curve={pos.payoff.curve} maxLossUsd={pos.payoff.maxLossUsd} describe={describeMove(pos.payoff.curve.kind)} />
             </div>
           )}
           {(pos.receiptId || pos.explorerUrl) && (
-            <p className="db-links">
-              {pos.receiptId && (
-                <a className="b-link" href={`/r/${encodeURIComponent(pos.receiptId)}`}>
-                  the receipt
-                </a>
-              )}
+            <p className="is-links">
+              {pos.receiptId && <a href={`/r/${encodeURIComponent(pos.receiptId)}`}>the receipt</a>}
               {pos.explorerUrl && (
-                <a className="b-link" href={pos.explorerUrl} target="_blank" rel="noreferrer">
+                <a href={pos.explorerUrl} target="_blank" rel="noreferrer">
                   solscan ↗
                 </a>
               )}
@@ -494,6 +465,9 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
   );
 }
 
+/** "1,180.00": a tile's figure, its dollar sign implied by the sheet's "→ usd". */
+const plain = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** A position's curve is along its own axis: its way, or against it. */
 function describeMove(kind: "moves" | "binary") {
   if (kind === "binary") return (m: number) => (m >= 0 ? "if you're right" : "if you're wrong");
@@ -503,41 +477,125 @@ function describeMove(kind: "moves" | "binary") {
 /** The server marks an unreadable price with a dash; say it in words. */
 const mark = (label: string) => (label === "—" || label === "-" ? "no mark yet" : label);
 
-/** "+6.2%", "−3%", "0%". */
-function signedPct(value: number): string {
-  const rounded = Math.round(value * 10) / 10;
-  if (rounded === 0) return "0%";
-  return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded)}%`;
-}
+const OUTCOME: Record<DashboardSettledItem["outcome"], string> = { right: "right", wrong: "wrong", closed: "folded" };
 
-// --- Open cards ------------------------------------------------------------------------------------------------
-
-function OpenCards(props: {
-  cards: readonly DashboardOpenCard[];
-  token: Token;
-  blocked: string | null;
-  landed: (next: DashboardSummaryResponse, message: string, then?: Section) => void;
-}) {
-  const now = Date.now();
-  if (props.cards.length === 0) return <p className="db-line db-empty">nothing waiting. say something in the chat.</p>;
+function History(props: { settled: readonly DashboardSettledItem[] }) {
+  if (props.settled.length === 0) return <p className="is-line">nothing settled yet.</p>;
   return (
-    <ul className="db-rail">
-      {props.cards.map((card) => (
-        <li key={card.offerId}>
-          <CardTicket card={card} now={now} token={props.token} blocked={props.blocked} landed={props.landed} />
-        </li>
-      ))}
+    <ul className="is-rows">
+      {props.settled.map((item) => {
+        const pnl = item.pnlUsd === null ? null : signedUsd(item.pnlUsd);
+        return (
+          <li key={item.id} className="is-hist">
+            <span className="is-hist-date num">{day(item.settledAt)}</span>
+            <span className="is-hist-what">
+              <span className="is-hist-quote">“{item.quote}”</span>
+              <span className="is-meta">
+                {item.side ? `${item.side} · ` : ""}
+                {OUTCOME[item.outcome]} · {item.verdictLine}
+              </span>
+            </span>
+            <span className={`is-hist-pnl num tone-${pnl?.tone ?? "flat"}`}>{pnl ? pnl.text : "no money on it"}</span>
+            {item.receiptId ? <a href={`/r/${encodeURIComponent(item.receiptId)}`}>receipt</a> : <span />}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-function CardTicket(props: {
-  card: DashboardOpenCard;
-  now: number;
-  token: Token;
-  blocked: string | null;
-  landed: (next: DashboardSummaryResponse, message: string, then?: Section) => void;
-}) {
+/** "dec 2". */
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toLowerCase();
+
+// --- Belief → portfolio builder ----------------------------------------------------------------------------------
+
+function Builder() {
+  const build = usePortfolioBuild();
+  const [belief, setBelief] = useState("");
+  const { result } = build;
+  const take = result?.take;
+  const weights = result?.holdings.map((h) => h.targetBps) ?? [];
+  const legsLine = weights.length ? `${weights.length} ${weights.every((w) => Math.abs(w - weights[0]!) <= 1) ? "equal" : "weighted"}` : "—";
+  const excluded = [
+    result?.leftOut.length ? `excluded: ${result.leftOut.map((l) => l.ticker).join(", ")}` : null,
+    result?.minCallUsd ? `min ${usd(result.minCallUsd)}` : null,
+  ].filter(Boolean);
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    void build.build(belief);
+  }
+
+  return (
+    <section className="is-block" aria-labelledby="is-builder-title">
+      <header className="is-col-head">
+        <h2 id="is-builder-title" className="is-col-title">Belief → portfolio builder</h2>
+        {take && take.legs.length > 0 && (
+          <a className="is-action" href={`/t/${encodeURIComponent(take.id)}`}>
+            open the card
+          </a>
+        )}
+      </header>
+      <p className="is-subhash">#thesis</p>
+      <form className="is-controls is-builder-form" onSubmit={onSubmit}>
+        <label className="is-field is-field-grow">
+          <span>/belief</span>
+          <input className="is-input" value={belief} maxLength={280} placeholder="AI infra + Solana DeFi, no TSLA" onChange={(e) => setBelief(e.target.value)} />
+        </label>
+        <span className="is-field">
+          <span>/legs</span>
+          <span className="is-input num">{legsLine}</span>
+        </span>
+        <button type="submit" className="is-btn is-btn-ink" disabled={build.busy} aria-busy={build.busy}>
+          {build.busy ? "building" : "build"}
+        </button>
+      </form>
+      {build.error && (
+        <p className="is-error" role="alert">
+          {build.error}
+        </p>
+      )}
+      {result && (
+        <div aria-live="polite">
+          <p className="is-subhash">
+            <span>#proposed-legs</span>
+            {excluded.length > 0 && <span>{excluded.join(" · ")}</span>}
+          </p>
+          <p className="is-line is-summary">{result.summary || result.name}</p>
+          {result.holdings.length > 0 && <HoldingTiles className="is-leg-tiles" holdings={result.holdings} amountUsd={result.previewUsd} />}
+          <LeftOut result={result} />
+          <p className="is-meta">nothing moves until you confirm an amount in the chat.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// --- Waiting cards -----------------------------------------------------------------------------------------------
+
+function WaitingCards({ data, token, landed }: { data: DashboardSummaryResponse; token: Token; landed: Landed }) {
+  const now = Date.now();
+  const member = data.member;
+  const blocked = member.paused ? "you paused me. /access to turn me back on." : member.signer !== "active" ? "finish setup to call from here." : null;
+  return (
+    <section className="is-block" aria-labelledby="is-waiting-title">
+      <header className="is-col-head">
+        <h2 id="is-waiting-title" className="is-col-title">Waiting for you · {data.openCards.length}</h2>
+      </header>
+      {data.openCards.length ? (
+        <ul className="is-tiles">
+          {data.openCards.map((card) => (
+            <CardTile key={card.offerId} card={card} now={now} token={token} blocked={blocked} landed={landed} />
+          ))}
+        </ul>
+      ) : (
+        <p className="is-line">nothing waiting. say something in the chat.</p>
+      )}
+    </section>
+  );
+}
+
+function CardTile(props: { card: DashboardOpenCard; now: number; token: Token; blocked: string | null; landed: Landed }) {
   const { card } = props;
   const min = card.minCallUsd;
   const start = card.previewUsd;
@@ -563,12 +621,8 @@ function CardTicket(props: {
     if (refused) return;
     setBusy(side);
     try {
-      const done = await actOnDashboardCard(
-        card.offerId,
-        { side, amountUsd: typed, ...(side === "call" && drop !== "none" ? { dropLeg: drop } : {}) },
-        await props.token(),
-      );
-      props.landed(done.summary, done.message, "active");
+      const done = await actOnDashboardCard(card.offerId, { side, amountUsd: typed, ...(side === "call" && drop !== "none" ? { dropLeg: drop } : {}) }, await props.token());
+      props.landed(done.summary, done.message, "open");
     } catch (e) {
       setError(problem(e, "didn't go through. nothing moved."));
     } finally {
@@ -579,89 +633,82 @@ function CardTicket(props: {
   const label = Number.isFinite(typed) && typed > 0 ? usd(typed) : "";
   const left = card.expiresAt - props.now;
   return (
-    <ConvictionTicket
-      author={card.authorName}
-      meta={`${card.source} · ${card.groupLabel}`}
-      quote={card.quote}
-      clamp
-      legs={card.legs.map((leg) => ({
-        label: leg.label,
-        detail: drop === leg.kind ? "dropped" : legDetail(leg),
-      }))}
-      stub={
-        <div className="db-stub">
-          <div className="db-amount">
-            <Segmented
-              label="amount"
-              options={PRESETS.map((a) => ({ value: a, label: `$${a}`, disabled: a < min }))}
-              value={custom === "" ? amount : null}
-              onChange={(a) => {
-                setAmount(a);
-                setCustom("");
-                setError(null);
-              }}
-            />
-            <label className="db-custom">
-              <span aria-hidden="true">$</span>
-              <input
-                aria-label="other amount"
-                inputMode="decimal"
-                placeholder="other"
-                value={custom}
-                onChange={(e) => {
-                  setCustom(e.target.value.replace(/[^\d.]/g, ""));
-                  setError(null);
-                }}
-              />
-            </label>
-          </div>
-          {pairable && (
-            <Segmented
-              label="legs"
-              options={[
-                { value: "none", label: "both legs" },
-                { value: "perp", label: "drop perp" },
-                { value: "event", label: "drop event" },
-              ]}
-              value={drop}
-              onChange={setDrop}
-            />
-          )}
-          <div className="ticket-actions">
-            <button
-              type="button"
-              className="btn btn-call"
-              disabled={busy !== null || props.blocked !== null}
-              aria-busy={busy === "call"}
-              onClick={() => void act("call")}
-            >
-              call {label}
-            </button>
-            <button
-              type="button"
-              className="btn btn-fade"
-              disabled={busy !== null || props.blocked !== null || drop !== "none"}
-              aria-busy={busy === "fade"}
-              onClick={() => void act("fade")}
-            >
-              fade {label}
-            </button>
-          </div>
-          {error ? (
-            <p className="ticket-note db-error" role="alert">
-              {error}
-            </p>
-          ) : (
-            <p className="ticket-note num">
-              {props.blocked ??
-                (drop !== "none"
-                  ? "a fade takes the whole card."
-                  : `min ${usd(min)} · ${card.callersCount} called · ${card.fadersCount} faded${left > 0 ? ` · ${until(left)} left` : ""}`)}
-            </p>
-          )}
-        </div>
-      }
-    />
+    <li className="is-tile is-card">
+      <p className="is-meta">
+        {card.authorName} · {card.source} · {card.groupLabel}
+      </p>
+      <p className="is-card-quote">“{card.quote}”</p>
+      <ul className="is-card-legs">
+        {card.legs.map((leg) => (
+          <li key={`${leg.kind}-${leg.symbol}`} className={drop === leg.kind ? "is-dropped" : undefined}>
+            <span className="is-sym">{legTicker(leg)}</span> {leg.label} · {drop === leg.kind ? "dropped" : legDetail(leg)}
+          </li>
+        ))}
+      </ul>
+      <div className="is-controls">
+        <Segmented
+          label="amount"
+          options={PRESETS.map((a) => ({ value: a, label: `$${a}`, disabled: a < min }))}
+          value={custom === "" ? amount : null}
+          onChange={(a) => {
+            setAmount(a);
+            setCustom("");
+            setError(null);
+          }}
+        />
+        <label className="is-custom">
+          <span aria-hidden="true">$</span>
+          <input
+            aria-label="other amount"
+            inputMode="decimal"
+            placeholder="other"
+            value={custom}
+            onChange={(e) => {
+              setCustom(e.target.value.replace(/[^\d.]/g, ""));
+              setError(null);
+            }}
+          />
+        </label>
+      </div>
+      {pairable && (
+        <Segmented
+          label="legs"
+          options={[
+            { value: "none", label: "both legs" },
+            { value: "perp", label: "drop perp" },
+            { value: "event", label: "drop event" },
+          ]}
+          value={drop}
+          onChange={setDrop}
+        />
+      )}
+      <div className="is-card-actions">
+        <button type="button" className="is-btn is-btn-ink" disabled={busy !== null || props.blocked !== null} aria-busy={busy === "call"} onClick={() => void act("call")}>
+          call {label}
+        </button>
+        <button
+          type="button"
+          className="is-btn"
+          disabled={busy !== null || props.blocked !== null || drop !== "none"}
+          aria-busy={busy === "fade"}
+          onClick={() => void act("fade")}
+        >
+          fade {label}
+        </button>
+      </div>
+      {error ? (
+        <p className="is-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="is-meta num">
+          {props.blocked ??
+            (drop !== "none"
+              ? "a fade takes the whole card."
+              : `min ${usd(min)} · ${card.callersCount} called · ${card.fadersCount} faded${left > 0 ? ` · ${until(left)} left` : ""}`)}
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -670,42 +717,7 @@ function until(ms: number): string {
   return ms < 60_000 ? "1m" : ago(0, ms);
 }
 
-// --- History ---------------------------------------------------------------------------------------------------
-
-const OUTCOME: Record<DashboardSettledItem["outcome"], string> = { right: "right", wrong: "wrong", closed: "folded" };
-
-function History(props: { settled: readonly DashboardSettledItem[] }) {
-  if (props.settled.length === 0) return <p className="db-line db-empty">nothing settled yet.</p>;
-  return (
-    <ul className="db-history">
-      {props.settled.map((item) => {
-        const pnl = item.pnlUsd === null ? null : signedUsd(item.pnlUsd);
-        return (
-          <li key={item.id} className="db-hist-row">
-            <span className="db-hist-date num">{day(item.settledAt)}</span>
-            <span className="db-hist-what">
-              <span className="db-hist-quote">“{item.quote}”</span>
-              <span className="db-hist-verdict">
-                {item.side ? `${item.side} · ` : ""}
-                {OUTCOME[item.outcome]} · {item.verdictLine}
-              </span>
-            </span>
-            <span className={`db-hist-pnl num tone-${pnl?.tone ?? "flat"}`}>{pnl ? pnl.text : "no money on it"}</span>
-            {item.receiptId ? (
-              <a className="b-link db-hist-link" href={`/r/${encodeURIComponent(item.receiptId)}`}>
-                receipt
-              </a>
-            ) : (
-              <span className="db-hist-link" />
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-// --- Rivalries -------------------------------------------------------------------------------------------------
+// --- Rivalries ---------------------------------------------------------------------------------------------------
 
 /** "faders ahead", "callers won", "tied", "settled even". */
 function leaderLine(leader: Rivalry["leader"], settled: boolean): string {
@@ -726,64 +738,109 @@ const staked = (side: Rivalry["callers"]) => usd(side.reduce((sum, p) => sum + (
 
 /** Every card with money on both sides: the take, the split, each side's people and who's ahead. */
 function Rivalries(props: { rivalries: readonly Rivalry[]; member: string }) {
-  if (props.rivalries.length === 0) return <p className="db-line db-empty">no one's faded you yet. call a card someone else is fading.</p>;
   return (
-    <ul className="db-rivals">
-      {props.rivalries.map((r) => (
-        <li key={r.offerId} className="db-rival">
-          <span className="db-rival-quote">“{r.quote}”</span>
-          <span className="db-rival-line num">
-            {r.subject} · {r.settled ? "settled" : "live"} · <strong>{leaderLine(r.leader, r.settled)}</strong>
-          </span>
-          <ConvictionSplit
-            callers={r.callers.length}
-            faders={r.faders.length}
-            callLabel={`${r.callers.length} called · ${staked(r.callers)}`}
-            fadeLabel={`${r.faders.length} faded · ${staked(r.faders)}`}
-          />
-          <span className="db-rival-sides">
-            {(["callers", "faders"] as const).map((key) => (
-              <span key={key} className={`db-rival-side${r.leader === key ? " db-rival-lead" : ""}`}>
-                <span className="db-rival-side-title">{key}</span>
-                {r[key].length === 0 ? (
-                  <span className="db-rival-person db-rival-none">nobody</span>
-                ) : (
-                  r[key].map((p) => {
-                    const pnl = signedLabel(p.pnlLabel);
-                    return (
-                      <span key={p.name} className="db-rival-person num">
-                        <span className="db-rival-name">{p.name === props.member ? `${p.name} (you)` : p.name}</span>
-                        <span className="db-rival-in">{p.amountLabel} in</span>
-                        <span className={`db-rival-pnl tone-${pnl.tone}`}>{pnl.text}</span>
-                      </span>
-                    );
-                  })
-                )}
+    <section className="is-block" aria-labelledby="is-rivals-title">
+      <header className="is-col-head">
+        <h2 id="is-rivals-title" className="is-col-title">Rivalries · {props.rivalries.length}</h2>
+      </header>
+      {props.rivalries.length === 0 ? (
+        <p className="is-line">no one's faded you yet. call a card someone else is fading.</p>
+      ) : (
+        <ul className="is-rows">
+          {props.rivalries.map((r) => (
+            <li key={r.offerId} className="is-rival">
+              <span className="is-rival-quote">“{r.quote}”</span>
+              <span className="is-rival-line num">
+                {r.subject} · {r.settled ? "settled" : "live"} · <strong>{leaderLine(r.leader, r.settled)}</strong>
               </span>
-            ))}
-          </span>
-        </li>
-      ))}
-    </ul>
+              <ConvictionSplit
+                callers={r.callers.length}
+                faders={r.faders.length}
+                callLabel={`${r.callers.length} called · ${staked(r.callers)}`}
+                fadeLabel={`${r.faders.length} faded · ${staked(r.faders)}`}
+              />
+              <span className="is-rival-sides">
+                {(["callers", "faders"] as const).map((key) => (
+                  <span key={key} className={`is-rival-side${r.leader === key ? " is-rival-lead" : ""}`}>
+                    <span className="is-rival-side-title">{key}</span>
+                    {r[key].length === 0 ? (
+                      <span className="is-meta">nobody</span>
+                    ) : (
+                      r[key].map((p) => {
+                        const pnl = signedLabel(p.pnlLabel);
+                        return (
+                          <span key={p.name} className="is-rival-person num">
+                            <span>{p.name === props.member ? `${p.name} (you)` : p.name}</span>
+                            <span className="is-meta">{p.amountLabel} in</span>
+                            <span className={`tone-${pnl.tone}`}>{pnl.text}</span>
+                          </span>
+                        );
+                      })
+                    )}
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
-/** "dec 2". */
-const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toLowerCase();
+// --- Browser wallet ----------------------------------------------------------------------------------------------
 
-// --- Shared ----------------------------------------------------------------------------------------------------
-
-function Skeleton() {
+function BrowserWallet({ wallet }: { wallet: WalletState }) {
   return (
-    <div className="db-skel" aria-busy="true" aria-label="loading your numbers">
-      <span className="db-skel-equity" />
-      <span className="db-skel-line" />
-      <span className="db-skel-row" />
-      <span className="db-skel-row" />
-      <span className="db-skel-row" />
-    </div>
+    <section className="is-block" aria-labelledby="is-wallet-title">
+      <header className="is-col-head">
+        <h2 id="is-wallet-title" className="is-col-title">Browser wallet · read-only</h2>
+      </header>
+      {wallet.address ? <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} /> : <WalletConnect wallet={wallet} />}
+    </section>
   );
 }
+
+/** A connected browser wallet, read from Solana mainnet through the server: SOL, USDC and the RPC it came from. */
+function Mainnet({ address, onDisconnect }: { address: string; onDisconnect: () => void }) {
+  const [read, setRead] = useState<{ address: string; balance?: WalletBalanceResponse; error?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchWalletBalance(address).then(
+      (balance) => live && setRead({ address, balance }),
+      (e: unknown) => live && setRead({ address, error: problem(e, "couldn't reach solana right now.") }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [address]);
+  const now = read?.address === address ? read : null;
+  return (
+    <p className="is-mainnet" aria-live="polite">
+      <span className="addr" title={address}>
+        {shortAddress(address)}
+      </span>
+      {now?.balance ? (
+        <>
+          <span className="num">{now.balance.solBalance.toLocaleString("en-US", { maximumFractionDigits: 4 })} sol</span>
+          <span className="num">{usd(now.balance.usdcBalance, true)} usdc</span>
+          <span className="is-meta">
+            {now.balance.rpcHost} · {now.balance.cluster}
+          </span>
+        </>
+      ) : now?.error ? (
+        <span className="tone-loss">{now.error}</span>
+      ) : (
+        <span>reading mainnet</span>
+      )}
+      <button type="button" className="is-text-btn" onClick={onDisconnect}>
+        disconnect
+      </button>
+    </p>
+  );
+}
+
+// --- Shared ------------------------------------------------------------------------------------------------------
 
 /** The server's own line when it said one ("you're already in."), else `fallback`. */
 function problem(e: unknown, fallback: string): string {
