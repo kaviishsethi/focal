@@ -1,5 +1,7 @@
 # Bluff brand kit and consumer UI system
 
+> **6 Dec 2026 update (Solana Investing Pivot — see [PIVOT.md](../PIVOT.md)):** Landing (`/`) and Dashboard (`/dashboard`) now use the distilled warm archival paper system (`.brand-calm` in `web/src/components/brand.css`: `#F2F0EB` paper, `#F8F7F3` surface, `#1A1C1B` ink, `#1E2528` primary actions, `#1B6B3A` forest gains, `#BA2C26` losses, `8px` architectural radii), paired with 2px Bayer halftone artwork (`BayerEye` on `/` and full-bleed `BayerChart` equity skyline on `/dashboard`). The legacy black-and-red plaque mark (`bluff-mark.svg`, §3 below) is slated for replacement with a monochrome dotted fintech mark; sections below document the prior Phase 3 baseline until the new mark is finalized.
+
 Written 4 Dec 2026 for the Phase 3 frontend build. This is the single source for Bluff's logo, colour, type, motion
 and the consumer website (`/`, `/dashboard`, `/t/:id`, `/g/:groupId`, `/r/:id`, `/setup`, `/access`).
 Who Bluff is and how it talks stays in [CHARACTER.md](../CHARACTER.md); what it does stays in

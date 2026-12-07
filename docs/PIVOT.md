@@ -1,0 +1,85 @@
+# Bluff Pivot & New Vision — Solana Investing Agent in iMessage
+
+**Date:** 6 December 2026  
+**Status:** Shipped on `main` (verified: 0 typecheck errors, 1,535/1,535 tests passing, clean production build)
+
+---
+
+## 1. Why This Pivot
+
+Bluff started as a group-chat dare and receipts bot: add Bluff to iMessage, get your takes stamped on Solana, get roasted when you're wrong or all talk, and back takes with 1x Phoenix perps + Jupiter predictions.
+
+That product had a viral social wedge, **but it stopped short of a complete investing model**:
+- It explicitly dropped **1-on-1 DMs**, so users could never text Bluff privately to express a serious investing belief.
+- It only matched single-asset or explicit 1–3 belief takes, not broad investing theses (*"AI infrastructure + Solana DeFi, no TSLA"*).
+- It lacked **Spot Solana holdings**, limiting users to perps and event contracts even when they simply wanted to own SOL, JUP, or JitoSOL spot.
+
+Meanwhile, consumer AI money agents like [Flip](https://fliptexts.com/) validated the exact positioning — *"text your belief, get a researched portfolio in iMessage"* — **except TradFi chat agents still have brokerage execution stuck on waitlists**. Bluff already has **live, non-custodial Solana execution, a strict Privy signing policy, Apple Pay on-ramping, and P2P USDC payments**.
+
+By distilling that 1-on-1 belief-to-portfolio model onto Bluff's live Solana rails — **strictly additively, keeping every existing group-chat feature and catalyst lookup intact** — Bluff becomes a complete consumer Solana investing & money platform living natively inside iMessage.
+
+---
+
+## 2. The Two-Mode Product Model (One Wallet, Two Surfaces)
+
+Every member sets up once (one link → phone sign-in → non-custodial Privy Solana wallet + Apple Pay/USDC). That single wallet powers both modes:
+
+| Mode | User Job | How It Works | Privacy Boundary |
+| --- | --- | --- | --- |
+| **1-on-1 DM Investing** *(new)* | *"Turn my investing conviction into a real Solana portfolio without leaving iMessage."* | Text any belief or theme (`"AI infra + Solana DeFi, no TSLA"`). Bluff builds a researched portfolio across **Jupiter Spot**, **Phoenix 1x Perps**, and **Jupiter Predictions** with equal weights, sanitized 1-line rationales, and a transparent left-out list. Confirm with `invest 100` / `buy 100` / `call 100` / 👍. Manage via `portfolio`, `balance`, `fold`, `dashboard`. | Private `dm:<app>:<target>` scope. Never leaks onto public `/g/:groupId` boards, roasts, rivalries, or group recaps. Visible only on the member's own `/dashboard`. |
+| **Group Chat** *(preserved)* | *"Keep score on friends' takes, dare them to back it, and settle group tabs."* | Silent reader stamps every take on Solana (SPL Memo v2), grades against the market, posts verdicts/roasts, maintains leaderboards & all-talk boards, runs call-vs-fade rivalries, answers catalyst/quote lookups (`lookup.ts`), and splits bills/P2P USDC tabs (`split 84 with sam maya`, `pay sam`). | Public/group-scoped per group share key. |
+
+**The flywheel:** Group chats provide zero-friction distribution (nobody needs a wallet to get receipted or roasted). Once someone funds their Privy wallet to call a take or split dinner, they already have a funded Solana investing agent waiting in their 1-on-1 iMessage DMs.
+
+---
+
+## 3. What Was Built (6 December 2026)
+
+1. **Jupiter Spot Solana Rail** (`server/src/venues/spot.ts`, `server/src/basket/spot.ts`, `server/src/execution/spot.ts`, `server/src/wallets/sign.ts`)
+   - Curated 10-token mainnet SPL allowlist: `SOL`, `JITOSOL`, `JUP`, `WBTC`, `WETH`, `BONK`, `WIF`, `PYTH`, `RAY`, `HNT` with live USD pricing via Jupiter Price API.
+   - First-class `SpotLeg` (`kind: "spot"`, 1x long-only) integrated across sizing, payoff curves, fading (converts to matching Phoenix short perp if available), rendering, paper execution, live Jupiter `/swap/v2/build` buys & sells, tracking, and `fold`/`close`.
+   - Strict server-side signer guards (`jupiter_spot_buy`, `jupiter_spot_sell`) verify mint allowlist, member-owned ATAs, spend ceiling, and zero SPL transfer injection — reusing the already-permitted `JUPITER_SWAP_PROGRAM` with **zero changes to `server/src/wallets/policy.ts`**.
+
+2. **Belief-to-Portfolio Thesis Engine** (`server/src/portfolio/`, `server/src/http/takes.ts`)
+   - Adapted from Tabbie's deterministic thesis-basket architecture (`constraints.ts`, `themes.ts`, `builder.ts`, `model.ts`, `index.ts`).
+   - Deterministic code parses count (`2..5` holdings), exclusions (`without TSLA`, `no memecoins`), and named-only vs. thematic prompts; builds a grounded shortlist over Bluff's live Solana catalog (Spot + Phoenix 115 perps + Jupiter Predictions); sanitizes every 1-line rationale (rejecting return claims, price targets, and financial advice); assigns equal basis-point weights summing to `10,000`; lists every excluded or unavailable asset honestly in `leftOut`; and constructs an executable Bluff `Basket`.
+   - Exposed via `POST /api/portfolio/build` and wired directly into 1-on-1 DMs through `dmPortfolioBuilder` (`server/src/bot/dm.ts`, `server/src/main.ts`), with deterministic offline fallback when `OPENAI_API_KEY` is unset.
+
+3. **1-on-1 DM Investing & Transport Consolidation** (`server/src/bot/dm.ts`, `server/src/imessage/photon.ts`, `server/src/bot/telegram.ts`, `server/src/main.ts`)
+   - Unlocked 1-on-1 DMs on local macOS Photon iMessage (`PHOTON_IMESSAGE=1`) and Telegram (`telegram.ts`), with immediate responses (no group pacing delay), dedicated DM daily cap (25/day), and full `invest` / `buy` / `portfolio` / `balance` / `fold` / `dashboard` / `help` handling.
+   - **Deprecated hosted `messages.dev`**: removed from runtime startup in `server/src/main.ts` and unmounted `/messages-dev/webhook`; local macOS Photon (`PHOTON_IMESSAGE=1`) is now the sole runtime iMessage transport.
+
+4. **Distilled Consumer Fintech UI & DM Demo** (`web/src/screens/Landing.tsx`, `Dashboard.tsx`, `Demo.tsx`, `web/src/lib/bayer.ts`)
+   - Rebuilt `/` and `/dashboard` around clean consumer fintech restraint (~105 words of landing copy, zero prose walls) fused with Bluff's signature warm archival paper (`#F2F0EB`), floating 2px Bayer halftone eye (`BayerEye`), and full-bleed Bayer halftone equity skyline (`BayerChart`).
+   - Tabbed `/dashboard` (`Positions · New portfolio · Waiting · Rivalries · Settled`) supporting Spot, 1x Perp, and Prediction legs alongside inline read-back Fold confirmation and live Portfolio Studio.
+   - Added interactive **1-on-1 DM** mode alongside Group Chat in `/demo`.
+
+---
+
+## 4. Hard Invariants & Explicitly Left Out
+
+### Invariants Held
+- **Model reads; code decides.** No LLM chooses weights, sizes, mints, or order parameters.
+- **Confirm-only execution.** Money moves only after an explicit chat/web confirmation for the confirmed dollar ceiling.
+- **Privy policy unchanged.** `server/src/wallets/policy.ts` has 0 lines modified; zero open transfer authority, zero System SOL transfer, and capped ≤$500 confirmed P2P USDC payment only.
+- **Additive over group features.** Existing group receipts, roasts, boards, rivalries, tabs, and catalyst/quote lookups (`server/src/bot/lookup.ts`) remain intact.
+
+### Explicitly Left Out of This Release
+- No automated workflows, recurring DCA, or standing triggers.
+- No autonomous/unconfirmed trading.
+- No living background research threads or unsolicited proactive nudges.
+- No external MCP / Claude / ChatGPT assistant bridge.
+
+---
+
+## 5. Open Brand Follow-Up
+
+- **Monochrome dotted logo replacement:** Replace the legacy black-and-red casino plaque (`docs/brand/bluff-mark.svg`) with a clean monochrome dotted fintech mark (four concepts A–D prepared for selection) and optionally align `BayerEye`'s iris to pure graphite or forest green (`#1B6B3A`).
+
+---
+
+## 6. Verification Snapshot
+
+- `npm run typecheck` — **0 errors** (`server` + `web`)
+- `npm test` — **1,535 / 1,535 passing** (`1,416` server across `78` test files + `119` web across `10` test files)
+- `npm run build -w web` — clean production Vite bundle

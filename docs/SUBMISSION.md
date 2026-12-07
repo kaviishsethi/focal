@@ -166,5 +166,6 @@ Group take (iMessage · Telegram · Web · X)
    `POST /api/takes/:id/verify` simulator.
 4. **1:55–2:20 · DM loop & privacy:** `server/src/bot/` — DM intent parsing, the portfolio card, confirm-only fills,
    `portfolio`/`fold`, and DM beliefs never entering the social board.
-5. **2:20–2:30 · Architecture & tests:** receipt stamping, reconciliation on proof, and the full server and web suites
-   across the engine, policy refusals, chat loop, live markets, DM portfolio builder and dashboard.
+5. **2:20–2:30 · Architecture & tests:** receipt stamping, reconciliation on proof, and the full passing suite
+   (`1,535` tests: `1,416` server + `119` web) across the engine, spot allowlist & policy refusals, DM & group chat
+   loops, live markets, portfolio builder and dashboard.

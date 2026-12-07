@@ -17,6 +17,7 @@ Bluff is the entry for the Solana Foundation's
 brief's Consumer category. Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, and judging runs through 15 Dec.
 
 **Read first:**
+- [docs/PIVOT.md](docs/PIVOT.md) summarizes the Dec 6 pivot to a Solana investing agent in iMessage (1-on-1 DM + group chat, Jupiter Spot, Belief-to-Portfolio, Photon iMessage, and what's left out).
 - [docs/VISION.md](docs/VISION.md) is the source of truth for what Bluff is and its principles.
 - [docs/CHARACTER.md](docs/CHARACTER.md) is the persona bible.
 - [GLOSSARY.md](GLOSSARY.md) holds the words the product and the code share.

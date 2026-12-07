@@ -29,11 +29,13 @@ but everyone will get roasted. So Bluff is the group chat's receipts first: ever
 against the market, and an all-talk board shows who never backs their takes. Putting money down is the escalation. The
 engine didn't change; the story, the demo order and the landing page did.
 
-Updated on 6 Dec 2026: **1-on-1 DM investing.** Bluff's second mode is a private line with Bluff. A belief — "AI
-infrastructure + Solana DeFi, no TSLA" — becomes a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and
-Jupiter prediction markets, with every holding's reason, equal weights, the minimum, and what was left out. "invest 100"
-fills it; "portfolio", "balance" and "fold" manage it. DM positions stay off every group board. The group chat is
-unchanged. This release has no automated workflows, DCA, autonomous trading, background research nudges or MCP bridge.
+Updated on 6 Dec 2026: **1-on-1 DM investing & Photon iMessage.** See [PIVOT.md](PIVOT.md) for the full pivot
+summary. Bluff's second mode is a private line with Bluff. A belief — "AI infrastructure + Solana DeFi, no TSLA" —
+becomes a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction markets, with every
+holding's reason, equal weights, the minimum, and what was left out. "invest 100" fills it; "portfolio", "balance" and
+"fold" manage it. DM positions stay off every group board. The group chat and catalyst lookups are unchanged, and hosted
+`messages.dev` is deprecated in favor of local macOS Photon (`PHOTON_IMESSAGE=1`). This release has no automated
+workflows, DCA, autonomous trading, background research nudges or MCP bridge.
 
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
