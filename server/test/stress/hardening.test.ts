@@ -24,7 +24,7 @@ import { parseTabCommand } from "../../src/bot/tab-commands.ts";
 import { ChatSendError, dmGroupId } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage } from "../../src/bot/transport.ts";
 import { buildLiveMarkets } from "../../src/http/markets-live.ts";
-import { createPhotonIMessage } from "../../src/imessage/photon.ts";
+import { createPhotonIMessage, rewriteMissingColumns } from "../../src/imessage/photon.ts";
 import type { PhotonSdk } from "../../src/imessage/photon.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
 import { createPaymentService, createTabStore } from "../../src/ledger/index.ts";
@@ -760,5 +760,12 @@ describe("3. Production iMessage (Photon) transport & lock hardening", () => {
     // Reopening BotStorage on a DB that already has member_agents (from AgentStore) must never throw UnknownBotSchemaError:
     new AgentStore(db);
     expect(() => new BotStorage(db)).not.toThrow();
+
+    // macOS 15 Sequoia chat.db schema compat: rewrites macOS-26-only columns (e.g. message.ck_chat_id) to NULL AS <alias>:
+    const rewritten = rewriteMissingColumns(
+      "SELECT message.ROWID as id, message.guid, message.ck_chat_id as ck_chat_id, message.is_kt_verified FROM message WHERE message.ROWID > ?",
+      { message: new Set(["guid"]) },
+    );
+    expect(rewritten).toBe("SELECT message.ROWID as id, message.guid, NULL AS ck_chat_id, NULL AS is_kt_verified FROM message WHERE message.ROWID > ?");
   });
 });

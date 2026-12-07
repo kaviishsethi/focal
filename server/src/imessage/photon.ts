@@ -83,6 +83,58 @@ function redactPii(text: string): string {
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "<email>");
 }
 
+/**
+ * Rewrites SELECT-list references to columns absent on older macOS chat.db schemas (e.g. macOS 15 Sequoia lacks
+ * macOS 26's `message.ck_chat_id`) into `NULL AS <alias>`, leaving queries on macOS 26 untouched.
+ */
+export function rewriteMissingColumns(sql: string, tableColumns: Readonly<Record<string, ReadonlySet<string>>>): string {
+  return sql.replace(
+    /\b(message|chat|attachment)\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+[Aa][Ss]\s+([a-zA-Z_][a-zA-Z0-9_]*))?/g,
+    (full, table: string, col: string, alias: string | undefined) => {
+      if (col.toLowerCase() === "rowid") return full;
+      const cols = tableColumns[table];
+      if (!cols || cols.has(col)) return full;
+      return `NULL AS ${alias ?? col}`;
+    },
+  );
+}
+
+/** Adapts @photon-ai/imessage-kit v3's macOS 26 SQL queries to the actual local chat.db columns (macOS 15+). */
+function adaptMacOsSchema(sdk: PhotonSdk, logger: Pick<Console, "warn" | "info">): void {
+  const internal = sdk as unknown as {
+    database?: {
+      exec?: (sql: string, params?: unknown[]) => Record<string, unknown>[];
+      queries?: Record<string, (...args: unknown[]) => { sql: string; params: unknown[] }>;
+    };
+  };
+  const db = internal.database;
+  if (!db?.exec || !db.queries) return;
+  try {
+    const tableColumns: Record<string, Set<string>> = {};
+    for (const table of ["message", "chat", "attachment"] as const) {
+      const rows = db.exec(`PRAGMA table_info(${table})`);
+      tableColumns[table] = new Set(rows.map((row) => String(row.name)));
+    }
+    const base = db.queries;
+    const wrap = (name: string) => {
+      const fn = base[name];
+      if (typeof fn !== "function") return undefined;
+      return (...args: unknown[]) => {
+        const built = fn.apply(base, args);
+        return { ...built, sql: rewriteMissingColumns(built.sql, tableColumns) };
+      };
+    };
+    db.queries = {
+      ...base,
+      ...(wrap("buildMessageQuery") ? { buildMessageQuery: wrap("buildMessageQuery")! } : {}),
+      ...(wrap("buildChatQuery") ? { buildChatQuery: wrap("buildChatQuery")! } : {}),
+      ...(wrap("buildAttachmentQuery") ? { buildAttachmentQuery: wrap("buildAttachmentQuery")! } : {}),
+    };
+  } catch {
+    logger.warn("Photon chat.db schema probe skipped");
+  }
+}
+
 /** Strips Apple's part prefixes (p:0/<guid>, bp:<guid>) so reply and tapback targets match message.guid. */
 export function normalizeGuid(raw: string): string {
   return raw.replace(guidPrefix, "");
@@ -183,6 +235,7 @@ export function createPhotonIMessage(options: PhotonOptions) {
     maxConcurrentSends: 1,
     ...(options.databasePath ? { databasePath: options.databasePath } : {}),
   });
+  if (!options.sdk) adaptMacOsSchema(sdk, logger);
 
   /** focal's clean groupId ("chat...") → Photon's raw chatId ("iMessage;+;chat...") for outbound sends. */
   const groupTargets = new Map<string, string>();
