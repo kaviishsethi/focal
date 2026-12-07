@@ -6,11 +6,11 @@ prediction markets**: a plain-English reason for every leg, an equal-weight allo
 left out and why. Reply `invest 100` (or `buy 100`, `call 100`, 👍) and it fills from your own non-custodial Privy
 wallet. Manage it in the same thread: `portfolio`, `balance`, `fold`, `dashboard`.
 
-Bluff is also the group chat's referee. Add it to the group and it reads every message without being tagged, stamps
-each take on Solana with an SPL Memo v2 receipt, and scores it against the market: roasts by name, an all-talk board,
-call-vs-fade rivalries. When someone's sure, Bluff dares them to back it with real positions. The group's tab — who owes
-whom, USDC sends, splits — runs from that same wallet. Group boards, roasts, rivalries and tabs never see a private DM
-position.
+Bluff is also a **proactive investing and money agent in your group chats** — not a dare bot. Add it to a group and it
+listens quietly, stamps stated convictions on Solana with SPL Memo v2 receipts, proactively surfaces priced Solana
+positions when clear views appear, answers live catalyst/quote lookups, tracks outcomes objectively on the group board,
+and runs the group's tab (splits and P2P USDC sends) from that same Privy wallet. Group boards, matchups and tabs never
+see a private DM position.
 
 Bluff is the entry for the Solana Foundation's
 [Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon, in the
@@ -29,7 +29,7 @@ Planning lives in Notion under **Bluff HQ**.
 | Mode | What happens | Where |
 | --- | --- | --- |
 | **1-on-1 DM** | A belief becomes a researched Solana portfolio: Jupiter spot tokens, Phoenix 1x perps, and a Jupiter prediction hedge when one fits. Code decides the holdings, equal weights, exclusions and minimum; the card says what it left out. `invest 100` fills it, `portfolio` tracks it, `fold` closes it. Private: never on a group board. | `server/src/bot/`, `server/src/portfolio/`, `server/src/basket/` |
-| **Group chat** | A silent reader for the group's takes: on-chain receipts, verdicts and roasts by name, boards, rivalries, and the group's tab with P2P USDC. | `server/src/bot/`, `server/src/social/`, `server/src/ledger/` |
+| **Group chat (proactive agent)** | Listens quietly to normal conversation: stamps on-chain belief receipts, proactively surfaces priced Solana positions when conviction appears, answers market lookups, keeps objective scoreboards and matchups, and handles group tabs with P2P USDC. | `server/src/bot/`, `server/src/social/`, `server/src/ledger/` |
 
 Both modes share **one Privy wallet per member**: the same dollars back a DM portfolio, a group call, a tab payment or
 a send to a friend. One setup link, once.

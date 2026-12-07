@@ -6,11 +6,13 @@
 
 ## One-Line Hook
 
-**Bluff is a Solana investing and money agent in iMessage.** Text it a belief — "AI infrastructure + Solana DeFi, no
-TSLA" — and it builds a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction
-markets, showing every leg's reason, its allocation, and exactly what it left out. Say `invest 100` and it fills from
-your own non-custodial Privy wallet. Add Bluff to the group and it keeps receipts, roasts by name, runs call-vs-fade
-rivalries, and keeps the tab.
+**Bluff is a proactive Solana investing and money agent in iMessage.** Text it 1-on-1 with a belief — "AI
+infrastructure + Solana DeFi, no TSLA" — and it builds a researched Solana portfolio across Jupiter spot, Phoenix 1x
+perps and Jupiter prediction markets, showing every leg's reason, its allocation, and exactly what it left out. Say
+`invest 100` and it fills from your own non-custodial Privy wallet. Add the exact same agent to your group chat and it
+listens proactively: stamping convictions on Solana as verifiable receipts, pricing actionable Solana baskets when
+conviction shows up, answering live market lookups, tracking head-to-head positions, and splitting group tabs from the
+same USDC balance.
 
 ---
 
@@ -64,10 +66,11 @@ rivalries, and keeps the tab.
    - The board ranks members by profit and hit rate, and the **all-talk board** lists the people who are right but never
      put money down (`/g/:groupId`).
 
-4. **The dare: call, fade or tail in one reply.**
-   Bluff quotes the exact message and deterministically matches live Solana liquidity — a Phoenix 1x perp, plus a
-   Jupiter YES/NO event leg when one fits, with a pure-math 3-scenario payoff strip. `call 20` and `fade 20` become a
-   real market-settled rivalry, never an IOU or a house book. Anyone in the group can tail from their own wallet.
+4. **Proactive group execution: join, fade, or tail in one reply.**
+   Rather than goading friends with dares, Bluff quietly does the legwork and drops a clean Solana card quoting the
+   exact message — matched deterministically to live Solana liquidity (spot, Phoenix 1x perp, or Jupiter YES/NO event
+   leg) with a pure-math payoff strip. Anyone in the group can back it (`invest 20` / `call 20`) or take the other side
+   (`fade 20`) as a real market-settled matchup from their own wallet — no IOUs, no house book.
 
 5. **One wallet for investing, tabs and sends — and a wall around the DM.**
    A member funds their Privy wallet once. The same dollars back DM portfolios and group calls, pay the group's tab

@@ -29,13 +29,16 @@ but everyone will get roasted. So Bluff is the group chat's receipts first: ever
 against the market, and an all-talk board shows who never backs their takes. Putting money down is the escalation. The
 engine didn't change; the story, the demo order and the landing page did.
 
-Updated on 6 Dec 2026: **1-on-1 DM investing & Photon iMessage.** See [PIVOT.md](PIVOT.md) for the full pivot
-summary. Bluff's second mode is a private line with Bluff. A belief — "AI infrastructure + Solana DeFi, no TSLA" —
-becomes a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction markets, with every
-holding's reason, equal weights, the minimum, and what was left out. "invest 100" fills it; "portfolio", "balance" and
-"fold" manage it. DM positions stay off every group board. The group chat and catalyst lookups are unchanged, and hosted
-`messages.dev` is deprecated in favor of local macOS Photon (`PHOTON_IMESSAGE=1`). This release has no automated
-workflows, DCA, autonomous trading, background research nudges or MCP bridge.
+Updated on 6 Dec 2026: **1-on-1 DM investing, proactive group-chat agent persona & Photon iMessage.** See
+[PIVOT.md](PIVOT.md) and [CHARACTER.md](CHARACTER.md). Bluff is one calm, sharp Solana investing & money agent across
+two modes. In a private 1-on-1 DM, a belief — "AI infrastructure + Solana DeFi, no TSLA" — becomes a researched Solana
+portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction markets, with every holding's reason, equal
+weights, the minimum, and what was left out (`invest 100` fills it; `portfolio`, `balance` and `fold` manage it; DM
+positions stay off every group board). In a group chat, Bluff is no longer a dare/roast bot — it acts as a proactive
+investing & money agent: silently listening, stamping convictions on Solana as receipts, proactively surfacing priced
+Solana positions when real conviction appears, keeping objective score, answering catalyst lookups, and handling group
+tabs/P2P USDC. Hosted `messages.dev` is deprecated in favor of local macOS Photon (`PHOTON_IMESSAGE=1`). This release
+has no automated workflows, DCA, autonomous trading, background research nudges or MCP bridge.
 
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
@@ -54,12 +57,12 @@ ruled out, is listed with the reason. The card shows the minimum and waits. `inv
 splits the amount by code and fills it from the member's own wallet. `portfolio`, `balance`, `fold` and `dashboard`
 manage it. Private DM positions never appear on a group board.
 
-**Group chat.** Add Bluff to a group, iMessage first. It picks up what people actually believe from normal conversation,
-stamps each take on Solana, and scores it against the market: when the price moves or the event resolves, it says who was
-right, by name. The board ranks who's up, and the all-talk board shows who's right but never puts money down. None of
-that needs a wallet. When someone's sure, they back the take with one reply: a basket of real Solana positions that
-stays in the conversation as it moves. The group's tab — who owes whom, P2P USDC sends, splits — runs from the same
-wallet. Money is the escalation, not the entry.
+**Group chat (proactive agent).** Add Bluff to a group, iMessage first. It listens to normal conversation as the group's
+proactive investing and money agent: stamping convictions on Solana as verifiable receipts, proactively pricing
+actionable Solana positions when clear views appear, answering factual catalyst/price lookups, and tracking outcomes
+objectively on the group board. None of that needs a wallet. When someone wants in — or wants to take the opposite side
+— they confirm in one reply from their own wallet. The group's tab (who owes whom, splits, P2P USDC sends) runs from
+that same wallet. Bluff is calm and proactive, never a dare or roast bot.
 
 There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down. One
 wallet does it all: a member funds it once, and the same dollars back their portfolios and calls, pay what they owe on

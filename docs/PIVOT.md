@@ -9,27 +9,28 @@
 
 Bluff started as a group-chat dare and receipts bot: add Bluff to iMessage, get your takes stamped on Solana, get roasted when you're wrong or all talk, and back takes with 1x Phoenix perps + Jupiter predictions.
 
-That product had a viral social wedge, **but it stopped short of a complete investing model**:
+That product had a viral social wedge, **but it stopped short of a complete investing platform — and the dare/roast persona felt like a casino bot rather than a trusted financial product**:
 - It explicitly dropped **1-on-1 DMs**, so users could never text Bluff privately to express a serious investing belief.
 - It only matched single-asset or explicit 1–3 belief takes, not broad investing theses (*"AI infrastructure + Solana DeFi, no TSLA"*).
 - It lacked **Spot Solana holdings**, limiting users to perps and event contracts even when they simply wanted to own SOL, JUP, or JitoSOL spot.
+- In group chats, framing Bluff around "dares" and roasts conflicted with the calm, high-trust persona people expect from an investing & money agent.
 
 Meanwhile, consumer AI money agents like [Flip](https://fliptexts.com/) validated the exact positioning — *"text your belief, get a researched portfolio in iMessage"* — **except TradFi chat agents still have brokerage execution stuck on waitlists**. Bluff already has **live, non-custodial Solana execution, a strict Privy signing policy, Apple Pay on-ramping, and P2P USDC payments**.
 
-By distilling that 1-on-1 belief-to-portfolio model onto Bluff's live Solana rails — **strictly additively, keeping every existing group-chat feature and catalyst lookup intact** — Bluff becomes a complete consumer Solana investing & money platform living natively inside iMessage.
+By distilling that 1-on-1 belief-to-portfolio model onto Bluff's live Solana rails — **and reframing Bluff in group chats as a calm, proactive investing & money agent rather than a dare/roast bot** — Bluff becomes one cohesive consumer Solana investing platform living natively inside iMessage. Every existing group capability (on-chain receipts, scoreboards, call-vs-fade matchups, catalyst lookups, and group tabs/P2P USDC) stays intact underneath.
 
 ---
 
-## 2. The Two-Mode Product Model (One Wallet, Two Surfaces)
+## 2. The Two-Mode Product Model (One Wallet, One Persona, Two Surfaces)
 
-Every member sets up once (one link → phone sign-in → non-custodial Privy Solana wallet + Apple Pay/USDC). That single wallet powers both modes:
+Every member sets up once (one link → phone sign-in → non-custodial Privy Solana wallet + Apple Pay/USDC). That single wallet — and the same calm, sharp agent persona ([CHARACTER.md](CHARACTER.md)) — powers both modes:
 
 | Mode | User Job | How It Works | Privacy Boundary |
 | --- | --- | --- | --- |
-| **1-on-1 DM Investing** *(new)* | *"Turn my investing conviction into a real Solana portfolio without leaving iMessage."* | Text any belief or theme (`"AI infra + Solana DeFi, no TSLA"`). Bluff builds a researched portfolio across **Jupiter Spot**, **Phoenix 1x Perps**, and **Jupiter Predictions** with equal weights, sanitized 1-line rationales, and a transparent left-out list. Confirm with `invest 100` / `buy 100` / `call 100` / 👍. Manage via `portfolio`, `balance`, `fold`, `dashboard`. | Private `dm:<app>:<target>` scope. Never leaks onto public `/g/:groupId` boards, roasts, rivalries, or group recaps. Visible only on the member's own `/dashboard`. |
-| **Group Chat** *(preserved)* | *"Keep score on friends' takes, dare them to back it, and settle group tabs."* | Silent reader stamps every take on Solana (SPL Memo v2), grades against the market, posts verdicts/roasts, maintains leaderboards & all-talk boards, runs call-vs-fade rivalries, answers catalyst/quote lookups (`lookup.ts`), and splits bills/P2P USDC tabs (`split 84 with sam maya`, `pay sam`). | Public/group-scoped per group share key. |
+| **1-on-1 DM Investing** *(new)* | *"Turn my investing conviction into a real Solana portfolio without leaving iMessage."* | Text any belief or theme (`"AI infra + Solana DeFi, no TSLA"`). Bluff builds a researched portfolio across **Jupiter Spot**, **Phoenix 1x Perps**, and **Jupiter Predictions** with equal weights, sanitized 1-line rationales, and a transparent left-out list. Confirm with `invest 100` / `buy 100` / `call 100` / 👍. Manage via `portfolio`, `balance`, `fold`, `dashboard`. | Private `dm:<app>:<target>` scope. Never leaks onto public `/g/:groupId` boards, scorecards, matchups, or group recaps. Visible only on the member's own `/dashboard`. |
+| **Group Chat — Proactive Agent** *(reframed & preserved)* | *"Have an investing & money agent right inside the crew's chat."* | Listens quietly to normal conversation, stamps stated convictions on Solana (SPL Memo v2), proactively drops a priced Solana card when real conviction matches live liquidity, tracks outcomes objectively on the group board, runs call-vs-fade matchups when friends disagree, answers factual catalyst/price lookups (`lookup.ts`), and splits group tabs/P2P USDC (`split 84 with sam maya`, `pay sam`) — without goading or casino banter. | Public/group-scoped per group share key. |
 
-**The flywheel:** Group chats provide zero-friction distribution (nobody needs a wallet to get receipted or roasted). Once someone funds their Privy wallet to call a take or split dinner, they already have a funded Solana investing agent waiting in their 1-on-1 iMessage DMs.
+**The flywheel:** In group chats, Bluff earns trust passively by acting as a sharp, unobtrusive investing & money agent — answering market lookups, keeping verifiable receipts, proactively pricing convictions, and splitting tabs with zero setup friction. Once someone funds their Privy wallet to take a position or settle a tab, they already have a funded personal Solana investing agent waiting in their 1-on-1 iMessage DMs.
 
 ---
 
@@ -72,9 +73,10 @@ Every member sets up once (one link → phone sign-in → non-custodial Privy So
 
 ---
 
-## 5. Open Brand Follow-Up
+## 5. Open Brand & Voice Follow-Ups
 
-- **Monochrome dotted logo replacement:** Replace the legacy black-and-red casino plaque (`docs/brand/bluff-mark.svg`) with a clean monochrome dotted fintech mark (four concepts A–D prepared for selection) and optionally align `BayerEye`'s iris to pure graphite or forest green (`#1B6B3A`).
+- **Monochrome dotted logo replacement:** Replace the legacy black-and-red casino plaque (`docs/brand/bluff-mark.svg`) with a clean monochrome dotted fintech mark (four concepts A–D prepared for selection) and align `BayerEye`'s iris to pure graphite or forest green (`#1B6B3A`).
+- **Group voice string pass (`server/src/bot/voice.ts`, `server/src/social/`):** Align legacy dare/roast chat copy strings in code to match the updated calm, proactive agent persona in [CHARACTER.md](CHARACTER.md).
 
 ---
 
