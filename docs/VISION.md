@@ -28,7 +28,7 @@ Updated later on 4 Dec 2026: **scoreboard first, money as the escalation.** Most
 wallet, but everyone wants their take on record. So focal is the group chat's receipts first: every take is stamped on
 Solana and scored against the market, and an all-talk board shows who never backs their takes. Putting money down is the
 escalation. The
-engine didn't change; the story, the demo order and the landing page did.
+engine didn't change; the story, the walkthrough order and the landing page did.
 
 Updated on 6 Dec 2026: **1-on-1 DM investing, proactive group-chat agent persona & Photon iMessage.** See
 [PIVOT.md](PIVOT.md) and [CHARACTER.md](CHARACTER.md). focal is one calm, sharp Solana investing & money agent across
@@ -278,14 +278,13 @@ call taken mid-conversation is worth doing.
   None without a real market.
 - **Human feel, never a human claim.** focal feels like a person in the chat but never says it is one if asked.
 
-## 8. The demo
+## 8. The walkthrough
 
 The scoreboard first, then the offer — and beside it, the private line:
-1. In `/demo`'s **1-on-1 DM**, click a belief ("AI infra + Solana DeFi, no TSLA"). focal answers with a portfolio
+1. In a **1-on-1 DM**, say a belief ("AI infra + Solana DeFi, no TSLA"). focal answers with a portfolio
    proposal: five holdings across Jupiter spot, a Phoenix 1x perp and a Jupiter prediction, equal weights, a reason for
    each, and the names it left out. `invest 100` fills it and posts a Solana receipt; `portfolio` and `fold` manage it.
-   The thread is a browser simulation with no real money and no server calls.
-2. In the **Group chat** sandbox, someone says a take. focal stamps it on Solana, and the receipt opens on Solscan.
+2. In a **Group chat**, someone says a take. focal stamps it on Solana, and the receipt opens on Solscan.
 3. The market answers. focal says who was right, by name: the verdict, the "fine. you called it.", or "all talk" for
    someone who was right with nothing down. The board shows who's up and who's all talk.
 4. focal prices the next take. A new friend sets up with one link and calls it within 60 seconds, and

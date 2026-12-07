@@ -14,7 +14,7 @@ const grading = (status: Grading["status"], extra: Partial<Grading> = {}): Gradi
 
 const legacyBoard: PublicBoardResponse = {
   groupId: "g1",
-  groupLabel: "harbor crew",
+  groupLabel: "friends chat",
   updatedAt: now,
   cardPngUrl: "/api/groups/g1/card.png?k=key1",
   leaderboard: [{ name: "ava", pnlLabel: "+$12.40", pnlDirection: "up", volumeLabel: "$40", openCount: 1, closedCount: 2, hitRatePct: 67, beliefsLogged: 3 }],
@@ -116,8 +116,7 @@ describe("the board", () => {
     await screen.findByRole("region", { name: "the record" });
     expect(screen.queryByText("Make your call in Telegram.")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open Telegram" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "open the demo" })).toBeNull();
-  });
+      });
 
   it("still shows an older server's board without the record", async () => {
     serve({ "/api/groups/g1/board?k=key1": legacyBoard });
@@ -148,13 +147,13 @@ describe("a member's profile", () => {
     const seen = serve({ "/api/groups/g1/board?k=key1&member=m-sam2": board });
     render(<App path="/g/g1/member/m-sam2?k=key1" />);
     expect(await screen.findByRole("heading", { level: 1, name: "sam 2" })).toBeTruthy();
-    expect(screen.getByText("#2 of 2 in harbor crew")).toBeTruthy();
+    expect(screen.getByText("#2 of 2 in friends chat")).toBeTruthy();
     expect(screen.getByText("2–4")).toBeTruthy();
     expect(screen.getByText("33%")).toBeTruthy();
     expect(screen.getByLabelText("2 wrong in a row").textContent).toBe("▼ −2");
     const receipts = screen.getByRole("region", { name: "receipts in this group" });
     expect(within(receipts).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/r/bbb222"]);
-    expect(screen.getByRole("link", { name: "← harbor crew" }).getAttribute("href")).toBe("/g/g1?k=key1");
+    expect(screen.getByRole("link", { name: "← friends chat" }).getAttribute("href")).toBe("/g/g1?k=key1");
     expect(seen).toEqual(["/api/groups/g1/board?k=key1&member=m-sam2"]);
   });
 

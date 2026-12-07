@@ -1,5 +1,4 @@
-// What every public route shares: JSON and PNG answers, a small JSON body, a plain path ID, and the demo session a
-// request carries.
+// What every public route shares: JSON and PNG answers, a small JSON body, and a plain path ID.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 const maxBodyBytes = 8 * 1024;
@@ -59,27 +58,6 @@ export function segment(raw: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-const demoCookie = "bluff_demo_sid";
-
-/** The caller's demo session ID: the x-bluff-demo-session header, else the ?session= parameter, else the cookie. */
-export function sessionOf(request: IncomingMessage): string | undefined {
-  const header = request.headers["x-bluff-demo-session"];
-  if (typeof header === "string" && header) return header;
-  const query = new URL(request.url ?? "/", "http://localhost").searchParams.get("session");
-  if (query) return query;
-  for (const part of (request.headers.cookie ?? "").split(";")) {
-    const at = part.indexOf("=");
-    if (at > 0 && part.slice(0, at).trim() === demoCookie) return part.slice(at + 1).trim();
-  }
-  return undefined;
-}
-
-/** Hands a new session's ID back, as the cookie and (for header clients) the header. */
-export function keepSession(response: ServerResponse, sessionId: string): void {
-  response.setHeader("set-cookie", `${demoCookie}=${sessionId}; Path=/; HttpOnly; SameSite=Lax`);
-  response.setHeader("x-bluff-demo-session", sessionId);
 }
 
 /** The bearer token on a request, or undefined. */

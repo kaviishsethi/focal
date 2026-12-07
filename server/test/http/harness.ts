@@ -1,11 +1,11 @@
-// An HTTP server on a free port with whatever routes a test gives it, and a client that keeps the demo cookie.
+// An HTTP server on a free port with whatever routes a test gives it, and a client that keeps its cookies.
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import { ExecutionStorage } from "../../src/execution/storage.ts";
-import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
+import { DemoCatalog, demoReader } from "../fixtures/catalog.ts";
 import { createHttpServer } from "../../src/http/server.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
 import { createReceiptService } from "../../src/receipts/index.ts";
@@ -29,7 +29,7 @@ export async function serve(routes: Routes) {
   await new Promise<void>((resolve) => service.server.listen(0, "127.0.0.1", resolve));
   const { port } = service.server.address() as AddressInfo;
 
-  /** A visitor: their demo cookie is kept across requests, as a browser keeps it. */
+  /** A visitor: their cookies are kept across requests, as a browser keeps them. */
   function visitor() {
     let cookie: string | undefined;
     return async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> => {
@@ -61,7 +61,7 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-/** Bluff's own stores on one in-memory database, priced by the demo's venues and paper-executed, as main.ts wires them. */
+/** Bluff's own stores on one in-memory database, priced by the fixture venues and paper-executed, as main.ts wires them. */
 export function stack(now = Date.now()) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);

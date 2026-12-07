@@ -120,89 +120,6 @@ export interface PublicBoardResponse {
   }[];
 }
 
-export interface DemoMessage {
-  id: string;
-  senderId: string; // "bluff" or member id
-  senderName: string;
-  text: string;
-  at: number;
-  replyTo?: string;
-  reactions: { emoji: string; by: string }[];
-  isCard?: boolean;
-  offerId?: string;
-  receiptUrl?: string;
-  /** A tab payment or direct send Bluff asked to confirm in the demo: one wallet confirm button under the message. */
-  payAction?: {
-    settlementId: string;
-    amountLabel: string;
-    payer: string;
-    payerHandle: string;
-    payee: string;
-    purpose?: "tab" | "send";
-    settled: boolean;
-  };
-}
-
-// --- The group's tab in the demo (server/src/http/demo-sandbox.ts) -----------------------------------
-
-/** Who owes whom, net. Names are what the chat shows; handles are the members' chat handles. */
-export interface DemoTabBalance {
-  from: string;
-  fromHandle: string;
-  to: string;
-  toHandle: string;
-  amountUsd: number;
-  amountLabel: string;
-  /** How long the oldest part of it has been open. */
-  days: number;
-  /** What's already on its way (claimed, or paid and waiting on a confirm). */
-  pendingUsd: number;
-}
-
-export interface DemoTabPendingSettlement {
-  id: string;
-  from: string;
-  fromHandle: string;
-  to: string;
-  toHandle: string;
-  amountUsd: number;
-  amountLabel: string;
-  rail: "demo" | "external" | "usdc";
-  purpose?: "tab" | "send";
-  status: string;
-  note: string | null;
-}
-
-export interface DemoTabExpense {
-  id: string;
-  payer: string;
-  label: string;
-  totalLabel: string;
-  status: string;
-}
-
-export interface DemoTabState {
-  balances: DemoTabBalance[];
-  pendingSettlements: DemoTabPendingSettlement[];
-  recentExpenses: DemoTabExpense[];
-}
-
-export interface DemoStateResponse {
-  groupId: string;
-  members: { id: string; name: string; balanceUsd: string }[];
-  messages: DemoMessage[];
-  markets: {
-    perps: { symbol: string; markUsd: string; changePct: number }[];
-    events: { marketId: string; title: string; yesPriceCents: number; resolved: "yes" | "no" | null }[];
-  };
-  board: PublicBoardResponse;
-  tab?: DemoTabState;
-}
-
-export type DemoMarketMove =
-  | { kind: "perp"; symbol: string; deltaPct: number }
-  | { kind: "event"; marketId: string; resolve: "yes" | "no" };
-
 // --- Dashboard (server/src/http/dashboard.ts, dashboard-api.ts) -------------------------------------
 
 export type SourceKind = "imessage" | "telegram" | "web" | "x";
@@ -624,21 +541,6 @@ export function fetchBoard(groupId: string, key: string | null, memberId?: strin
   if (memberId) query.set("member", memberId);
   return request<PublicBoardResponse>("GET", `/api/groups/${encodeURIComponent(groupId)}/board${query.size ? `?${query}` : ""}`);
 }
-
-export const fetchDemoState = () => request<DemoStateResponse>("GET", "/api/demo/state");
-
-export const sendDemoMessage = (input: { memberId: string; text: string; replyTo?: string }) =>
-  request<DemoStateResponse>("POST", "/api/demo/message", input);
-
-export const sendDemoReaction = (input: { memberId: string; messageId: string; emoji: string }) =>
-  request<DemoStateResponse>("POST", "/api/demo/react", input);
-
-export const moveDemoMarket = (move: DemoMarketMove) => request<DemoStateResponse>("POST", "/api/demo/market", move);
-
-/** Confirms and executes a demo wallet payment or direct send as its payer. */
-export const payDemoSettlement = (settlementId: string) => request<DemoStateResponse>("POST", "/api/demo/pay", { settlementId });
-
-export const resetDemo = () => request<DemoStateResponse>("POST", "/api/demo/reset", {});
 
 export const fetchDashboardSummary = (token: string) =>
   request<DashboardSummaryResponse>("GET", "/api/dashboard/summary", undefined, token);

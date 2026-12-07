@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
 import { legDetail, legName, legTicker } from "../src/lib/cards.ts";
 import { breakevenLabelLeft, curveAt, legShares, pnlAt, signedUsd } from "../src/lib/payoff.ts";
-import type { PortfolioBuildResponse, PublicBoardResponse, PublicTakeResponse } from "../src/public-api.ts";
+import type { PortfolioBuildResponse, PublicTakeResponse } from "../src/public-api.ts";
 
 const take: PublicTakeResponse = {
   id: "btc-take",
@@ -50,12 +50,6 @@ const portfolio: PortfolioBuildResponse = {
   engine: "deterministic",
 };
 
-const board = (over: Partial<PublicBoardResponse> = {}): PublicBoardResponse => ({
-  groupId: "demo-harbor-crew", groupLabel: "harbor crew", updatedAt: 0, cardPngUrl: "",
-  leaderboard: [], allTalk: [], rivalries: [], receipts: [],
-  ...over,
-});
-
 type Route = unknown | { status: number; json: unknown };
 
 /** A fetch that answers `METHOD url` from `routes` ({ status, json } for a refusal) and fails the network otherwise. */
@@ -74,16 +68,15 @@ function open(routes: Record<string, Route>) {
 }
 
 describe("landing page", () => {
-  it("lays out the page: one nav row, the pitch and its two ways in, three short sections and a one-row footer", async () => {
-    const { fetch } = open({ "GET /api/takes": { takes: [] }, "GET /api/groups/demo-harbor-crew/board": board() });
+  it("lays out the page: one nav row, the pitch and its way in, three short sections and a one-row footer", async () => {
+    const { fetch } = open({ "GET /api/takes": { takes: [] } });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Where conviction comes into focus.");
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["focal", "/"], ["Demo", "/demo"], ["Dashboard", "/dashboard"], ["Text focal", "/setup"],
+      ["focal", "/"], ["Dashboard", "/dashboard"], ["Text focal", "/setup"],
     ]);
     const hero = screen.getByRole("region", { name: "Where conviction comes into focus." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
-    expect(within(hero).getByRole("link", { name: "Try demo" }).getAttribute("href")).toBe("/demo");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Text focal directly. Own the portfolio.", "Nothing moves until you confirm.", "Proactive in your group chats too.",
     ]);
@@ -96,57 +89,39 @@ describe("landing page", () => {
       "Confirm-only signing", "Zero open transfer authority", "Pause or revoke in one tap",
     ]);
     const footer = screen.getByRole("navigation", { name: "site" });
-    expect(within(footer).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/demo", "/dashboard", "/setup", "/access"]);
+    expect(within(footer).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/dashboard", "/setup", "/access"]);
     expect(screen.getByText("© 2026 focal")).toBeTruthy();
     // No old rails: no composer beside the studio, no fake-terminal prefixes.
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/(^|\s)[#/][a-z]/);
     expect(await screen.findByText("No public takes yet.")).toBeTruthy();
-    expect(screen.getByText("No one’s on the board yet.")).toBeTruthy();
     expect(screen.getByText("Holdings, weights, and what’s left out appear here.")).toBeTruthy();
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/groups/demo-harbor-crew/board", "/api/takes"]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/takes"]);
   });
 
   it("keeps the marketing copy short", () => {
-    open({ "GET /api/takes": { takes: [] }, "GET /api/groups/demo-harbor-crew/board": board() });
+    open({ "GET /api/takes": { takes: [] } });
     const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
     for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(7);
     for (const p of document.querySelectorAll(".lp-sub, .lp-line")) expect(words(p)).toBeLessThanOrEqual(14);
   });
 
-  it("says plainly when the takes and the board can't be read", async () => {
+  it("says plainly when the takes can't be read", async () => {
     open({});
     expect(await screen.findByText("Public takes are unavailable right now.")).toBeTruthy();
-    expect(screen.getByText("The board is unavailable right now.")).toBeTruthy();
   });
 
-  it("says it's loading before the takes and the board answer", () => {
+  it("says it's loading before the takes answer", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     render(<App path="/" />);
     expect(screen.getByText("Loading public takes…")).toBeTruthy();
-    expect(screen.getByText("Loading the board…")).toBeTruthy();
   });
 
-  it("shows the live group proof: public takes, the crew's standings and its receipts", async () => {
-    const receipt = {
-      beliefId: "gold", shortHash: "g0ld9a2b", memberName: "maya", quote: "gold rips this month", status: "stamped" as const,
-      explorerUrl: null, beliefAt: take.createdAt - 3_600_000, url: "/r/g0ld9a2b",
-    };
-    open({
-      "GET /api/takes": { takes: [take] },
-      "GET /api/groups/demo-harbor-crew/board": board({
-        leaderboard: [{ name: "sam", pnlLabel: "+$5.58", pnlDirection: "up", volumeLabel: "$20", openCount: 1, closedCount: 1, hitRatePct: 100, beliefsLogged: 2 }],
-        receipts: [receipt],
-      }),
-    });
+  it("shows the live group proof: the public takes, linking to each card", async () => {
+    open({ "GET /api/takes": { takes: [take] } });
     const group = screen.getByRole("region", { name: "Proactive in your group chats too." });
     expect((await within(group).findByRole("link", { name: /btc rips to 110k/ })).getAttribute("href")).toBe("/t/btc-take");
     expect(within(group).getByText("@satsstacker · X · just now")).toBeTruthy();
-    expect(within(group).getByRole("heading", { name: "harbor crew" })).toBeTruthy();
-    expect(within(group).getByText("+$5.58").classList.contains("tone-gain")).toBe(true);
-    expect(within(group).getByRole("link", { name: /gold rips this month/ }).getAttribute("href")).toBe("/r/g0ld9a2b");
-    expect(within(group).getByText("maya · stamped on Solana · #g0ld9a")).toBeTruthy();
-    expect(within(group).getByRole("link", { name: "See the full board" }).getAttribute("href")).toBe("/g/demo-harbor-crew");
   });
 
   it("builds a portfolio from a belief: holdings, weights, what was left out, the payoff and the receipt", async () => {

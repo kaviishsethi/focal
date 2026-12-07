@@ -1,8 +1,6 @@
-// /api/dashboard: the demo account in the visitor's own /demo session (in sync with its chat both ways), and a
-// signed-in member's summary, call and fold through the chat's own guards.
+// /api/dashboard: a signed-in member's summary, call and fold through the chat's own guards.
 import { afterEach, describe, expect, it } from "vitest";
 import { createDashboardApi } from "../../src/http/dashboard-api.ts";
-import { createDemoSessionPool } from "../../src/http/demo-sandbox.ts";
 import { createPublicApi } from "../../src/http/public-api.ts";
 import { createWebTrade } from "../../src/http/web-trade.ts";
 import type { Identity } from "../../src/wallets/privy.ts";
@@ -23,16 +21,14 @@ afterEach(async () => {
   cleanups = [];
 });
 
-function api(world: Stack, demo = createDemoSessionPool()) {
-  cleanups.push(() => demo.stop());
+function api(world: Stack) {
   const { storage, members, identities, wallets, executor, catalog, social, execution } = world;
   return {
-    demo,
-    publicApi: createPublicApi({ ...world.source, demo, shareSecret: "s" }),
+    publicApi: createPublicApi({ ...world.source, shareSecret: "s" }),
     dashboardApi: createDashboardApi({
       source: { ...world.source, storage, calls: members },
       trade: createWebTrade({ storage, members, identities, wallets, executor, catalog, social, execution }),
-      wallets, identities, privy: null, live: false, demo,
+      wallets, identities, privy: null, live: false,
       identify: async (token) => tokens[token] ?? null,
       balance: async () => 100_000_000n,
     }),
@@ -44,58 +40,6 @@ async function open(world: Stack) {
   cleanups.push(server.close);
   return server;
 }
-
-describe("the demo dashboard", () => {
-  it("is the visitor's own /demo chat: a call here shows in the chat, and a fold settles it", async () => {
-    const visitor = (await open(stack())).visitor();
-    const first = await visitor("GET", "/api/dashboard/demo/summary");
-    expect(first.status).toBe(200);
-    expect(first.headers.get("set-cookie")).toMatch(/bluff_demo_sid=/);
-    const summary = first.body;
-    expect(summary).toMatchObject({ mode: "demo", member: { displayName: "sam" } });
-    const [card] = summary.openCards;
-
-    const called = await visitor("POST", "/api/dashboard/demo/action", { offerId: card.offerId, side: "call", amountUsd: 20 });
-    expect(called.status).toBe(200);
-    expect(called.body.summary.positions).toHaveLength(summary.positions.length + 1);
-    expect(called.body.summary.openCards.some((offer: { offerId: string }) => offer.offerId === card.offerId)).toBe(false);
-    expect(called.body.message).toMatch(/\S/);
-    const chat = (await visitor("GET", "/api/demo/state")).body;
-    expect(chat.messages.some(({ senderId, text, replyTo }: { senderId: string; text: string; replyTo?: string }) =>
-      senderId === "sam" && text === "call 20" && replyTo === chat.messages.find(({ offerId }: { offerId?: string }) => offerId === card.offerId)?.id)).toBe(true);
-
-    const again = await visitor("POST", "/api/dashboard/demo/action", { offerId: card.offerId, side: "fade", amountUsd: 20 });
-    expect(again.status).toBe(409);
-
-    const folded = await visitor("POST", "/api/dashboard/demo/fold", { positionId: called.body.positionId, confirm: true });
-    expect(folded.status).toBe(200);
-    expect(folded.body.summary.metrics.openCount).toBe(called.body.summary.metrics.openCount - 1);
-    expect(folded.body.summary.metrics.closedCount).toBe(called.body.summary.metrics.closedCount + 1);
-    expect(folded.body.summary.metrics.realizedPnlUsd).toBeCloseTo(summary.metrics.realizedPnlUsd + folded.body.realizedPnlUsd, 2);
-    expect(folded.body.summary.settled[0]).toMatchObject({ outcome: "closed", side: "call" });
-    expect((await visitor("POST", "/api/dashboard/demo/fold", { positionId: called.body.positionId, confirm: true })).status).toBe(404);
-  });
-
-  it("shows a call made in the chat", async () => {
-    const visitor = (await open(stack())).visitor();
-    const { openCards, positions } = (await visitor("GET", "/api/dashboard/demo/summary")).body;
-    const state = (await visitor("GET", "/api/demo/state")).body;
-    const cardMessage = state.messages.find(({ offerId }: { offerId?: string }) => offerId === openCards[0].offerId);
-    await visitor("POST", "/api/demo/message", { memberId: "sam", text: "fade 15", replyTo: cardMessage.id });
-    const after = (await visitor("GET", "/api/dashboard/demo/summary")).body;
-    expect(after.positions).toHaveLength(positions.length + 1);
-    expect(after.positions.some(({ side, cardOfferId }: { side: string; cardOfferId: string }) => side === "fade" && cardOfferId === openCards[0].offerId)).toBe(true);
-  });
-
-  it("refuses a bad body and an unknown route", async () => {
-    const visitor = (await open(stack())).visitor();
-    for (const body of [{ offerId: "x", side: "call", amountUsd: 0 }, { offerId: "x", side: "hold", amountUsd: 5 }, { offerId: "x", side: "call", amountUsd: 1.234 }]) {
-      expect((await visitor("POST", "/api/dashboard/demo/action", body)).status).toBe(400);
-    }
-    expect((await visitor("POST", "/api/dashboard/demo/fold", { positionId: "1" })).status).toBe(400);
-    expect((await visitor("GET", "/api/dashboard/demo/nope")).status).toBe(404);
-  });
-});
 
 describe("the signed-in dashboard", () => {
   async function group() {
@@ -158,13 +102,11 @@ describe("the signed-in dashboard", () => {
 
   it("says 503 when sign-in isn't set up", async () => {
     const world = stack();
-    const demo = createDemoSessionPool();
-    cleanups.push(() => demo.stop());
     const { storage, members, identities, wallets, executor, catalog } = world;
     const server = await serve({
       dashboardApi: createDashboardApi({
         source: { ...world.source, storage, calls: members }, trade: createWebTrade({ storage, members, identities, wallets, executor, catalog }),
-        wallets, identities, privy: null, live: false, demo,
+        wallets, identities, privy: null, live: false,
       }),
     });
     cleanups.push(server.close);

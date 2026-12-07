@@ -68,7 +68,7 @@
 .lp-facts svg path { fill: none; stroke: var(--gain); stroke-width: 1.6; }
 
 /* The group, live */
-.lp-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+.lp-proof { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
 .lp-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .lp-list + .lp-list { margin-top: 20px; }
 .lp-list > li { border-bottom: 1px solid var(--line); }
@@ -96,7 +96,7 @@ a.lp-list-row:hover .lp-quote { text-decoration: underline; text-decoration-colo
   .lp-nav-wide { display: none; }
   .lp-facts { grid-template-columns: minmax(0, 1fr); }
   .lp-facts li, .lp-facts li + li { padding: 14px 0; border-left: 0; border-bottom: 1px solid var(--line); }
-  .lp-proof { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .lp-proof { gap: 32px; }
   .lp-thread { padding: 16px; }
   .lp-foot-copy { margin-left: 0; width: 100%; }
 }

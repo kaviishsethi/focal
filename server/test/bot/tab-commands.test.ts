@@ -241,8 +241,8 @@ describe("tab voice", () => {
     expect(tabLines.overTotal(12_000n, 11_000n)).toBe("that's $120 on a $110 bill.");
   });
 
-  it("keeps a demo readback whole where the /demo chat drops its \"paper mode.\" lines", () => {
-    // The same filter as web/src/screens/Demo.tsx's cleanMessageText.
+  it("keeps a paper readback whole where a surface drops its \"paper mode.\" lines", () => {
+    // The filter a paper surface uses, as the old web sandbox did.
     const shown = (text: string) => text.split("\n").filter((line) => !/^paper mode\./i.test(line.trim())).join("\n").trim();
     expect(shown(tabLines.demoReadback("maya", "sam", 2_100n, "3f2a1b"))).toBe("maya, $21 to sam. 👍 or say confirm 3f2a1b to send.");
     expect(shown(tabLines.demoReadback("maya", "sam", 2_000n, "3f2a1b", "coffee")))

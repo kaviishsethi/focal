@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
+import { DemoCatalog, demoReader } from "../fixtures/catalog.ts";
 import { createPageMeta, escapeHtml, injectMeta } from "../../src/http/og.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { serve, stack } from "./harness.ts";
@@ -103,7 +103,6 @@ describe("pages", () => {
   it("gives a real board's card only with the link's key, and the cover otherwise", async () => {
     expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://bluff.example/api/groups/g1/card.png?k=abc");
     expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
-    expect(tag((await get("GET", "/g/demo-harbor-crew")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
   });
 
   it("serves the app for a direct profile link with generic preview metadata", async () => {
@@ -114,13 +113,12 @@ describe("pages", () => {
     expect(profile.text).not.toContain("k=abc");
   });
 
-  it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
+  it("falls back to the home tags for an unknown take or receipt, and names /dashboard", async () => {
     for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
     const home = (await get("GET", "/")).text;
     expect(home).toContain("<title>focal · where conviction comes into focus.</title>");
     expect(tag(home, "og:site_name")).toBe("focal");
     expect(tag(home, "og:description")).toBe("one contact for your group chat. ask what&#39;s moving, back a take in one reply, split a tab — settled on solana.");
-    expect((await get("GET", "/demo")).text).toContain("<title>focal · live demo</title>");
     const dashboard = (await get("GET", "/dashboard")).text;
     expect(dashboard).toContain("<title>focal · your baskets</title>");
 

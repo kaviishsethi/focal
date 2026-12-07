@@ -1,15 +1,10 @@
-// /api/dashboard: a member's portfolio and their calls, fades and folds from the web, in two modes with one JSON shape.
+// /api/dashboard: a member's portfolio and their calls, fades and folds from the web.
 //
 //   GET  /api/dashboard/summary         signed in (Privy access token, as /api/setup/): every group they're in
 //   POST /api/dashboard/action          {"offerId", "side": "call" | "fade", "amountUsd", "dropLeg"?: "perp" | "event"}
 //   POST /api/dashboard/fold            {"positionId", "confirm": true}
-//   GET  /api/dashboard/demo/summary    the demo account (sam) in the visitor's own /demo session: no keys, no sign-in
-//   POST /api/dashboard/demo/action     the same bodies, said in the demo chat as a reply to the card
-//   POST /api/dashboard/demo/fold
 //
-// The demo uses the same session as /api/demo/ (the cookie, the x-bluff-demo-session header or ?session=), so a call
-// made in the /demo chat is on the dashboard and one made here is in the chat. A signed-in action goes through
-// web-trade.ts, the chat loop's own guards.
+// A signed-in action goes through web-trade.ts, the chat loop's own guards.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { ChatIdentities } from "../wallets/identities.ts";
@@ -18,9 +13,7 @@ import type { Identity, PrivySdk } from "../wallets/privy.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
 import { buildDashboard, usd, pnlDirection } from "./dashboard.ts";
 import type { DashboardSource, DashboardSummaryResponse, PnlDirection } from "./dashboard.ts";
-import { DemoError } from "./public-api.ts";
-import type { DemoSessionPool } from "./demo-sandbox.ts";
-import { amountMicros, bearerOf, fail, json, keepSession, readJson, sessionOf } from "./respond.ts";
+import { amountMicros, bearerOf, fail, json, readJson } from "./respond.ts";
 import { TradeRefusal } from "./web-trade.ts";
 import type { WebTrade } from "./web-trade.ts";
 
@@ -60,7 +53,6 @@ export interface DashboardApiDeps {
   privy: PrivySdk | null;
   /** Whether calls move real money (the live executor) or are paper. */
   live: boolean;
-  demo?: DemoSessionPool;
   /** Test seams: who a token is, and a wallet's USDC. */
   identify?: (token: string) => Promise<Identity | null>;
   balance?: (walletId: string) => Promise<bigint | null>;
@@ -68,7 +60,7 @@ export interface DashboardApiDeps {
 }
 
 export function createDashboardApi({
-  source, trade, wallets, identities, privy, live, demo, logger = console,
+  source, trade, wallets, identities, privy, live, logger = console,
   identify: who = privy ? (token) => identify(privy, token) : undefined,
   balance = privy ? (walletId) => usdcBalance(privy, walletId).catch(() => null) : async () => null,
 }: DashboardApiDeps): DashboardApi {
@@ -123,42 +115,19 @@ export function createDashboardApi({
     } satisfies DashboardFoldResponse);
   }
 
-  async function demoRoute(request: IncomingMessage, response: ServerResponse, route: string): Promise<void> {
-    const body = route === "GET summary" ? (request.resume(), undefined) : await readJson(request);
-    if (!demo) return fail(response, 404);
-    const { sessionId, sandbox, created } = await demo.acquire(sessionOf(request));
-    if (created) keepSession(response, sessionId);
-    if (route === "GET summary") return json(response, 200, sandbox.dashboard());
-    if (route === "POST action") {
-      const input = actionBody.safeParse(body);
-      const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
-      if (!input.success || amount === undefined) return fail(response, 400, "say an amount, like 20.");
-      const done = await sandbox.act({ offerId: input.data.offerId, side: input.data.side, amountMicros: amount, dropLeg: input.data.dropLeg });
-      return json(response, 200, done satisfies DashboardActionResponse);
-    }
-    const input = foldBody.safeParse(body);
-    if (!input.success) return fail(response, 400, "confirm the fold.");
-    const folded = await sandbox.fold(input.data.positionId);
-    json(response, 200, {
-      realizedPnlUsd: usd(folded.realizedPnlMicros), pnlDirection: pnlDirection(folded.realizedPnlMicros), message: folded.message,
-      summary: folded.summary,
-    } satisfies DashboardFoldResponse);
-  }
-
   const routes = new Set(["GET summary", "POST action", "POST fold"]);
 
   return async (request, response, path) => {
     const rest = path.slice(dashboardApiPrefix.length).replace(/\/+$/, "");
-    const isDemo = rest.startsWith("demo/");
-    const route = `${request.method} ${isDemo ? rest.slice("demo/".length) : rest}`;
+    const route = `${request.method} ${rest}`;
     if (!routes.has(route)) {
       request.resume();
       return fail(response, 404);
     }
     try {
-      await (isDemo ? demoRoute : signedIn)(request, response, route);
+      await signedIn(request, response, route);
     } catch (error) {
-      if (error instanceof TradeRefusal || error instanceof DemoError) return fail(response, error.status, error.message);
+      if (error instanceof TradeRefusal) return fail(response, error.status, error.message);
       logger.warn("dashboard API request failed");
       if (!response.headersSent && !response.destroyed) json(response, 500, { error: "something broke" });
     }

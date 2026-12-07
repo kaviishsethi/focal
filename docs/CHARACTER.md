@@ -148,7 +148,7 @@ confirmed it, in their own non-custodial Privy Solana wallet.
 | "maya paid me 21", or sam's 👍 on the claim | "maya's square with sam." / "maya's down to $11 with sam." |
 | "pay sam 21" | "maya, $21 to sam from your focal wallet. 👍 to send." |
 | "send sam $20 for coffee" / "send $20 to sam" | "maya, $20 to sam for coffee from your focal wallet. 👍 to send." |
-| Either one in the demo | "paper mode. no real money moves." then, on its own line, "maya, $21 to sam. 👍 or say confirm 3f2a1b to send." |
+| Either one in paper mode | "paper mode. no real money moves." then, on its own line, "maya, $21 to sam. 👍 or say confirm 3f2a1b to send." |
 | Maya's 👍, "confirm" or "send it" on the readback (only maya's counts) | a tab: "paid. $21 usdc, maya to sam, on chain. maya's square with sam." then the Solscan link; a send: "sent. $20 usdc, maya to sam, on chain. for coffee." then the link |
 | Sent, not final yet | "sent. $21 usdc, maya to sam. waiting on solana to finalize." |
 | Solana didn't confirm (it may or may not have landed) | a tab: "solana didn't confirm that one. check tabs before you pay again."; a send: "solana didn't confirm that one. check before you try again." |

@@ -65,10 +65,9 @@ Every member sets up once (one link → phone sign-in → non-custodial Privy So
    - Unlocked 1-on-1 DMs on local macOS Photon iMessage (`PHOTON_IMESSAGE=1`) and Telegram (`telegram.ts`), with immediate responses (no group pacing delay), dedicated DM daily cap (25/day), and full `invest` / `buy` / `portfolio` / `balance` / `fold` / `dashboard` / `help` handling.
    - **Deprecated hosted `messages.dev`**: removed from runtime startup in `server/src/main.ts` and unmounted `/messages-dev/webhook`; local macOS Photon (`PHOTON_IMESSAGE=1`) is now the sole runtime iMessage transport.
 
-4. **Distilled Consumer Fintech UI & DM Demo** (`web/src/screens/Landing.tsx`, `Dashboard.tsx`, `Demo.tsx`, `web/src/lib/bayer.ts`)
+4. **Distilled Consumer Fintech UI & DM flow** (`web/src/screens/Landing.tsx`, `Dashboard.tsx`, `web/src/lib/bayer.ts`)
    - Rebuilt `/` and `/dashboard` around clean consumer fintech restraint (~105 words of landing copy, zero prose walls) with focal's dot language and Night Graphite brand system.
    - Tabbed `/dashboard` (`Positions · New portfolio · Waiting · Rivalries · Settled`) supporting Spot, 1x Perp, and Prediction legs alongside inline read-back Fold confirmation and live Portfolio Studio.
-   - Added interactive **1-on-1 DM** mode alongside Group Chat in `/demo`.
 
 ---
 

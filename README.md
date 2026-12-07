@@ -94,9 +94,6 @@ npm ci && npm run build -w web && npm run start -w server
 open http://127.0.0.1:3000/
 ```
 
-`/demo` has both modes: the **Group chat** sandbox served by the server, and a **1-on-1 DM** walkthrough simulated in the
-browser with the same rules and numbers.
-
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
 Run focal with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with

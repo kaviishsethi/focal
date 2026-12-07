@@ -156,7 +156,7 @@ Group take (iMessage · Telegram · Web · X)
    down *"you were right, still $0 down. all talk."*
 5. **1:50–2:15 · The call:** `call 20`, `fade 20`, instant rivalry, then the board. Show the group tab and a P2P USDC
    send from the same wallet.
-6. **2:15–2:30 · Trust & close:** 1-tap Pause/Revoke, the zero-open-transfer policy, and the live demo URL.
+6. **2:15–2:30 · Trust & close:** 1-tap Pause/Revoke, the zero-open-transfer policy, and the live app URL.
 
 ### 2. Technical Video (~2.5 min)
 1. **0:00–0:40 · "Model Reads; Code Decides":** `server/src/portfolio/` (constraints, themes, builder) and
