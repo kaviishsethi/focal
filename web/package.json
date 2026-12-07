@@ -1,5 +1,5 @@
 {
-  "name": "@bluff/web",
+  "name": "@focal/web",
   "private": true,
   "type": "module",
   "scripts": {

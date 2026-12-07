@@ -30,8 +30,8 @@ describe("chooseExecutor", () => {
 
   it.each([
     ["Privy's app", { privy: null }, "PRIVY_APP_ID and PRIVY_APP_SECRET"],
-    ["the authorization key", { authorizationKey: null }, "Bluff's signer (npm run privy:init)"],
-    ["the signer IDs", { ids: null }, "Bluff's signer (npm run privy:init)"],
+    ["the authorization key", { authorizationKey: null }, "focal's signer (npm run privy:init)"],
+    ["the signer IDs", { ids: null }, "focal's signer (npm run privy:init)"],
     ["the RPC", { env: { BLUFF_LIVE: "1", SOLANA_RPC_URL: " " } }, "SOLANA_RPC_URL"],
   ])("stays paper without %s, and names what's missing but never a value", (_name, override, missing) => {
     const choice = chooseExecutor({ ...all, ...override });
@@ -42,7 +42,7 @@ describe("chooseExecutor", () => {
 
   it("names every missing piece at once", () => {
     expect(chooseExecutor({ env: { BLUFF_LIVE: "1" }, privy: null, authorizationKey: null, ids: null })).toEqual({
-      live: false, missing: "PRIVY_APP_ID and PRIVY_APP_SECRET, Bluff's signer (npm run privy:init), SOLANA_RPC_URL",
+      live: false, missing: "PRIVY_APP_ID and PRIVY_APP_SECRET, focal's signer (npm run privy:init), SOLANA_RPC_URL",
     });
   });
 });
@@ -61,7 +61,7 @@ describe("signerIdsAtStartup", () => {
       expect(ids).toBeNull();
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/malformed/));
       expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-ish");
-      expect(chooseExecutor({ ...all, ids })).toEqual({ live: false, missing: "Bluff's signer (npm run privy:init)" });
+      expect(chooseExecutor({ ...all, ids })).toEqual({ live: false, missing: "focal's signer (npm run privy:init)" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

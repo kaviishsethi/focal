@@ -43,7 +43,7 @@ export function createReceiptService(options: {
 }): ReceiptService {
   const { db, env = process.env, rpcUrl = null, logger, fetchImpl, now = Date.now } = options;
   const storage = new ReceiptStorage(db);
-  const live = env.BLUFF_LIVE === "1" || env.BLUFF_RECEIPTS_LIVE === "1";
+  const live = env.FOCAL_LIVE === "1" || env.BLUFF_LIVE === "1" || env.FOCAL_RECEIPTS_LIVE === "1" || env.BLUFF_RECEIPTS_LIVE === "1";
   let signer: Promise<KeyPairSigner | null> | undefined;
   const receiptSigner = () => signer ??= (options.loadSigner ?? (() => loadReceiptSigner(env)))().catch((error: unknown) => {
     logger.warn(`Receipts stay local: ${error instanceof Error ? error.message : "the receipt key can't be loaded"}`);

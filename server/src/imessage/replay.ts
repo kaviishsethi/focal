@@ -107,14 +107,14 @@ export async function replay(
     if (path.startsWith("/chats?")) return Response.json({ data: [...chats].map((id) => ({ id, is_group: true })) });
     if (path === "/typing") return pending();
     if (path === "/reactions") {
-      print(`${clock()}  bluff reacts ${tapbacks[body.type as Tapback]}${re(body.message_id)}`);
+      print(`${clock()}  focal reacts ${tapbacks[body.type as Tapback]}${re(body.message_id)}`);
       return pending();
     }
     const n = ++sent;
     const lines = String(body.text).split("\n");
     texts.set(replayMessageId(n), lines[0]!);
     texts.set(replayGuid(n), lines[0]!);
-    print(`${clock()}  bluff${re(body.reply_to)}: ${lines[0]}`);
+    print(`${clock()}  focal${re(body.reply_to)}: ${lines[0]}`);
     for (const line of lines.slice(1)) print(`${" ".repeat(13)}${line}`);
     const response = pending();
     const outboxId = `obx_replay${outbox}`;
@@ -144,7 +144,7 @@ export async function replay(
   const loop = createChatLoop({
     transport: messagesDev.transport, storage, members, identities, wallets,
     executor: executor(db), catalog: recordedCatalog(), readBeliefs, readMarkets: async () => [],
-    setupUrl: "https://bluff.example/setup", logger: quiet, random: () => 0.5,
+    setupUrl: "https://focal.example/setup", logger: quiet, random: () => 0.5,
   });
   const inbox = new IMessageInbox(imessage, async (event, eventId) => {
     const inbound = await messagesDev.inbound(event, eventId);

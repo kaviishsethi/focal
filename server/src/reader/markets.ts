@@ -20,7 +20,7 @@ export interface MarketReading {
 }
 
 // The stance is left out on purpose: the model reads only what YES pays on, and code picks the side.
-export const marketInstructions = `You read prediction markets for Bluff. A member made a claim about an event; the claim is a neutral statement of the event, and the quote is the member's own words. For each candidate market, say how the market's YES outcome relates to the claim coming true.
+export const marketInstructions = `You read prediction markets for focal. A member made a claim about an event; the claim is a neutral statement of the event, and the quote is the member's own words. For each candidate market, say how the market's YES outcome relates to the claim coming true.
 
 Relations:
 - "yes_if_true": YES pays exactly when the claim comes true, and only then.

@@ -1,5 +1,5 @@
 {
-  "name": "@bluff/server",
+  "name": "@focal/server",
   "private": true,
   "type": "module",
   "scripts": {

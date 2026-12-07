@@ -51,16 +51,16 @@ function keypairBytes(text: string, source: string): Uint8Array {
  * A key that is set but malformed throws (with no key material in the message).
  */
 export async function loadReceiptSigner(env: NodeJS.ProcessEnv = process.env, keyPath: string | URL = DEFAULT_RECEIPT_KEY_PATH): Promise<KeyPairSigner | null> {
-  const fromEnv = env.BLUFF_RECEIPT_KEYPAIR?.trim();
-  if (fromEnv) return createKeyPairSignerFromBytes(keypairBytes(fromEnv, "BLUFF_RECEIPT_KEYPAIR"));
+  const fromEnv = (env.FOCAL_RECEIPT_KEYPAIR ?? env.BLUFF_RECEIPT_KEYPAIR)?.trim();
+  if (fromEnv) return createKeyPairSignerFromBytes(keypairBytes(fromEnv, env.FOCAL_RECEIPT_KEYPAIR ? "FOCAL_RECEIPT_KEYPAIR" : "BLUFF_RECEIPT_KEYPAIR"));
   let text: string;
   try {
     text = readFileSync(keyPath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error("Bluff's receipt key file can't be read");
+    throw new Error("focal's receipt key file can't be read");
   }
-  return createKeyPairSignerFromBytes(keypairBytes(text, "Bluff's receipt key file"));
+  return createKeyPairSignerFromBytes(keypairBytes(text, "focal's receipt key file"));
 }
 
 export function memoInstruction(signer: KeyPairSigner, memo: string): Instruction {

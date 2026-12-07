@@ -26,9 +26,10 @@ brief's Consumer category. Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, a
 
 Planning lives in Notion under **focal HQ**.
 
-> **Legacy internal names:** environment variables keep the `BLUFF_*` prefix and the local database is still
-> `data/bluff.sqlite`. These are compatibility details, never shown to a person; the product is focal everywhere it
-> speaks.
+> **Environment & storage compatibility:** `FOCAL_*` environment variables (`FOCAL_PUBLIC_URL`, `FOCAL_SHARE_SECRET`,
+> `FOCAL_IMESSAGE_HANDLE`, `FOCAL_LIVE`, `FOCAL_LIVE_PAYMENTS`) are supported alongside legacy `BLUFF_*` fallbacks. The
+> local SQLite file (`data/bluff.sqlite`) and on-chain memo prefix (`bluff:v1:`) remain compatible with existing live
+> data and receipts; the product is **focal** everywhere it speaks.
 
 ## Two modes, one wallet
 
@@ -52,10 +53,10 @@ a send to a friend. One setup link, once.
 | **Chat loop** | One loop on iMessage (local macOS Photon) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "focal that" or "@focal", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group; in 1:1 DMs, answers immediately with researched portfolios | `server/src/bot/` |
 | **iMessage via Photon** | Local macOS `chat.db` watcher + outbound AppleScript/Photon sender supporting groups, 1:1 DMs, reply threads and 👍 tapbacks (`PHOTON_IMESSAGE=1`); legacy hosted `messages.dev` is deprecated | `server/src/imessage/photon.ts` |
 | **Text to instruments** | Every Phoenix perp, Jupiter YES or NO legs on any event, and Jupiter spot legs, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
-| **Setup and access** | The one link: phone sign-in, wallet, your name, letting focal act on your calls, and Apple Pay or USDC; `/access` pauses or removes focal | `web/`, `server/src/wallets/api.ts` |
+| **Setup and access** | Two-step onboarding (`/setup`: text `setup` via iMessage/Telegram → Privy SMS sign-in, embedded or imported Solana wallet, policy-bounded signer approval, Apple Pay or USDC top-up with `/setup?fund=` links, and Back-to-chat + Dashboard links); `/access` pauses, switches wallets, or removes focal | `web/`, `server/src/wallets/api.ts` |
 | **Signer and amount guard** | focal's Privy signer under one shared policy with no open transfer authority, and the server guard that holds every trade to the amount confirmed and refuses any instruction outside the signed plan | `server/src/wallets/` |
-| **Live venue data** | Fresh Phoenix, Jupiter and Jupiter spot catalogs, re-quoted when an offer is made; event venues plug in behind `EventVenue` | `server/src/venues/` |
-| **Execution** | Real Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL swap, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
+| **Live venue data** | Fresh Phoenix, Jupiter and Jupiter spot catalogs, re-quoted when an offer is made, plus `/api/markets/chart` & `/api/markets/sparklines`; event venues plug in behind `EventVenue` | `server/src/venues/`, `server/src/http/` |
+| **Execution** | Live mainnet Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL swap, each signed through the amount guard and reconciled only on proof; server fails closed if live keys or RPC are missing | `server/src/execution/` |
 | **Exit and claim** | "fold" or "close" (optionally with a ticker) closes a portfolio or basket: Phoenix closes the perp and sweeps the margin, Jupiter sells or claims the event leg, spot sells back to USDC, and the chat gets the realized P&L | `server/src/execution/close.ts`, `server/src/bot/` |
 | **Fade and rivalries** | "fade" or "fade 20" takes the other side of a card as its own basket, and every card becomes a call vs. fade matchup | `server/src/basket/fade.ts`, `server/src/social/` |
 | **Social game** | "bags", "board", "all talk", "rivalries", "recap" and "dashboard", and an objective verdict for every take once the market answers it, money down or not | `server/src/social/` |
@@ -96,12 +97,12 @@ open http://127.0.0.1:3000/
 
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
-Run focal with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
-`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and portfolios stay in paper mode unless `BLUFF_LIVE=1` and the
-signer's keys and an RPC URL are present.
+Run focal with `npm run start -w server`: the HTTP server, the live catalog, live mainnet execution & USDC payments
+(fails closed without Privy keys, signer IDs, and mainnet `SOLANA_RPC_URL`), the iMessage loop, and—with
+`TELEGRAM_BOT_TOKEN` set—the Telegram loop.
 The iMessage loop runs locally on macOS via Photon (`PHOTON_IMESSAGE=1`, reading `~/Library/Messages/chat.db` with
-Full Disk Access, or `PHOTON_CHAT_DB_PATH`). Legacy hosted `messages.dev` is deprecated and no longer started at
-runtime.
+Full Disk Access, or `PHOTON_CHAT_DB_PATH`). Set `FOCAL_IMESSAGE_HANDLE` to prefill the iMessage recipient on `/setup`.
+Legacy hosted `messages.dev` is deprecated and no longer started at runtime.
 `npm run imessage:replay -w server <fixture-dir>` plays recorded iMessage fixtures through the whole loop offline.
 Recorded threads are in `server/test/fixtures/imessage/`.
 

@@ -784,7 +784,7 @@ describe("ledger and trading isolation", () => {
 
     await expect(live.delegatedSigner!.signAndSend(id, unsignedTxBase64, { sponsor: true, step: { kind: "jupiter_order" } }))
       .rejects.toMatchObject({ code: "policy_denied" });
-    expect(live.signingLogger.warn).toHaveBeenCalledWith("Bluff signing failed", {
+    expect(live.signingLogger.warn).toHaveBeenCalledWith("focal signing failed", {
       reservationId: id, code: "policy_denied", reason: "token_instruction",
     });
     expect(h.wallets.reservation(id)).toMatchObject({ state: "rejected", signature: null });

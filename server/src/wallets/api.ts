@@ -197,7 +197,7 @@ export function createSetupApi(options: {
       if (route === "POST signer" && signer === "active") storage.setPaused(handle, false, now());
       member = storage.member(handle)!;
       if (route === "POST revoked" && signer !== "none") {
-        logger.warn("Bluff signer still on a wallet after removal");
+        logger.warn("focal signer still on a wallet after removal");
         return send(response, 409, { error: "still_on" });
       }
     } else if (route === "POST name") {

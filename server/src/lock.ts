@@ -7,7 +7,7 @@ import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from "node:f
 export class LockHeld extends Error {
   readonly pid: number;
   constructor(pid: number) {
-    super(`another bluff is running on this database (pid ${pid})`);
+    super(`another focal is running on this database (pid ${pid})`);
     this.pid = pid;
   }
 }

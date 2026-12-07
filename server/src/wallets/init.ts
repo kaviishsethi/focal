@@ -36,7 +36,7 @@ export async function initSigner(privy: PrivyAdmin, paths: Paths = walletConfig,
   const { keysDir, authorizationKeyPath, signerIdsPath } = paths;
   const recorded = readSignerIdsFile(signerIdsPath);
   const hasKey = existsSync(authorizationKeyPath);
-  if (recorded?.policyId) throw new Error("Bluff's signer is already set up; privy:init never overwrites it");
+  if (recorded?.policyId) throw new Error("focal's signer is already set up; privy:init never overwrites it");
   if (recorded && !hasKey) throw new Error("privy.json names a key quorum but its authorization key file is missing");
 
   mkdirSync(keysDir, { recursive: true, mode: 0o700 });
@@ -44,7 +44,7 @@ export async function initSigner(privy: PrivyAdmin, paths: Paths = walletConfig,
   if (!hasKey) {
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     writeFileSync(authorizationKeyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
-    log("Saved Bluff's authorization key");
+    log("Saved focal's authorization key");
   }
 
   let keyQuorumId = recorded?.keyQuorumId;
@@ -53,7 +53,7 @@ export async function initSigner(privy: PrivyAdmin, paths: Paths = walletConfig,
     ({ id: keyQuorumId } = await privy.keyQuorums().create({
       public_keys: [publicKey.export({ type: "spki", format: "der" }).toString("base64")],
       authorization_threshold: 1,
-      display_name: "bluff server",
+      display_name: "focal server",
     }));
     writeIds(signerIdsPath, { keyQuorumId });
     log(`Registered key quorum ${keyQuorumId}`);
@@ -62,7 +62,7 @@ export async function initSigner(privy: PrivyAdmin, paths: Paths = walletConfig,
   const { id: policyId } = await privy.policies().create({ ...buildPolicy(), owner_id: keyQuorumId });
   const ids: SignerIds = { keyQuorumId, policyId };
   writeIds(signerIdsPath, ids);
-  log(`Bluff signer ready: key quorum ${keyQuorumId}, policy ${policyId}`);
+  log(`focal signer ready: key quorum ${keyQuorumId}, policy ${policyId}`);
   return ids;
 }
 

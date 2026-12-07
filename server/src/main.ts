@@ -85,7 +85,7 @@ async function run(): Promise<void> {
     // Members' agents: kept from their DMs and the dashboard, checked by the agent runner, which only ever texts them.
     const agents = new AgentStore(db);
     // Production server runs live on-chain receipts and live execution only (fail closed if misconfigured).
-    const liveEnv: NodeJS.ProcessEnv = { ...env, BLUFF_LIVE: "1" };
+    const liveEnv: NodeJS.ProcessEnv = { ...env, FOCAL_LIVE: "1", BLUFF_LIVE: "1" };
     const receipts = createReceiptService({ db, env: liveEnv, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
     const privy = createPrivy();
@@ -95,7 +95,7 @@ async function run(): Promise<void> {
     try {
       authorizationKey = loadAuthorizationKey();
     } catch {
-      console.warn("Bluff's authorization key file is unreadable");
+      console.warn("focal's authorization key file is unreadable");
     }
     const choice = chooseExecutor({ env: liveEnv, privy, authorizationKey, ids });
     if (!choice.live) {
@@ -108,21 +108,22 @@ async function run(): Promise<void> {
     // Settle whatever a stop left open; nothing new waits on it.
     void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));
     console.info("Live execution is on");
-    const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
-    if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");
+    const publicUrl = (env.FOCAL_PUBLIC_URL ?? env.BLUFF_PUBLIC_URL)?.trim().replace(/\/+$/, "");
+    if (!publicUrl) off("The setup link in chat", "FOCAL_PUBLIC_URL");
     const rpcUrl = env.SOLANA_RPC_URL?.trim() || null;
     const tabStore = createTabStore(db);
-    // Unified Privy wallet payments: enabled automatically in live mainnet production unless explicitly turned off with BLUFF_LIVE_PAYMENTS=0.
+    // Unified Privy wallet payments: enabled automatically in live mainnet production unless explicitly turned off.
     const paymentSigner = privy && authorizationKey && ids
       ? createSigner({ storage: wallets, privy, authorizationKey, logger: console })
       : null;
     const paymentCluster = rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta";
+    const livePaymentsFlag = env.FOCAL_LIVE_PAYMENTS ?? env.BLUFF_LIVE_PAYMENTS;
     const livePaymentsReady = Boolean(privy && paymentSigner && rpcUrl && paymentCluster === "mainnet-beta");
-    const livePaymentsEnabled = env.BLUFF_LIVE_PAYMENTS !== "0" && livePaymentsReady;
-    if (env.BLUFF_LIVE_PAYMENTS !== "0" && !livePaymentsReady) {
+    const livePaymentsEnabled = livePaymentsFlag !== "0" && livePaymentsReady;
+    if (livePaymentsFlag !== "0" && !livePaymentsReady) {
       const missing = [
         ...privy ? [] : ["PRIVY_APP_ID and PRIVY_APP_SECRET"],
-        ...authorizationKey && ids ? [] : ["Bluff's signer (npm run privy:init)"],
+        ...authorizationKey && ids ? [] : ["focal's signer (npm run privy:init)"],
         ...rpcUrl ? [] : ["SOLANA_RPC_URL"],
         ...rpcUrl && paymentCluster !== "mainnet-beta" ? ["a mainnet SOLANA_RPC_URL"] : [],
       ];
@@ -161,8 +162,9 @@ async function run(): Promise<void> {
       } : undefined,
     });
     // Board links carry a key under this secret; without a set one, links last until the next restart.
-    if (!env.BLUFF_SHARE_SECRET?.trim()) console.warn("Board links last only until a restart: set BLUFF_SHARE_SECRET");
-    const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
+    const rawShareSecret = (env.FOCAL_SHARE_SECRET ?? env.BLUFF_SHARE_SECRET)?.trim();
+    if (!rawShareSecret) console.warn("Board links last only until a restart: set FOCAL_SHARE_SECRET");
+    const shareSecret = rawShareSecret || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets" | "lookupCatalyst">;
     // The model a web portfolio build reads with; without a key, the deterministic theme engine builds it.
@@ -378,7 +380,7 @@ async function run(): Promise<void> {
         service.server.once("close", resolve);
         service.server.once("error", reject);
         service.server.listen(httpConfig.port, httpConfig.host, () => {
-          console.info(`Bluff listening on ${httpConfig.host}:${httpConfig.port}`);
+          console.info(`focal listening on ${httpConfig.host}:${httpConfig.port}`);
         });
       });
     } finally {
@@ -399,7 +401,7 @@ try {
 } catch (error) {
   const safeMessage = error instanceof UnknownBotSchemaError || error instanceof LockHeld || (error instanceof Error && error.message.startsWith("Live execution is required"))
     ? error.message
-    : "Bluff stopped after a startup failure";
+    : "focal stopped after a startup failure";
   console.error(safeMessage);
   process.exitCode = 1;
 }

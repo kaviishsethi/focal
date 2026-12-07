@@ -24,7 +24,7 @@ describe("the database lock", () => {
     const release = lockDatabase(path);
     expect(readFileSync(path, "utf8")).toBe(String(process.pid));
     expect(() => lockDatabase(path)).toThrow(new LockHeld(process.pid));
-    expect(() => lockDatabase(path)).toThrow(`another bluff is running on this database (pid ${process.pid})`);
+    expect(() => lockDatabase(path)).toThrow(`another focal is running on this database (pid ${process.pid})`);
     expect(readFileSync(path, "utf8")).toBe(String(process.pid));
     release();
   });

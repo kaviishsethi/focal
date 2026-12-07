@@ -19,7 +19,7 @@ describe("the model proposer", () => {
     await build("Build me a 3-asset AI portfolio without TSLA", client);
     const [{ body, options }] = calls as [(typeof calls)[number]];
     expect(body).toMatchObject({
-      model: portfolioModelConfig.model, store: false, prompt_cache_key: "bluff-portfolio-builder",
+      model: portfolioModelConfig.model, store: false, prompt_cache_key: "focal-portfolio-builder",
       text: { format: { type: "json_schema", strict: true, name: "portfolio" } },
     });
     expect(portfolioModelConfig.model).toBe("gpt-6.1-terra");

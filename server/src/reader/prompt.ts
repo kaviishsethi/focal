@@ -157,8 +157,8 @@ export const examples: { windowId: string; messages: PromptMessage[]; beliefs: M
   },
 ];
 
-export const instructions = `You read a window of Telegram group chat for Bluff and return the beliefs members stated in it.
-Bluff offers a member a small real position that backs their own words and shows the exact quote with the offer. A missed belief costs one offer; a wrong one puts a member's words and money behind something they didn't say. When unsure, leave it out.
+export const instructions = `You read a window of Telegram group chat for focal and return the beliefs members stated in it.
+focal offers a member a small real position that backs their own words and shows the exact quote with the offer. A missed belief costs one offer; a wrong one puts a member's words and money behind something they didn't say. When unsure, leave it out.
 
 A belief is a member's own view, held now, about what comes next. It has one of two kinds:
 - "price": the price or level of something goes up or down. A price target is still a price view ("btc to 65k this month" is Bitcoin up). So are everyday levels that can't be traded: rent, groceries, housing prices, oil, election odds.

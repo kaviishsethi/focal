@@ -1,5 +1,5 @@
 {
-  "name": "bluff",
+  "name": "focal",
   "private": true,
   "workspaces": [
     "server",

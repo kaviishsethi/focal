@@ -93,7 +93,7 @@ export function parseEvent({ event: type, data }: z.infer<typeof envelope>): Par
         outboxId: value.outbox_id ?? undefined, sentAt: value.sent_at,
       };
       if (value.is_from_me) return { eventId: value.id, message: line };
-      if (type === "message.sent") throw new Error("A message.sent that isn't Bluff's");
+      if (type === "message.sent") throw new Error("A message.sent that isn't focal's");
       const senderHandle = handle.parse(value.sender);
       const media = value.attachments.flatMap(({ url, mime_type }) => url && mime_type ? [{ url, mimeType: mime_type }] : []);
       return {

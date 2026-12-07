@@ -146,7 +146,7 @@ export function signerIdsAtStartup(path: string = walletConfig.signerIdsPath, wa
   try {
     return loadSignerIds(path);
   } catch {
-    warn("Bluff's signer IDs file is unreadable or malformed; run npm run privy:init again");
+    warn("focal's signer IDs file is unreadable or malformed; run npm run privy:init again");
     return null;
   }
 }

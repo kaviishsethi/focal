@@ -417,7 +417,7 @@ export function createSigner(options: {
 
   function fail(reservationId: number, code: Exclude<SignErrorCode, "not_pending">, reason: string): never {
     storage.settle(reservationId, code === "ambiguous" ? "ambiguous" : "rejected", now());
-    logger.warn("Bluff signing failed", { reservationId, code, reason });
+    logger.warn("focal signing failed", { reservationId, code, reason });
     throw new SignError(code);
   }
 

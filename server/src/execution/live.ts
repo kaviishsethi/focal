@@ -30,11 +30,11 @@ export function chooseExecutor(pieces: {
   ids: SignerIds | null;
 }): LiveChoice {
   const { env, privy, authorizationKey, ids } = pieces;
-  if (env.BLUFF_LIVE !== "1") return { live: false, missing: null };
+  if (env.FOCAL_LIVE !== "1" && env.BLUFF_LIVE !== "1") return { live: false, missing: null };
   const rpcUrl = env.SOLANA_RPC_URL?.trim();
   const missing = [
     ...privy ? [] : ["PRIVY_APP_ID and PRIVY_APP_SECRET"],
-    ...authorizationKey && ids ? [] : ["Bluff's signer (npm run privy:init)"],
+    ...authorizationKey && ids ? [] : ["focal's signer (npm run privy:init)"],
     ...rpcUrl ? [] : ["SOLANA_RPC_URL"],
   ];
   if (missing.length || !privy || !authorizationKey || !rpcUrl) return { live: false, missing: missing.join(", ") };

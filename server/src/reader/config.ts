@@ -3,7 +3,7 @@ export const readerConfig = {
   reasoningEffort: "low",
   maxOutputTokens: 4_000,
   timeoutMs: 60_000,
-  promptCacheKey: "bluff-belief-reader",
-  marketPromptCacheKey: "bluff-market-reader",
+  promptCacheKey: "focal-belief-reader",
+  marketPromptCacheKey: "focal-market-reader",
   maxTopics: 6,
 } as const;

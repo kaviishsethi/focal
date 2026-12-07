@@ -20,7 +20,7 @@ export const portfolioModelConfig = {
   reasoningEffort: "low",
   maxOutputTokens: 3_000,
   timeoutMs: 25_000,
-  promptCacheKey: "bluff-portfolio-builder",
+  promptCacheKey: "focal-portfolio-builder",
   /** The most picks read back from one answer. */
   maxPicks: 8,
 } as const;
@@ -32,7 +32,7 @@ export const portfolioOutput = z.object({
   events: z.array(z.object({ marketId: z.string(), outcome: z.enum(["yes", "no"]), rationale: z.string() })),
 });
 
-export const portfolioInstructions = `You build researched portfolios for Bluff, a Solana investing agent. A member states an investing belief or theme, or names assets; you choose the holdings that most directly express it.
+export const portfolioInstructions = `You build researched portfolios for focal, a Solana investing agent. A member states an investing belief or theme, or names assets; you choose the holdings that most directly express it.
 
 The input is JSON: today (New York date), belief (the member's words), count (holdings asked for, or null), namedOnly (true when the member only listed assets), named (symbols the member named), excluded (what the member asked to leave out, as they wrote it), excludeEvents, candidates (the only assets you may choose: symbol, name, assetClass, venue, about, side, the way the theme holds it) and events (open prediction markets you may choose one hedge from: marketId, question, closes).
 
