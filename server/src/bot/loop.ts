@@ -939,9 +939,9 @@ export function createChatLoop({
     return !tabFlow || tabFlow.claims(groupId, handle, tab, replyTo) ? tab : null;
   }
 
-  /** What's stored for a tab line: as said to Bluff, with "bluff, " for a Telegram mention its words no longer show. */
+  /** What's stored for a tab line: as said to focal, with "focal, " for a Telegram mention its words no longer show. */
   const tabText = (said: string, replyTo: string | undefined, mentioned: boolean) =>
-    mentioned && !parseTabCommand(said, { hasReply: replyTo !== undefined })?.addressed ? `bluff, ${said.trim()}` : said;
+    mentioned && !parseTabCommand(said, { hasReply: replyTo !== undefined })?.addressed ? `focal, ${said.trim()}` : said;
 
   /**
    * Whether a member's typed message stays out of the reader: a command, a tab line the tab takes (tabLine), or a bare

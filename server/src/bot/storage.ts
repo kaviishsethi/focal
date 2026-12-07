@@ -110,7 +110,7 @@ export function parentOffer(db: DatabaseSync, offerId: string): string | undefin
 
 export class UnknownBotSchemaError extends Error {
   constructor() {
-    super("Unknown Bluff SQLite schema. Move data/bluff.sqlite aside before starting the bot.");
+    super("Unknown focal SQLite schema. Move data/bluff.sqlite aside before starting the bot.");
   }
 }
 

@@ -64,9 +64,9 @@ const signerReady = (wallet: MemberWallet) => !wallet.paused && wallet.signer ==
 type ExecuteFailureCode = Extract<ExecutePaymentResult, { ok: false }>["code"];
 const paymentFailure = (code: ExecuteFailureCode, message: string) => ({ ok: false as const, code, message });
 const cannotRelay = () => paymentFailure("relay_failed", "couldn't submit the USDC payment.");
-const noWallet = (role: "payer" | "payee") => paymentFailure(`no_${role}_wallet`, `the ${role} needs a verified Bluff wallet.`);
-const signerPaused = () => paymentFailure("signer_paused", "your Bluff wallet's signer is paused or inactive.");
-const payeePaused = () => paymentFailure("payee_paused", "the recipient's Bluff wallet signer is paused or inactive.");
+const noWallet = (role: "payer" | "payee") => paymentFailure(`no_${role}_wallet`, `the ${role} needs a verified focal wallet.`);
+const signerPaused = () => paymentFailure("signer_paused", "your focal wallet's signer is paused or inactive.");
+const payeePaused = () => paymentFailure("payee_paused", "the recipient's focal wallet signer is paused or inactive.");
 const tokenAccountBytes = 165n;
 const standardTokenAccountRent = 2_039_280n;
 
@@ -403,7 +403,7 @@ export function createPaymentService(options: PaymentServiceOptions) {
       if (delegated.balanceMicros) {
         const balance = await delegated.balanceMicros(payer.walletId);
         if (balance === null) return cannotRelay();
-        if (balance < amountMicros) return paymentFailure("insufficient_balance", "your Bluff wallet needs more USDC.");
+        if (balance < amountMicros) return paymentFailure("insufficient_balance", "your focal wallet needs more USDC.");
       }
       const destination = await paymentTokenAccount(payee.address, cluster);
       const [hasAta, lifetime] = await Promise.all([rpc.accountExists(destination), rpc.latestBlockhash()]);
@@ -421,7 +421,7 @@ export function createPaymentService(options: PaymentServiceOptions) {
         ]);
         if (fee === null || !Number.isSafeInteger(fee) || fee < 0) return cannotRelay();
         if (balance < BigInt(fee) + rent) {
-          return paymentFailure("insufficient_sol", "your Bluff wallet needs more SOL to create the recipient's USDC account and pay the network fee.");
+          return paymentFailure("insufficient_sol", "your focal wallet needs more SOL to create the recipient's USDC account and pay the network fee.");
         }
       }
       const at = time();

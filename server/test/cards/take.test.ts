@@ -1,5 +1,6 @@
-// The Tell's cards: a take's conviction card (bone) and a receipt (obsidian) are torn tickets with notches the colour
-// of the page they sit on, escape what people typed, and render to 1200×630 PNGs for link previews.
+// focal's cards, in Night Graphite: a take's conviction card and a receipt are torn tickets with notches the colour of
+// the canvas they sit on, carry the iris and the lowercase wordmark, escape what people typed, and render to 1200×630
+// PNGs for link previews.
 import { describe, expect, it } from "vitest";
 import {
   renderReceiptCardPng, renderReceiptCardSvg, renderTakeCardPng, renderTakeCardSvg,
@@ -18,7 +19,7 @@ const receipt: ReceiptCardData = {
   legs: [{ label: "long nvda", amountLabel: "$12.00" }], pnlLabel: "+$4.20 (+21%)", pnlDirection: "up",
   receiptHash: "a3f9c2...81d0", onChainSignature: null, paperMode: true,
 };
-const notches = (svg: string, page = "#F7F4EE") =>
+const notches = (svg: string, page = "#111312") =>
   (svg.match(new RegExp(`<circle cx="(?:26|1174)" cy="\\d+(?:\\.\\d+)?" r="16" fill="${page}"/>`, "g")) ?? []).length;
 
 describe("the take card", () => {
@@ -31,7 +32,10 @@ describe("the take card", () => {
     expect(svg).toMatch(/CALL\s*·\s*3/);
     expect(svg).toMatch(/FADE\s*·\s*1/);
     expect(svg).toContain("IF $20 GOES IN");
-    expect(svg).toContain("#D7263D");
+    expect(svg).toContain(">focal</text>");
+    expect(svg).toContain(`<circle cx="50" cy="50" r="13" fill="#CFE3BF"/>`);
+    expect(svg).toMatch(/fill="#CFE3BF"[^>]*\/><text[^>]*>CALL · 3/);
+    expect(svg).not.toMatch(/#D7263D|bluff/i);
   });
 
   it("says why there's no basket when there's none", () => {
@@ -42,11 +46,19 @@ describe("the take card", () => {
 });
 
 describe("the receipt card", () => {
-  it("tears above a felt stamp, on obsidian", () => {
+  it("tears above its stub, on the graphite canvas", () => {
     const svg = renderReceiptCardSvg(receipt);
-    expect(notches(svg, "#0B0C0E")).toBe(2);
-    expect(svg).toContain("#0E3B2E");
+    expect(notches(svg)).toBe(2);
+    expect(svg).toContain("<title>focal receipt · sam</title>");
     expect(svg).toContain("PAPER MODE");
+    expect(svg).toContain("LOCAL RECEIPT");
+    expect(svg).not.toContain(`r="3.5" fill="#8DC6A0"`);
+  });
+
+  it("marks a receipt stamped on solana with a row of sage dots", () => {
+    const svg = renderReceiptCardSvg({ ...receipt, onChainSignature: "5h3kQ9xY2pLmN8vR4tWcZ7bF1dJ6sA0eG" });
+    expect(svg).toContain("VERIFIED ON SOLANA");
+    expect(svg.match(/r="3\.5" fill="#8DC6A0"/g)).toHaveLength(5);
   });
 });
 

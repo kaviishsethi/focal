@@ -217,7 +217,7 @@ describe("the group's tab", () => {
     expect(h.said()).toEqual(["already nudged dev today."]);
     vi.setSystemTime(start + 5 * day);
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual(["dev. $61 to sam, 5 days now. say pay sam to settle from your bluff wallet."]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 5 days now. say pay sam to settle from your focal wallet."]);
     vi.setSystemTime(start + 9 * day);
     await h.message(sam, "nudge dev");
     expect(h.said()).toEqual(["dev. $61 to sam, 9 days and still open."]);
@@ -243,7 +243,7 @@ describe("the group's tab", () => {
     vi.setSystemTime(start + 4 * day);
     h.said();
     await h.message(sam, "nudge dev");
-    expect(h.said()).toEqual(["dev. $61 to sam, 4 days now. say pay sam to settle from your bluff wallet."]);
+    expect(h.said()).toEqual(["dev. $61 to sam, 4 days now. say pay sam to settle from your focal wallet."]);
   });
 
   it("settles a debtor's claim only on the creditor's 👍, and the creditor's word at once", async () => {
@@ -300,7 +300,7 @@ describe("the group's tab", () => {
     expect(h.said()).toEqual(["you don't owe maya anything."]);
   });
 
-  it("pays live from the payer's own bluff wallet on their 👍, with no link to sign on", async () => {
+  it("pays live from the payer's own focal wallet on their 👍, with no link to sign on", async () => {
     h = harness({ payments: "live" });
     await h.join(sam, maya, dev);
     await h.message(sam, "split 42 with maya dev");
@@ -309,7 +309,7 @@ describe("the group's tab", () => {
     await h.message(maya, "pay sam 10");
     const readback = h.last().id;
     const [settlement] = h.settlements();
-    expect(h.said()).toEqual(["maya, $10 to sam from your bluff wallet. 👍 to send."]);
+    expect(h.said()).toEqual(["maya, $10 to sam from your focal wallet. 👍 to send."]);
     expect(settlement).toMatchObject({ rail: "usdc", purpose: "tab", status: "requested", amountCents: 1_000n });
     expect(h.onPayMessage).toHaveBeenCalledWith(expect.objectContaining({
       settlementId: settlement!.id, payerHandle: maya, payeeHandle: sam, purpose: "tab",
@@ -331,11 +331,11 @@ describe("the group's tab", () => {
 
     // A payer with no wallet of their own leaves no payment waiting.
     await h.message(dev, "pay maya");
-    expect(h.said()).toEqual(["you need a bluff wallet first. fund it once for trades, splits, and sending."]);
+    expect(h.said()).toEqual(["you need a focal wallet first. fund it once for trades, splits, and sending."]);
     expect(h.settlements()).toHaveLength(1);
   });
 
-  it("answers a live send that's still finalizing, and each refusal in bluff's voice", async () => {
+  it("answers a live send that's still finalizing, and each refusal in focal's voice", async () => {
     h = harness({ payments: "live" });
     await h.join(sam, maya, dev);
     await h.message(sam, "split 42 with maya dev");
@@ -349,22 +349,22 @@ describe("the group's tab", () => {
       return h!.said();
     };
     const fail = (code: Extract<ExecutePaymentResult, { ok: false }>["code"]) => ({ ok: false as const, code, message: code });
-    expect(await ask("pay sam 1", fail("insufficient_balance"))).toEqual(["not enough usdc in your bluff wallet."]);
+    expect(await ask("pay sam 1", fail("insufficient_balance"))).toEqual(["not enough usdc in your focal wallet."]);
     expect(await ask("pay sam 2", fail("balance_changed"))).toEqual(["that tab changed. say pay sam again."]);
-    expect(await ask("pay sam 3", fail("signer_paused"))).toEqual(["your bluff wallet's paused. unpause it in setup first."]);
+    expect(await ask("pay sam 3", fail("signer_paused"))).toEqual(["your focal wallet's paused. unpause it in setup first."]);
     expect(await ask("pay sam 4", fail("expired"))).toEqual(["that one expired. ask again."]);
     expect(await ask("pay sam 5", fail("over_cap"))).toEqual(["that's over the $500 single-send limit."]);
     expect(await ask("pay sam 6", fail("live_payments_disabled")))
       .toEqual(["on-chain sends aren't enabled on this server yet. pay sam off-app, then say paid sam."]);
     expect(await ask("pay sam 7", fail("not_pending"))).toEqual([]);
     expect(await ask("pay sam 8", fail("relay_failed"))).toEqual(["solana didn't confirm that one. check tabs before you pay again."]);
-    expect(await ask("pay sam 9", fail("payee_paused"))).toEqual(["sam's bluff wallet is paused. they need to unpause it first."]);
-    expect(await ask("pay sam 10", fail("insufficient_sol"))).toEqual(["not enough sol in your bluff wallet for the recipient account."]);
+    expect(await ask("pay sam 9", fail("payee_paused"))).toEqual(["sam's focal wallet is paused. they need to unpause it first."]);
+    expect(await ask("pay sam 10", fail("insufficient_sol"))).toEqual(["not enough sol in your focal wallet for the recipient account."]);
     expect(await ask("send sam 3", fail("relay_failed"))).toEqual(["solana didn't confirm that one. check before you try again."]);
     await h.message(maya, "send sam 20 for coffee");
     const send = h.settlements().at(-1)!;
     expect(send).toMatchObject({ purpose: "send", rail: "usdc", note: "coffee", amountCents: 2_000n });
-    expect(h.said()).toEqual(["maya, $20 to sam for coffee from your bluff wallet. 👍 to send."]);
+    expect(h.said()).toEqual(["maya, $20 to sam for coffee from your focal wallet. 👍 to send."]);
     h.execute.mockResolvedValueOnce({
       ok: true, settlement: { ...send, status: "submitted", signature: "SIG" }, signature: "SIG", explorerUrl: null, remainingCents: 0n,
     });
@@ -377,7 +377,7 @@ describe("the group's tab", () => {
     await h.join(sam, maya, dev);
     h.said();
     await h.message(maya, "send dev 20");
-    expect(h.said()).toEqual(["dev's got no bluff wallet yet. tell dev to set up first."]);
+    expect(h.said()).toEqual(["dev's got no focal wallet yet. tell dev to set up first."]);
     await h.message(maya, "send sam 500.01");
     expect(h.said()).toEqual(["that's over the $500 single-send limit."]);
     await h.message(maya, "send maya 5");
@@ -399,14 +399,14 @@ describe("the group's tab", () => {
     await h.join(sam, maya, dev, jo);
     h.said();
     await h.message(maya, "send sam 20");
-    expect(h.said()).toEqual(["sam's bluff wallet is paused. they need to unpause it first."]);
+    expect(h.said()).toEqual(["sam's focal wallet is paused. they need to unpause it first."]);
     await h.message(jo, "send maya 5");
-    expect(h.said()).toEqual(["your bluff wallet's paused. unpause it in setup first."]);
+    expect(h.said()).toEqual(["your focal wallet's paused. unpause it in setup first."]);
     await h.message(maya, "send dev 5");
-    expect(h.said()).toEqual(["dev's got no bluff wallet yet. tell dev to set up first."]);
+    expect(h.said()).toEqual(["dev's got no focal wallet yet. tell dev to set up first."]);
     await h.message(dev, "send maya 5");
     expect(h.said()).toEqual([
-      "you need a bluff wallet first. fund it once for trades, splits, and sending.",
+      "you need a focal wallet first. fund it once for trades, splits, and sending.",
       expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=\S+$/),
     ]);
     expect(h.settlements()).toEqual([]);
@@ -415,11 +415,11 @@ describe("the group's tab", () => {
     statuses[jo] = "active";
     await h.message(maya, "send jo 5");
     const readback = h.last().id;
-    expect(h.said()).toEqual(["maya, $5 to jo from your bluff wallet. 👍 to send."]);
+    expect(h.said()).toEqual(["maya, $5 to jo from your focal wallet. 👍 to send."]);
     h.execute.mockResolvedValueOnce({ ok: false, code: "no_payer_wallet", message: "no_payer_wallet" });
     await h.react(maya, readback);
     expect(h.said()).toEqual([
-      "you need a bluff wallet first. fund it once for trades, splits, and sending.",
+      "you need a focal wallet first. fund it once for trades, splits, and sending.",
       expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=\S+$/),
     ]);
   });

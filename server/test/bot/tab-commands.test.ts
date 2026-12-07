@@ -79,6 +79,8 @@ describe("tab lines", () => {
   });
 
   it("knows when it was said to Bluff", () => {
+    expect(parseTabCommand("focal, split 84 with sam")?.addressed).toBe(true);
+    expect(parseTabCommand("@focal tabs")?.addressed).toBe(true);
     expect(parseTabCommand("bluff, split 84 with sam")?.addressed).toBe(true);
     expect(parseTabCommand("@bluff tabs")?.addressed).toBe(true);
     expect(parseTabCommand("/tab pay sam")?.addressed).toBe(true);
@@ -86,8 +88,9 @@ describe("tab lines", () => {
     expect(parseTabCommand("pay sam")?.addressed).toBe(false);
   });
 
-  it("takes only the name bluff, and leaves a command addressed to any bot to its transport", () => {
-    for (const text of ["@bluffhelper split 40 with maya", "@bluff_other tabs", "bluffbot, tabs", "/tab@OtherBot tabs",
+  it("takes only the names focal and bluff, and leaves a command addressed to any bot to its transport", () => {
+    for (const text of ["@focalhelper split 40 with maya", "@focal_other tabs", "focalbot, tabs",
+      "@bluffhelper split 40 with maya", "@bluff_other tabs", "bluffbot, tabs", "/tab@OtherBot tabs",
       " /tab@OtherBot split 40 with maya", "/tab@BluffBot"]) {
       expect(parseTabCommand(text)?.addressed ?? false).toBe(false);
     }
@@ -207,14 +210,14 @@ describe("tab voice", () => {
       "nobody owes anybody.",
       "maya. you're square.",
       "dev. $61 to sam. no rush.",
-      "dev. $61 to sam, 5 days now. say pay sam to settle from your bluff wallet.",
+      "dev. $61 to sam, 5 days now. say pay sam to settle from your focal wallet.",
       "dev. $61 to sam, 5 days now.",
       "dev. $61 to sam, 9 days and still open.",
       "maya says $21 to sam, on venmo. sam, 👍 if it landed.",
       "maya's square with sam.",
       "maya's down to $11 with sam.",
-      "maya, $21 to sam from your bluff wallet. 👍 to send.",
-      "maya, $20 to sam for coffee from your bluff wallet. 👍 to send.",
+      "maya, $21 to sam from your focal wallet. 👍 to send.",
+      "maya, $20 to sam for coffee from your focal wallet. 👍 to send.",
       "paper mode. no real money moves.\nmaya, $21 to sam. 👍 or say confirm 3f2a1b to send.",
       "paper mode. no real money moves.\nmaya, $20 to sam for coffee. 👍 or say confirm 3f2a1b to send.",
       "paid. $21 usdc, maya to sam, on chain. maya's square with sam.",
@@ -224,14 +227,14 @@ describe("tab voice", () => {
       "sent. $20 usdc, maya to sam, on chain. for coffee.",
       "sent. $20 usdc, maya to sam, on chain. for coffee.",
       "sent. $20, maya to sam.",
-      "sam's got no bluff wallet yet. pay sam off-app, then say paid sam.",
-      "sam's got no bluff wallet yet. tell sam to set up first.",
+      "sam's got no focal wallet yet. pay sam off-app, then say paid sam.",
+      "sam's got no focal wallet yet. tell sam to set up first.",
       "that's over the $500 single-send limit.",
       "that's more than maya owes. it's $21.",
       "that's $90 on an $84 bill.",
       "which maya? maya …1234 or maya …5678.",
-      "sam's bluff wallet is paused. they need to unpause it first.",
-      "not enough sol in your bluff wallet for the recipient account.",
+      "sam's focal wallet is paused. they need to unpause it first.",
+      "not enough sol in your focal wallet for the recipient account.",
       "solana didn't confirm that one. check tabs before you pay again.",
       "solana didn't confirm that one. check before you try again.",
     ]);

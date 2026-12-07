@@ -1,9 +1,10 @@
-// The exact chat words Bluff acts on. Anything else is just chat.
+// The exact chat words focal acts on. Anything else is just chat. "focal" is the name members say; "bluff", the old
+// name, still works everywhere "focal" does, so older chats and muscle memory keep working.
 import { displayName } from "../wallets/api.ts";
 import { botConfig } from "./config.ts";
 
 export type Call =
-  /** "call", "fade" or a 👍 with no amount: Bluff asks how much and buys nothing. */
+  /** "call", "fade" or a 👍 with no amount: focal asks how much and buys nothing. */
   | { kind: "plain" }
   | { kind: "amount"; amountMicros: bigint }
   /** Over the typo guard. Not a spending limit. */
@@ -119,34 +120,37 @@ export function parseSocialCommand(text: string): SocialCommand | undefined {
   return Object.hasOwn(socialWords, said) ? socialWords[said] : undefined;
 }
 
+/** focal's name, or "bluff", the old one it still answers to. */
+const names = "(?:focal|bluff)";
+
 const triggerPhrase = new RegExp(
-  `^[\\p{Zs}\\t]*(?:@bluff\\w*[\\p{Zs}\\t,:]*)?(?:bluff|price|bet${space}on)${space}(?:that|this)[\\p{Zs}\\t]*((?:[:,.!?\\-–—][\\s\\S]*)?)$`, "iu",
+  `^[\\p{Zs}\\t]*(?:@${names}\\w*[\\p{Zs}\\t,:]*)?(?:${names}|price|bet${space}on)${space}(?:that|this)[\\p{Zs}\\t]*((?:[:,.!?\\-–—][\\s\\S]*)?)$`, "iu",
 );
-const mention = /^[\p{Zs}\t]*@bluff\w*(?![\p{L}\p{N}])([\s\S]*)$/iu;
+const mention = new RegExp(`^[\\p{Zs}\\t]*@${names}\\w*(?![\\p{L}\\p{N}])([\\s\\S]*)$`, "iu");
 
 /**
- * An ask to price a take now: "bluff that", "bluff this", "price this", "bet on that" (alone, or with the take after
- * a colon or dash: "price this: nvda to 200", never "price this out later"), or "@bluff" before anything else.
- * `take` is the words after the trigger, empty when the take is the message it replies to or the one before.
- * Commands are parsed first: "@bluff board" is "board".
+ * An ask to price a take now: "focal that", "focal this", "price this", "bet on that" (alone, or with the take after
+ * a colon or dash: "price this: nvda to 200", never "price this out later"), or "@focal" before anything else.
+ * "bluff that" and "@bluff" read the same. `take` is the words after the trigger, empty when the take is the message
+ * it replies to or the one before. Commands are parsed first: "@focal board" is "board".
  */
 export function parseTrigger(text: string): { take: string } | undefined {
   const rest = triggerPhrase.exec(text)?.[1] ?? mention.exec(text)?.[1];
   return rest === undefined ? undefined : { take: rest.replace(/^[\p{Zs}\t,:.!?\-–—]+/u, "").trim() };
 }
 
-/** A leading "bluff", "@bluff" (or Telegram's "@BluffBot"), "bluff," or "bluff:" addressing Bluff; the rest is what was said. */
-const address = /^[\p{Zs}\t]*(?:@bluff\w*|bluff)(?:[\p{Zs}\t]*[,:])?[\p{Zs}\t]+/iu;
+/** A leading "focal", "@focal" (or a Telegram bot's "@FocalBot"), "focal," or "focal:" addressing focal, or the same with "bluff"; the rest is what was said. */
+const address = new RegExp(`^[\\p{Zs}\\t]*(?:@${names}\\w*|${names})(?:[\\p{Zs}\\t]*[,:])?[\\p{Zs}\\t]+`, "iu");
 
-/** The words a command is read from: "bluff board" and "@bluff bags" are "board" and "bags". */
+/** The words a command is read from: "focal board" and "@focal bags" are "board" and "bags". */
 export function commandText(text: string): string {
   if (lineBreak.test(text)) return text;
   const rest = text.replace(address, "");
   return rest.trim() === "" ? text : rest;
 }
 
-// ── A member's 1:1 chat with Bluff ───────────────────────────────────────────────────────────────────────────────────
-// Everything in a DM is said to Bluff, so these words are commands there and only there: in a group "buy" or "back"
+// ── A member's 1:1 chat with focal ───────────────────────────────────────────────────────────────────────────────────
+// Everything in a DM is said to focal, so these words are commands there and only there: in a group "buy" or "back"
 // alone is chat.
 
 /**
@@ -218,7 +222,7 @@ function detectMove(text: string): LookupMove | undefined {
 }
 
 /**
- * Neutral factual lookup when Bluff is explicitly addressed: "why is nvda dumping?", "reason behind btc dump",
+ * Neutral factual lookup when focal is explicitly addressed: "why is nvda dumping?", "reason behind btc dump",
  * "what happened to sol?", "any news on tsla?", "where is nvda trading?", "what's btc at?", "nvda price", "fed odds".
  * Fails closed on multi-line text, vague subjects, or opinion asks (handled by stockLine).
  */
@@ -260,7 +264,7 @@ export function parseLookup(text: string): LookupQuery | undefined {
   }
 }
 
-/** True for explicit take-pricing commands ("bluff that", "price this", "bet on that"), not a plain "@bluff …" mention. */
+/** True for explicit take-pricing commands ("focal that", "price this", "bet on that"), not a plain "@focal …" mention. */
 export function isExplicitPriceTrigger(text: string): boolean {
   return triggerPhrase.test(text);
 }

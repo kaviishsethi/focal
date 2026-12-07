@@ -260,8 +260,8 @@ export function createPhotonIMessage(options: PhotonOptions) {
       original,
       at: sentAt,
       replyTo,
-      // Everything in a 1:1 chat is said to Bluff.
-      directed: dm || /\bbluff\b/i.test(text) || parent?.fromMe === true,
+      // Everything in a 1:1 chat is said to focal (or to "bluff", the name it still answers to).
+      directed: dm || /\b(?:focal|bluff)\b/i.test(text) || parent?.fromMe === true,
       directedText: text,
       ...chatKind,
     };

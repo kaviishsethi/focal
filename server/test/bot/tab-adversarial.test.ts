@@ -374,7 +374,7 @@ describe("tab routing and verified chat identity", () => {
     expect(h.snapshot(chat).expenses).toEqual([]);
     expect(h.snapshot(privateChat).expenses).toEqual([]);
     expect(h.snapshot(`dm:imessage:${privateChat}`).expenses).toEqual([]);
-    expect(h.said()).toEqual(["add me to a group chat for boards and splits. here it's just your portfolio."]);
+    expect(h.said()).toEqual(["add me to a group chat for boards and splits. say focal that on a take there. here it's just your portfolio."]);
     h.groupType.mockResolvedValue(true);
     await h.imessageText(chat, payer, "split 40 with …1234");
     expect(h.snapshot(chat).balances).toMatchObject([{ fromHandle: debtor, toHandle: payer, amountCents: 2_000n }]);
@@ -666,7 +666,7 @@ describe("live payments from the linked Privy wallet", () => {
     expect(await execute.mock.results[0]?.value).toMatchObject({ ok: false, code: "insufficient_sol" });
     expect(live.rpc.getBalance).toHaveBeenCalledExactlyOnceWith(live.payer.wallet.address);
     expect(live.privy.signAndSendTransaction).not.toHaveBeenCalled();
-    expect(h.said()).toEqual(["not enough sol in your bluff wallet for the recipient account."]);
+    expect(h.said()).toEqual(["not enough sol in your focal wallet for the recipient account."]);
     expect(h.snapshot().settlements).toMatchObject([{ id: payment!.id, status: "requested", signature: null }]);
     expect(walletCounts()).toEqual({ confirmations: 0, reservations: 0 });
 
@@ -723,8 +723,8 @@ describe("ledger and trading isolation", () => {
     h.said();
     await h.message(sam, "board");
     const board = h.said();
-    // dev's call since the tab opened means a funded bluff wallet, so the nudge says how to pay from it.
-    const nudge = (days: number) => `dev. $61 to sam, ${days} days now. say pay sam to settle from your bluff wallet.`;
+    // dev's call since the tab opened means a funded focal wallet, so the nudge says how to pay from it.
+    const nudge = (days: number) => `dev. $61 to sam, ${days} days now. say pay sam to settle from your focal wallet.`;
     vi.setSystemTime(start + 3 * day);
     await h.message(sam, "nudge dev");
     expect(h.said()).toEqual([nudge(3)]);
@@ -754,7 +754,7 @@ describe("ledger and trading isolation", () => {
     await h.message(maya, "pay sam 10");
     const payment = h.snapshot().settlements.find(({ rail }) => rail === "usdc");
     expect(payment).toMatchObject({ status: "requested", amountCents: 1_000n, replyMessageId: h.posts.at(-1)?.id });
-    expect(h.posts.at(-1)?.text).toBe("maya, $10 to sam from your bluff wallet. 👍 to send.");
+    expect(h.posts.at(-1)?.text).toBe("maya, $10 to sam from your focal wallet. 👍 to send.");
     for (const { text } of h.posts) {
       expect(text).toBe(text.toLowerCase());
       expect(text).not.toMatch(/!|^\s*(?:[-*•]|\d+[.)])\s/m);
