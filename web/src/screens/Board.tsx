@@ -124,7 +124,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
         <section className="rc-section" aria-labelledby="rivalries-title">
           <div className="rc-section-head">
             <h2 className="rc-h2" id="rivalries-title">
-              call vs fade
+              Friends
             </h2>
             <span className="rc-count num">{board.rivalries.filter((rivalry) => !rivalry.settled).length} active</span>
           </div>
@@ -139,8 +139,8 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
                   <Side label="callers" people={rivalry.callers} />
                   <Side label="faders" people={rivalry.faders} />
                 </div>
-                <a className="b-link rc-meta" href={rivalry.cardPngUrl} download="focal-rivalry.png">
-                  rivalry card
+                <a className="b-link rc-meta" href={rivalry.cardPngUrl} download="focal-group-call.png">
+                  Share card
                 </a>
               </li>
             ))}

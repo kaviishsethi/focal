@@ -201,7 +201,7 @@ describe("/dashboard", () => {
     expect(screen.getByText("$412.00 USDC")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Add money" }).getAttribute("href")).toBe("/setup");
     expect(screen.getByRole("link", { name: "Signer active" }).getAttribute("href")).toBe("/access");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Build", "Waiting 1", "Rivalries 1", "Settled 1"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Build", "Waiting 1", "Friends 1", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Positions 2" }).getAttribute("aria-selected")).toBe("true");
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary"]);
     expect(seen[0]!.auth).toBe("Bearer token-1");
@@ -485,8 +485,8 @@ describe("/dashboard", () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [...summary().rivalries, settledFed] }) }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "Rivalries 2");
-    const rivals = panelOf(/^Rivalries/);
+    await openTab(user, "Friends 2");
+    const rivals = panelOf(/^Friends/);
     const [nvdaRival, fedRival] = within(rivals).getAllByRole("listitem").filter((li) => li.classList.contains("db-rival"));
     expect(within(nvdaRival!).getByText("“lol jensen's cooking again”")).toBeTruthy();
     expect(nvdaRival!.querySelector(".db-rival-line")!.textContent).toBe("nvda · Live · Callers ahead");
@@ -522,8 +522,8 @@ describe("/dashboard", () => {
     const user = open("/dashboard");
     await screen.findByText("$124");
     expect(screen.queryByText(/vs .* · you're/)).toBeNull();
-    await openTab(user, "Rivalries 0");
-    expect(screen.getByText("No rivalries yet. Call a card someone is fading.")).toBeTruthy();
+    await openTab(user, "Friends 0");
+    expect(screen.getByText("No group calls with friends yet. Back or fade a card in a group chat.")).toBeTruthy();
   });
 
   it("builds a portfolio from a belief in the Build tab, with the shared studio", async () => {
@@ -571,7 +571,7 @@ describe("/dashboard", () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ positions: [], rivalries: [] }) }) });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Build", "Positions 0", "Waiting 1", "Rivalries 0", "Settled 1"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Build", "Positions 0", "Waiting 1", "Friends 0", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Build" }).getAttribute("aria-selected")).toBe("true");
     const ideas = within(panelOf(/^Build/)).getByRole("list", { name: "ideas" });
     await user.click(within(ideas).getByRole("button", { name: "fed cuts rates in december" }));

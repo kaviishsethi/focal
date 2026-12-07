@@ -307,7 +307,7 @@ function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab
     { key: "positions", label: "Positions", count: data.positions.length },
     { key: "build", label: "Build" },
     { key: "waiting", label: "Waiting", count: data.openCards.length },
-    { key: "rivalries", label: "Rivalries", count: data.rivalries.length },
+    { key: "rivalries", label: "Friends", count: data.rivalries.length },
     { key: "settled", label: "Settled", count: data.settled.length },
   ];
   // With nothing open, Build leads.
@@ -729,7 +729,7 @@ const staked = (side: Rivalry["callers"]) => usd(side.reduce((sum, p) => sum + (
 
 /** Every card with money on both sides: the take, the split, each side's people and who's ahead. */
 function Rivalries(props: { rivalries: readonly Rivalry[]; member: string }) {
-  if (props.rivalries.length === 0) return <p className="db-empty">No rivalries yet. Call a card someone is fading.</p>;
+  if (props.rivalries.length === 0) return <p className="db-empty">No group calls with friends yet. Back or fade a card in a group chat.</p>;
   return (
     <ul className="db-rows">
       {props.rivalries.map((r) => (
