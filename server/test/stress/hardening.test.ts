@@ -756,5 +756,9 @@ describe("3. Production iMessage (Photon) transport & lock hardening", () => {
     await sendDm("f1", "fold nvda");
     // After folding NVDA, the member is NOT permanently blocked from pricing NVDA again:
     expect(botStorage.history(sam)).toEqual([]);
+
+    // Reopening BotStorage on a DB that already has member_agents (from AgentStore) must never throw UnknownBotSchemaError:
+    new AgentStore(db);
+    expect(() => new BotStorage(db)).not.toThrow();
   });
 });
