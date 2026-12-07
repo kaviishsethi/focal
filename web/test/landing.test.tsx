@@ -96,9 +96,9 @@ describe("landing page", () => {
     expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "It texts you first. Only when it matters.",
-      "Three Solana venues. One thread.",
-      "Nothing moves without your word. Not a cent past what you type.",
-      "Where conviction comes into focus.",
+      "Buy it, short it, or bet on it. One wallet.",
+      "focal does the legwork. You say the word.",
+      "Text what you believe. Own what comes next.",
     ]);
     // The footer: the lockup, the three routes, the one disclaimer, and nothing repeated from the page.
     const footer = screen.getByRole("contentinfo");
@@ -133,16 +133,16 @@ describe("landing page", () => {
     expect(thread.querySelector(".msg-time")!.textContent).toBe("iMessage · Today 9:02 AM");
     expect(within(thread).getByText("rate cuts send money back into ai and crypto this year, no memes")).toBeTruthy();
     expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
-    expect(within(thread).getByText("NVDA · Phoenix 1x")).toBeTruthy();
+    expect(within(thread).getByText("NVDA · Long 1x")).toBeTruthy();
     expect(within(thread).getByRole("img", { name: "equal weights: two spot holdings and one 1x perp" })).toBeTruthy();
     expect(within(thread).getByText("skipped memecoins.")).toBeTruthy();
     // Typing the amount is the confirmation: no tapback on a trade.
     expect(within(thread).getByText("invest 100")).toBeTruthy();
     expect(within(thread).queryByRole("img", { name: "thumbs up" })).toBeNull();
     // The fill's dots sit under its bubble, where Messages says "Delivered", never inside a grey bubble.
-    const filled = within(thread).getByText("filled. $99.82 deployed on solana.");
+    const filled = within(thread).getByText("filled. $99.82 invested across 3 assets.");
     expect(filled.querySelector(".dots")).toBeNull();
-    expect(filled.closest("li")!.querySelector(".msg-receipt")!.textContent).toBe("3 legs filled");
+    expect(filled.closest("li")!.querySelector(".msg-receipt")!.textContent).toBe("3 assets filled");
     expect(document.body.textContent).not.toContain("👍 on the readback");
   });
 
@@ -153,12 +153,12 @@ describe("landing page", () => {
     expect(within(split).getByText("$84 for dinner, 4 ways: dev, maya, sam, jo. $21 each. dev, 👍 if that's right.")).toBeTruthy();
     expect(within(split).getByText("maya, $21 to dev from your focal wallet. 👍 to send.")).toBeTruthy();
     expect(within(split).getAllByRole("img", { name: "thumbs up" })).toHaveLength(2);
-    expect(within(split).getByText("paid. $21 usdc, maya to dev, on chain. maya's square with dev.")).toBeTruthy();
+    expect(within(split).getByText("paid $21 to dev. maya's square with dev.")).toBeTruthy();
 
     await user.keyboard("{ArrowLeft}");
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Group call" }));
     const group = screen.getByRole("log", { name: "Group call: an iMessage thread with focal" });
-    expect(within(group).getByText("priced that on solana if anyone wants in.")).toBeTruthy();
+    expect(within(group).getByText("priced that if anyone wants in.")).toBeTruthy();
     expect(within(group).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
     expect(within(group).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
     expect(within(group).queryByRole("img", { name: "thumbs up" })).toBeNull();
@@ -185,19 +185,19 @@ describe("landing page", () => {
 
   it("shows what focal can't do beside a still picture of the Access switch, which links to the real one", () => {
     openLanding();
-    const guard = screen.getByRole("region", { name: "Nothing moves without your word. Not a cent past what you type." });
+    const guard = screen.getByRole("region", { name: "focal does the legwork. You say the word." });
     expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
-      "focal prices it", "You type the amount", "Your wallet signs exactly that", "Solana settles it",
+      "focal builds it", "You call the amount", "Your wallet caps the spend", "Settled to your wallet",
     ]);
-    const cant = within(guard).getByText("Fill a trade you didn’t confirm.").closest("ul")!;
+    const cant = within(guard).getByText("Never places a trade you didn’t confirm.").closest("ul")!;
     expect(within(cant).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Fill a trade you didn’t confirm.",
-      "Spend more than the amount you typed.",
-      "Send money to an address someone types.",
-      "Pay a friend without your thumbs-up on the readback.",
+      "Never places a trade you didn’t confirm.",
+      "Never spends a cent past the amount you set.",
+      "Never sends money to an address pasted in chat.",
+      "Never pays a friend without your thumbs-up approval.",
     ]);
     // The payment claim is made once, and no emoji draws it.
-    expect(guard.textContent!.match(/Pay a friend|Paying a friend/g)).toHaveLength(1);
+    expect(guard.textContent!.match(/pays a friend|Pay a friend|Paying a friend/gi)).toHaveLength(1);
     expect(guard.textContent).not.toContain("👍");
     // The preview pauses nothing: no switch to press, just the real control behind the link.
     expect(within(guard).queryByRole("switch")).toBeNull();
@@ -205,15 +205,15 @@ describe("landing page", () => {
     expect(within(guard).getByRole("link", { name: "Manage in Access →" }).getAttribute("href")).toBe("/access");
   });
 
-  it("draws the three venues in the same dot language", () => {
+  it("draws the three trade modes in the same dot language", () => {
     openLanding();
-    const venues = screen.getByRole("region", { name: "Three Solana venues. One thread." });
+    const venues = screen.getByRole("region", { name: "Buy it, short it, or bet on it. One wallet." });
     const art = venues.querySelectorAll("svg.venue-dots");
     expect(art).toHaveLength(3);
     // One dot size everywhere.
     expect(new Set([...venues.querySelectorAll("svg.venue-dots circle")].map((c) => c.getAttribute("r")))).toEqual(new Set(["3"]));
     expect(within(venues).getByRole("img", { name: "Example: 62 in 100 odds" }).querySelectorAll("circle.dot-on")).toHaveLength(62);
-    expect([...venues.querySelectorAll(".venue-fact .num")].map((n) => n.textContent)).toEqual(["10 tokens", "1x", "$1 or $0"]);
+    expect([...venues.querySelectorAll(".venue-fact .num")].map((n) => n.textContent)).toEqual(["10 tokens", "1x default", "$1 or $0"]);
   });
 });
 

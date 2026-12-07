@@ -43,7 +43,7 @@ function Hero() {
         <h1 id="lp-title" className="lp-display">
           <span>One contact for</span> <span className="lp-quiet">all your money.</span>
         </h1>
-        <p className="lp-lead">Build Solana portfolios, price group calls, and split bills with friends in iMessage. Nothing moves until you confirm.</p>
+        <p className="lp-lead">Text what you believe, trade stocks and crypto, back group calls, and split dinner in iMessage. You confirm every dollar.</p>
         <div className="lp-actions">
           <a className="btn-primary" href="/setup">
             Text focal
@@ -60,8 +60,16 @@ function Hero() {
 
 // --- The ribbon: what focal works with, drifting -----------------------------------------------------------------
 
-/** Venues, a split and the two guarantees, by the names the app uses. No prices: nothing here is live. */
-const FEED = ["SOL · Spot", "JUP · Spot", "NVDA · 1x Perp", "Fed cuts · Event", "Split $84 · USDC", "Receipts · On-chain", "Wallet · Confirm-only"];
+/** What you can do with focal, drifting. No prices: nothing here is live. */
+const FEED = [
+  "Buy or short NVDA",
+  "Hold SOL outright",
+  "Bet on Fed cuts",
+  "Turn a belief into a portfolio",
+  "Split dinner 4 ways",
+  "Alerts on 10% moves",
+  "You confirm every dollar",
+];
 
 /** Two copies of the list, so the drift loops seamlessly; the second is for the eye only. */
 function Ribbon() {
@@ -229,16 +237,16 @@ function Rhythm() {
         </figure>
         <ul className="lp-rules">
           <li>
-            <h3 className="lp-h3">Moves</h3>
-            <p>A 10% move on something you hold, at most once a day per portfolio.</p>
+            <h3 className="lp-h3">When something moves</h3>
+            <p>If a holding swings 10% or a bet settles, focal pings you—no spam, never during quiet hours.</p>
           </li>
           <li>
-            <h3 className="lp-h3">Group calls</h3>
-            <p>When the group’s argument goes quiet, focal prices the call once, then lets it go.</p>
+            <h3 className="lp-h3">When the group makes a call</h3>
+            <p>Someone calls a Fed cut in the chat. focal puts live odds on it so anyone can back it or fade it.</p>
           </li>
           <li>
-            <h3 className="lp-h3">Bills and tabs</h3>
-            <p>Splits dinner, tracks who owes whom, and settles in USDC when you approve.</p>
+            <h3 className="lp-h3">When it’s time to settle up</h3>
+            <p>Splits dinner, tracks who owes whom, and pays friends from your wallet on a thumbs-up.</p>
           </li>
         </ul>
       </div>
@@ -260,31 +268,31 @@ function Venues() {
     <section id="venues" className="lp-band" aria-labelledby="lp-venues-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-venues-title" className="lp-h2 lp-head">
-          Three Solana venues. <span className="lp-quiet">One thread.</span>
+          Buy it, short it, or bet on it. <span className="lp-quiet">One wallet.</span>
         </h2>
         <ul ref={list} className="venues" data-enter={stage(enter)} data-live={live || undefined}>
           <li>
             <VenueSpot className="venue-art" path={SPOT_PATH} label="Example: a token's price rising over time" />
-            <h3 className="lp-h3">Jupiter Spot</h3>
-            <p>Own the token outright, in your own wallet.</p>
+            <h3 className="lp-h3">Own it outright</h3>
+            <p>Buy SOL, JUP, and top tokens directly in your own wallet.</p>
             <p className="venue-fact">
-              <span className="num">10 tokens</span> on an allowlist, enforced at signing.
+              <span className="num">10 tokens</span> settled spot via Jupiter.
             </p>
           </li>
           <li>
             <VenuePerp className="venue-art" label="Long rises above the line, short falls below it" />
-            <h3 className="lp-h3">Phoenix 1x Perps</h3>
-            <p>Take a side on a price, long or short.</p>
+            <h3 className="lp-h3">Go long or short</h3>
+            <p>Trade stocks, crypto, gold, and FX either way—from a text or your dashboard.</p>
             <p className="venue-fact">
-              <span className="num">1x</span> exposure only. No leverage, ever.
+              <span className="num">1x default</span>, or isolated leverage when you choose it.
             </p>
           </li>
           <li>
             <VenueOdds className="venue-art" filled={62} label="Example: 62 in 100 odds" />
-            <h3 className="lp-h3">Jupiter Predictions</h3>
-            <p>Call a yes-or-no event at the market’s odds.</p>
+            <h3 className="lp-h3">Bet the outcome</h3>
+            <p>Put money behind Fed cuts, earnings, and real-world events at live odds.</p>
             <p className="venue-fact">
-              Each contract settles to <span className="num">$1 or $0</span>.
+              Pays <span className="num">$1 or $0</span> when it settles.
             </p>
           </li>
         </ul>
@@ -322,7 +330,7 @@ function Guard() {
     <section id="security" className="lp-band lp-band-surface" aria-labelledby="lp-guard-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-guard-title" className="lp-h2 lp-head">
-          Nothing moves without your word. <span className="lp-quiet">Not a cent past what you type.</span>
+          focal does the legwork. <span className="lp-quiet">You say the word.</span>
         </h2>
         <div ref={flow} key={pass} className="flow-wrap" data-flow={state} onPointerEnter={(e) => e.pointerType === "mouse" && replay()} onClick={replay}>
           <span className="flow-rail" aria-hidden="true">
@@ -338,8 +346,8 @@ function Guard() {
                   <span className="num">min $15</span>
                 </span>
               </span>
-              <h3 className="lp-h3">focal prices it</h3>
-              <p>A card with every holding, its weight and the minimum.</p>
+              <h3 className="lp-h3">focal builds it</h3>
+              <p>Every asset, weight, and max loss laid out before a dollar moves.</p>
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
@@ -347,8 +355,8 @@ function Guard() {
                   <span className="flow-bubble">invest 100</span>
                 </span>
               </span>
-              <h3 className="lp-h3">You type the amount</h3>
-              <p>The number you type is the confirmation.</p>
+              <h3 className="lp-h3">You call the amount</h3>
+              <p>Reply with a number in chat, or confirm straight from your dashboard.</p>
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
@@ -356,8 +364,8 @@ function Guard() {
                   <span>$100.00 · signed</span>
                 </span>
               </span>
-              <h3 className="lp-h3">Your wallet signs exactly that</h3>
-              <p>A scoped signer on your wallet, revocable in one tap.</p>
+              <h3 className="lp-h3">Your wallet caps the spend</h3>
+              <p>Non-custodial keys enforced to the exact dollar. Pause in one tap.</p>
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
@@ -366,21 +374,21 @@ function Guard() {
                   <span className="num">$99.82 filled</span>
                 </span>
               </span>
-              <h3 className="lp-h3">Solana settles it</h3>
-              <p>The holdings land in your own wallet.</p>
+              <h3 className="lp-h3">Settled to your wallet</h3>
+              <p>Positions land directly in your wallet with an on-chain receipt.</p>
             </li>
           </ol>
         </div>
         <div className="guard-split">
           <h3 className="lp-h3 guard-title">What focal can’t do</h3>
           <ul className="cant">
-            <li>Fill a trade you didn’t confirm.</li>
-            <li>Spend more than the amount you typed.</li>
-            <li>Send money to an address someone types.</li>
+            <li>Never places a trade you didn’t confirm.</li>
+            <li>Never spends a cent past the amount you set.</li>
+            <li>Never sends money to an address pasted in chat.</li>
             <li>
               <span>
-                Pay a friend without your <ThumbsUp className="cant-thumb" />
-                <span className="calm-sr">thumbs-up</span> on the readback.
+                Never pays a friend without your <ThumbsUp className="cant-thumb" />
+                <span className="calm-sr">thumbs-up</span> approval.
               </span>
             </li>
           </ul>
@@ -399,7 +407,7 @@ function PausePreview() {
       <div className="pause-row">
         <span className="pause-what">
           <span className="pause-label">focal can sign</span>
-          <span className="pause-state">Acting on your confirmed calls.</span>
+          <span className="pause-state">Only on trades you confirm.</span>
         </span>
         <span className="switch" data-on="true" aria-hidden="true">
           <span className="switch-knob" />
@@ -421,7 +429,7 @@ function Close() {
     <section ref={close} className="lp-close wrap" aria-labelledby="lp-close-title" data-rise={stage(rise)}>
       <FocalIris className="lp-iris" />
       <h2 id="lp-close-title" className="lp-close-title">
-        Where conviction comes into focus.
+        Text what you believe. <span className="lp-quiet">Own what comes next.</span>
       </h2>
       <a className="btn-primary" href="/setup">
         Text focal

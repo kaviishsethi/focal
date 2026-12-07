@@ -43,7 +43,7 @@ export const SCENES: readonly Scene[] = [
       { wait: 300, kind: "text", from: "you", text: "rate cuts send money back into ai and crypto this year, no memes" },
       { wait: 1400, kind: "card", from: "focal", card: "portfolio" },
       { wait: 1900, kind: "text", from: "you", text: "invest 100" },
-      { wait: 1400, kind: "filled", from: "focal", text: "filled. $99.82 deployed on solana.", dots: 3, note: "3 legs filled" },
+      { wait: 1400, kind: "filled", from: "focal", text: "filled. $99.82 invested across 3 assets.", dots: 3, note: "3 assets filled" },
     ],
   },
   {
@@ -65,10 +65,10 @@ export const SCENES: readonly Scene[] = [
     steps: [
       { wait: 300, kind: "text", from: "maya", text: "fed cuts in december, calling it" },
       { wait: 1200, kind: "text", from: "dev", text: "no shot" },
-      { wait: 2200, kind: "text", from: "focal", text: "priced that on solana if anyone wants in." },
+      { wait: 2200, kind: "text", from: "focal", text: "priced that if anyone wants in." },
       { wait: 900, kind: "card", from: "focal", card: "event" },
       { wait: 1800, kind: "text", from: "you", text: "invest 20" },
-      { wait: 1400, kind: "filled", from: "focal", text: "filled. yes on fed cuts in december $20.", dots: 1, note: "1 leg filled" },
+      { wait: 1400, kind: "filled", from: "focal", text: "filled. yes on fed cuts in december $20.", dots: 1, note: "1 position filled" },
     ],
   },
   {
@@ -83,7 +83,7 @@ export const SCENES: readonly Scene[] = [
       { wait: 1200, kind: "text", from: "maya", text: "pay dev" },
       { wait: 1100, kind: "text", from: "focal", text: "maya, $21 to dev from your focal wallet. 👍 to send." },
       { wait: 1500, kind: "tap", target: 4 },
-      { wait: 1100, kind: "filled", from: "focal", text: "paid. $21 usdc, maya to dev, on chain. maya's square with dev.", dots: 1, note: "1 payment settled" },
+      { wait: 1100, kind: "filled", from: "focal", text: "paid $21 to dev. maya's square with dev.", dots: 1, note: "1 payment settled" },
     ],
   },
 ];
@@ -350,9 +350,9 @@ function ChatCard({ card }: { card: Card }) {
         <span className="ccard-title">Rate-cut AI &amp; crypto</span>
         <span className="ccard-rows">
           {[
-            ["SOL · Jupiter Spot", "33.3%"],
-            ["JUP · Jupiter Spot", "33.3%"],
-            ["NVDA · Phoenix 1x", "33.3%"],
+            ["SOL · Spot", "33.3%"],
+            ["JUP · Spot", "33.3%"],
+            ["NVDA · Long 1x", "33.3%"],
           ].map(([name, share]) => (
             <span key={name} className="ccard-row">
               <span>{name}</span>
@@ -392,7 +392,7 @@ function ChatCard({ card }: { card: Card }) {
   return (
     <span className="ccard">
       <span className="ccard-title">Fed cuts in December</span>
-      <span className="ccard-sub">YES · Jupiter Predictions</span>
+      <span className="ccard-sub">YES · Live event odds</span>
       <span className="ccard-odds">
         <OddsGrid className="ccard-grid" filled={62} label="62 in 100 odds" />
         <span className="ccard-price">
