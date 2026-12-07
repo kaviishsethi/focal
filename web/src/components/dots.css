@@ -1,19 +1,53 @@
 /* The dot pieces: no frame, no shadow, no glow. */
 
-.iris { display: block; overflow: visible; }
+.iris { display: block; overflow: visible; cursor: pointer; }
 /* stroke: none because styles.css strokes every bare svg circle for the older pages' icons. */
 .iris circle { stroke: none; }
 .iris-dot { fill: var(--ink); animation: iris-resolve 520ms var(--ease) var(--delay) both; }
-.iris-pupil { fill: var(--action); animation: iris-resolve 420ms var(--ease) 0ms both; }
-.iris-band { transition: transform 900ms var(--ease); }
+.iris-pupil {
+  fill: var(--action);
+  transform-origin: 50px 50px;
+  transition: transform 320ms var(--ease);
+  animation: iris-resolve 420ms var(--ease) 0ms both;
+}
+.iris:hover .iris-pupil { transform: scale(1.07); }
+.iris-ring {
+  transform-origin: 50px 50px;
+  animation: iris-breathe 7.2s ease-in-out var(--ring-delay, 0ms) infinite;
+}
+.iris-pupil-ring {
+  animation-name: iris-pupil-breathe;
+}
+.iris-locking .iris-ring {
+  animation: iris-lock 560ms var(--ease) var(--lock-delay, 0ms) 1 both;
+}
 
 @keyframes iris-resolve {
   from { opacity: 0.28; }
 }
 
+@keyframes iris-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.94; }
+  45% { transform: scale(0.982); opacity: 0.78; }
+  65% { transform: scale(1.012); opacity: 1; }
+}
+
+@keyframes iris-pupil-breathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.05); opacity: 0.92; }
+}
+
+@keyframes iris-lock {
+  0% { transform: scale(1); opacity: 1; }
+  36% { transform: scale(0.93); opacity: 0.7; }
+  72% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .iris-dot, .iris-pupil { animation: none; }
-  .iris-band { transition: none; }
+  .iris-dot, .iris-pupil, .iris-ring, .iris-locking .iris-ring { animation: none; }
+  .iris-pupil { transition: none; }
+  .iris:hover .iris-pupil { transform: none; }
 }
 
 .horizon { display: block; width: 100%; height: 100%; }

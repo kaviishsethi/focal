@@ -485,7 +485,19 @@
   letter-spacing: -0.035em;
   text-decoration: none;
 }
-.lockup img { display: block; }
+.lockup img {
+  display: block;
+  transition: transform 420ms var(--ease);
+}
+.lockup:hover img,
+.lockup:focus-visible img {
+  transform: rotate(24deg) scale(1.04);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lockup img { transition: none; }
+  .lockup:hover img,
+  .lockup:focus-visible img { transform: none; }
+}
 
 /* Nav: borderless over the page at the top, the canvas and a hairline once scrolled. */
 .nav {
