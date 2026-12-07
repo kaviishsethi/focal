@@ -6,12 +6,13 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { MICRO_PER_CENT } from "../basket/config.ts";
 import { findAsset } from "../basket/instruments.ts";
-import { formatMoney } from "../basket/index.ts";
+import { formatPrice } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import type { Catalog, EventMarket, PerpMarket } from "../basket/types.ts";
 import { openAiServiceTier, readerConfig } from "../reader/config.ts";
 import { newYorkDate } from "../reader/prompt.ts";
 import type { LookupQuery } from "./commands.ts";
+import { sanitizeModelChatText } from "./sanitize.ts";
 
 export type CatalystLookup = (query: LookupQuery, now: number) => Promise<string | null>;
 
@@ -145,27 +146,11 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
 
 /** Cleans model catalyst or basic research text into focal's deadpan lowercase voice. */
 export function sanitizeCatalyst(raw: string | null | undefined, maxChars = maxCatalystChars): string | null {
-  if (!raw) return null;
-  const stripped = raw
-    .replace(/\(\s*\[[^\]]+\]\([^)]+\)\s*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/!+/g, ".");
-  const cleaned = cleanChatText(stripped)
-    .replace(/\(\s*\)/g, "")
-    .replace(/\s+/g, " ")
-    .replace(/\s+\./g, ".")
-    .trim()
-    .toLowerCase();
-  if (!cleaned) return null;
-  // Guardrail: reject opinion/advice phrasing if the model ever slips.
-  if (/\b(?:bullish|bearish|buy the dip|strong buy|strong sell|price target|financial advice|should buy|should sell)\b/i.test(cleaned)) {
-    return null;
-  }
-  const clipped = cleaned.length > maxChars
-    ? `${cleaned.slice(0, maxChars - 1).replace(/\s+\S*$/, "")}…`
-    : cleaned;
-  return /[.…]$/.test(clipped) ? clipped : `${clipped}.`;
+  return sanitizeModelChatText(raw, {
+    maxChars,
+    extraReject: /\b(?:bullish|bearish|should buy|should sell)\b/i,
+    ensurePeriod: true,
+  });
 }
 
 const tickerDisplayOverrides: Readonly<Record<string, string>> = {
@@ -211,12 +196,13 @@ export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, c
   const facts: string[] = [];
   if (snapshot.perp) {
     const label = displayTicker(snapshot.perp.symbol).toLowerCase();
-    facts.push(`${label}'s at ${formatMoney(snapshot.perp.mark)}${catalyst ? "" : " on phoenix"}.`);
+    facts.push(`${label}'s at ${formatPrice(snapshot.perp.mark)}.`);
   } else if (snapshot.spot) {
     const label = displayTicker(snapshot.spot.symbol).toLowerCase();
-    facts.push(`${label}'s at ${formatMoney(snapshot.spot.priceMicros)}${catalyst ? "" : " on jupiter"}.`);
+    facts.push(`${label}'s at ${formatPrice(snapshot.spot.priceMicros)}.`);
   }
-  if (snapshot.event && ((!snapshot.perp && !snapshot.spot) || query.kind === "quote")) {
+  const wantsOdds = /\bodds\b/i.test(query.question);
+  if (snapshot.event && ((!snapshot.perp && !snapshot.spot) || wantsOdds)) {
     const title = cleanChatText(snapshot.event.title).replace(/[?!.]+$/, "").trim().toLowerCase();
     facts.push(`yes ${snapshot.event.yesCents}¢ on ${title}.`);
   }
@@ -243,9 +229,10 @@ export function createCatalystSearcher({ client, model = readerConfig.model }: C
   return async (query, now) => {
     const date = newYorkDate(now);
     const isResearch = query.kind === "research";
+    const question = query.question.slice(0, 600);
     const input = isResearch
-      ? `Today is ${date} (America/New_York). User question: "${query.question}" (subject: ${query.subject}).`
-      : `Today is ${date} (America/New_York). Group chat question: "${query.question}" (subject: ${query.subject}).`;
+      ? `Today is ${date} (America/New_York). User question: "${question}" (subject: ${query.subject}).`
+      : `Today is ${date} (America/New_York). Group chat question: "${question}" (subject: ${query.subject}).`;
     const serviceTier = openAiServiceTier();
     const response = await client.responses.create({
       model,

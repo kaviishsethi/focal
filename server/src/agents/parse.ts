@@ -54,9 +54,12 @@ function analystName(focus: string, symbols: readonly string[]): string {
   let text = focus.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(makePrefix, "");
   const all = /^(?:please\s+)?(?:cover|track|watch|follow|monitor|research)\s+(?:everything|all(?: things)?|anything)\s+(?:on|about|around|for|related to)\s+(.+)$/i.exec(text);
   if (all && all[1]!.split(" ").length <= 3) return capped(titled(all[1]!.replace(/^(?:the|my)\s+/i, "")), "Analyst");
-  text = text.replace(/^(?:please\s+)?(?:(?:help me\s+)?(?:manage|run|handle|track|watch|follow|cover|monitor|research|analy[sz]e|keep an eye on|keep tabs on|look after|be)\s+)/i, "")
+  text = text
+    .replace(/^(?:please\s+)?(?:(?:alert|text|ping|tell|notify|message|dm|warn)\s+me|let\s+me\s+know)\s+(?:if|when|once)\s+/i, "")
+    .replace(/^(?:please\s+)?(?:(?:help me\s+)?(?:manage|run|handle|track|watch|follow|cover|monitor|research|analy[sz]e|keep an eye on|keep tabs on|look after|be)\s+)/i, "")
     .replace(/^(?:everything|all)\s+(?:on|about)\s+/i, "")
     .replace(/^(?:my|our|the|a|an)\s+/i, "")
+    .replace(/\s+(?:for\s+me|moves?|is\s+moving|changes?)$/i, "")
     .replace(/\s+(?:analyst|agent|specialist|watcher|expert|desk|bot)$/i, "");
   const word = text.replace(/^\$/, "");
   const asset = !word.includes(" ") && (findAsset(word) !== undefined || symbols.some((symbol) => symbol.toLowerCase() === word.toLowerCase()));
@@ -320,8 +323,9 @@ export type AgentCommand =
 const lineBreak = /[\n\r\v\f\u0085\u2028\u2029]/;
 /** A take's words ("watch nvda rip"), never a beat to cover. */
 const takeWords = /\b(?:rips?|ripping|pumps?|pumping|moons?|mooning|dumps?|dumping|crash(?:es|ing)?|tanks?|tanking|cooking|cooked|sends?|sending|rall(?:y|ies)|bullish|bearish|to\s+\$?\d)\b/i;
-/** A tab's words ("cover the bill"): a group's, never an agent. */
-const tabWords = /\b(?:bill|tab|dinner|lunch|rent|drinks|uber|me|you|us|him|her|them)\b/i;
+/** A tab's words ("cover the bill", "cover me"): a group's, never an agent. */
+const tabWords = /\b(?:bill|tab|dinner|lunch|rent|drinks|uber)\b/i;
+const coverPerson = /^(?:cover|spot|watch|track|follow|monitor)\s+(?:me|you|us|him|her|them)\b/i;
 
 /**
  * An agent ask in a DM, said alone on one line: "make focal my nvda analyst", "be my ai & crypto desk", "watch sol",
@@ -335,7 +339,7 @@ export function parseAgentCommand(text: string): AgentCommand | undefined {
   if (!said || said.length > FOCUS_MAX) return undefined;
   const lower = said.toLowerCase().replace(/[.!]+$/, "");
 
-  if (/^(?:(?:list|show)\s+)?(?:my\s+)?(?:agents|watchers)$/.test(lower)) return { kind: "list" };
+  if (/^(?:(?:list|show)\s+)?(?:my\s+)?(?:agents|watchers|alerts)$/.test(lower)) return { kind: "list" };
 
   const named = (pattern: RegExp, kind: "pause" | "resume" | "delete"): AgentCommand | undefined => {
     const query = pattern.exec(lower)?.[1]?.trim();
@@ -351,10 +355,10 @@ export function parseAgentCommand(text: string): AgentCommand | undefined {
   if (/[?]$/.test(lower)) return undefined;
   if (/^(?:please\s+)?be\s+(?:my|our)\s+\S/i.test(said)) return { kind: "create", focus: said };
   if (/^(?:please\s+)?(?:set\s+(?:up\s+)?(?:an?\s+)?(?:alert|watcher|agent))\s+(?:for|on|if|when)\s+\S/i.test(said)) return { kind: "create", focus: said };
-  if (/^(?:please\s+)?(?:alert|text|ping|tell|notify|message|dm|warn)\s+me\s+(?:if|when|once)\s+\S/i.test(said)) return { kind: "create", focus: said };
+  if (/^(?:please\s+)?(?:(?:alert|text|ping|tell|notify|message|dm|warn)\s+me|let\s+me\s+know)\s+(?:if|when|once)\s+\S/i.test(said)) return { kind: "create", focus: said };
   if (/^(?:please\s+)?(?:watch|track|cover|monitor|follow|keep\s+an\s+eye\s+on|keep\s+tabs\s+on)\s+\S/i.test(said)) {
     const beat = said.replace(/^(?:please\s+)?(?:watch|track|cover|monitor|follow|keep\s+an\s+eye\s+on|keep\s+tabs\s+on)\s+/i, "");
-    if (takeWords.test(beat) || tabWords.test(beat)) return undefined;
+    if (takeWords.test(beat) || tabWords.test(beat) || coverPerson.test(said.replace(/^please\s+/i, ""))) return undefined;
     if (/^follow\s+(?:up|through|back|it|this|that)\b/i.test(said)) return undefined;
     return { kind: "create", focus: said };
   }

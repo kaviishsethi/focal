@@ -174,9 +174,13 @@ export type DmCommand = "portfolio" | "balance" | "dashboard" | "setup" | "acces
 const dmWords: Record<string, DmCommand> = {
   portfolio: "portfolio", bags: "portfolio", positions: "portfolio", "my bets": "portfolio", bets: "portfolio",
   holdings: "portfolio", "my portfolio": "portfolio",
-  balance: "balance", bal: "balance", "my balance": "balance", wallet: "balance",
+  balance: "balance", bal: "balance", "my balance": "balance", wallet: "balance", "what's my balance": "balance", "whats my balance": "balance",
   dashboard: "dashboard", web: "dashboard", "my baskets": "dashboard",
-  setup: "setup", "set up": "setup",
+  "where is the dashboard": "dashboard", "where is my dashboard": "dashboard",
+  "where's the dashboard": "dashboard", "where's my dashboard": "dashboard",
+  "wheres the dashboard": "dashboard", "wheres my dashboard": "dashboard",
+  setup: "setup", "set up": "setup", "add money": "setup", "add funds": "setup",
+  "how do i add money": "setup", "how do i deposit": "setup", "help me setup": "setup",
   access: "access",
   help: "help", start: "help", commands: "help", menu: "help", "?": "help",
   receipts: "receipts",
@@ -188,7 +192,8 @@ const dmWords: Record<string, DmCommand> = {
 /** One of the DM's own words, said alone on one line; a leading "/" (Telegram's "/help", "/start") is the same word. */
 export function parseDmCommand(text: string): DmCommand | undefined {
   if (lineBreak.test(text)) return;
-  const said = text.trim().toLowerCase().replace(/^\//, "").replace(/[\p{Zs}\t]+/gu, " ");
+  const said = text.trim().toLowerCase().replace(/^\//, "").replace(/[?!.]+$/, "").replace(/[\p{Zs}\t]+/gu, " ").trim();
+  if (said === "" && text.trim() === "?") return "help";
   return Object.hasOwn(dmWords, said) ? dmWords[said] : undefined;
 }
 

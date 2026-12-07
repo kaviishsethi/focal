@@ -297,12 +297,11 @@ export function publicNames(
 }
 
 /**
- * Whether a receipt can be served at all: only a v2 or v3 one. A v1 receipt's member hash has only a fixed prefix, so
- * its other fields and its commitment would let a sweep of phone numbers find who said it; every public route treats it
- * as missing.
+ * Whether a receipt can be served publicly: only a v2 or v3 group receipt. A v1 receipt's member hash has only a fixed
+ * prefix, and a DM receipt carries a private 1:1 quote, so every public route treats both as missing.
  */
 const isPublicReceipt = (receipt: BeliefReceipt | undefined): receipt is BeliefReceipt =>
-  receipt?.payload.version === 2 || receipt?.payload.version === 3;
+  receipt !== undefined && !isDmGroup(receipt.groupId) && (receipt.payload.version === 2 || receipt.payload.version === 3);
 
 const direction = (pnl: bigint): "up" | "down" | "flat" => {
   const shown = centsRounded(pnl);

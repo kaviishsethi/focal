@@ -1,8 +1,9 @@
-// What a belief asks for beyond its theme, read once in code from the person's own words (adapted from Tabbie's
-// shared/belief-basket.ts): how many holdings, what to leave out ("without TSLA", "no memecoins", "ex-NVDA"), whether
-// it only names assets, whether it asks for a portfolio at all, and the rules every model-written line must pass.
+// What a belief asks for beyond its theme, read once in code from the person's own words: how many holdings, what to
+// leave out ("without TSLA", "no memecoins", "ex-NVDA"), whether it only names assets, whether it asks for a portfolio
+// at all, and the rules every model-written line must pass.
 // The model never enforces any of this.
 import type { Catalog } from "../basket/types.ts";
+import { hasUnsafeModelText } from "../bot/sanitize.ts";
 import { matchThemes, namedIn, resolveExclusions } from "./themes.ts";
 import type { ThemeDef } from "./themes.ts";
 import type { PortfolioConstraints } from "./types.ts";
@@ -93,12 +94,17 @@ export function withoutExclusions(text: string): string {
 // ---------- The theme and the name ----------
 
 const countPrefix = new RegExp(String.raw`^${countNumber}[- ]${notCountUnit}${holdingNoun}\s+`, "i");
+const trailingCountClause = new RegExp(
+  String.raw`(?:[;,]\s*|\s+)(?:(?:build|make|keep|limit|trim|cut)\s+(?:the\s+|it\s+(?:to\s+)?)?(?:(?:portfolio|basket|allocation|mix)\s+)?(?:with\s+|to\s+)?|with\s+)${countNumber}(?:-|\s+)${notCountUnit}(?:[a-z][\w&.'+-]*\s+){0,2}${holdingNoun}\b.*$`,
+  "i",
+);
 
 /** The theme with the request, count and exclusions taken out ("Build me a 4-asset semis + AI portfolio" → "semis + AI"). */
 export function themeOf(text: string): string {
   return withoutExclusions(text)
     .replace(/^(?:hey\s+)?(?:focal|bluff)[,:]?\s+/i, "")
     .replace(/^(?:(?:i\s+)?(?:have\s+)?no\s+idea|(?:i'?m\s+)?not\s+sure|idk|honestly)[,;:\s]+/i, "")
+    .replace(trailingCountClause, "")
     .replace(/^(?:(?:can|could|would)\s+you\s+|please\s+|pls\s+)*(?:build|make|create|give|put\s+together|set\s+up|construct|design|suggest|show)\s+(?:me\s+|us\s+)?(?:an?\s+|the\s+|my\s+)?/i, "")
     .replace(countPrefix, "")
     .replace(/^(?:portfolio|basket|allocation|mix)\s+(?:for|of|on|around|about|in|that\s+bets\s+on|betting\s+on)\s+(?:the\s+)?/i, "")
@@ -108,17 +114,27 @@ export function themeOf(text: string): string {
     .replace(/\s+/g, " ").replace(/^[\s,:;–—-]+|[\s.!?,;:–—-]+$/g, "").trim();
 }
 
-/** A name from the belief itself: the theme, capitalised, at most 44 characters. */
+/** A name from the belief itself: the theme, capitalised, at most 44 characters, cut at a word boundary. */
 export function basketNameOf(thesis: string): string {
   const theme = themeOf(thesis) || "My portfolio";
   const name = theme[0]!.toUpperCase() + theme.slice(1);
-  return name.length <= portfolioLimits.nameChars ? name : `${name.slice(0, portfolioLimits.nameChars - 2).trim()}…`;
+  if (name.length <= portfolioLimits.nameChars) return name;
+  const slice = name.slice(0, portfolioLimits.nameChars - 1);
+  const space = slice.lastIndexOf(" ");
+  const cut = (space > portfolioLimits.nameChars * 0.5 ? slice.slice(0, space) : slice).replace(/[\s,;:.–—-]+$/, "");
+  return `${cut}…`;
 }
 
 /** The portfolio's name: the model's when it reads as a short title, else the matched themes', else the belief's. */
 export function portfolioName(modelName: string | undefined, thesis: string, matched: readonly ThemeDef[]): string {
   const name = modelName?.replace(/\s+/g, " ").trim() ?? "";
-  if (name && name.length <= portfolioLimits.nameChars && /^[\p{L}\p{N}][\p{L}\p{N} &'’+\-,.:/]*$/u.test(name) && cleanRationale(name)) return name;
+  if (
+    name
+    && name.length <= portfolioLimits.nameChars
+    && /^[\p{L}\p{N}][\p{L}\p{N} &'’+\-,]*$/u.test(name)
+    && !hasUnsafeModelText(name)
+    && cleanRationale(name)
+  ) return name;
   const [first, second] = matched;
   if (first && second && `${first.label} + ${second.label}`.length <= portfolioLimits.nameChars) return `${first.label} + ${second.label}`;
   if (first) return first.label;
@@ -136,7 +152,7 @@ const unsafe = /%|\$\s*[0-9]|\b[0-9]+(?:\.[0-9]+)?\s*(?:x|bps|basis\s+points?|pe
  */
 export function cleanRationale(text: string, max: number = portfolioLimits.rationaleChars): string {
   const line = text.replace(/\s+/g, " ").trim();
-  if (!line || unsafe.test(line)) return "";
+  if (!line || unsafe.test(line) || hasUnsafeModelText(line)) return "";
   if (line.length <= max) return line;
   const cut = line.slice(0, max - 1);
   const at = cut.lastIndexOf(" ");

@@ -194,7 +194,7 @@ describe("1. Market data, RWA/perp/PM/spot matching & live event refresh", () =>
     const jitoSnap = snapshotForSubject("jitosol", cat, now);
     expect(jitoSnap.spot).toEqual({ symbol: "JITOSOL", priceMicros: 82_500_000n });
     expect(formatLookupReply({ kind: "quote", subject: "jitosol", question: "jitosol price" }, jitoSnap, null))
-      .toEqual(["jitosol's at $82.50 on jupiter."]);
+      .toEqual(["jitosol's at $82.50."]);
 
     const oilSnap = snapshotForSubject("oil", cat, now);
     expect(oilSnap.perp?.symbol).toBe("WTIOIL");
@@ -443,7 +443,7 @@ describe("2. Belief-to-Portfolio, short baskets, exclusions, DM safety & 24/7 an
       const helpId = await sendMsg(dmId, "help");
       const beforeUnrelated = sent.length;
       await sendMsg(dmId, "buy 50", { replyTo: helpId });
-      expect(sent.slice(beforeUnrelated).map((m) => m.text)).toEqual(["no card for that one. reply to a card with an amount."]);
+      expect(sent.slice(beforeUnrelated).map((m) => m.text)).toEqual(["that take didn't get a card. say it again or pick another."]);
 
       // 5. Raw address paste in DM is explicitly refused (not generic group_only):
       const beforeAddr = sent.length;

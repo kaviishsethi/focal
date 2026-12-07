@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Attachment, Chat, DispatchEvents, Message, SendRequest } from "@photon-ai/imessage-kit";
 import type { InboundEvent } from "../../src/bot/transport.ts";
 import {
-  cleanMessageText, createPhotonIMessage, groupIdOf, normalizeGuid, parseParticipant, reactionEmoji,
+  cleanMessageText, createPhotonIMessage, groupIdOf, normalizeGuid, parseParticipant, reactionEmoji, scopeOf,
 } from "../../src/imessage/photon.ts";
 import type { PhotonSdk } from "../../src/imessage/photon.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
@@ -121,6 +121,13 @@ describe("Photon iMessage helpers", () => {
     expect(parseParticipant("Sam@Example.COM")).toBe("sam@example.com");
     expect(reactionEmoji({ kind: "like", targetMessageId: "A", emoji: null, textRange: { location: 0, length: 0 }, isRemoved: false })).toBe("👍");
     expect(reactionEmoji({ kind: "emoji", targetMessageId: "A", emoji: "🔥", textRange: { location: 0, length: 0 }, isRemoved: false })).toBe("🔥");
+    // Outgoing DM echoes where chat.db sets participant to focal's own account still resolve to the recipient's DM scope.
+    expect(scopeOf({
+      chatId: "iMessage;-;+18573357172",
+      chatKind: "dm",
+      participant: "investonfocal@icloud.com",
+      isFromMe: true,
+    })).toBe("dm:imessage:+18573357172");
   });
 });
 

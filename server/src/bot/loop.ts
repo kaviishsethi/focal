@@ -30,7 +30,7 @@
 // Open DM positions receive proactive move/settlement check-ins in that private DM thread (`update`), while group boards,
 // fades, tabs, roasts and verdicts (`announce`, `deliver`) stay strictly out of DMs and nothing of a DM reaches a group.
 import { randomUUID } from "node:crypto";
-import { agentChatReply, parseAgentCommand } from "../agents/index.ts";
+import { agentChatReply, extractSymbols, parseAgentCommand } from "../agents/index.ts";
 import type { AgentStore } from "../agents/index.ts";
 import { formatMoney, config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf } from "../basket/index.ts";
 import type { Basket, Belief, EventLeg, OfferDecision, OfferText } from "../basket/index.ts";
@@ -69,6 +69,7 @@ import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
 import { formatCatalogSummary, formatLookupReply, sanitizeCatalyst, snapshotForSubject } from "./lookup.ts";
 import type { CatalystLookup } from "./lookup.ts";
+import { redactGroupId } from "./sanitize.ts";
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
@@ -206,6 +207,8 @@ export function createChatLoop({
   const pendingStock = new Set<string>();
   /** Bounded per-DM recent conversation turns (user + assistant) for natural multi-turn follow-ups. */
   const dmTurns = new Map<string, DmTurn[]>();
+  /** Latest priced card text per DM so follow-up questions ("what's in that?", "why those?") see real numbers. */
+  const dmCards = new Map<string, string>();
   const maxDmTurns = 10;
   const maxDmChatsTracked = 500;
   function rememberDmTurn(groupId: string, role: DmTurn["role"], text: string): void {
@@ -223,6 +226,15 @@ export function createChatLoop({
     turns.push({ role, text: clean.slice(0, 400) });
     if (turns.length > maxDmTurns) turns.splice(0, turns.length - maxDmTurns);
   }
+  function rememberDmCard(groupId: string, cardText: string): void {
+    const clean = cardText.trim();
+    if (!clean) return;
+    if (!dmCards.has(groupId) && dmCards.size >= maxDmChatsTracked) {
+      const oldest = dmCards.keys().next().value;
+      if (oldest !== undefined) dmCards.delete(oldest);
+    }
+    dmCards.set(groupId, clean.slice(0, 600));
+  }
   /** Calls this process is running, by event, so a redelivery while one runs never resumes it. */
   const running = new Set<string>();
   /** Cards reserved and not yet sent, by offer, to their group: an unthreaded call waits for them. */
@@ -237,20 +249,50 @@ export function createChatLoop({
       if (oldest !== undefined) alertMessageIds.delete(oldest);
     }
   };
-  /** Lightweight per-handle DM LLM rate limiter (rolling 15 min window). */
-  const dmModelCalls = new Map<string, number[]>();
-  const dmRateWindowMs = 15 * 60_000;
+  /** Rolling 15-min LLM rate limiter across DM handles and group chats (pruned on sweep to stay bounded). */
+  const rateCalls = new Map<string, number[]>();
+  const rateWindowMs = 15 * 60_000;
   const dmRateMax = 25;
-  const checkDmRateLimit = (handle: string, now: number): boolean => {
-    const recent = (dmModelCalls.get(handle) ?? []).filter((at) => now - at < dmRateWindowMs);
-    if (recent.length >= dmRateMax) {
-      dmModelCalls.set(handle, recent);
+  const groupUserRateMax = 5;
+  const groupChatRateMax = 20;
+  const maxRateBuckets = 2_000;
+  const checkBucket = (key: string, max: number, now: number): boolean => {
+    const recent = (rateCalls.get(key) ?? []).filter((at) => now - at < rateWindowMs);
+    if (recent.length >= max) {
+      rateCalls.set(key, recent);
       return false;
     }
+    if (!rateCalls.has(key) && rateCalls.size >= maxRateBuckets) {
+      const oldest = rateCalls.keys().next().value;
+      if (oldest !== undefined) rateCalls.delete(oldest);
+    }
     recent.push(now);
-    dmModelCalls.set(handle, recent);
+    rateCalls.set(key, recent);
     return true;
   };
+  const checkDmRateLimit = (handle: string, now: number): boolean => checkBucket(`dm:${handle}`, dmRateMax, now);
+  const checkGroupRateLimit = (groupId: string, handle: string, now: number): boolean => {
+    const userKey = `gu:${groupId}:${handle}`;
+    const chatKey = `gc:${groupId}`;
+    const userRecent = (rateCalls.get(userKey) ?? []).filter((at) => now - at < rateWindowMs);
+    const chatRecent = (rateCalls.get(chatKey) ?? []).filter((at) => now - at < rateWindowMs);
+    if (userRecent.length >= groupUserRateMax || chatRecent.length >= groupChatRateMax) {
+      rateCalls.set(userKey, userRecent);
+      rateCalls.set(chatKey, chatRecent);
+      return false;
+    }
+    checkBucket(userKey, groupUserRateMax, now);
+    checkBucket(chatKey, groupChatRateMax, now);
+    return true;
+  };
+  const pruneRateBuckets = (now: number) => {
+    for (const [key, times] of rateCalls) {
+      const recent = times.filter((at) => now - at < rateWindowMs);
+      if (recent.length) rateCalls.set(key, recent);
+      else rateCalls.delete(key);
+    }
+  };
+  const maxLlmInputChars = 600;
   const labels = [...catalog.prepareBelief ? [] : [botConfig.recordedPricesLabel], ...executor.label ? [executor.label] : []];
   const send = (groupId: string, text: string, options: SendOptions = {}): Line =>
     (signal) => transport.send(groupId, text, options, signal);
@@ -513,7 +555,7 @@ export function createChatLoop({
     const said = messages.flatMap((message) => message.messageId === event.messageId
       || (typed.has(message.messageId) && isTypedCommand(groupId, message)) ? [] : [{ ...message, memberName: nameOf(message.memberId) }]);
     const self = {
-      messageId: event.messageId, memberId: event.handle, memberName: nameOf(event.handle), text: take, at: event.at,
+      messageId: event.messageId, memberId: event.handle, memberName: nameOf(event.handle), text: take.slice(0, maxLlmInputChars), at: event.at,
       replyTo: event.replyTo, topicId,
     };
     const index = take ? said.length
@@ -569,7 +611,7 @@ export function createChatLoop({
         const maxChars = query.kind === "research" ? 280 : undefined;
         catalyst = sanitizeCatalyst(await lookupCatalyst(query, now), maxChars);
       } catch {
-        logger.warn("catalyst lookup failed", { groupId, subject: query.subject });
+        logger.warn("catalyst lookup failed", { groupId: redactGroupId(groupId), subject: query.subject });
       }
     }
     if (pacing.stopped) return [];
@@ -578,8 +620,10 @@ export function createChatLoop({
     return replyLines;
   }
 
-  /** Words that walk a take back. "still bullish on msft" or "sidelines" never do. */
+  /** Words that walk a take back. "still bullish on msft" or "i'm not kidding" never do. */
   const retraction = /\b(?:jk|j\/k|kidding|joking|trolling|never\s*mind|nvm|take\s+that\s+(?:back|off)|scratch\s+that|cancel\s+that|retract|sarcasm|not\s+serious|just\s+playing|lol\s+no)\b/i;
+  const negatedRetraction = /\b(?:not|no|never|ain't|isn't|aren't|wasn't|weren't|don't|didn't)\s+(?:\w+\s+){0,2}(?:jk|j\/k|kidding|joking|trolling|sarcasm|playing)\b/i;
+  const isRetraction = (text: string) => retraction.test(text) && !negatedRetraction.test(text);
 
   /**
    * An uncalled card whose take its author walked back is withdrawn, so it can't be called, and its
@@ -599,7 +643,7 @@ export function createChatLoop({
     groupId: string, messages: readonly { messageId: string; memberId: string; text: string; at: number; replyTo?: string }[],
     beliefs: readonly Belief[],
   ): void {
-    const walkBacks = messages.flatMap((message, index) => (retraction.test(message.text) ? [{ message, index }] : []));
+    const walkBacks = messages.flatMap((message, index) => (isRetraction(message.text) ? [{ message, index }] : []));
     if (!walkBacks.length) return;
     const offers = new Map(storage.offersForGroup(groupId).map((offer) => [offer.id, offer]));
     const withdraw = (offerId: string, beliefId: string) => {
@@ -768,45 +812,46 @@ export function createChatLoop({
   const dmSetupNudgeAt = 3;
   const dmFreeMessageLimit = 3;
 
-  function dmMessageCount(groupId: string, handle: string): number {
-    const row = storage.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE groupId = ? AND memberId = ?")
-      .get(groupId, handle) as { n?: number } | undefined;
-    return row?.n ?? 0;
+  function recordDmFreeUse(handle: string): number {
+    if (!setupUrl || activeWallet(handle)) return 0;
+    return storage.incrementDmFreeUsed(handle);
   }
 
   /**
    * After a few DM messages from a member without a wallet (e.g. research questions, quotes, or agent asks before
    * any card), send one calm setup prompt + link. Shares claimNudge so a member is nudged at most once per nudgeGapMs.
+   * Skips when the reply already mentioned setup/wallet or was a no-take/no-market dead end.
    */
-  async function maybeNudgeDmSetup(event: InboundMessage): Promise<void> {
+  async function maybeNudgeDmSetup(event: InboundMessage, replyText?: string): Promise<void> {
     if (!setupUrl || activeWallet(event.handle)) return;
-    if (dmMessageCount(event.groupId, event.handle) < dmSetupNudgeAt) return;
+    if (replyText && /\b(?:setup|set up|wallet|\/setup|\/access)\b/i.test(replyText)) return;
+    if (storage.dmFreeUsed(event.handle) < dmSetupNudgeAt) return;
     if (!storage.claimNudge(event.groupId, event.handle, Date.now())) return;
     try {
       const texts = await setupTexts(event.groupId, undefined, event.messageId, event.handle, {
         setup: dmLines.chatNudge, sentLink: lines.sentLink, textFirst: lines.textFirst,
       });
       if (texts.length) void answer(event.groupId, undefined, texts).catch(() => {
-        if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: event.groupId });
+        if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: redactGroupId(event.groupId) });
       });
     } catch {
-      if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: event.groupId });
+      if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: redactGroupId(event.groupId) });
     }
   }
 
-  /** Hard-gates an unfunded DM user after `dmFreeMessageLimit` messages so they can't burn LLM calls without setting up. */
+  /** Hard-gates an unfunded DM user once they exhaust their lifetime free preview replies (never reset by 48h sweep). */
   async function enforceDmSetupGate(event: InboundMessage): Promise<boolean> {
     if (!setupUrl || activeWallet(event.handle)) return false;
-    if (dmMessageCount(event.groupId, event.handle) <= dmFreeMessageLimit) return false;
+    if (storage.dmFreeUsed(event.handle) < dmFreeMessageLimit) return false;
     try {
       const texts = await setupTexts(event.groupId, undefined, event.messageId, event.handle, {
         setup: dmLines.setupGate, sentLink: lines.sentLink, textFirst: lines.textFirst,
       });
       if (texts.length) await answer(event.groupId, undefined, texts).catch(() => {
-        if (!pacing.stopped) logger.warn("reply failed", { groupId: event.groupId });
+        if (!pacing.stopped) logger.warn("reply failed", { groupId: redactGroupId(event.groupId) });
       });
     } catch {
-      if (!pacing.stopped) logger.warn("reply failed", { groupId: event.groupId });
+      if (!pacing.stopped) logger.warn("reply failed", { groupId: redactGroupId(event.groupId) });
     }
     return true;
   }
@@ -921,6 +966,7 @@ export function createChatLoop({
     const card = findCard();
     if (!card) return;
     await settleFirst(event, card, named);
+    if (members.seenCall(eventId)) return;
     const now = Date.now();
     if (refuseStale(event, card, named, now, say)) return;
     // The member behind this chat identity: their phone handle, which keys their wallet.
@@ -978,6 +1024,7 @@ export function createChatLoop({
     // Answered once: a redelivered fade isn't fresh.
     if (!card) return void (fresh && say(lines.noCardToFade));
     await settleFirst(event, card, named);
+    if (members.seenCall(eventId)) return;
     const now = Date.now();
     if (refuseStale(event, card, named, now, say)) return;
     const member = identities.member(app, event.handle);
@@ -1056,7 +1103,8 @@ export function createChatLoop({
   /** The card a loose amount may be about: the one an unthreaded call would be on, posted at most hintWindowMs before it. */
   function hintCard(groupId: string, message: { messageId: string; at: number }): Card | undefined {
     const card = storage.newestCard(app, groupId, message);
-    return card?.postedAt !== undefined && message.at - card.postedAt <= botConfig.call.hintWindowMs ? card : undefined;
+    if (!card || card.postedAt === undefined || storage.offerStatus(card.offerId) === "ignored") return undefined;
+    return message.at - card.postedAt <= botConfig.call.hintWindowMs ? card : undefined;
   }
 
   /**
@@ -1364,7 +1412,13 @@ export function createChatLoop({
     }
     if (amount) return bareAmount(event, amount, fresh && recent);
     if (lookup) {
-      if (fresh && recent) await lookupNow(event, lookup);
+      if (fresh && recent) {
+        if ((lookup.kind === "catalyst" || lookup.kind === "research") && !checkGroupRateLimit(groupId, handle, now)) {
+          post(groupId, [["slow down a sec — try again in a minute.", { replyTo: event.messageId, topicId: event.topicId }]]);
+          return;
+        }
+        await lookupNow(event, lookup);
+      }
       return;
     }
     // Agent/alert commands in a group chat are never directional takes: point the member to their DM.
@@ -1375,7 +1429,26 @@ export function createChatLoop({
     }
     // "@bluff are you a bot" or "@bluff is nvda bullish or bearish?" is a stock line, never a take.
     if (trigger && !(trigger.take && stockLine(trigger.take) !== undefined)) {
-      if (fresh && recent) await priceNow(event, trigger.take);
+      if (fresh && recent) {
+        // Bare @focal mentions without an explicit price trigger shouldn't respond with "i don't see a take in that."
+        if (!isExplicitPriceTrigger(said)) {
+          const clean = trigger.take.trim().toLowerCase().replace(/[?!.]+$/, "");
+          if (clean === "help" || clean === "commands") {
+            post(groupId, [["say focal that on a take, or @focal <ticker> price. dm me for your own portfolio.", { replyTo: event.messageId, topicId: event.topicId }]]);
+            return;
+          }
+          if (clean === "setup" || clean === "set up") {
+            await sendSetup(groupId, event.topicId, event.messageId, handle);
+            return;
+          }
+          if (!clean) return;
+        }
+        if (!checkGroupRateLimit(groupId, handle, now)) {
+          post(groupId, [["slow down a sec — try again in a minute.", { replyTo: event.messageId, topicId: event.topicId }]]);
+          return;
+        }
+        await priceNow(event, trigger.take);
+      }
       return;
     }
 
@@ -1463,111 +1536,148 @@ export function createChatLoop({
     if (dmTab?.command.kind === "raw_address_refusal") return reply(tabLines.rawAddress);
     if (command) return dmAnswer(event, command);
     if (await enforceDmSetupGate(event)) return;
-    const agentCommand = agents ? parseAgentCommand(words) : undefined;
+    const boundedWords = words.slice(0, maxLlmInputChars);
+    const agentCommand = agents ? parseAgentCommand(boundedWords) : undefined;
     if (agents && agentCommand) {
+      if (agentCommand.kind === "create" && setupUrl && !activeWallet(handle)) {
+        await sendSetup(groupId, undefined, event.messageId, handle);
+        return;
+      }
       const member = identities.member(app, handle) ?? handle;
       try {
         const agentReply = agentChatReply(agents, member, agentCommand, catalog.forTime(now), now);
         reply(agentReply);
-        rememberDmTurn(groupId, "user", words);
+        recordDmFreeUse(handle);
+        rememberDmTurn(groupId, "user", boundedWords);
         rememberDmTurn(groupId, "assistant", agentReply);
-        void maybeNudgeDmSetup(event);
+        void maybeNudgeDmSetup(event, agentReply);
         return;
       } catch {
-        logger.warn("agent command failed", { groupId });
+        logger.warn("agent command failed", { groupId: redactGroupId(groupId) });
         return reply(lines.readFailed);
       }
     }
-    const lookup = parseLookup(words);
+    const lookup = parseLookup(boundedWords);
     if (lookup && (lookup.kind === "quote" || !dmChat)) {
       const sent = await lookupNow(event, lookup);
-      rememberDmTurn(groupId, "user", words);
+      recordDmFreeUse(handle);
+      rememberDmTurn(groupId, "user", boundedWords);
       if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
-      void maybeNudgeDmSetup(event);
+      void maybeNudgeDmSetup(event, sent.join(" "));
       return;
     }
-    const line = stockLine(words);
+    const line = stockLine(boundedWords);
     if (line !== undefined) {
       reply(line);
-      rememberDmTurn(groupId, "user", words);
+      recordDmFreeUse(handle);
+      rememberDmTurn(groupId, "user", boundedWords);
       rememberDmTurn(groupId, "assistant", line);
-      void maybeNudgeDmSetup(event);
+      void maybeNudgeDmSetup(event, line);
       return;
     }
-    const research = parseDmResearch(words);
+    const research = parseDmResearch(boundedWords);
     if (research && (research.kind === "quote" || research.kind === "catalog" || !dmChat)) {
       if (research.kind !== "quote" && research.kind !== "catalog" && !checkDmRateLimit(handle, now)) {
         return reply("slow down a sec — try again in a minute.");
       }
       const sent = await lookupNow(event, research);
-      rememberDmTurn(groupId, "user", words);
+      recordDmFreeUse(handle);
+      rememberDmTurn(groupId, "user", boundedWords);
       if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
-      void maybeNudgeDmSetup(event);
+      void maybeNudgeDmSetup(event, sent.join(" "));
       return;
     }
     if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
     const currentCatalog = catalog.forTime(now);
-    if (dmChat && !isPortfolioPrompt(words, currentCatalog)) {
+    if (dmChat && !isPortfolioPrompt(boundedWords, currentCatalog)) {
       let decision = null;
       try {
         decision = await dmChat({
-          message: words,
+          message: boundedWords,
           history: [...(dmTurns.get(groupId) ?? [])],
           catalog: currentCatalog,
           walletReady: Boolean(activeWallet(handle)),
+          activeCard: dmCards.get(groupId),
           now,
         });
       } catch {
-        logger.warn("dm chat failed", { groupId });
+        logger.warn("dm chat failed", { groupId: redactGroupId(groupId) });
       }
       if (pacing.stopped) return;
       if (decision?.action === "command") {
-        rememberDmTurn(groupId, "user", words);
+        rememberDmTurn(groupId, "user", boundedWords);
         await dmAnswer(event, decision.command);
         return;
       }
       if (decision?.action === "reply") {
         reply(decision.reply);
-        rememberDmTurn(groupId, "user", words);
+        recordDmFreeUse(handle);
+        rememberDmTurn(groupId, "user", boundedWords);
         rememberDmTurn(groupId, "assistant", decision.reply);
-        void maybeNudgeDmSetup(event);
+        void maybeNudgeDmSetup(event, decision.reply);
         return;
       }
       if (decision?.action === "create_agent" && agents) {
-        const parsed = parseAgentCommand(decision.agentAsk);
+        const parsed = parseAgentCommand(decision.agentAsk) ?? parseAgentCommand(boundedWords) ?? (() => {
+          const syms = extractSymbols(`${decision.agentAsk} ${boundedWords}`, currentCatalog);
+          return syms.length ? { kind: "create" as const, focus: `watch ${syms.join(" ")}` } : undefined;
+        })();
         if (parsed) {
+          if (parsed.kind === "create" && setupUrl && !activeWallet(handle)) {
+            await sendSetup(groupId, undefined, event.messageId, handle);
+            return;
+          }
           const member = identities.member(app, handle) ?? handle;
           try {
             const agentReply = agentChatReply(agents, member, parsed, catalog.forTime(Date.now()), Date.now());
             reply(agentReply);
-            rememberDmTurn(groupId, "user", words);
+            recordDmFreeUse(handle);
+            rememberDmTurn(groupId, "user", boundedWords);
             rememberDmTurn(groupId, "assistant", agentReply);
-            void maybeNudgeDmSetup(event);
+            void maybeNudgeDmSetup(event, agentReply);
             return;
           } catch {
-            logger.warn("agent command failed", { groupId });
+            logger.warn("agent command failed", { groupId: redactGroupId(groupId) });
           }
         }
       }
       if (decision?.action === "price_take") {
-        rememberDmTurn(groupId, "user", words);
-        const postedCard = await dmPrice(event, decision.thesis, decision.scope === "portfolio");
-        if (postedCard) rememberDmTurn(groupId, "assistant", `priced a basket for: ${decision.thesis}`);
-        if (!postedCard) void maybeNudgeDmSetup(event);
+        rememberDmTurn(groupId, "user", boundedWords);
+        recordDmFreeUse(handle);
+        const result = await dmPrice(event, decision.thesis, decision.scope === "portfolio", boundedWords);
+        if (result.cardText) {
+          rememberDmCard(groupId, result.cardText);
+          rememberDmTurn(groupId, "assistant", result.cardText);
+        }
+        if (!result.posted && !result.noMatch) void maybeNudgeDmSetup(event);
         return;
       }
       if (research) {
         const sent = await lookupNow(event, research);
-        rememberDmTurn(groupId, "user", words);
+        recordDmFreeUse(handle);
+        rememberDmTurn(groupId, "user", boundedWords);
         if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
-        void maybeNudgeDmSetup(event);
+        void maybeNudgeDmSetup(event, sent.join(" "));
         return;
       }
     }
-    rememberDmTurn(groupId, "user", words);
-    const postedCard = await dmPrice(event, words);
-    if (postedCard) rememberDmTurn(groupId, "assistant", `priced a basket for: ${words}`);
-    if (!postedCard) void maybeNudgeDmSetup(event);
+    rememberDmTurn(groupId, "user", boundedWords);
+    recordDmFreeUse(handle);
+    const result = await dmPrice(event, boundedWords, false, boundedWords);
+    if (result.cardText) {
+      rememberDmCard(groupId, result.cardText);
+      rememberDmTurn(groupId, "assistant", result.cardText);
+    }
+    if (!result.posted && !result.noMatch) void maybeNudgeDmSetup(event);
+  }
+
+  /** Converts clear direct buy/short order phrasing ("buy $50 of apple") into a directional thesis for the belief reader. */
+  function orderToTake(text: string): string | undefined {
+    const buy = /^(?:please\s+)?(?:buy|invest|put)\s+\$?\d+(?:\.\d{1,2})?\s+(?:of|in|into|on)\s+(.+?)[.!?]*$/i.exec(text.trim());
+    if (buy?.[1]) return `${buy[1].trim()} goes up`;
+    const shortOrder = /^(?:please\s+)?short\s+\$?\d+(?:\.\d{1,2})?\s+(?:of|on)\s+(.+?)[.!?]*$/i.exec(text.trim());
+    if (shortOrder?.[1]) return `short ${shortOrder[1].trim()}`;
+    return undefined;
   }
 
   /**
@@ -1576,45 +1686,81 @@ export function createChatLoop({
    * between, then posted as the DM's card (postOffer). Always answered: the card, or one line saying why not. Only a
    * belief from this message, in this DM, by this member counts, and only an offer on those.
    */
-  async function dmPrice(event: InboundMessage, take: string, forcePortfolio = false): Promise<boolean> {
+  async function dmPrice(
+    event: InboundMessage, take: string, forcePortfolio = false, rawWords?: string,
+  ): Promise<{ posted: boolean; cardText?: string; noMatch?: boolean }> {
     const { groupId, handle } = event;
     const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId }]]);
     const now = Date.now();
     const nameOf = members.names(app, groupId);
+    void transport.typing(groupId, undefined, AbortSignal.timeout(5_000)).catch(() => {});
+
+    const cleanTake = take.slice(0, maxLlmInputChars);
+    const cleanRaw = (rawWords ?? take).slice(0, maxLlmInputChars);
+    // Keep the user's own phrasing first for single-asset takes so the belief reader doesn't reject third-person
+    // router rewrites ("Gold rises sharply."); fall back to the router thesis when pronouns need resolution.
+    const primaryText = forcePortfolio ? cleanTake : (orderToTake(cleanRaw) ?? cleanRaw);
+    const normKey = primaryText.trim().toLowerCase();
     const before = storage.window(groupId, now).messages.filter((message) =>
       message.messageId !== event.messageId && message.memberId === handle && !isCommand(message.text)
       && !parseInvest(message.text) && !parseAmount(message.text) && !parseDmCommand(message.text)
-      && !(agents && parseAgentCommand(commandText(message.text))));
-    const self = { messageId: event.messageId, memberId: handle, memberName: nameOf(handle), text: take, at: event.at, replyTo: event.replyTo };
-    const window: ChatWindow = {
-      groupId, messages: [...before.slice(-triggerContext).map((message) => ({ ...message, memberName: nameOf(message.memberId) })), self],
+      && !(agents && parseAgentCommand(commandText(message.text)))
+      // Drop identical earlier text so the reader always attributes the belief to the current message.
+      && message.text.trim().toLowerCase() !== normKey);
+
+    const runBuild = async (textForBuild: string, asPortfolio: boolean) => {
+      const self = { messageId: event.messageId, memberId: handle, memberName: nameOf(handle), text: textForBuild, at: event.at, replyTo: event.replyTo };
+      const window: ChatWindow = {
+        groupId, messages: [...before.slice(-triggerContext).map((message) => ({ ...message, memberName: nameOf(message.memberId) })), self],
+      };
+      const plan = await buildPortfolio({
+        window, messageId: event.messageId, memberId: handle, now, history: dmHistory,
+        ...(asPortfolio ? { forcePortfolio: true } : {}),
+      });
+      return { self, plan };
     };
+
+    let self: { messageId: string; memberId: string; memberName: string; text: string; at: number; replyTo?: string };
     let plan: Awaited<ReturnType<PortfolioBuilder>>;
     try {
-      plan = await buildPortfolio({
-        window, messageId: event.messageId, memberId: handle, now, history: dmHistory,
-        ...(forcePortfolio ? { forcePortfolio: true } : {}),
-      });
+      ({ self, plan } = await runBuild(primaryText, forcePortfolio));
     } catch {
-      logger.warn("portfolio build failed", { groupId });
+      logger.warn("portfolio build failed", { groupId: redactGroupId(groupId) });
       reply(lines.readFailed);
-      return false;
+      return { posted: false, noMatch: true };
     }
-    if (pacing.stopped) return false;
-    const beliefs = plan.beliefs.filter((belief) =>
+    if (pacing.stopped) return { posted: false };
+    let beliefs = plan.beliefs.filter((belief) =>
       belief.groupId === groupId && belief.memberId === handle && belief.messageIds[0] === event.messageId);
+    // If primaryText yielded no beliefs and the router supplied a distinct resolved thesis (e.g. resolving "it"/"that"),
+    // retry once with the router's standalone thesis.
+    if (!beliefs.length && cleanTake.trim().toLowerCase() !== primaryText.trim().toLowerCase()) {
+      try {
+        const retried = await runBuild(cleanTake, forcePortfolio);
+        const retryBeliefs = retried.plan.beliefs.filter((belief) =>
+          belief.groupId === groupId && belief.memberId === handle && belief.messageIds[0] === event.messageId);
+        if (retryBeliefs.length) {
+          self = retried.self;
+          plan = retried.plan;
+          beliefs = retryBeliefs;
+        }
+      } catch {
+        // Keep original empty result.
+      }
+    }
+    if (pacing.stopped) return { posted: false };
     if (!beliefs.length) {
       try {
         const check = plan.decide(now);
         if (check.reply) {
           reply(check.reply);
-          return false;
+          return { posted: false, noMatch: true };
         }
       } catch {
         // Fall through to standard noTake reply.
       }
       reply(dmLines.noTake);
-      return false;
+      return { posted: false, noMatch: true };
     }
     // A DM's beliefs are receipts only: never logged for the social game, so no board, roast or frozen call has them.
     stampBeliefs(beliefs.filter((belief) => storage.addBelief(belief, now)));
@@ -1623,28 +1769,28 @@ export function createChatLoop({
     try {
       decided = plan.decide(catalog.prepareBelief ? Date.now() : now);
     } catch {
-      logger.warn("portfolio build failed", { groupId });
+      logger.warn("portfolio build failed", { groupId: redactGroupId(groupId) });
       reply(lines.readFailed);
-      return false;
+      return { posted: false, noMatch: true };
     }
     const { offer, reason } = decided;
     const ours = new Set(beliefs.map((belief) => belief.id));
     if (!offer) {
       reply(decided.reply ?? noOfferLine(reason ?? "no_market"));
-      return false;
+      return { posted: false, noMatch: true };
     }
     if (!offer.beliefs.every((belief) => ours.has(belief.id)) || !ours.has(offer.basket.belief.id)) {
-      logger.warn("portfolio offer outside its take", { groupId });
+      logger.warn("portfolio offer outside its take", { groupId: redactGroupId(groupId) });
       reply(lines.noMarket);
-      return false;
+      return { posted: false, noMatch: true };
     }
     const card = dmCard(offer.text, labels, transport.cardFormat === "html");
     if (card === undefined) {
       reply(lines.noMarket);
-      return false;
+      return { posted: false, noMatch: true };
     }
     postOffer(groupId, self, offer, card, true);
-    return true;
+    return { posted: true, cardText: offer.text.card.lines.join("\n") };
   }
 
   /** A DM's own words: the member's account, or a line saying a group's boards, fades and tabs are for a group. */
@@ -1727,7 +1873,11 @@ export function createChatLoop({
   }
 
   if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
-  const sweep = () => storage.sweep(Date.now());
+  const sweep = () => {
+    const now = Date.now();
+    storage.sweep(now);
+    pruneRateBuckets(now);
+  };
   sweep();
   // Reads the process stopped before: their messages are stored, so no take is lost.
   for (const groupId of storage.unreadGroups(app, Date.now())) {

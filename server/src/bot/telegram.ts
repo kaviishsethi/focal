@@ -33,7 +33,11 @@ export function telegramName(firstName: string): string | undefined {
 /** What the transport calls a Telegram user until Bluff's record has a name: their first name, else their ID's digits. */
 const fallbackName = (user: { id: number; first_name: string }) => telegramName(user.first_name) ?? handleFallback(String(user.id));
 
-export function createTelegram(token: string, logger: Pick<Console, "warn">) {
+export function createTelegram(
+  token: string,
+  logger: Pick<Console, "warn">,
+  options: { concurrent?: boolean } = {},
+) {
   const bot = new Bot(token);
   // A retry after an ambiguous send failure could post the same message twice.
   bot.api.config.use(
@@ -89,28 +93,45 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     startLink: (start) => `https://t.me/${bot.botInfo.username}?start=${start}`,
   };
 
-  /** Hands the group's messages and reactions to the loop. */
+  /** Hands the group's messages and reactions to the loop; with `concurrent: true`, uses per-chat FIFO queues so slow LLM calls never block other chats. */
   function listen(receive: (event: InboundEvent) => Promise<void>): void {
+    const chatQueues = new Map<string, Promise<void>>();
+    const enqueueChat = (chatKey: string, work: () => Promise<void>) => {
+      if (!options.concurrent) return work();
+      const prev = chatQueues.get(chatKey) ?? Promise.resolve();
+      const next = prev.catch(() => {}).then(work).catch((error) => {
+        logger.warn("telegram chat handler failed", { error: error instanceof Error ? error.message : String(error) });
+      });
+      chatQueues.set(chatKey, next);
+      void next.finally(() => {
+        if (chatQueues.get(chatKey) === next) chatQueues.delete(chatKey);
+      });
+      return undefined;
+    };
+
     bot.on("message", (ctx) => {
       const { chat, from, message } = ctx;
+      const chatKey = String(chat.id);
       if (chat.type === "private") {
         // Only the user's own words: never a bot, a forward or someone else in the chat.
         if (!from || from.is_bot || from.id !== chat.id || message.forward_origin !== undefined) return;
         const eventId = `telegram:private:${chat.id}:${message.message_id}`;
         // The deep link's own "/start <token>", typed by its user.
         const start = /^\/start ([A-Za-z0-9_-]{1,64})$/.exec(message.text ?? "");
-        if (start) return receive({ kind: "start", eventId, handle: String(from.id), token: start[1]!, at: message.date * 1_000 });
+        if (start) {
+          return enqueueChat(chatKey, () => receive({ kind: "start", eventId, handle: String(from.id), token: start[1]!, at: message.date * 1_000 }));
+        }
         const text = message.text ?? message.caption;
         if (text === undefined) return;
         const photo = message.photo?.at(-1);
-        return receive({
+        return enqueueChat(chatKey, () => receive({
           kind: "message", eventId, groupId: dmGroupId("telegram", String(chat.id)), messageId: String(message.message_id),
           handle: String(from.id), fallbackName: fallbackName(from), text,
           media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
           original: message.text !== undefined, at: message.date * 1_000,
           replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
           directed: true, directedText: text, username: from.username?.toLowerCase() ?? null, chatKind: "dm",
-        });
+        }));
       }
       if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
         || from.id === ctx.me.id || message.sender_chat) return;
@@ -129,7 +150,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
       const directed = message.reply_to_message?.from?.id === ctx.me.id || mention.test(text) || ownCommand;
       // The command keeps its "/tab"; only its "@BluffBot" goes, like a mention.
       const directedText = ownCommand ? text.replace(/^(\s*\/[a-z0-9_]+)@[a-z0-9_]+/i, "$1").replace(mention, "") : text.replace(mention, "");
-      return receive({
+      return enqueueChat(chatKey, () => receive({
         kind: "message",
         eventId: `telegram:${chat.id}:${message.message_id}`,
         groupId: String(chat.id),
@@ -146,7 +167,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         directed,
         directedText,
         username: from.username?.toLowerCase() ?? null,
-      });
+      }));
     });
 
     bot.on("message_reaction", (ctx) => {
@@ -160,9 +181,10 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
         kind: "reaction" as const, groupId: dm ? dmGroupId("telegram", String(chat.id)) : String(chat.id), messageId: String(messageId),
         handle: String(user.id), fallbackName: fallbackName(user), added: true, at: date * 1_000, ...dm && { chatKind: "dm" as const },
       };
-      return added.reduce((done, emoji, index) => done.then(() => receive({
+      const chatKey = String(chat.id);
+      return enqueueChat(chatKey, () => added.reduce((done, emoji, index) => done.then(() => receive({
         ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,
-      })), Promise.resolve());
+      })), Promise.resolve()));
     });
 
     bot.catch(({ ctx }) => logger.warn("telegram update failed", { groupId: ctx.chat?.id, updateId: ctx.update.update_id }));

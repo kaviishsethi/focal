@@ -76,7 +76,7 @@ export const questionOf = (market: Pick<EventMarket, "eventTitle" | "title">) =>
   `${market.eventTitle.trim()} ${market.title.trim()}`.replace(/\s+/g, " ");
 
 const shortfallLine = (asked: number, kept: number) =>
-  `Asked for ${asked} holdings; ${kept} fit and can be held on Solana venues right now.`;
+  `Asked for ${asked} ${asked === 1 ? "holding" : "holdings"}; ${kept} fit and can be held right now.`;
 
 /** The verified portfolio for a proposer's picks: see the file's opening comment. */
 export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
@@ -90,8 +90,26 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
   };
   const drafts: Draft[] = [];
   const seen = new Set<string>();
+  const seenNames = new Set<string>();
+  const picksToProcess: PortfolioPick[] = [...input.picks];
+  if (constraints.namedOnly) {
+    const pickedSymbols = new Set(
+      picksToProcess.filter((pick): pick is Extract<PortfolioPick, { kind: "asset" }> => pick.kind === "asset")
+        .map((pick) => canonicalSymbol(pick.symbol)),
+    );
+    for (const symbol of constraints.named) {
+      if (!pickedSymbols.has(symbol)) {
+        picksToProcess.push({
+          kind: "asset",
+          symbol,
+          side: constraints.direction === "short" ? "short" : "long",
+          rationale: assetInfo[symbol]?.blurb ?? `Tracks ${symbol}.`,
+        });
+      }
+    }
+  }
 
-  for (const pick of input.picks) {
+  for (const pick of picksToProcess) {
     if (pick.kind !== "asset") continue;
     const symbol = canonicalSymbol(pick.symbol);
     if (!/^[A-Za-z0-9]{1,12}$/.test(symbol) || seen.has(symbol)) continue;
@@ -100,6 +118,8 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
     const instrument = catalogInstrument(symbol, catalog) ?? null;
     const info = assetInfo[symbol];
     const name = info?.name ?? instrument?.name ?? symbol;
+    const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (normalizedName.length >= 4 && seenNames.has(normalizedName)) continue;
     if (excluded.has(symbol)) {
       say({ ticker: symbol, name, reason: reasons.excluded });
       continue;
@@ -124,6 +144,7 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
       const spotMarket = catalog.spots?.find((candidate) => candidate.symbol === where.spot!.symbol && isPricedSpot(candidate));
       const leg = spotMarket && isPricedSpot(spotMarket) ? quoteSpot(spotMarket) : null;
       const spotInstrument = leg ? { symbol: spotMarket!.symbol, name: spotMarket!.name, assetClass: spotMarket!.assetClass ?? "crypto" as const } : null;
+      if (normalizedName.length >= 4) seenNames.add(normalizedName);
       drafts.push({
         symbol: where.spot!.symbol, name: where.spot!.name, venueKind: "spot", side: "long", rationale,
         leg, instrument: spotInstrument, market: null,
@@ -136,6 +157,7 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
       say({ ticker: symbol, name, reason: reasons.noPrice });
       continue;
     }
+    if (normalizedName.length >= 4) seenNames.add(normalizedName);
     drafts.push({ symbol: instrument!.symbol, name, venueKind: "perp", side: pick.side, rationale, leg, instrument, market: null });
   }
 
@@ -195,7 +217,7 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
 
   const id = hash([thesis, now, drafts.map(({ symbol, side }) => `${symbol}:${side}`)]).slice(0, 16);
   const coverage = [
-    shortlist ? coverageLine(shortlist, constraints.theme || thesis) : `Checked ${input.picks.length} picks against Solana venues.`,
+    shortlist ? coverageLine(shortlist, constraints.theme || thesis) : `Checked ${input.picks.length} picks against live markets.`,
     ...constraints.unresolvedExclusions.length
       ? [`Couldn't match ${constraints.unresolvedExclusions.map((term) => `“${term}”`).join(", ")} to an asset, so nothing was left out for it.`]
       : [],
@@ -206,11 +228,15 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
     asOf: now, engine: input.engine,
   };
 
-  if (drafts.length < 2) {
+  const singleAllowed = drafts.length === 1 && drafts[0]?.leg !== null && (
+    constraints.countAsked === 1
+    || (shortlist !== undefined && shortlist.themes.length > 0 && shortlist.themes.every((theme) => theme.members.length === 1))
+  );
+  if (drafts.length < 2 && !singleAllowed) {
     const [one] = drafts;
     const why = one
-      ? `Only ${one.name} can be held on Solana venues right now, and a portfolio needs 2. You could take ${one.name} on its own.`
-      : "Nothing that fits can be held on Solana venues right now.";
+      ? `Only ${one.name} can be held right now, and a portfolio needs 2. You could take ${one.name} on its own.`
+      : "Nothing that fits is listed right now.";
     return { ...base, holdings: [], shortfall: shortfall ? `${shortfall} ${why}` : why, basket: null };
   }
 
@@ -286,12 +312,12 @@ export function deterministicProposal(input: {
   return {
     name: constraints.namedOnly ? basketNameOf(thesis) : portfolioName(undefined, thesis, shortlist.themes),
     summary: constraints.namedOnly
-      ? "An equal-weight portfolio of the assets you named, each held on a Solana venue."
+      ? "An equal-weight portfolio of the assets you named."
       : lead
         ? (constraints.direction === "short" ? `An equal-weight short basket expressing the opposite side of ${lead.label}.` : lead.summary)
         : constraints.named.length > 0
-          ? "An equal-weight portfolio of the assets you named, each held on a Solana venue."
-          : "An equal-weight portfolio built from matching Solana venues.",
+          ? "An equal-weight portfolio of the assets you named."
+          : "An equal-weight portfolio built from matching markets.",
     picks,
   };
 }

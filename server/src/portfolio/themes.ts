@@ -83,6 +83,19 @@ export const assetInfo: Readonly<Record<string, AssetInfo>> = {
   OPEN: equity("Opendoor", "realestate proptech", "Buys and sells homes directly through its app.", "opendoor"),
   LLY: equity("Eli Lilly", "pharma healthcare obesity", "Makes leading GLP-1 obesity and diabetes drugs.", "eli lilly,lilly"),
   MRNA: equity("Moderna", "biotech healthcare vaccines", "Develops mRNA vaccines and therapies.", "moderna"),
+  JNJ: equity("Johnson & Johnson", "pharma healthcare medtech defensive", "Makes pharmaceuticals and medical devices across global healthcare.", "johnson and johnson,j&j"),
+  PFE: equity("Pfizer", "pharma healthcare biotech vaccines", "Develops vaccines and prescription medicines globally.", "pfizer"),
+  UNH: equity("UnitedHealth", "healthcare insurance managed care", "Runs the largest US health insurer and Optum health services.", "unitedhealth,united health"),
+  NVO: equity("Novo Nordisk", "pharma healthcare obesity glp1", "Makes Ozempic and Wegovy GLP-1 obesity and diabetes treatments.", "novo nordisk,novo"),
+  AZN: equity("AstraZeneca", "pharma healthcare oncology biotech", "Develops oncology, cardiovascular and respiratory medicines.", "astrazeneca"),
+  COST: equity("Costco", "staples consumer defensive retail warehouse", "Runs membership warehouse clubs selling groceries and everyday staples.", "costco"),
+  KO: equity("Coca-Cola", "staples consumer defensive beverages", "Sells global soft drinks and everyday consumer beverages.", "coca cola,coke"),
+  PG: equity("Procter & Gamble", "staples consumer defensive household goods", "Sells household staples and personal care brands worldwide.", "procter and gamble,p&g"),
+  WMT: equity("Walmart", "staples consumer defensive retail groceries", "Runs the largest US grocery and discount retail network.", "walmart"),
+  PEP: equity("PepsiCo", "staples consumer defensive snacks beverages", "Sells snacks and beverages across global grocery aisles.", "pepsico,pepsi"),
+  MNST: equity("Monster Beverage", "staples consumer beverages energy drinks", "Sells energy drinks distributed globally.", "monster,monster beverage"),
+  URA: equity("Global X Uranium ETF", "uranium nuclear energy power", "Tracks uranium miners and nuclear fuel and equipment companies.", "uranium,uranium etf"),
+  OPENAI: equity("OpenAI", "ai lab models", "Tracks OpenAI, the AI lab behind ChatGPT and GPT models.", "openai"),
   BABA: equity("Alibaba", "china ecommerce cloud", "Runs China's largest e-commerce marketplaces and a major cloud business.", "alibaba"),
   // Commodities and FX.
   GOLD: commodity("Gold", "gold metals preciousmetals safehaven inflationhedge commodities", "Tracks gold, long held as a store of value against inflation and currency risk.", "gold,xau"),
@@ -148,6 +161,7 @@ export const assetInfo: Readonly<Record<string, AssetInfo>> = {
 const symbolAliases: readonly (readonly string[])[] = [
   ["GOLD", "XAU", "XAUUSD", "GC", "GLD"], ["SILVER", "XAG", "XAGUSD", "SI", "SLV"], ["WTIOIL", "WTI", "OIL", "USO", "CL"], ["kBONK", "BONK"],
   ["kPEPE", "PEPE"], ["kSHIB", "SHIB"], ["GOOGL", "GOOG"], ["XYZ", "SQ"], ["TSM", "TSMC"], ["SPY", "SPX"], ["QQQ", "NDX"],
+  ["ANT", "ANTHROPIC"],
 ];
 
 /** The canonical symbol for a ticker as written ("XAU" → "GOLD", "bonk" → "kBONK"), or the ticker in upper case. */
@@ -227,8 +241,39 @@ export const themes: readonly ThemeDef[] = [
     eventWords: ["bitcoin", "ethereum", "crypto"],
   },
   {
+    id: "nuclear", label: "Nuclear & Uranium",
+    keywords: ["uranium", "nuclear", "nuclear energy", "nuclear power", "smr", "smrs"],
+    members: long("URA"),
+    summary: "Nuclear power and uranium demand grows with data-center and grid power needs.",
+  },
+  {
+    id: "precious_metals", label: "Precious Metals",
+    keywords: ["gold and silver", "silver and gold", "precious metals", "bullion"],
+    members: long("GOLD SILVER"),
+    summary: "Gold and silver hold up as hard stores of value.",
+    eventWords: ["gold", "silver"],
+  },
+  {
+    id: "staples", label: "Consumer Staples",
+    keywords: ["consumer staples", "staples", "defensive stocks", "defensives", "household goods", "groceries"],
+    members: long("COST KO PG WMT PEP MNST"),
+    summary: "Everyday consumer staples hold steady across economic cycles.",
+  },
+  {
+    id: "yen_bull", label: "Long Yen",
+    keywords: ["long yen", "long the yen", "bullish yen", "bullish on yen", "bullish on the yen", "yen strengthens", "yen rips", "yen rallies", "yen goes up", "jpy up", "japan carry trade unwind", "japan carry trade unwinds", "carry trade unwind", "carry trade unwinds"],
+    members: [{ symbol: "USDJPY", side: "short" }],
+    summary: "The Japanese yen strengthens against the US dollar (short USDJPY).",
+  },
+  {
+    id: "yen_bear", label: "Short Yen",
+    keywords: ["short yen", "short the yen", "bearish yen", "bearish on yen", "bearish on the yen", "yen weakens", "yen drops", "yen falls", "yen crashes", "jpy down"],
+    members: [{ symbol: "USDJPY", side: "long" }],
+    summary: "The Japanese yen weakens against the US dollar (long USDJPY).",
+  },
+  {
     id: "energy", label: "Energy & Commodities",
-    keywords: ["energy", "oil", "crude", "commodity", "commodities", "gold", "silver", "copper", "metals", "precious metals", "hard assets", "real assets"],
+    keywords: ["energy", "oil", "crude", "commodity", "commodities", "gold", "silver", "copper", "metals", "hard assets", "real assets"],
     members: long("WTIOIL GOLD SILVER COPPER XOM CVX"),
     summary: "Real assets hold up as energy and metals demand outruns supply.",
     eventWords: ["oil", "gold"],
@@ -307,10 +352,10 @@ export const themes: readonly ThemeDef[] = [
     summary: "Security spending keeps growing as attacks and AI workloads multiply.",
   },
   {
-    id: "health", label: "Healthcare & Obesity",
+    id: "health", label: "Healthcare & Biotech",
     keywords: ["healthcare", "health care", "pharma", "biotech", "glp 1", "glp1", "obesity", "weight loss"],
-    members: long("LLY MRNA"),
-    summary: "New drugs, led by obesity treatments, drive healthcare growth.",
+    members: long("LLY MRNA JNJ PFE UNH NVO AZN"),
+    summary: "Large pharma, biotech and new therapies drive healthcare growth.",
   },
   {
     id: "market", label: "Broad Market",
@@ -413,10 +458,13 @@ function universeOf(catalog: Pick<Catalog, "instruments" | "spots">): UniverseAs
   for (const [symbol, info] of Object.entries(assetInfo)) {
     assets.set(symbol, { symbol, name: info.name, assetClass: info.assetClass, tags: info.tags, blurb: info.blurb, aliases: info.aliases ?? [] });
   }
+  const seenNames = new Set([...assets.values()].map((asset) => norm(asset.name).trim()));
   for (const instrument of catalog.instruments) {
     const symbol = canonicalSymbol(instrument.symbol);
-    if (assets.has(symbol)) continue;
     const name = instrument.name ?? instrument.symbol;
+    const keyName = norm(name).trim();
+    if (assets.has(symbol) || (keyName.length >= 4 && seenNames.has(keyName))) continue;
+    if (keyName.length >= 4) seenNames.add(keyName);
     assets.set(symbol, {
       symbol, name, assetClass: instrument.assetClass, tags: [instrument.assetClass], aliases: [],
       blurb: `Tracks ${name}${instrument.assetClass === "crypto" ? ", a crypto asset" : ""}.`,
@@ -425,10 +473,13 @@ function universeOf(catalog: Pick<Catalog, "instruments" | "spots">): UniverseAs
   for (const spot of catalog.spots ?? []) {
     if (spot.priceMicros === null || spot.priceMicros <= 0n) continue;
     const bare = /x$/i.test(spot.symbol) && spot.symbol.length >= 2 ? canonicalSymbol(spot.symbol.slice(0, -1)) : canonicalSymbol(spot.symbol);
-    if (assets.has(bare) || assets.has(canonicalSymbol(spot.symbol))) continue;
+    const canon = canonicalSymbol(spot.symbol);
+    const keyName = norm(spot.name).trim();
+    if (assets.has(bare) || assets.has(canon) || (keyName.length >= 4 && seenNames.has(keyName))) continue;
+    if (keyName.length >= 4) seenNames.add(keyName);
     const assetClass = spot.assetClass ?? "crypto";
-    assets.set(canonicalSymbol(spot.symbol), {
-      symbol: canonicalSymbol(spot.symbol),
+    assets.set(canon, {
+      symbol: canon,
       name: spot.name,
       assetClass,
       tags: [assetClass, ...spot.aliases],
@@ -530,7 +581,7 @@ export interface Shortlist {
   holdable: number;
 }
 
-const notListed = "not listed on Solana venues";
+const notListed = "not listed right now";
 
 /** Where a canonical symbol can be held right now, and why not when it can't. */
 export function availability(
@@ -637,21 +688,11 @@ export function buildShortlist(input: {
     symbol: asset.symbol, terms: tokens([asset.name, ...asset.tags, ...asset.aliases, asset.blurb].join(" ")),
   }));
   for (const [symbol, score] of bm25(query, docs)) {
-    // Inside a curated theme the search only breaks ties: a stray word ("energy" on Tesla) never adds an asset. With
-    // no theme, a strong match is a candidate on its own.
+    // Inside a curated theme, break ties and still admit strong direct search hits (e.g. URA on "uranium and nuclear energy").
+    // With no theme, require a real search hit (>= 0.35) — never pad with unrelated assets.
     if (byScore.has(symbol)) add(symbol, score);
-    else if (!matchedThemes.length && score >= 0.35) add(symbol, 2 * score, direction === "short" ? "short" : undefined, direction === "short" ? 1 : 0);
-  }
-  // When a novel thesis matches no curated theme and BM25 yields too few live assets, surface diverse live-priced
-  // equities, commodities, and crypto from the verified catalog so the portfolio LLM can still pick real holdings.
-  if (!matchedThemes.length && !named.length && byScore.size < 6) {
-    const fallbackSide = direction === "short" ? "short" as const : "long" as const;
-    for (const asset of universe) {
-      if (byScore.has(asset.symbol) || excluded.has(asset.symbol)) continue;
-      const where = availability(asset.symbol, catalog, spot, input.preferSpot === true, { side: fallbackSide, excludePerps });
-      if (where.status !== "eligible" && where.status !== "spot") continue;
-      add(asset.symbol, 0.2, fallbackSide, 0);
-      if (byScore.size >= 36) break;
+    else if (score >= (matchedThemes.length ? 0.9 : 0.35)) {
+      add(symbol, 2 * score, direction === "short" ? "short" : undefined, direction === "short" ? 1 : 0);
     }
   }
 
@@ -681,9 +722,9 @@ export function buildShortlist(input: {
 
 /** The coverage note: what the build looked at, in plain words. */
 export function coverageLine(shortlist: Shortlist, theme: string): string {
-  if (!shortlist.matched) return "Nothing in focal's Solana universe fit those words.";
+  if (!shortlist.matched) return "Nothing in focal's catalog fit those words.";
   const clipped = theme.length <= 60 ? theme : `${theme.slice(0, 59).trimEnd()}…`;
-  return `Looked at ${shortlist.matched} assets that fit “${clipped}”; ${shortlist.holdable} can be held on Solana venues right now.`;
+  return `Looked at ${shortlist.matched} assets that fit “${clipped}”; ${shortlist.holdable} can be held right now.`;
 }
 
 // ---------- Event markets ----------

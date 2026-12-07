@@ -30,7 +30,7 @@ export {
 export { portfolioInstructions, portfolioModelConfig, portfolioOutput, proposePortfolio, renderPortfolioInput } from "./model.ts";
 export type { ModelProposal, PortfolioModelDeps, PortfolioModelInput } from "./model.ts";
 export {
-  assetInfo, buildShortlist, candidateEvents, canonicalSymbol, coverageLine, matchThemes, namedIn,
+  assetInfo, availability, buildShortlist, candidateEvents, canonicalSymbol, coverageLine, matchThemes, namedIn,
   preselectPortfolioEvents, resolveExclusions, themeEvent, themes,
 } from "./themes.ts";
 export type { AssetInfo, Candidate, EventRule, Shortlist, ThemeDef } from "./themes.ts";
@@ -60,6 +60,9 @@ export interface BuildFromBeliefInput {
 
 let defaultClient: OpenAI | undefined;
 
+/** Hard cap on live event orderbook refresh during portfolio builds so Jupiter 429s never stall a reply. */
+const refreshEventsTimeoutMs = 3_000;
+
 /** A researched portfolio for a belief. Never throws on a model failure: the deterministic engine builds it instead. */
 export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Promise<PortfolioProposal> {
   const { catalog, logger = console } = input;
@@ -75,15 +78,22 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
     excluded: new Set(constraints.excludedSymbols), catalog, spot, preferSpot: input.preferSpot === true,
     direction: constraints.direction, excludePerps: constraints.excludePerps,
   });
-  // Refresh live orderbooks for top candidate prediction markets when the crawl snapshot has empty asks.
+  // Refresh live orderbooks for top candidate prediction markets only when the shortlist has real candidates
+  // and bounded to refreshEventsTimeoutMs so rate limits never stall portfolio builds.
   let liveCatalog = catalog;
-  if (input.refreshEvents && !constraints.excludeEvents && !constraints.namedOnly && catalog.events.length) {
-    const needsBooks = preselectPortfolioEvents(constraints.theme || thesis, shortlist.themes, catalog.events, now, 4)
+  if (input.refreshEvents && shortlist.holdable > 0 && !constraints.excludeEvents && !constraints.namedOnly && catalog.events.length) {
+    const needsBooks = preselectPortfolioEvents(constraints.theme || thesis, shortlist.themes, catalog.events, now, 3)
       .filter((market) => market.yesAsks.length === 0 && market.noAsks.length === 0);
     if (needsBooks.length) {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        const quotes = await input.refreshEvents(needsBooks.map((m) => m.marketId), needsBooks);
-        if (quotes.size) {
+        const quotes = await Promise.race([
+          input.refreshEvents(needsBooks.map((m) => m.marketId), needsBooks),
+          new Promise<null>((resolve) => {
+            timeout = setTimeout(() => resolve(null), refreshEventsTimeoutMs);
+          }),
+        ]);
+        if (quotes && quotes.size) {
           let asOf = catalog.asOf;
           const events = catalog.events.map((market) => {
             const quote = quotes.get(market.marketId);
@@ -95,6 +105,8 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
         }
       } catch {
         logger.warn("portfolio event orderbook refresh failed");
+      } finally {
+        if (timeout !== undefined) clearTimeout(timeout);
       }
     }
   }
@@ -114,6 +126,9 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
         summary: cleanSummary(proposal.summary) || deterministicProposal({ thesis, constraints, shortlist, catalog: liveCatalog, now }).summary,
       });
       if (built.holdings.length) return built;
+      // When the model intentionally returned zero picks for a non-curated thesis, trust its "no fit" verdict
+      // instead of letting the offline fallback force unrelated assets.
+      if (!proposal.picks.length && !constraints.namedOnly && shortlist.themes.length === 0) return built;
       logger.warn("portfolio model picks held nothing; the theme engine builds it");
     } catch (error) {
       logger.warn(`portfolio model failed; the theme engine builds it: ${error instanceof Error ? error.message : "unknown error"}`);

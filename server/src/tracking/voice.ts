@@ -5,6 +5,7 @@ import { MICRO_PER_CENT } from "../basket/config.ts";
 import { abs, divideUp, formatMoney } from "../basket/money.ts";
 import { claimStatement, cleanChatText } from "../basket/render.ts";
 import type { Basket, EventLeg } from "../basket/index.ts";
+import { displayTicker } from "../bot/lookup.ts";
 
 export interface Result {
   name: string;
@@ -84,8 +85,15 @@ export function basketSubject(basket: Basket): Subject {
   if (event?.kind === "event" && basket.legs.every((leg) => leg.kind === "event")) {
     return { bet: cut(tidy(event.condition === null ? claimBet(event) : event.description)) };
   }
-  const position = basket.legs.find((leg) => leg.kind !== "event");
-  return { ticker: tidy(basket.instrument?.symbol ?? position?.symbol ?? "") };
+  const positions = basket.legs.filter((leg) => leg.kind !== "event");
+  const tickers = [...new Set(positions.map((leg) => tidy(displayTicker(leg.symbol))).filter(Boolean))];
+  if (tickers.length >= 2) {
+    const shown = tickers.slice(0, 2).join(", ");
+    const extra = tickers.length > 2 ? ` +${tickers.length - 2}` : "";
+    return { ticker: `${shown}${extra}` };
+  }
+  const primary = basket.instrument?.symbol ?? positions[0]?.symbol ?? "";
+  return { ticker: tidy(primary ? displayTicker(primary) : "") };
 }
 
 /** "nvda is", or "your "25 bps decrease" position is" ("the … positions are", for several members). */

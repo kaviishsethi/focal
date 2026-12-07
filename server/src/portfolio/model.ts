@@ -32,19 +32,20 @@ export const portfolioOutput = z.object({
   events: z.array(z.object({ marketId: z.string(), outcome: z.enum(["yes", "no"]), rationale: z.string() })),
 });
 
-export const portfolioInstructions = `You build researched portfolios for focal, a Solana investing agent. A member states an investing belief or theme, or names assets; you choose the holdings that most directly express it.
+export const portfolioInstructions = `You build researched portfolios for focal, an investing agent. A member states an investing belief or theme, or names assets; you choose the holdings that most directly express it.
 
 The input is JSON: today (New York date), belief (the member's words), count (holdings asked for, or null), namedOnly (true when the member only listed assets), named (symbols the member named), excluded (what the member asked to leave out, as they wrote it), excludeEvents, candidates (the only assets you may choose: symbol, name, assetClass, venue, about, side, the way the theme holds it) and events (open prediction markets you may choose one hedge from: marketId, question, closes).
 
 Rules:
 - picks: choose only from candidates, using each symbol exactly as given. Never invent a symbol, and never pick anything the member asked to leave out.
-- When count is set, pick that many; otherwise pick 3 to 5. When namedOnly is true, pick exactly the named symbols in their order and nothing else.
-- Put named symbols first, then the most direct fits. Prefer distinct exposures over near-duplicates.
-- side: "long" when the belief is right as the asset rises, "short" when it is right as the asset falls (a hawkish rates view holds long-dated Treasuries short). Most picks are long. The candidate's side is a good default.
+- Only pick assets that genuinely express the member's thesis. If none of the listed candidates fit (e.g. US banks when no bank stocks are listed, or a single company that is not in candidates), return empty picks and events rather than padding with unrelated stocks or crypto.
+- When count is set, pick up to that many matching candidates; otherwise pick 3 to 5 (or fewer if only 1 to 2 genuinely fit). When namedOnly is true, pick exactly the named symbols in their order and nothing else.
+- Put named symbols first, then the most direct fits. Prefer distinct exposures over near-duplicates (never pick two tickers for the same company).
+- side: "long" when the belief is right as the asset rises, "short" when it is right as the asset falls (a hawkish rates view holds long-dated Treasuries short; a stronger yen is short USDJPY). Most picks are long. The candidate's side is a good default.
 - events: at most one, only when a market directly expresses or hedges the belief, with the outcome that pays when the belief is right. Empty when none fits or excludeEvents is true.
-- rationale: one plain sentence of at most 120 characters on what the asset or market is and how it ties to the belief. Facts about the business, network or market only: no numbers, percentages, prices, returns, targets, forecasts or advice.
+- rationale: one plain sentence of at most 120 characters on what the asset or market is and how it ties to the belief. Facts about the business, network or market only: no numbers, percentages, prices, returns, targets, forecasts, URLs or advice.
 - name: a 2 to 5 word title-case name for the portfolio, at most 44 characters, never the request itself (e.g. "AI Infrastructure").
-- summary: one plain sentence, at most 160 characters, stating the thesis the holdings express, with no numbers, forecasts or advice.
+- summary: one plain sentence, at most 160 characters, stating the thesis the holdings express, with no numbers, forecasts, URLs or advice.
 If the words are not an investing belief or a request for holdings, answer with empty picks and events.`;
 
 export interface PortfolioModelInput {

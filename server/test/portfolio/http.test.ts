@@ -44,7 +44,7 @@ describe("POST /api/portfolio/build", () => {
     expect(holdings.map(({ symbol, side }) => `${symbol} ${side}`)).toEqual(["GOLD long", "WTIOIL long", "TLT short", "USDJPY long", `${fedHold.marketId} yes`]);
     expect(holdings.reduce((sum, { allocationPct }) => sum + allocationPct, 0)).toBe(100);
     expect(holdings.every(({ rationale, leg }) => rationale.length > 0 && leg !== null)).toBe(true);
-    expect(portfolio.leftOut).toContainEqual({ ticker: "XOM", name: "Exxon Mobil", reason: "not listed on Solana venues" });
+    expect(portfolio.leftOut).toContainEqual({ ticker: "XOM", name: "Exxon Mobil", reason: "not listed right now" });
     expect(portfolio.coverage).toMatch(/^Looked at \d+ assets/);
     expect(portfolio.cardText).toMatch(/^Hawkish Fed Hedge \+ Energy & Commodities · 5 holdings/);
     expect(portfolio.cardText).toContain("at $50:");
@@ -79,7 +79,7 @@ describe("POST /api/portfolio/build", () => {
     const client = await open();
     const reply = await client("POST", "/api/portfolio/build", { belief: "lockheed, boeing and chevron" });
     expect(reply.status).toBe(201);
-    expect(reply.body.portfolio).toMatchObject({ holdings: [], shortfall: "Nothing that fits can be held on Solana venues right now." });
+    expect(reply.body.portfolio).toMatchObject({ holdings: [], shortfall: "Nothing that fits is listed right now." });
     expect(reply.body.portfolio.leftOut.map(({ ticker }: { ticker: string }) => ticker)).toEqual(["LMT", "BA", "CVX"]);
     expect([reply.body.legs, reply.body.payoff]).toEqual([[], null]);
   });

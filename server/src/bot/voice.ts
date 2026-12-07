@@ -5,6 +5,7 @@ import { clip, resultWords } from "../social/voice.ts";
 import type { Leg, NoOfferReason, OfferText } from "../basket/index.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, ExecutorOutcome } from "./executor.ts";
+import { displayTicker } from "./lookup.ts";
 
 const assetNames = Object.values(assets).flatMap(({ aliases }) => [...aliases]);
 
@@ -13,13 +14,13 @@ export const offerLine = "priced that on solana if anyone wants in.";
 
 export function stockLine(text: string): string | undefined {
   if (/\b(?:are|r) (?:you|u) (?:a )?(?:real )?bot\b|\bis this (?:a )?bot\b/i.test(text)) {
-    return "yeah — an investing and money agent on solana.";
+    return "yeah, i'm an investing agent.";
   }
   if (
     /\bwhat (?:should (?:i|we) buy|(?:do (?:i|we)|to) buy|would you buy)\b/i.test(text)
     || /\bshould (?:i|we) (?:buy|sell|long|short|fade|call|ape(?: into)?)\b/i.test(text)
   ) {
-    return "i don't make picks. tell me what you believe and i'll build the solana side.";
+    return "i don't make picks. tell me what you believe and i'll price it.";
   }
   if (
     /\b(?:bullish or bearish|bearish or bullish)\b/i.test(text)
@@ -88,7 +89,7 @@ export const lines = {
   noTarget: "can't see that one. reply to the take.",
   noTake: "i don't see a take in that.",
   readFailed: "couldn't read that. try again.",
-  noMarket: "no solana market fits that one.",
+  noMarket: "couldn't find a market for that one.",
   dashboard: "everything you've called, live:",
   noDashboard: "dashboard's not set up here yet.",
 } as const;
@@ -119,16 +120,16 @@ export function dmCard(text: OfferText, labels: readonly string[], html: boolean
 /** What Bluff says in a member's 1:1 chat where a group's line wouldn't fit. Everything else is `lines`. */
 export const dmLines = {
   help: [
-    "text me what you think happens: \"sol rips this week.\"",
+    "text me what you think moves: \"nvda rips this month.\"",
     "i build the basket. say invest 20, or any amount, to back it.",
     "portfolio · balance · fold · dashboard",
   ].join("\n"),
   /** A group's boards, fades and tabs, asked for in a DM. */
   groupOnly: "add me to a group chat for boards and splits. say focal that on a take there. here it's just your portfolio.",
-  noTake: "no take in that. tell me what you think happens: \"sol rips this week.\"",
+  noTake: "not sure what view to price there. tell me what you think moves and i'll price it.",
   /** "invest 50" or a bare amount with no card in the DM yet. */
   noCardYet: "nothing to invest in yet. tell me what you think happens.",
-  noCard: "no card for that one. reply to a card with an amount.",
+  noCard: "that take didn't get a card. say it again or pick another.",
   /** Right after a card, to a member with no wallet: the link follows. */
   nudge: "one link and you're set. then say invest 20.",
   /** After a few DM messages (research, quotes, agents) from a member with no wallet: the link follows. */
@@ -240,10 +241,10 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
   }
 }
 
-/** A leg's side and instrument as Bluff names them: "long sol", "buy jitosol", "yes on fed cuts in december". */
+/** A leg's side and instrument as Bluff names them: "long sol", "buy nvda", "yes on fed cuts in december". */
 export function legWhat(leg: Leg): string {
-  if (leg.kind === "perp") return `${leg.side} ${leg.symbol.toLowerCase()}`;
-  if (leg.kind === "spot") return `buy ${leg.symbol.toLowerCase()}`;
+  if (leg.kind === "perp") return `${leg.side} ${displayTicker(leg.symbol).toLowerCase()}`;
+  if (leg.kind === "spot") return `buy ${displayTicker(leg.symbol).toLowerCase()}`;
   return `${leg.outcome} on ${leg.description.toLowerCase()}`;
 }
 

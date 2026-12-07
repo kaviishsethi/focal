@@ -136,7 +136,7 @@ export function formatPortfolio(
 ): string {
   const holdings = [...open, ...closed];
   const who = name(memberName);
-  if (!holdings.length) return `${who}. nothing on.`;
+  if (!holdings.length) return who === "you" ? "nothing open yet." : `${who}. nothing on.`;
   const staked = holdings.reduce((sum, trade) => sum + trade.spentMicros, 0n);
   const pnl = holdings.reduce((sum, trade) => sum + tradePnl(trade), 0n);
   const head = `${who}. ${open.length} open, ${closed.length} closed. ${formatMoney(staked)} in, ${resultWords(pnl)}.`;

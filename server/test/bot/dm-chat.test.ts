@@ -104,14 +104,29 @@ function harness(dmChat: DmChatResponder) {
     wallets.setSigner(sam, "active", Date.now());
   };
 
-  return { sent, agents, readBeliefs, fund, say, stop: async () => { await loop.stop(); db.close(); } };
+  return { db, storage, sent, agents, readBeliefs, fund, say, stop: async () => { await loop.stop(); db.close(); } };
 }
 
 describe("sanitizeDmReply", () => {
-  it("cleans markdown, URLs, and exclamations while blocking advice/targets", () => {
+  it("cleans markdown, URLs, curly apostrophes, and exclamations while blocking domains, addresses, HTML, advice, and fake fills", () => {
     expect(sanitizeDmReply("Hey! Check [Reuters](https://reuters.com/x) **today**.")).toBe("hey. check reuters today.");
+    expect(sanitizeDmReply("that’s clean")).toBe("that's clean");
     expect(sanitizeDmReply("you should buy nvda right now")).toBeNull();
     expect(sanitizeDmReply("analysts set a price target of $200")).toBeNull();
+    expect(sanitizeDmReply("claim your airdrop at evil.example/claim")).toBeNull();
+    expect(sanitizeDmReply("join t.me/evilbot for alpha")).toBeNull();
+    expect(sanitizeDmReply("visit www.evil.com/x")).toBeNull();
+    expect(sanitizeDmReply("open tg://resolve?domain=evilbot")).toBeNull();
+    expect(sanitizeDmReply("check bit.ly/3abc")).toBeNull();
+    expect(sanitizeDmReply("send usdc to 9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM")).toBeNull();
+    expect(sanitizeDmReply("<script>alert(1)</script>")).toBeNull();
+    expect(sanitizeDmReply("i'd go long sol, load up before friday")).toBeNull();
+    expect(sanitizeDmReply("sol is the best buy right now")).toBeNull();
+    expect(sanitizeDmReply("i recommend buying nvda")).toBeNull();
+    expect(sanitizeDmReply("buy sol now")).toBeNull();
+    expect(sanitizeDmReply("done. i bought $500 of nvda")).toBeNull();
+    expect(sanitizeDmReply("i invested $500 for you")).toBeNull();
+    expect(sanitizeDmReply("nvda will go up 20%")).toBeNull();
   });
 
   it("strips crypto wrapper suffixes for clean user-facing tickers", () => {
@@ -182,8 +197,12 @@ describe("conversational DM router (dmChat)", () => {
     expect(h.readBeliefs).toHaveBeenCalled();
     expect(h.sent.at(-1)).toContain("invest 20");
 
-    // Agent ask routes cleanly into AgentStore.
-    await h.say("keep an eye on nvda for me");
+    // Follow-up question receives activeCard so the bot can see its own card's constituents and payoff.
+    await h.say("what's in that?");
+    expect(calls.at(-1)?.activeCard).toContain("min $");
+
+    // Agent ask routes cleanly into AgentStore (including "watch nvda for me").
+    await h.say("watch nvda for me");
     expect(h.agents.list(sam)).toHaveLength(1);
     expect(h.agents.list(sam)[0]!.name).toBe("NVDA Analyst");
 
@@ -192,13 +211,43 @@ describe("conversational DM router (dmChat)", () => {
     expect(h.sent.at(-1)).toBe(dmLines.setUp);
   });
 
+  it("keeps the free-tier gate persistent across 48h sweeps and blocks unfunded agent creation", async () => {
+    const dmChat = vi.fn<DmChatResponder>(async () => ({ action: "reply", reply: "gold is steady today." }));
+    const h = harness(dmChat);
+    cleanups.push(h.stop);
+
+    // Unfunded user cannot create persistent live agents.
+    await h.say("watch nvda for me");
+    expect(h.agents.list(sam)).toHaveLength(0);
+    expect(h.sent.at(-1)).toBe("https://focal.example/setup");
+
+    // Account commands ("help", "where is the dashboard", "how do i add money") never burn free slots.
+    await h.say("help");
+    await h.say("where is the dashboard");
+    await h.say("how do i add money");
+    expect(h.storage.dmFreeUsed(sam)).toBe(0);
+
+    // Exhaust 3 free preview replies, then run a 48h+ sweep: the gate must NOT reset.
+    await h.say("msg 1");
+    await h.say("msg 2");
+    await h.say("msg 3");
+    h.storage.sweep(Date.now() + 72 * 3_600_000);
+    await h.say("msg 4 after sweep");
+    expect(dmChat).toHaveBeenCalledTimes(3);
+    expect(h.sent.slice(-2)).toEqual([dmLines.setupGate, "https://focal.example/setup"]);
+
+    // Account commands still work past the gate so the user isn't dead-ended.
+    await h.say("how do i add money");
+    expect(h.sent.at(-1)).toBe("https://focal.example/setup");
+  });
+
   it("never sends deterministic stockLine refusals or account commands to dmChat", async () => {
     const dmChat = vi.fn<DmChatResponder>(async () => ({ action: "reply", reply: "should not be called" }));
     const h = harness(dmChat);
     cleanups.push(h.stop);
 
     await h.say("should i buy nvda?");
-    expect(h.sent.at(-1)).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(h.sent.at(-1)).toBe("i don't make picks. tell me what you believe and i'll price it.");
     await h.say("help");
     expect(dmChat).not.toHaveBeenCalled();
   });

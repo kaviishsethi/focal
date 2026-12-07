@@ -18,13 +18,15 @@ export interface AgentRunnerDeps {
   sendDm: (handle: string, text: string, link?: string) => Promise<boolean>;
   /** Where a fired trigger's action is confirmed by the member themselves. */
   dashboardUrl?: string;
+  /** Optional wallet check so unfunded/orphaned agents never burn hourly web_search calls in production. */
+  hasActiveWallet?: (handle: string) => boolean;
   pollMs?: number;
   now?: () => number;
   logger?: Pick<Console, "warn">;
 }
 
 export function createAgentRunner({
-  store, catalog, lookup, sendDm, dashboardUrl, pollMs = 60_000, now = Date.now, logger = console,
+  store, catalog, lookup, sendDm, dashboardUrl, hasActiveWallet, pollMs = 60_000, now = Date.now, logger = console,
 }: AgentRunnerDeps) {
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -39,6 +41,7 @@ export function createAgentRunner({
     if (at - market.asOf > config.maxCatalogAgeMs) return;
     for (const agent of store.listLive()) {
       if (stopped) return;
+      if (hasActiveWallet && !hasActiveWallet(agent.handle)) continue;
       // An analyst not yet due is skipped outright, so its last check is its last lookup.
       if (agent.kind === "analyst" && (!lookup || !analystDue(agent, at))) continue;
       if ((retryAt.get(agent.id) ?? 0) > at) continue;

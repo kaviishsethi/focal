@@ -430,7 +430,7 @@ describe("a DM's privacy", () => {
     expect(h.logger.warn).toHaveBeenCalledWith("chat kind and scope disagree", expect.anything());
   });
 
-  it("has no public board, and its receipt never names its scope", async () => {
+  it("has no public board and keeps private DM receipts off public receipt routes", async () => {
     h = harness();
     await h.message(quote);
     const source = {
@@ -439,9 +439,8 @@ describe("a DM's privacy", () => {
     };
     expect(buildBoard(source, samDm)).toBeUndefined();
     const [receipt] = h.receipts.byGroup(samDm, 1);
-    const page = await buildReceipt(source, receipt!.beliefId);
-    expect(page?.groupId).toBe("dm");
-    expect(JSON.stringify(page)).not.toContain(sam);
+    expect(receipt).toBeDefined();
+    expect(await buildReceipt(source, receipt!.beliefId)).toBeUndefined();
   });
 });
 
@@ -477,11 +476,11 @@ describe("the portfolio builder", () => {
     expect(h.db.prepare("SELECT COUNT(*) AS n FROM beliefs").get()).toEqual({ n: 0 });
   });
 
-  it("answers a failed build in a line", async () => {
+  it("answers a failed build in a line and redacts DM handles from logs", async () => {
     h = harness({ deps: { portfolioBuilder: async () => { throw new Error("model down"); } } });
     await h.message(quote);
     expect(h.fresh()).toEqual([[samDm, "couldn't read that. try again."]]);
-    expect(h.logger.warn).toHaveBeenCalledWith("portfolio build failed", { groupId: samDm });
+    expect(h.logger.warn).toHaveBeenCalledWith("portfolio build failed", { groupId: expect.stringMatching(/^dm:imessage:[0-9a-f]{10}$/) });
   });
 
   it("lets a DM member explore a different portfolio (\"short big tech\") after an uncalled overlapping one, while still blocking exact repeats", async () => {

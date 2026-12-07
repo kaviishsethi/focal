@@ -87,7 +87,7 @@ describe("the offline theme engine", () => {
     expect(proposal.holdings.some(({ symbol }) => memes.includes(symbol))).toBe(false);
     expect(proposal.leftOut).toEqual(expect.arrayContaining([
       { ticker: "kBONK", name: "Bonk", reason: "excluded by your rule" },
-      { ticker: "PYTH", name: "Pyth", reason: "not listed on Solana venues" },
+      { ticker: "PYTH", name: "Pyth", reason: "not listed right now" },
     ]));
     executes(proposal);
   });
@@ -98,7 +98,7 @@ describe("the offline theme engine", () => {
     expect(proposal.holdings.map(({ targetBps }) => targetBps)).toEqual([2000, 2000, 2000, 2000, 2000]);
     const event = proposal.holdings.at(-1)!;
     expect(event).toMatchObject({ venueKind: "event", name: "Fed Decision in December? No change", leg: { kind: "event", outcome: "yes", marketId: fedHold.marketId } });
-    expect(proposal.leftOut).toEqual(expect.arrayContaining([{ ticker: "XOM", name: "Exxon Mobil", reason: "not listed on Solana venues" }]));
+    expect(proposal.leftOut).toEqual(expect.arrayContaining([{ ticker: "XOM", name: "Exxon Mobil", reason: "not listed right now" }]));
     // Five legs on one basket; a chat thesis still holds at most three.
     expect(proposal.basket!.legs.length).toBe(5);
     expect(maxThesisParts).toBe(3);
@@ -151,7 +151,7 @@ describe("the offline theme engine", () => {
   it("holds what's listed of a theme and names the leaders that aren't", async () => {
     const defense = await offline("build me a defense portfolio");
     expect(symbols(defense)).toEqual(["PLTR long", "SPCX long"]);
-    expect(defense.leftOut).toContainEqual({ ticker: "LMT", name: "Lockheed Martin", reason: "not listed on Solana venues" });
+    expect(defense.leftOut).toContainEqual({ ticker: "LMT", name: "Lockheed Martin", reason: "not listed right now" });
     executes(defense);
   });
 
@@ -159,11 +159,11 @@ describe("the offline theme engine", () => {
     const one = await offline("build me a portfolio of nvidia and lockheed");
     expect(one).toMatchObject({
       holdings: [], basket: null,
-      shortfall: "Only NVIDIA can be held on Solana venues right now, and a portfolio needs 2. You could take NVIDIA on its own.",
+      shortfall: "Only NVIDIA can be held right now, and a portfolio needs 2. You could take NVIDIA on its own.",
     });
-    expect(one.leftOut).toContainEqual({ ticker: "LMT", name: "Lockheed Martin", reason: "not listed on Solana venues" });
+    expect(one.leftOut).toContainEqual({ ticker: "LMT", name: "Lockheed Martin", reason: "not listed right now" });
     const nothing = await offline("build me a portfolio of lockheed, boeing and chevron");
-    expect(nothing).toMatchObject({ holdings: [], basket: null, shortfall: "Nothing that fits can be held on Solana venues right now." });
+    expect(nothing).toMatchObject({ holdings: [], basket: null, shortfall: "Nothing that fits is listed right now." });
   });
 });
 
@@ -191,8 +191,8 @@ describe("buildPortfolio", () => {
     expect(proposal.holdings[1]!.rationale).toBe("Gold as a hedge.");
     expect(proposal.leftOut).toEqual([
       { ticker: "TSLA", name: "Tesla", reason: "excluded by your rule" },
-      { ticker: "XOM", name: "Exxon Mobil", reason: "not listed on Solana venues" },
-      { ticker: "FAKECOIN", name: "FAKECOIN", reason: "not listed on Solana venues" },
+      { ticker: "XOM", name: "Exxon Mobil", reason: "not listed right now" },
+      { ticker: "FAKECOIN", name: "FAKECOIN", reason: "not listed right now" },
       { ticker: fedHold.marketId, name: "Fed Decision in December? No change", reason: "excluded by your rule" },
     ]);
     expect(sum(proposal)).toBe(10_000);
@@ -250,7 +250,7 @@ describe("formatPortfolioCard", () => {
     expect(lines[1]).toBe(proposal.summary);
     expect(card).toContain("20% short TLT perp · Tracks long-dated US Treasuries");
     expect(card).toContain("20% yes on Fed Decision in December? No change · Pays if the Fed holds rates");
-    expect(card).toMatch(/left out: .*XOM \(not listed on Solana venues\)/);
+    expect(card).toMatch(/left out: .*XOM \(not listed right now\)/);
     expect(card).toMatch(/at \$50: right [+-]?\$[\d.]+ · flat [+-]?\$[\d.]+ · max loss \$[\d.]+/);
     expect(card).toMatch(/min \$[\d.]+$/);
   });
@@ -261,6 +261,6 @@ describe("formatPortfolioCard", () => {
     expect(under).not.toMatch(/^at \$/m);
     expect(under).toMatch(/min \$[\d.]+$/);
     const none = await offline("build me a portfolio of lockheed, boeing and chevron");
-    expect(formatPortfolioCard(none, 20n * MICRO_PER_USD)).toContain("Nothing that fits can be held on Solana venues right now.");
+    expect(formatPortfolioCard(none, 20n * MICRO_PER_USD)).toContain("Nothing that fits is listed right now.");
   });
 });

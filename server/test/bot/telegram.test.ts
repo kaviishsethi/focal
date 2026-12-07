@@ -549,7 +549,7 @@ describe("stock replies", () => {
       expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
       expect.objectContaining({ text: expect.stringContaining("card's below.") }),
       expect.objectContaining({ text: expect.stringContaining("test prices from dec 2") }),
-      expect.objectContaining({ text: "yeah — an investing and money agent on solana." }),
+      expect.objectContaining({ text: "yeah, i'm an investing agent." }),
     ]);
   });
 
@@ -571,8 +571,8 @@ describe("stock replies", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(testBot.sends()).toEqual([
-      expect.objectContaining({ text: "yeah — an investing and money agent on solana." }),
-      expect.objectContaining({ text: "i don't make picks. tell me what you believe and i'll build the solana side." }),
+      expect.objectContaining({ text: "yeah, i'm an investing agent." }),
+      expect.objectContaining({ text: "i don't make picks. tell me what you believe and i'll price it." }),
       expect.objectContaining({ text: "i don't have takes — you do. tell me your view and i'll price it." }),
     ]);
   });

@@ -156,12 +156,15 @@ export function groupIdOf(chatId: string): string {
 /**
  * The group ID a Photon chat is under: a group's groupIdOf, or a 1:1 chat's private scope keyed by the member's handle
  * (dm:imessage:+15551234567). Undefined for a 1:1 chat whose handle can't be read.
+ * On outgoing (`isFromMe`) DM echoes, chat.db can report `participant` as focal's own iMessage account, so always
+ * derive the DM scope from `chatId` (the recipient's chat identifier) rather than `participant`.
  */
-export function scopeOf(message: Pick<Message, "chatId" | "chatKind" | "participant">): string | undefined {
+export function scopeOf(message: Pick<Message, "chatId" | "chatKind" | "participant"> & { isFromMe?: boolean }): string | undefined {
   if (!message.chatId) return undefined;
   if (message.chatKind === "group") return groupIdOf(message.chatId);
   if (message.chatKind !== "dm") return undefined;
-  const member = parseParticipant(message.participant) ?? parseParticipant(groupIdOf(message.chatId));
+  const fromChat = parseParticipant(groupIdOf(message.chatId));
+  const member = message.isFromMe ? fromChat : parseParticipant(message.participant) ?? fromChat;
   return member === undefined ? undefined : dmGroupId("imessage", member);
 }
 
@@ -381,6 +384,10 @@ export function createPhotonIMessage(options: PhotonOptions) {
     if (groupId === undefined) return;
     const dm = raw.chatKind === "dm";
     const chatKind = dm ? { chatKind: "dm" as const } : {};
+    if (groupTargets.size >= 5_000 && !groupTargets.has(groupId)) {
+      const oldest = groupTargets.keys().next().value;
+      if (oldest !== undefined) groupTargets.delete(oldest);
+    }
     groupTargets.set(groupId, raw.chatId);
     storage.setGroup(groupId, !dm, true, raw.chatId);
 

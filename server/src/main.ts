@@ -299,7 +299,7 @@ async function run(): Promise<void> {
     let telegram: Promise<void> | undefined;
     const token = env.TELEGRAM_BOT_TOKEN?.trim();
     if (token) {
-      const { bot, transport, listen } = createTelegram(token, console);
+      const { bot, transport, listen } = createTelegram(token, console, { concurrent: true });
       const loop = createChatLoop(loopDeps(transport, "telegram"));
       listen((event) => loop.receive(event));
       loops.set("telegram", loop);
@@ -325,6 +325,7 @@ async function run(): Promise<void> {
     const agentRunner = createAgentRunner({
       store: agents, catalog, lookup: reader.lookupCatalyst, logger: console,
       dashboardUrl: publicUrl && `${publicUrl}/dashboard`,
+      hasActiveWallet: (handle) => wallets.member(handle)?.signer === "active",
       sendDm: async (handle, text, link) => {
         const loop = loops.get("imessage");
         return loop !== undefined && !loop.stopped && loop.notify(dmGroupId("imessage", handle), text, link);

@@ -9,9 +9,10 @@
 // The portfolio. A DM's take is priced by a PortfolioBuilder. Building is async (the reader, market reads); deciding
 // is not, so the loop decides on the history at that moment and reserves the offer with no await in between, as a
 // group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
-import { config, formatMoney, marksOf, minimumOf, offerKeys, partsOf, previewAmount, previewLine } from "../basket/index.ts";
-import type { Belief, Catalog, NoOfferReason, PastOffer } from "../basket/index.ts";
-import { buildPortfolioFromBelief, isPortfolioPrompt, namedIn, portfolioMinimum, sizePortfolio } from "../portfolio/index.ts";
+import { config, formatMoney, formatPrice, isPricedSpot, marksOf, minimumOf, offerKeys, partsOf, previewAmount, previewLine } from "../basket/index.ts";
+import type { Basket, Belief, Catalog, Leg, NoOfferReason, PastOffer } from "../basket/index.ts";
+import { cleanChatText } from "../basket/render.ts";
+import { availability, buildPortfolioFromBelief, buildShortlist, isPortfolioPrompt, matchThemes, namedIn, portfolioMinimum, sizePortfolio } from "../portfolio/index.ts";
 import type { PortfolioProposal } from "../portfolio/index.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
@@ -97,13 +98,40 @@ function dmHoldingLine(holding: PortfolioProposal["holdings"][number], catalog: 
   const ticker = displayTicker(holding.symbol);
   if (holding.venueKind === "spot") {
     const spot = catalog.spots?.find((s) => s.symbol === holding.symbol);
-    const price = spot?.priceMicros ? ` · ${formatMoney(spot.priceMicros)}` : "";
+    const price = spot?.priceMicros ? ` · ${formatPrice(spot.priceMicros)}` : "";
     return `${share} ${ticker}${price}`;
   }
   const perp = catalog.perps.find((p) => p.symbol === holding.symbol);
-  const price = perp?.mark ? ` · ${formatMoney(perp.mark)}` : "";
+  const price = perp?.mark ? ` · ${formatPrice(perp.mark)}` : "";
   const sidePrefix = holding.side === "short" ? "short " : "";
   return `${share} ${sidePrefix}${ticker}${price}`;
+}
+
+function dmSingleLegLine(leg: Leg): string {
+  if (leg.kind === "perp") {
+    const ticker = displayTicker(leg.symbol).toLowerCase();
+    return `${leg.side} ${ticker} · ${formatPrice(leg.mark)}`;
+  }
+  if (leg.kind === "spot") {
+    const ticker = displayTicker(leg.symbol).toLowerCase();
+    return `${ticker} · ${formatPrice(leg.entryPriceMicros)}`;
+  }
+  const cents = (leg.averagePrice + 5_000n) / 10_000n;
+  return `${leg.outcome} ${cents}¢ · ${cleanChatText(leg.description)}`;
+}
+
+/** Clean, jargon-free DM single-asset card: lowercase headline, clean ticker/price, min and payoff preview. */
+export function formatDmSingleCard(basket: Basket, amountMicros: bigint, catalog: Catalog): string[] {
+  const headline = cleanChatText(basket.belief.quote).replace(/\.+$/, "").trim() || basket.belief.quote.toLowerCase();
+  const minimum = minimumOf(basket);
+  return [
+    headline,
+    "",
+    ...basket.legs.map(dmSingleLegLine),
+    "",
+    `min ${formatMoney(minimum)}`,
+    previewLine(basket, amountMicros, marksOf(catalog)),
+  ];
 }
 
 /** Clean, scannable iMessage/Telegram DM portfolio card: title, spaced holdings with live prices, and cue. */
@@ -225,13 +253,64 @@ export function dmPortfolioBuilder(
       const themePlan = await buildThemePlan();
       if (themePlan && (themePlan.beliefs.length > 0 || !request.forcePortfolio)) return themePlan;
     }
-    const singlePlan = await fallback(request);
-    // If the reader found a real directional take on a broad theme/sector (e.g. "tech rips later this month",
-    // "crypto is gonna rip", "short big tech", or "cloud bounces") that didn't map to one single ticker,
-    // promote it to the researched Solana portfolio engine whenever it can build a real basket.
-    if (text && singlePlan.beliefs.length > 0 && namedIn(text, current).length === 0) {
-      const probe = singlePlan.decide(now);
-      if (!probe.offer && (probe.reason === "no_market" || probe.reason === "unknown_subject")) {
+    // For single-asset DM takes, don't let an earlier multi-asset portfolio card block a standalone single-asset card.
+    const singleHistory = (id: string) => history(id).filter((offer) => offer.keys.length <= 1);
+    const singlePlan = await fallback({ ...request, history: singleHistory });
+    const probe = singlePlan.decide(now);
+    if (probe.offer) {
+      const offer = probe.offer;
+      const singleLines = formatDmSingleCard(offer.basket, offer.text.card.amountMicros, current);
+      return {
+        beliefs: singlePlan.beliefs,
+        decide(at) {
+          const decided = singlePlan.decide(at);
+          if (!decided.offer) return decided;
+          return {
+            ...decided,
+            offer: {
+              ...decided.offer,
+              text: {
+                ...decided.offer.text,
+                card: {
+                  ...decided.offer.text.card,
+                  lines: singleLines,
+                },
+              },
+            },
+          };
+        },
+      };
+    }
+    // Friendly, jargon-free explanation when trying to short a spot-only asset (e.g. "short exxon", "short lockheed").
+    const spotList = (current.spots ?? []).filter(isPricedSpot).map((token) => ({
+      symbol: token.symbol, name: token.name, mint: token.mint, tradable: true,
+    }));
+    const firstPrice = singlePlan.beliefs.find((belief) => belief.kind === "price");
+    if (firstPrice?.kind === "price" && firstPrice.direction === "down" && (probe.reason === "no_market" || probe.reason === "unknown_subject")) {
+      const named = namedIn(text, current);
+      for (const { symbol } of named) {
+        const where = availability(symbol, current, spotList, true, { side: "short" });
+        if (where.reason === "can't short spot") {
+          return {
+            beliefs: singlePlan.beliefs,
+            decide: () => ({
+              offer: null,
+              reason: "no_market",
+              reply: `can't short ${displayTicker(symbol).toLowerCase()} here — you can go long it instead.`,
+            }),
+          };
+        }
+      }
+    }
+    // Promote an unmatched single directional take to the portfolio engine ONLY when it actually matches a curated
+    // theme or real BM25 catalog hits — never for an unlisted single stock (e.g. "jpmorgan") or unmatched event.
+    if (text && singlePlan.beliefs.length > 0 && namedIn(text, current).length === 0
+      && (probe.reason === "no_market" || probe.reason === "unknown_subject")) {
+      const hasTheme = matchThemes(text).length > 0;
+      const hasHits = hasTheme || buildShortlist({
+        theme: text, named: [], excluded: new Set(), catalog: current, spot: spotList, preferSpot: true,
+      }).holdable >= 2;
+      if (hasHits) {
         const themePlan = await buildThemePlan();
         if (themePlan && themePlan.beliefs.length > 0) return themePlan;
       }

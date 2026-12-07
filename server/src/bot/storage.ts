@@ -70,7 +70,7 @@ const sharedTables = new Set([
   "execution_steps", "execution_positions", "execution_runs", "basket_tracking", "basket_resolutions",
   "execution_closes", "execution_close_attempts", "paper_closes", "belief_receipts", "belief_snapshots", "card_fades", "social_roasts",
   "tab_expenses", "tab_shares", "tab_settlements", "tab_nudges", "tab_bank_quips",
-  "frozen_forecasts", "belief_verdicts", "forecast_deliveries", "forecast_digests", "forecast_standings", "member_agents",
+  "frozen_forecasts", "belief_verdicts", "forecast_deliveries", "forecast_digests", "forecast_standings", "member_agents", "dm_free_used",
   // Left in older databases by bills and loser-pays bets, which are gone: tolerated, never read or written.
   "splits", "payment_requests", "posted_messages", "share_events", "loser_pays_wagers",
 ]);
@@ -274,6 +274,28 @@ export class BotStorage {
   constructor(db: DatabaseSync) {
     this.db = db;
     initializeSchema(db);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS dm_free_used (
+        handle TEXT PRIMARY KEY,
+        used INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+    `);
+  }
+
+  /** Lifetime free-preview DM replies used by an unfunded handle (never reset by the 48h message sweep). */
+  dmFreeUsed(handle: string): number {
+    const row = this.db.prepare("SELECT used FROM dm_free_used WHERE handle = ?").get(handle) as { used?: number } | undefined;
+    return row?.used ?? 0;
+  }
+
+  /** Atomically increments and returns the lifetime free-preview DM reply count for an unfunded handle. */
+  incrementDmFreeUsed(handle: string): number {
+    const row = this.db.prepare(`
+      INSERT INTO dm_free_used (handle, used) VALUES (?, 1)
+      ON CONFLICT (handle) DO UPDATE SET used = dm_free_used.used + 1
+      RETURNING used
+    `).get(handle) as { used?: number } | undefined;
+    return row?.used ?? 1;
   }
 
   /**
@@ -488,7 +510,8 @@ export class BotStorage {
   }
 
   /**
-   * The card an unthreaded call is for: the group's newest card, not swept as ignored, that the call
+   * The card an unthreaded call is for: the group's newest card (including withdrawn/expired ones, which
+   * staleness maps to "gone" so an unthreaded call never silently lands on an older card) that the call
    * was sent after by the chat's own order (sentAfter): message IDs on Telegram, messages.dev's sent time on
    * iMessage, where ties between cards go to the one stored last. When the newest card the call could
    * follow can't be ordered against it, the call matches nothing.
@@ -524,7 +547,7 @@ export class BotStorage {
   hasBeliefAfter(app: ChatApp, groupId: string, postedAt: number, call: { messageId: string; at: number }): boolean {
     const rows = this.db.prepare(`
       SELECT beliefs.id, json_extract(beliefs.messageIds, '$[0]') AS takeId, beliefs.at, offers.messageId, offers.postedAt
-      FROM beliefs LEFT JOIN offers ON offers.beliefId = beliefs.id AND instr(offers.id, ':') = 0
+      FROM beliefs LEFT JOIN offers ON offers.beliefId = beliefs.id AND instr(offers.id, ':') = 0 AND offers.status != 'ignored'
       WHERE beliefs.groupId = ? AND beliefs.createdAt > ?
     `).all(groupId, postedAt);
     const takes = new Map<string, boolean>();

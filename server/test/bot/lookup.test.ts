@@ -90,9 +90,9 @@ describe("opinion refusals in stockLine", () => {
   });
 
   it("refuses trade pick asks deadpan", () => {
-    expect(stockLine("@bluff should i long nvda?")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
-    expect(stockLine("should we short tsla")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
-    expect(stockLine("should i buy sol?")).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(stockLine("@bluff should i long nvda?")).toBe("i don't make picks. tell me what you believe and i'll price it.");
+    expect(stockLine("should we short tsla")).toBe("i don't make picks. tell me what you believe and i'll price it.");
+    expect(stockLine("should i buy sol?")).toBe("i don't make picks. tell me what you believe and i'll price it.");
   });
 });
 
@@ -242,7 +242,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     expect(lookupCatalyst).not.toHaveBeenCalled();
     expect(h.readBeliefs).not.toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);
-    expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+ on phoenix\./);
+    expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+\./);
   });
 
   it("falls back to deterministic venue mark when catalyst lookup throws", async () => {
@@ -254,7 +254,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     expect(lookupCatalyst).toHaveBeenCalledTimes(1);
     expect(h.logger.warn).toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);
-    expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+ on phoenix\.$/);
+    expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+\.$/);
   });
 
   it("answers basic DM research questions, market movers, and catalog queries without falling back to noTake", async () => {
@@ -304,7 +304,7 @@ describe("chat loop integration for lookups and opinion refusals", () => {
 
     // Opinion asks in DM still hit stockLine, never research.
     await sendDm("should i buy nvda?", "dm-4");
-    expect(h.sent.at(-1)?.text).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(h.sent.at(-1)?.text).toBe("i don't make picks. tell me what you believe and i'll price it.");
     expect(h.readBeliefs).not.toHaveBeenCalled();
   });
 });
