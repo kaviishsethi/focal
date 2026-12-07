@@ -42,8 +42,8 @@ a send to a friend. One setup link, once.
 | **Spot legs** | Ten curated SPL tokens through Jupiter spot: SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT. The registry is the one allowlist; a swap into or out of any other mint is refused. | `server/src/venues/spot.ts`, `server/src/wallets/sign.ts` |
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market (YES, or the NO of the opposite question) when one fits; up to three beliefs from one message make one thesis basket. It never sizes: a call's amount is split by code (sizeBasket), and the card's payoff estimate is code too (payoff.ts) | `server/src/basket/` |
 | **Take intake** | One take from any source (iMessage, Telegram, the web, X) read and priced the same way: beliefs, basket, payoff | `server/src/sources/` |
-| **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "bluff that" or "@bluff", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
-| **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
+| **Chat loop** | One loop on iMessage (local macOS Photon) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "bluff that" or "@bluff", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group; in 1:1 DMs, answers immediately with researched portfolios | `server/src/bot/` |
+| **iMessage via Photon** | Local macOS `chat.db` watcher + outbound AppleScript/Photon sender supporting groups, 1:1 DMs, reply threads and 👍 tapbacks (`PHOTON_IMESSAGE=1`); legacy hosted `messages.dev` is deprecated | `server/src/imessage/photon.ts` |
 | **Text to instruments** | Every Phoenix perp, Jupiter YES or NO legs on any event, and Jupiter spot legs, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
 | **Signer and amount guard** | Bluff's Privy signer under one shared policy with no open transfer authority, and the server guard that holds every trade to the amount confirmed and refuses any instruction outside the signed plan | `server/src/wallets/` |
@@ -95,12 +95,11 @@ Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typech
 Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
 `TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and portfolios stay in paper mode unless `BLUFF_LIVE=1` and the
 signer's keys and an RPC URL are present.
-The iMessage loop runs on messages.dev with `MESSAGES_DEV_API_KEY`, `MESSAGES_DEV_WEBHOOK_SECRET` and
-`MESSAGES_DEV_LINE` (Bluff's line as messages.dev's `from` takes it: its +1… number or Apple ID). Point the line's
-webhook at `POST /messages-dev/webhook` with `message.received`, `message.sent`, `reaction.added` and
-`reaction.removed`; Bluff learns what each of its sends became from `message.sent`.
-`npm run imessage:replay -w server <fixture-dir>` plays recorded messages.dev webhooks through the whole loop, with no
-account. Recorded threads are in `server/test/fixtures/imessage/`.
+The iMessage loop runs locally on macOS via Photon (`PHOTON_IMESSAGE=1`, reading `~/Library/Messages/chat.db` with
+Full Disk Access, or `PHOTON_CHAT_DB_PATH`). Legacy hosted `messages.dev` is deprecated and no longer started at
+runtime.
+`npm run imessage:replay -w server <fixture-dir>` plays recorded iMessage fixtures through the whole loop offline.
+Recorded threads are in `server/test/fixtures/imessage/`.
 
 ## Success criterion
 

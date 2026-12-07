@@ -94,8 +94,8 @@ liquidity only.
 The first beat: every take counts, money down or not, and nobody has to set anything up.
 
 1. **Silent reader.** Bluff is a member of the group and reads every message without being tagged. In iMessage that's
-   through messages.dev: members add Bluff's number to their own group, and Bluff speaks there once someone has posted.
-   The Telegram bot works the same way.
+   through local macOS Photon (`PHOTON_IMESSAGE=1`): members add Bluff's line to their own group, and Bluff speaks
+   there once someone has posted. The Telegram bot works the same way.
 2. **Infers beliefs.** It reads whole threads, not single messages, and turns them into a structured belief.
    - **A price view** has a subject, direction, time horizon and confidence. "lol Jensen's cooking again, I'm not
      selling" means bullish on NVDA, medium confidence, over a few weeks.
