@@ -1,6 +1,7 @@
-// `npm run start -w server`: one process for the HTTP server (messages.dev's iMessage webhooks, the setup
-// API and the web app), the live catalog, the iMessage loop and, when TELEGRAM_BOT_TOKEN is set, the Telegram loop.
-// A missing setting turns its part off with a note naming the setting. Values are never logged.
+// `npm run start -w server`: one process for the HTTP server (the setup API, public/dashboard APIs and
+// the web app), the live catalog, the local Photon iMessage loop (PHOTON_IMESSAGE=1) and, when
+// TELEGRAM_BOT_TOKEN is set, the Telegram loop. A missing setting turns its part off with a note naming
+// the setting. Values are never logged.
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,13 +26,8 @@ import { createPublicApi, groupShareToken } from "./http/public-api.ts";
 import { createHttpServer } from "./http/server.ts";
 import { createTakeStudio } from "./http/takes.ts";
 import { createWebTrade } from "./http/web-trade.ts";
-import { MessagesDevClient } from "./imessage/client.ts";
-import { handle } from "./imessage/handle.ts";
-import { IMessageInbox } from "./imessage/inbox.ts";
-import { webhookSecret } from "./imessage/signature.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
 import { createPhotonIMessage } from "./imessage/photon.ts";
-import { createIMessageTransport } from "./imessage/transport.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { ExecutionStorage } from "./execution/storage.ts";
 import { createReceiptService } from "./receipts/index.ts";
@@ -193,14 +189,13 @@ async function run(): Promise<void> {
       tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
     });
 
-    // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1), or hosted via messages.dev.
-    let secret: string | undefined;
-    let inbox: IMessageInbox | undefined;
-    let delivered: (() => void) | undefined;
+    // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1). Hosted messages.dev is deprecated.
     let startPhoton: (() => Promise<void>) | undefined;
     const loops = new Map<ChatApp, ChatLoop>();
     const usePhoton = env.PHOTON_IMESSAGE === "1" || env.IMESSAGE_PROVIDER?.trim().toLowerCase() === "photon";
-    const line = env.MESSAGES_DEV_LINE?.trim();
+    if (env.MESSAGES_DEV_API_KEY?.trim() || env.MESSAGES_DEV_WEBHOOK_SECRET?.trim() || env.MESSAGES_DEV_LINE?.trim()) {
+      console.warn("messages.dev is deprecated and no longer started at runtime; use PHOTON_IMESSAGE=1 (local macOS Photon iMessage) instead.");
+    }
     if (usePhoton) {
       const photon = createPhotonIMessage({
         storage: imessage,
@@ -216,20 +211,8 @@ async function run(): Promise<void> {
         const message = error instanceof Error ? error.message : "unknown error";
         console.warn(`Photon iMessage failed to start (check macOS Full Disk Access for chat.db): ${message}`);
       });
-    } else if (!env.MESSAGES_DEV_API_KEY?.trim()) off("iMessage", "PHOTON_IMESSAGE=1 or MESSAGES_DEV_API_KEY");
-    else if (!env.MESSAGES_DEV_WEBHOOK_SECRET?.trim()) off("iMessage", "MESSAGES_DEV_WEBHOOK_SECRET");
-    else if (!line || !handle.safeParse(line).success) off("iMessage", "MESSAGES_DEV_LINE to Bluff's line, its +1… number or Apple ID");
-    else {
-      secret = webhookSecret();
-      const messagesDev = createIMessageTransport(new MessagesDevClient(imessage, line), imessage);
-      delivered = messagesDev.delivered;
-      const loop: ChatLoop = createChatLoop(loopDeps(messagesDev.transport, undefined, { onGroupVerified: messagesDev.verifyGroup }));
-      inbox = new IMessageInbox(imessage, async (event, eventId) => {
-        const inbound = await messagesDev.inbound(event, eventId);
-        if (inbound) await loop.receive(inbound);
-      });
-      loops.set("imessage", loop);
-      stops.push(() => inbox!.stop(), () => loop.stop());
+    } else {
+      off("iMessage", "PHOTON_IMESSAGE=1");
     }
 
     const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
@@ -257,11 +240,6 @@ async function run(): Promise<void> {
 
     const service = createHttpServer({
       storage: imessage,
-      webhookSecret: secret,
-      onAccepted: () => {
-        delivered?.();
-        inbox?.kick();
-      },
       setupApi: createSetupApi({ storage: wallets, identities, privy, ids }),
       publicApi,
       dashboardApi,
@@ -296,7 +274,6 @@ async function run(): Promise<void> {
       boardUrl: publicUrl ? (groupId) => `${publicUrl}/g/${encodeURIComponent(groupId)}?k=${encodeURIComponent(shareToken(groupId))}` : undefined,
     });
     catalog.start();
-    inbox?.start();
     if (startPhoton) void startPhoton();
     tracker.start();
     stops.push(() => tracker.stop(), () => catalog.stop(), () => service.close());
