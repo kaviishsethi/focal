@@ -173,7 +173,7 @@ const portfolioNoun = /\b(?:portfolio|basket|allocation)\s+(?:for|of|on|around|a
 const investAsk = /\b(?:invest(?:ing)?|allocate|exposure|diversify|diversified|position\s+(?:for|into))\b/i;
 const hedgeAsk = /\bhedg(?:e|ed|es|ing)\b/i;
 /** Words that make a theme a broad belief rather than one asset's price call. */
-const broad = /\b(?:dominat\w*|theme|thematic|sector|sectors|ecosystem|recovery|plays|names|stocks|equities|coins|tokens|infra|infrastructure|diversif\w*|secular|supercycle|boom|era|decade|cycle|wave|revolution|winners|long[-\s]term|next\s+\d+\s+(?:months|years)|over\s+the\s+next)\b/i;
+const broad = /\b(?:dominat\w*|theme|thematic|sector|sectors|ecosystem|recovery|plays|names|stocks|equities|coins|tokens|infra|infrastructure|diversif\w*|secular|supercycle|boom|era|decade|cycle|wave|revolution|winners|long[-\s]term|next\s+\d+\s+(?:months|years)|over\s+the\s+next|rotat\w*|inflows?|outflows?|flows?\s+into|rebound\w*|outperform\w*|underperform\w*|bull\s+market|bear\s+market|altseason|comeback|shift\w*\s+into|mov\w*\s+into|bid\s+(?:in|for))\b/i;
 /** A price target: "to 300", "$500", "100k". */
 const priceTarget = /\$\s?\d|\b\d+(?:\.\d+)?k\b|\bto\s+\d/i;
 

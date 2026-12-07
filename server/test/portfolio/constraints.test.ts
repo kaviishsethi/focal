@@ -91,6 +91,8 @@ describe("isPortfolioPrompt", () => {
       "Build me a 4-asset semiconductor + AI portfolio without TSLA",
       "NVDA, AMD and TSM",
       "I want exposure to defense",
+      "i think we see rotation into crypto",
+      "capital flows into semis this quarter",
     ]) expect(isPortfolioPrompt(text, catalog), text).toBe(true);
   });
 

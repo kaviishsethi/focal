@@ -11,7 +11,7 @@
 // group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
 import { config, marksOf, minimumOf, offerKeys, partsOf, previewAmount } from "../basket/index.ts";
 import type { Belief, NoOfferReason, PastOffer } from "../basket/index.ts";
-import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt } from "../portfolio/index.ts";
+import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, matchThemes, namedIn } from "../portfolio/index.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
@@ -95,7 +95,7 @@ export function dmPortfolioBuilder(
     const message = window.messages.find((item) => item.messageId === messageId) ?? window.messages[window.messages.length - 1];
     const text = message?.text.trim() ?? "";
     const current = deps.catalog.forTime(now);
-    if (text && isPortfolioPrompt(text, current)) {
+    const buildThemePlan = async (): Promise<PortfolioPlan | undefined> => {
       const proposal = await buildPortfolioFromBelief({
         text,
         catalog: current,
@@ -159,8 +159,24 @@ export function dmPortfolioBuilder(
           decide: () => ({ offer: null, reason: "no_market", reply: parts.join("\n") }),
         };
       }
+      return undefined;
+    };
+
+    if (text && isPortfolioPrompt(text, current)) {
+      const themePlan = await buildThemePlan();
+      if (themePlan) return themePlan;
     }
-    return fallback(request);
+    const singlePlan = await fallback(request);
+    // If the reader found a real directional take on a broad theme/sector (e.g. "crypto is gonna rip" or
+    // "rotation into semis") that didn't map to one single ticker, promote it to a researched Solana portfolio.
+    if (text && singlePlan.beliefs.length > 0 && matchThemes(text).length > 0 && namedIn(text, current).length === 0) {
+      const probe = singlePlan.decide(now);
+      if (!probe.offer && probe.reason === "no_market") {
+        const themePlan = await buildThemePlan();
+        if (themePlan) return themePlan;
+      }
+    }
+    return singlePlan;
   };
 }
 export function beliefPortfolio(
