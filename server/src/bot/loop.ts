@@ -32,10 +32,9 @@
 import { randomUUID } from "node:crypto";
 import { agentChatReply, parseAgentCommand } from "../agents/index.ts";
 import type { AgentStore } from "../agents/index.ts";
-import {
-  config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf,
-} from "../basket/index.ts";
+import { formatMoney, config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf } from "../basket/index.ts";
 import type { Basket, Belief, EventLeg, OfferDecision, OfferText } from "../basket/index.ts";
+import { renderBasketChatCardPng, renderChatHoldingCardPng } from "../cards/chat-cards.ts";
 import { closeRef } from "../execution/close.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { ReceiptService } from "../receipts/index.ts";
@@ -403,8 +402,22 @@ export function createChatLoop({
         cardAttempted = true;
         let posted: string;
         try {
+          let imagePng: Uint8Array | undefined;
+          if (transport.app === "imessage") {
+            try {
+              const rendered = renderBasketChatCardPng(offer.basket, {
+                minMicros: minimumOf(offer.basket),
+                investMicros: offer.text.card.amountMicros,
+                canFade: !dm && social !== undefined,
+              });
+              if (rendered) imagePng = rendered;
+            } catch {
+              // Card image rendering never blocks delivering the text card.
+            }
+          }
           posted = await transport.send(groupId, card, {
             topicId, replyTo: source.messageId, html: transport.cardFormat === "html", ...quoted,
+            ...(imagePng ? { imagePng } : {}),
           }, signal);
           storage.recordCard(offerId, posted, Date.now());
         } catch (error) {
@@ -1380,8 +1393,35 @@ export function createChatLoop({
         });
         const member = identities.member(app, event.handle) ?? event.handle;
         const mine = state.trades.filter((trade) => trade.handle === member);
-        const text = callText(formatPortfolio("you", mine.filter((trade) => !trade.closed), mine.filter((trade) => trade.closed)));
-        return dashboard ? say(text, dashboard) : say(text);
+        const open = mine.filter((trade) => !trade.closed);
+        const closed = mine.filter((trade) => trade.closed);
+        const text = callText(formatPortfolio("you", open, closed));
+        let imagePng: Uint8Array | undefined;
+        if (transport.app === "imessage" && open.length > 0) {
+          try {
+            const spent = open.reduce((sum, t) => sum + t.spentMicros, 0n);
+            const value = open.reduce((sum, t) => sum + t.currentOrProceedsMicros, 0n);
+            const pnl = value - spent;
+            const tone = pnl > 0n ? "gain" : pnl < 0n ? "loss" : "flat";
+            const sign = pnl > 0n ? "▲ +" : pnl < 0n ? "▼ −" : "";
+            const absPnl = pnl < 0n ? -pnl : pnl;
+            const title = open.length === 1 ? open[0]!.subject : `Portfolio (${open.length} open)`;
+            const start = Number(spent) / 1e6;
+            const end = Number(value) / 1e6;
+            const series = Array.from({ length: 10 }, (_, i) => start + ((end - start) * i) / 9);
+            imagePng = renderChatHoldingCardPng({
+              title,
+              valueLabel: formatMoney(value),
+              pnlLabel: `${sign}${formatMoney(absPnl)}`,
+              tone,
+              series,
+            });
+          } catch {
+            // Card image rendering never blocks delivering the text reply.
+          }
+        }
+        const firstOpts = imagePng ? { replyTo: event.messageId, imagePng } : { replyTo: event.messageId };
+        return post(groupId, dashboard ? [[text, firstOpts], [dashboard, { link: true }]] : [[text, firstOpts]]);
       }
       case "setup": {
         if (activeWallet(event.handle)) return dashboard ? say(dmLines.setUp, dashboard) : say(dmLines.setUp);
