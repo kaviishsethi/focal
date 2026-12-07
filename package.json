@@ -1,5 +1,10 @@
 {
   "name": "focal",
+  "description": "One contact for all your money in iMessage and group chats — Solana spot, Token-2022 RWAs, Phoenix perps, and Jupiter prediction markets.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kaviishsethi/focal.git"
+  },
   "private": true,
   "workspaces": [
     "server",
