@@ -13,7 +13,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import focalMark from "../../../docs/brand/focal-mark-mid.svg";
+import focalMark from "../../../docs/brand/focal-mark-mid-light.svg";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { CommandPalette, useCommandShortcut, type PaletteItem } from "../components/CommandPalette.tsx";
 import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
@@ -1808,7 +1808,7 @@ function ExploreView(props: { markets: Markets; sparklines: SparkMap; retry: () 
 }
 
 /** Allocation tones: sage, green, sky, sand, stone. Never coral, which means a loss. */
-const ALLOC_PALETTE = ["#d4f5c4", "#7fe0a0", "#7fb8d6", "#cdbf9c", "#a4aa9f"] as const;
+const ALLOC_PALETTE = ["#486635", "#99b383", "#32302f", "#ff8a71", "#94908d"] as const;
 
 /** Portfolio: boxed Allocation summary by asset, then the flush holdings table, cash last, then external wallet. */
 function PortfolioView(props: {
@@ -1832,7 +1832,7 @@ function PortfolioView(props: {
       pct: weights.positions[i] ?? 0,
       color: ALLOC_PALETTE[i % ALLOC_PALETTE.length]!,
     })),
-    ...(weights.cash > 0 ? [{ key: "cash", label: "Cash", pct: weights.cash, color: "#3c413d" }] : []),
+    ...(weights.cash > 0 ? [{ key: "cash", label: "Cash", pct: weights.cash, color: "#e4e2e1" }] : []),
   ].filter((s) => s.pct > 0);
 
   return (

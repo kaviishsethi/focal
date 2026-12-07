@@ -81,9 +81,10 @@
 
 .seg-option:hover:not(:disabled):not([aria-checked="true"]) { color: var(--ink); }
 .seg-option[aria-checked="true"] {
-  background: var(--line);
+  background: var(--surface);
   color: var(--ink);
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.08);
 }
 .seg-option:disabled { opacity: 0.4; cursor: default; }
 
@@ -432,7 +433,7 @@
 
 .brand-calm .seg { padding: 3px; gap: 2px; border-radius: 8px; background: var(--raised); }
 .brand-calm .seg-option { min-height: 32px; padding: 0 14px; border-radius: 6px; font: 500 13px/1 var(--font-ui); }
-.brand-calm .seg-option[aria-checked="true"] { background: var(--line); font-weight: 500; }
+.brand-calm .seg-option[aria-checked="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px rgba(28, 27, 27, 0.08); }
 
 /* --- Shared chrome: the page grid, actions, the nav and the footer ------------------------------------------- */
 
@@ -461,51 +462,40 @@
 .btn-primary {
   isolation: isolate;
   overflow: hidden;
-  border-color: rgba(236, 255, 226, 0.55);
-  background: linear-gradient(160deg, var(--focal-light) 0%, var(--focal-light-deep) 100%);
+  border-color: var(--action);
+  background: var(--action);
   color: var(--on-action);
-  /* The press is a spring: it sinks fast (90ms) and releases on an overshoot, like a physical key. */
   transition:
     box-shadow var(--slow) var(--ease),
     border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
     color var(--fast) var(--ease),
-    filter var(--fast) var(--ease),
     transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    0 8px 32px -8px rgba(169, 231, 154, 0.45),
-    0 0 0 1px rgba(7, 9, 10, 0.4);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.12), 0 8px 20px -8px rgba(50, 48, 47, 0.35);
 }
 .btn-primary:hover {
-  filter: brightness(1.04);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    0 12px 40px -8px rgba(169, 231, 154, 0.6),
-    0 0 0 1px rgba(7, 9, 10, 0.4);
+  background: var(--action-press);
+  border-color: var(--action-press);
+  box-shadow: 0 2px 4px rgba(28, 27, 27, 0.16), 0 12px 28px -10px rgba(28, 27, 27, 0.42);
 }
-/* On hover, one pass of light across the key, like the sheen on a metal card. It slides back unseen. */
 .btn-primary::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.5) 50%, transparent 70%);
+  background: linear-gradient(105deg, transparent 30%, rgba(252, 252, 252, 0.14) 50%, transparent 70%);
   transform: translateX(-101%);
   pointer-events: none;
 }
 .btn-primary:hover:not(:disabled)::after { transform: translateX(101%); transition: transform 760ms cubic-bezier(0.45, 0, 0.25, 1); }
-.btn-ghost { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.03); color: var(--ink); }
-.btn-ghost:hover { border-color: rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.05); }
+.btn-ghost { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+.btn-ghost:hover { border-color: var(--action); background: var(--raised); }
 .btn-ghost:active { transform: scale(0.97); }
 .btn-primary:active {
   transform: scale(0.965);
   transition-duration: var(--slow), var(--fast), var(--fast), var(--fast), 90ms;
   transition-timing-function: var(--ease), var(--ease), var(--ease), var(--ease), cubic-bezier(0.2, 0, 0, 1);
 }
-/* The magnetic sheen: a lamp's highlight on the key that follows the pointer as the magnet pulls (--sx/--sy from
-   MagneticLink), brightening as it closes in. Lit through the gradient's alpha (--sheen), never the layer's opacity. */
 @property --sheen { syntax: "<number>"; inherits: false; initial-value: 0; }
 .mag-sheen { display: none; }
 .btn-primary > .mag-sheen {
@@ -514,42 +504,38 @@
   z-index: -1;
   display: block;
   border-radius: inherit;
-  background: radial-gradient(72px 46px at var(--sx, 50%) var(--sy, 0%), rgba(255, 255, 255, calc(var(--sheen-max, 0.55) * var(--sheen))), transparent 72%);
+  background: radial-gradient(72px 46px at var(--sx, 50%) var(--sy, 0%), rgba(252, 252, 252, calc(var(--sheen-max, 0.22) * var(--sheen))), transparent 72%);
   pointer-events: none;
   transition: --sheen 220ms var(--ease);
 }
-.btn-nav-quiet > .mag-sheen { --sheen-max: 0.12; }
+.btn-nav-quiet > .mag-sheen { --sheen-max: 0.08; }
 .btn-primary:focus-visible, .btn-ghost:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 999px; }
 .btn-sm { min-height: 44px; padding: 0 20px; font-size: 0.9375rem; }
 .btn-nav { min-height: 44px; padding: 0 20px; font-size: 0.9375rem; }
-/* Quiet: while the page's own key is on screen, the nav's rests as an obsidian glass pill, so the page's is the one lit
-   key in view; it lights as that one scrolls away. A gradient can't transition, so the glass is a layer over the key
-   that fades out. */
 .btn-nav::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)) #121614;
+  background: var(--surface);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--slow) var(--ease), background-color var(--fast) var(--ease);
 }
 .nav a.btn-primary.btn-nav-quiet {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: var(--line-strong);
   background-clip: padding-box;
   color: var(--ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(7, 9, 10, 0.4);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.05);
 }
 .nav a.btn-primary.btn-nav-quiet:hover {
-  filter: none;
-  border-color: rgba(255, 255, 255, 0.26);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(7, 9, 10, 0.4);
+  border-color: var(--action);
+  box-shadow: 0 2px 6px rgba(28, 27, 27, 0.08);
 }
 .btn-nav-quiet::before { opacity: 1; }
-.btn-nav-quiet:hover::before { background-color: #1c221e; }
-.btn-nav-quiet::after { background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.1) 50%, transparent 70%); }
+.btn-nav-quiet:hover::before { background-color: var(--raised); }
+.btn-nav-quiet::after { background: linear-gradient(105deg, transparent 30%, rgba(28, 27, 27, 0.04) 50%, transparent 70%); }
 .brand-calm a.btn-primary { color: var(--on-action); }
 
 /* The magnetic wrapper: the lean lives here, so the key's own press scale stays a CSS transition. */
@@ -596,24 +582,24 @@
   .mag { transform: none !important; }
 }
 
-/* Nav: a sticky obsidian glass bar, 68px. Translucent over the page at the top, denser with a hairline once scrolled. */
+/* Nav: frosted White Smoke bar, 68px, with Slate 90 hairline once scrolled. */
 .nav {
   position: sticky;
   top: 0;
   z-index: 40;
   border-bottom: 1px solid transparent;
-  background: linear-gradient(180deg, rgba(7, 9, 10, 0.55), rgba(7, 9, 10, 0.18));
+  background: rgba(252, 252, 252, 0.82);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
   transition: background-color var(--slow) var(--ease), border-color var(--slow) var(--ease), box-shadow var(--slow) var(--ease);
 }
 .nav-scrolled {
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-  background: rgba(9, 12, 11, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 40px -24px rgba(0, 0, 0, 0.9);
+  border-bottom-color: var(--line);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 24px -18px rgba(28, 27, 27, 0.14);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .nav { background: rgba(7, 9, 10, 0.94); }
+  .nav { background: var(--surface); }
 }
 .nav-row {
   position: relative;
@@ -648,16 +634,16 @@
   text-decoration: none;
   transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.nav .nav-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
+.nav .nav-link:hover { color: var(--ink); background: var(--raised); }
 .nav .nav-link[aria-current] { color: var(--ink); }
-/* The chapter in view: a 1px focal-light underline under its label. */
+/* The chapter in view: a 1.5px forest-green underline under its label. */
 .nav .nav-link[aria-current]::after {
   content: "";
   position: absolute;
   left: 14px;
   right: 14px;
   bottom: 9px;
-  height: 1px;
+  height: 1.5px;
   background: var(--focal-light);
 }
 .nav-skip {
@@ -688,9 +674,20 @@
   .btn-nav { padding: 0 16px; font-size: 0.875rem; }
 }
 
-/* Footer: an architectural grid (brand · product · account · safeguards), the one line that says what focal is not,
-   and the dotted wordmark bleeding off the page's foot. */
-.ft { position: relative; overflow: hidden; border-top: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+/* Footer: signature Dune (#32302F) dark-editorial band with White Smoke ink and Celery dotted wordmark. */
+.ft {
+  position: relative;
+  overflow: hidden;
+  border-top: 1px solid #262423;
+  background: #32302f;
+  color: #fcfcfc;
+  --ink: #fcfcfc;
+  --ink-2: #c6c2be;
+  --ink-3: #94908d;
+  --line: rgba(252, 252, 252, 0.14);
+  --focal-light: #99b383;
+}
+.ft .lockup { color: #fcfcfc; }
 .ft-grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));

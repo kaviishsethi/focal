@@ -18,7 +18,7 @@
     z-index: 2;
     width: min(calc(var(--wrap) + 2 * var(--pad)), 100%);
     transform: translateX(-50%);
-    border-inline: 1px solid rgba(255, 255, 255, 0.045);
+    border-inline: 1px solid rgba(28, 27, 27, 0.06);
     pointer-events: none;
   }
 }
@@ -69,8 +69,8 @@
 .lp-h2 .serif-accent,
 .lp-close-title .serif-accent { font-size: 1.06em; letter-spacing: -0.025em; padding-right: 0.04em; }
 .lp-line { display: block; }
-/* A headline's second line: quieter than the first, still plainly ink, never a disabled grey. */
-.lp-soft { color: rgba(242, 241, 236, 0.76); }
+/* A headline's second line: quieter than the first, still plainly ink. */
+.lp-soft { color: var(--ink-2); }
 .lp-center { margin-inline: auto; text-align: center; }
 
 /* Lift: a band below the fold waits a step down (still at full opacity) and rises into place as it scrolls in. */
@@ -97,7 +97,7 @@
   padding: calc(68px + clamp(6px, 1vh, 18px)) 0 clamp(44px, 4.5vw, 68px);
   overflow: hidden;
   background:
-    radial-gradient(64% 44% at 50% 70%, rgba(174, 222, 160, 0.09), transparent 72%),
+    radial-gradient(64% 44% at 50% 70%, rgba(153, 179, 131, 0.14), transparent 72%),
     var(--bg);
 }
 .lp-aperture { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; }
@@ -179,12 +179,12 @@
   transform: translate(-50%, -50%);
 }
 .lp-stage-wrap::before {
-  background: radial-gradient(closest-side, rgba(174, 222, 160, 0.17), rgba(174, 222, 160, 0.075) 40%, rgba(120, 200, 170, 0.025) 66%, transparent);
+  background: radial-gradient(closest-side, rgba(153, 179, 131, 0.2), rgba(153, 179, 131, 0.07) 44%, transparent 72%);
 }
 /* The flare exists only for the 650ms a confirm holds focus, and fades through its gradient's alpha, never opacity. */
 @property --flare { syntax: "<number>"; inherits: false; initial-value: 0; }
 .lp-hero[data-focus] .lp-stage-wrap::after {
-  background: radial-gradient(closest-side, rgba(212, 245, 196, calc(0.22 * var(--flare))), rgba(174, 222, 160, calc(0.06 * var(--flare))) 45%, transparent 70%);
+  background: radial-gradient(closest-side, rgba(153, 179, 131, calc(0.28 * var(--flare))), rgba(72, 102, 53, calc(0.08 * var(--flare))) 45%, transparent 70%);
   animation: flare 650ms var(--ease) both;
 }
 
@@ -197,7 +197,7 @@
   overflow: hidden;
   padding-block: 18px;
   border-block: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(14, 18, 16, 0.55), rgba(14, 18, 16, 0.85));
+  background: var(--band);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
 }
@@ -210,10 +210,10 @@
   gap: 10px;
   height: 42px;
   padding: 0 18px 0 13px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04);
   color: var(--ink);
   font: 500 0.9375rem/1 var(--font-ui);
   letter-spacing: -0.01em;
@@ -235,17 +235,17 @@
 .lp-aside { justify-self: end; max-width: 30ch; margin: 0 0 0.6em; color: var(--ink-2); font: var(--t-body); }
 .lp-radar { width: min(1480px, 100%); margin: 0 auto; padding-inline: var(--pad); }
 
-/* The radar's glass stage: one sculpted slab, its top rim lit. */
+/* The radar's stage: crisp white editorial card. */
 .day {
   --h: 260px;
   --lab: 104px;
   position: relative;
   margin: 0;
   padding: clamp(20px, 2.6vw, 36px) clamp(18px, 2.6vw, 36px) clamp(20px, 2.4vw, 32px);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: 30px;
-  background: linear-gradient(180deg, rgba(25, 31, 27, 0.72), rgba(11, 14, 12, 0.78));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 40px 100px -40px rgba(0, 0, 0, 0.9);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04), 0 24px 56px -28px rgba(28, 27, 27, 0.12);
 }
 .day::before {
   content: "";
@@ -254,15 +254,15 @@
   left: 12%;
   right: 12%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(240, 250, 232, 0.32), transparent);
+  background: linear-gradient(90deg, transparent, rgba(72, 102, 53, 0.2), transparent);
 }
 .day-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; }
 .lp .day-label { margin: 0; color: var(--ink); font: 600 0.9375rem/1.4 var(--font-ui); }
 .lp .day-honest { margin: 0; color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); }
 .day-plot { position: relative; margin-top: 16px; padding-top: var(--lab); cursor: crosshair; touch-action: pan-y; }
-.day-chart { height: var(--h); --ink: #9fb0a3; }
+.day-chart { height: var(--h); --ink: #686664; }
 
-/* Quiet hours: a shaded glass zone from 11 PM, its label at the foot, clear of the callouts above. */
+/* Quiet hours: shaded Fog zone from 11 PM, its label at the foot. */
 .day-quiet {
   position: absolute;
   top: var(--lab);
@@ -273,23 +273,22 @@
   padding: 0 16px 16px;
   border-left: 1px solid var(--line-strong);
   border-radius: 0 14px 14px 0;
-  background: linear-gradient(180deg, rgba(7, 9, 10, 0.62), rgba(7, 9, 10, 0.72));
-  -webkit-backdrop-filter: blur(2px) saturate(80%);
-  backdrop-filter: blur(2px) saturate(80%);
+  background: rgba(241, 240, 240, 0.72);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   color: var(--ink-2);
   font: 500 0.8125rem/1.3 var(--font-ui);
 }
-/* Its label: one glass pill, inset from the zone's edges. */
 .day-quiet-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   max-width: 100%;
   padding: 7px 13px 7px 11px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(16, 20, 18, 0.78);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: var(--surface);
+  box-shadow: 0 2px 8px -4px rgba(28, 27, 27, 0.1);
   white-space: nowrap;
 }
 .day-quiet-name { color: var(--ink); font-weight: 600; }
@@ -303,7 +302,7 @@
   bottom: 0;
   left: -0.5px;
   width: 1px;
-  background: linear-gradient(180deg, rgba(212, 245, 196, 0.5), rgba(212, 245, 196, 0.08));
+  background: linear-gradient(180deg, rgba(72, 102, 53, 0.55), rgba(72, 102, 53, 0.1));
   visibility: hidden;
   pointer-events: none;
   transition: transform 120ms var(--ease);
@@ -314,10 +313,10 @@
   top: 10px;
   left: 10px;
   padding: 6px 11px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(14, 18, 16, 0.88);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -8px rgba(0, 0, 0, 0.8);
+  background: var(--surface);
+  box-shadow: 0 6px 16px -6px rgba(28, 27, 27, 0.14);
   color: var(--ink);
   font-size: 0.8125rem;
   line-height: 1.2;
@@ -330,10 +329,10 @@
   left: -5px;
   width: 11px;
   height: 11px;
-  border: 2px solid #0b0e0c;
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--focal-light);
-  box-shadow: 0 0 12px rgba(212, 245, 196, 0.7);
+  background: var(--gain);
+  box-shadow: 0 0 10px rgba(72, 102, 53, 0.45);
 }
 
 .day-mark { --at: 0px; position: absolute; top: 0; bottom: 0; width: 0; }
@@ -347,10 +346,10 @@
   gap: 8px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(20, 25, 22, 0.86);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
+  background: var(--surface);
+  box-shadow: 0 4px 12px -6px rgba(28, 27, 27, 0.12);
   color: var(--ink-2);
   font: 500 0.8125rem/1 var(--font-ui);
   white-space: nowrap;
@@ -359,19 +358,18 @@
 }
 .day-callout:hover,
 .day-callout[aria-pressed="true"] {
-  border-color: rgba(212, 245, 196, 0.5);
+  border-color: var(--gain);
   color: var(--ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 4px rgba(212, 245, 196, 0.06), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 0 0 3px var(--gain-soft), 0 6px 16px -8px rgba(28, 27, 27, 0.14);
 }
 .day-callout .num { font-size: 0.8125rem; }
-/* From under its callout down to the crest it marks (or to the axis ring for a non-NVDA event settlement). */
 .day-stem {
   position: absolute;
   top: calc(var(--at) + 44px);
   left: 0;
   width: 1px;
   height: calc(var(--lab) - var(--at) - 44px + var(--h) * var(--crest) - 8px);
-  background: linear-gradient(180deg, rgba(212, 245, 196, 0.12), rgba(212, 245, 196, 0.5));
+  background: linear-gradient(180deg, rgba(72, 102, 53, 0.18), rgba(72, 102, 53, 0.55));
 }
 .day-mark-axis .day-stem {
   background: repeating-linear-gradient(to bottom, var(--line-strong) 0 3px, transparent 3px 6px);
@@ -384,12 +382,10 @@
   height: 9px;
   border: 1.5px solid var(--gain);
   border-radius: 50%;
-  background: #0b0e0c;
+  background: var(--surface);
   transition: transform var(--fast) var(--ease);
 }
-.day-axis-ring-on { transform: scale(1.3); box-shadow: 0 0 10px rgba(127, 224, 160, 0.6); }
-/* The active check-in keeps a sonar on its crest: three rings a third of a period apart, expanding as they dim. They
-   rest while the chart is being scrubbed. */
+.day-axis-ring-on { transform: scale(1.3); box-shadow: 0 0 8px rgba(72, 102, 53, 0.4); }
 .day-pulse {
   position: absolute;
   top: calc(var(--lab) + var(--h) * var(--crest) - 8px);
@@ -404,7 +400,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  border: 1.5px solid rgba(212, 245, 196, calc(0.62 * (1 - var(--ping))));
+  border: 1.5px solid rgba(72, 102, 53, calc(0.55 * (1 - var(--ping))));
   border-radius: 50%;
   animation: crest-sonar 2.7s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
 }
@@ -416,16 +412,12 @@
 .day-plot[data-scrub] .day-pulse::after,
 .day-plot[data-scrub] .day-pulse > span { animation: none; }
 
-/* The signal comet on the crest: four front-aligned dashes (halo, tail, core, round head) that glow without a filter.
-   Each travels by stroke-dashoffset alone (--draw-from, --run-from → --run-to, in path units of 1000): it rides the
-   sweep's leading edge as the chart draws in, then runs the day again every 7.2s while the chart is on screen. At rest
-   every dash waits past the line's end. */
 .day-comet { position: absolute; top: var(--lab); left: 0; overflow: visible; pointer-events: none; }
 .day-comet path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dashoffset: var(--run-to); }
-.day-comet-halo { stroke: rgba(212, 245, 196, 0.07); stroke-width: 12; }
-.day-comet-tail { stroke: rgba(212, 245, 196, 0.3); stroke-width: 3; }
-.day-comet-core { stroke: rgba(236, 255, 226, 0.82); stroke-width: 2.25; }
-.day-comet-head { stroke: #f2ffea; stroke-width: 7; }
+.day-comet-halo { stroke: rgba(153, 179, 131, 0.2); stroke-width: 12; }
+.day-comet-tail { stroke: rgba(153, 179, 131, 0.55); stroke-width: 3; }
+.day-comet-core { stroke: rgba(72, 102, 53, 0.85); stroke-width: 2.25; }
+.day-comet-head { stroke: #486635; stroke-width: 7; }
 .day[data-sweep="go"] .day-comet path { animation: comet-draw 750ms var(--ease) both; }
 .day[data-comet] .day-comet path {
   animation:
@@ -447,26 +439,23 @@
   gap: 12px;
   max-width: 540px;
   padding: 13px 18px 14px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--line);
   border-radius: 18px;
-  background: linear-gradient(180deg, rgba(40, 49, 43, 0.84), rgba(20, 25, 22, 0.9));
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 18px 40px -20px rgba(0, 0, 0, 0.9);
+  background: var(--bg);
+  box-shadow: 0 8px 20px -12px rgba(28, 27, 27, 0.12);
   transform-origin: 50% 0;
 }
-/* A crisp sage accent down the note's straight left edge: this is the line focal sent. */
 .day-note::before {
   content: "";
   position: absolute;
   top: 18px;
   bottom: 18px;
   left: -1px;
-  width: 2px;
+  width: 2.5px;
   border-radius: 0 2px 2px 0;
-  background: linear-gradient(180deg, var(--focal-light), var(--focal-light-deep));
+  background: var(--gain);
 }
-.day-note-avatar { flex: none; border-radius: 9px; background: #0b0e0c; box-shadow: 0 0 0 1px rgba(212, 245, 196, 0.2); }
+.day-note-avatar { flex: none; border-radius: 9px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .day-note-body { display: grid; gap: 4px; }
 .day-from { color: var(--ink-2); font: 600 0.8125rem/1.3 var(--font-ui); }
 .day-from .num { color: var(--ink-3); font-weight: 400; }
@@ -503,13 +492,11 @@
   width: 44px;
   height: 44px;
   margin-bottom: 8px;
+  border: 1px solid var(--line);
   border-radius: 13px;
-  background: linear-gradient(180deg, #232a25, #181d1a);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  color: var(--focal-light);
+  background: var(--surface);
+  color: var(--gain);
 }
-/* Spotlight: a rim of focal light and a faint sheen, both following the pointer, both dark at rest. They light through
-   the gradient's alpha (--spot), so the layers themselves stay fully opaque. */
 @property --spot { syntax: "<number>"; inherits: false; initial-value: 0; }
 .lp-pillar::before,
 .lp-pillar::after,
@@ -525,14 +512,14 @@
 .lp-pillar::before,
 .vi-card::before {
   padding: 1px;
-  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(212, 245, 196, calc(0.55 * var(--spot))), transparent 62%);
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(72, 102, 53, calc(0.42 * var(--spot))), transparent 62%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .lp-pillar::after,
 .vi-card::after {
-  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(212, 245, 196, calc(0.055 * var(--spot))), transparent 48%);
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(153, 179, 131, calc(0.08 * var(--spot))), transparent 48%);
 }
 @media (hover: hover) and (pointer: fine) {
   .lp-pillar:hover::before,
@@ -540,43 +527,6 @@
   .vi-card:hover::before,
   .vi-card:hover::after,
   .vi-card:hover .vi-specular { --spot: 1; }
-}
-
-/* --- Contrast strip: three verifiable architectural facts separating pillars from venues ---------------------- */
-
-.lp-contrast {
-  position: relative;
-  border-block: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(14, 18, 16, 0.45), rgba(7, 9, 10, 0.85));
-}
-.lp-contrast-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-}
-.lp-contrast-cell {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  padding: clamp(32px, 4vw, 52px) clamp(20px, 2.8vw, 36px);
-}
-.lp-contrast-cell:first-child { padding-left: 0; }
-.lp-contrast-cell:last-child { padding-right: 0; }
-.lp-contrast-cell + .lp-contrast-cell { border-left: 1px solid var(--line); }
-.lp-contrast-fig {
-  margin: 0;
-  color: var(--ink);
-  font: 600 clamp(2.125rem, 3.8vw, 3.25rem) / 1 var(--font-display);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.045em;
-}
-.lp-contrast-cell:nth-child(2) .lp-contrast-fig { color: var(--focal-light); }
-.lp-contrast-body {
-  margin: 0;
-  max-width: 34ch;
-  color: var(--ink-2);
-  font: var(--t-small);
-  line-height: 1.55;
 }
 
 /* --- Band 4: the venue triptych -------------------------------------------------------------------------------- */
@@ -589,18 +539,16 @@
   padding: 0;
   list-style: none;
 }
-/* Six shared rows (tag, instrument, title, copy, fact, disclosure) run through all three cards as one subgrid, so the
-   titles and facts sit on the same lines whatever each instrument needs. */
 .vi-grid > li,
 .vi-card { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 12px; min-width: 0; }
 .vi-card {
   position: relative;
   min-width: 0;
   padding: 24px 24px 12px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: 26px;
-  background: linear-gradient(180deg, rgba(28, 35, 31, 0.72), rgba(14, 18, 16, 0.74));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 32px 80px -40px rgba(0, 0, 0, 0.92);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04), 0 20px 44px -26px rgba(28, 27, 27, 0.12);
   will-change: transform;
 }
 .vi-viz { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0; }
@@ -699,7 +647,7 @@
   transform-origin: center;
   transition: fill 280ms var(--ease) var(--wd), transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--wd);
 }
-.vi-w-off { fill: rgba(255, 255, 255, 0.075); transform: scale(0.7); }
+.vi-w-off { fill: rgba(28, 27, 27, 0.11); transform: scale(0.7); }
 .vi-w-on { fill: var(--gain); }
 .vi-w-floor { fill: var(--loss); }
 .vi-w-limit { stroke: var(--loss); stroke-width: 1; stroke-dasharray: 3 3; stroke-opacity: 0.7; }
@@ -709,10 +657,9 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
   border-radius: 16px;
-  background: rgba(0, 0, 0, 0.3);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  background: var(--raised);
   touch-action: pan-y;
   cursor: grab;
   user-select: none;
@@ -727,14 +674,14 @@
   transition: color var(--fast) var(--ease);
 }
 .vi-lev-opt:hover { color: var(--ink); }
-.vi-lev-opt[aria-checked="true"] { color: var(--focal-light); }
+.vi-lev-opt[aria-checked="true"] { color: var(--ink); font-weight: 600; }
 .vi-lev-opt:focus-visible { outline-offset: 1px; border-radius: 12px; }
 .vi-lev-thumb {
   position: absolute;
   inset: 0;
   border-radius: 12px;
-  background: linear-gradient(180deg, #27302a, #1c221e);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(212, 245, 196, 0.22), 0 6px 16px -8px rgba(0, 0, 0, 0.8);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(28, 27, 27, 0.1), 0 0 0 1px rgba(28, 27, 27, 0.06);
 }
 .vi-lev-label { position: relative; z-index: 1; font-size: 0.875rem; }
 
@@ -742,33 +689,32 @@
 .vi-odds-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 20px; }
 .vi-matrix { display: block; width: 100%; max-width: 168px; height: auto; overflow: visible; }
 .vi-matrix circle {
-  fill: rgba(255, 255, 255, 0.09);
+  fill: rgba(28, 27, 27, 0.11);
   transform-box: fill-box;
   transform-origin: center;
   transition: fill 300ms var(--ease) calc(var(--d) * 22ms), transform 420ms var(--ease) calc(var(--d) * 22ms);
 }
-/* A change of side runs one diagonal ripple from that side's corner, in step with the dots lighting; the two names
-   alternate so each change restarts it. */
 .vi-matrix[data-ripple="a"] circle { animation: odds-ripple-a 560ms cubic-bezier(0.3, 0.7, 0.4, 1) calc(var(--d) * 22ms); }
 .vi-matrix[data-ripple="b"] circle { animation: odds-ripple-b 560ms cubic-bezier(0.3, 0.7, 0.4, 1) calc(var(--d) * 22ms); }
-.vi-matrix .dot-yes.dot-lit { fill: var(--focal-light); transform: scale(1.1); }
-.vi-matrix .dot-no.dot-lit { fill: var(--ink); transform: scale(1.1); }
-.vi-matrix[data-side="yes"] { filter: drop-shadow(0 0 5px rgba(212, 245, 196, 0.32)); }
+.vi-matrix .dot-yes.dot-lit { fill: var(--gain); transform: scale(1.1); }
+.vi-matrix .dot-no.dot-lit { fill: var(--action); transform: scale(1.1); }
+.vi-matrix[data-side="yes"] { filter: none; }
 .vi-odds-read { display: grid; gap: 6px; }
 .vi-payout { color: var(--ink); font-size: 0.8125rem; }
 .vi-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .vi-side {
   min-height: 44px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 12px;
+  background: var(--bg);
   color: var(--ink-2);
   font: 600 0.9375rem/1 var(--font-ui);
   transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 .vi-side .num { margin-left: 4px; font-size: 0.875rem; font-weight: 500; }
-.vi-side:hover { color: var(--ink); }
-.vi-side-yes[aria-checked="true"] { border-color: rgba(212, 245, 196, 0.55); background: rgba(212, 245, 196, 0.08); color: var(--focal-light); }
-.vi-side-no[aria-checked="true"] { border-color: rgba(242, 241, 236, 0.42); background: rgba(255, 255, 255, 0.06); color: var(--ink); }
+.vi-side:hover { border-color: var(--line-strong); color: var(--ink); }
+.vi-side-yes[aria-checked="true"] { border-color: var(--gain); background: var(--gain-soft); color: var(--gain); }
+.vi-side-no[aria-checked="true"] { border-color: var(--action); background: var(--raised); color: var(--ink); }
 .vi-side:focus-visible { border-radius: 12px; }
 
 /* How it works: a disclosure that opens on a height spring, its text out of the way until asked for. */
@@ -809,13 +755,13 @@
 .lp-vault-sub { max-width: 42ch; margin: 0; color: var(--ink-2); font: var(--t-body); }
 .vault-stack { display: grid; }
 
-/* The policy terminal: a dark instrument that runs the four checks in order. */
+/* The policy terminal: crisp paper instrument running four verifiable checks. */
 .vault-term {
   overflow: hidden;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: 22px;
-  background: linear-gradient(180deg, rgba(9, 12, 10, 0.92), rgba(13, 17, 15, 0.94));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 32px 80px -40px rgba(0, 0, 0, 0.95);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04), 0 24px 56px -26px rgba(28, 27, 27, 0.14);
 }
 .vault-term-head {
   display: flex;
@@ -831,7 +777,7 @@
 .vault-term-title { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
 .vault-term-title .num { color: var(--ink-2); font-size: 0.8125rem; }
 .vault-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gain); box-shadow: 0 0 0 3px var(--gain-soft); }
-.vault-term[data-running] .vault-dot { background: var(--focal-light); animation: blink 900ms ease-in-out infinite; }
+.vault-term[data-running] .vault-dot { background: var(--gain); animation: blink 900ms ease-in-out infinite; }
 .vault-term-state { color: var(--ink-2); font-size: 0.8125rem; }
 .vault-checks { margin: 0; padding: 6px 0; list-style: none; }
 .vault-checks li {
@@ -841,7 +787,7 @@
   gap: 14px;
   min-height: 54px;
   padding: 8px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--line);
   color: var(--ink);
   font: 500 0.9375rem/1.35 var(--font-ui);
 }
@@ -854,13 +800,12 @@
   place-items: center;
   width: 26px;
   height: 26px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 50%;
   color: var(--gain);
 }
-.vault-checks li[data-state="done"] .vault-glyph { border-color: rgba(127, 224, 160, 0.45); background: var(--gain-soft); }
+.vault-checks li[data-state="done"] .vault-glyph { border-color: rgba(72, 102, 53, 0.45); background: var(--gain-soft); }
 .vault-checks li[data-state="done"] .vault-glyph svg { animation: check-pop 520ms linear both; }
-/* The check draws itself as it pops, and one green ring leaves the glyph. */
 .vault-glyph path { stroke-dasharray: 1; }
 .vault-checks li[data-state="done"] .vault-glyph path { animation: check-draw 340ms cubic-bezier(0.65, 0, 0.35, 1) 60ms backwards; }
 .vault-checks li[data-state="done"] .vault-glyph::after {
@@ -868,7 +813,7 @@
   content: "";
   position: absolute;
   inset: -1px;
-  border: 1.5px solid rgba(127, 224, 160, calc(0.6 * (1 - var(--ping))));
+  border: 1.5px solid rgba(72, 102, 53, calc(0.55 * (1 - var(--ping))));
   border-radius: 50%;
   pointer-events: none;
   animation: glyph-ring 640ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
@@ -877,28 +822,26 @@
 .vault-checks li[data-state="run"] .vault-spin {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(212, 245, 196, 0.22);
-  border-top-color: var(--focal-light);
+  border: 2px solid var(--line);
+  border-top-color: var(--gain);
   background: none;
   animation: spin 720ms linear infinite;
 }
 .vault-status { display: inline-block; color: var(--ink-3); font-size: 0.8125rem; white-space: nowrap; }
 .vault-checks li:is([data-state="run"], [data-state="done"]) .vault-status { animation: status-in 420ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards; }
-.vault-checks li[data-state="run"] .vault-status { color: var(--focal-light); }
+.vault-checks li[data-state="run"] .vault-status { color: var(--gain); }
 .vault-checks li[data-state="done"] .vault-status { color: var(--gain); }
 .vault-term-foot { display: flex; align-items: center; gap: 16px; padding: 10px 12px 12px 18px; border-top: 1px solid var(--line); }
-.vault-bar { position: relative; flex: 1 1 auto; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.07); }
+.vault-bar { position: relative; flex: 1 1 auto; height: 2px; border-radius: 1px; background: var(--line); }
 .vault-bar-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--focal-light-deep), var(--focal-light));
+  background: var(--gain);
   transform: scaleX(var(--p, 1));
   transform-origin: left;
   transition: transform 620ms var(--ease);
 }
-/* The pulse dot rides the fill's leading edge: a full-width carrier slid by the same share, its dot at the left edge.
-   Running, it glows sage and pings; once all four pass it rests as a small green dot at the end. */
 .vault-bar-head {
   position: absolute;
   inset: 0;
@@ -918,39 +861,37 @@
   border-radius: 50%;
 }
 .vault-bar-head::before {
-  background: var(--focal-light);
-  box-shadow: 0 0 10px 2px rgba(212, 245, 196, 0.55), 0 0 2px rgba(255, 255, 255, 0.8);
+  background: var(--gain);
+  box-shadow: 0 0 8px rgba(72, 102, 53, 0.35);
   transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.vault-bar-head::after { --ping: 1; border: 1.5px solid rgba(212, 245, 196, calc(0.7 * (1 - var(--ping)))); }
+.vault-bar-head::after { --ping: 1; border: 1.5px solid rgba(72, 102, 53, calc(0.6 * (1 - var(--ping)))); }
 .vault-term[data-running] .vault-bar-head::after { animation: head-ping 1s cubic-bezier(0.22, 0.61, 0.36, 1) infinite; }
-.vault-term:not([data-running]) .vault-bar-head::before { background: var(--gain); box-shadow: 0 0 8px rgba(127, 224, 160, 0.5); transform: scale(0.75); }
+.vault-term:not([data-running]) .vault-bar-head::before { background: var(--gain); box-shadow: none; transform: scale(0.75); }
 .vault-replay {
   flex: none;
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 999px;
+  background: var(--bg);
   color: var(--ink);
   font: 500 0.875rem/1 var(--font-ui);
-  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.vault-replay:hover:not(:disabled) { border-color: rgba(212, 245, 196, 0.5); }
+.vault-replay:hover:not(:disabled) { border-color: var(--line-strong); background: var(--raised); }
 .vault-replay:disabled { color: var(--ink-3); }
-/* The printer's mouth: a machined lip under the terminal's foot, centred, its slit along the bottom edge. The slip
-   tucks up into the slit and hangs square out of it. */
-.vault-print { display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55)); }
+.vault-print { display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 12px 20px rgba(28, 27, 27, 0.14)); }
 .vault-mouth {
   position: relative;
   z-index: 1;
   width: min(380px, calc(100% - 28px));
   height: 15px;
   margin-top: -1px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid #262423;
   border-top: 0;
   border-radius: 0 0 13px 13px;
-  background: linear-gradient(180deg, #0d110f, #151a17);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 8px 16px -8px rgba(0, 0, 0, 0.8);
+  background: #32302f;
 }
 @property --slot { syntax: "<number>"; inherits: false; initial-value: 0; }
 .vault-mouth::after {
@@ -961,8 +902,8 @@
   bottom: -1px;
   height: 4px;
   border-radius: 2px 2px 0 0;
-  background: #010201;
-  box-shadow: inset 0 1px 2px #000, 0 0 14px 2px rgba(212, 245, 196, calc(0.45 * var(--slot)));
+  background: #1c1b1b;
+  box-shadow: 0 0 12px 2px rgba(153, 179, 131, calc(0.45 * var(--slot)));
 }
 /* As the slip feeds, the slot lights for a beat, like a print head warming. */
 .vault-print[data-printed] .vault-mouth::after { animation: slot-glow 1150ms var(--ease) both; }
@@ -1003,10 +944,10 @@
   display: grid;
   gap: 14px;
   padding: 22px 22px 12px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: 22px;
-  background: linear-gradient(180deg, rgba(28, 35, 31, 0.68), rgba(15, 19, 17, 0.68));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px -32px rgba(0, 0, 0, 0.9);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.04), 0 16px 36px -22px rgba(28, 27, 27, 0.12);
 }
 .access-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .access-what { display: grid; gap: 4px; }
@@ -1022,26 +963,23 @@
   height: 44px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  background: var(--line);
   transition: background-color 240ms var(--ease), box-shadow 240ms var(--ease);
 }
 .access-switch[aria-checked="true"] {
   justify-content: flex-end;
   background: var(--gain);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px -6px rgba(127, 224, 160, 0.6);
+  box-shadow: 0 4px 14px -4px rgba(72, 102, 53, 0.45);
 }
 .access-switch:focus-visible { border-radius: 999px; }
-/* The knob snaps across on spring A (motion layout); its face stretches toward the travel under a press, as iOS's
-   does, and springs back round. */
 .access-knob { display: block; width: 38px; height: 38px; border-radius: 50%; }
 .access-knob-face {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: var(--ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(28, 27, 27, 0.22);
   transform-origin: left center;
   transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -1054,25 +992,24 @@
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink-2);
   font: 600 0.8125rem/1 var(--font-ui);
 }
-.access-badge[data-on] { border-color: rgba(127, 224, 160, 0.35); background: var(--gain-soft); color: var(--gain); }
+.access-badge[data-on] { border-color: rgba(72, 102, 53, 0.35); background: var(--gain-soft); color: var(--gain); }
 .access-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-/* Every flip ripples the pill once, in the colour of the state it lands on. */
 .access-ripple {
   --ping: 1;
-  --rgb: 155, 163, 156;
+  --rgb: 104, 102, 100;
   position: absolute;
   inset: -1px;
-  border: 1.5px solid rgba(var(--rgb), calc(0.7 * (1 - var(--ping))));
+  border: 1.5px solid rgba(var(--rgb), calc(0.65 * (1 - var(--ping))));
   border-radius: inherit;
   pointer-events: none;
   animation: badge-ripple 760ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-.access-badge[data-on] .access-ripple { --rgb: 127, 224, 160; }
+.access-badge[data-on] .access-ripple { --rgb: 72, 102, 53; }
 .access-badge:not([data-on]) .access-badge-dot { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .access-note { color: var(--ink-3); font: 500 0.8125rem/1.4 var(--font-ui); }
 .access-link { justify-self: start; font-size: 0.9375rem; }
@@ -1090,7 +1027,7 @@
   padding: clamp(120px, 12vw, 180px) var(--pad);
   overflow: hidden;
   text-align: center;
-  background: radial-gradient(46% 40% at 50% 38%, rgba(174, 222, 160, 0.11), rgba(174, 222, 160, 0.03) 55%, transparent 75%), var(--bg);
+  background: radial-gradient(46% 40% at 50% 38%, rgba(153, 179, 131, 0.16), rgba(153, 179, 131, 0.04) 55%, transparent 75%), var(--bg);
 }
 .lp-optic { position: relative; display: grid; place-items: center; width: clamp(220px, 25vw, 360px); aspect-ratio: 1; margin-bottom: clamp(36px, 6vw, 88px); }
 /* A precision lens at rest: the tick barrel turns clockwise every 44s, the dashed outer ring counter-clockwise every
@@ -1114,10 +1051,10 @@
 .lp-ring-ccw { animation: ring-spin 68s linear infinite reverse; }
 .lp-rings:not([data-spin]) .lp-ring-spin { animation-play-state: paused; }
 .lp-ring circle { fill: none; vector-effect: non-scaling-stroke; }
-.lp-ring line { vector-effect: non-scaling-stroke; stroke: rgba(236, 243, 228, calc(0.42 + 0.3 * var(--aim))); stroke-width: 1; }
-.lp-ring .lp-tick-long { stroke: rgba(236, 243, 228, calc(0.64 + 0.34 * var(--aim))); }
-.lp-ring-1 circle { stroke: rgba(255, 255, 255, calc(0.13 + 0.09 * var(--aim))); stroke-width: 1; }
-.lp-ring-3 circle { stroke: rgba(255, 255, 255, calc(0.09 + 0.08 * var(--aim))); stroke-width: 1; stroke-dasharray: 2 5; }
+.lp-ring line { vector-effect: non-scaling-stroke; stroke: rgba(50, 48, 47, calc(0.24 + 0.3 * var(--aim))); stroke-width: 1; }
+.lp-ring .lp-tick-long { stroke: rgba(50, 48, 47, calc(0.45 + 0.35 * var(--aim))); }
+.lp-ring-1 circle { stroke: rgba(50, 48, 47, calc(0.14 + 0.1 * var(--aim))); stroke-width: 1; }
+.lp-ring-3 circle { stroke: rgba(50, 48, 47, calc(0.1 + 0.09 * var(--aim))); stroke-width: 1; stroke-dasharray: 2 5; }
 .lp-iris { position: relative; width: 100%; height: auto; }
 .lp-close-title {
   max-width: 11em;
@@ -1218,9 +1155,6 @@
 @media (max-width: 900px) {
   .lp-radar-head { grid-template-columns: minmax(0, 1fr); }
   .lp-aside { justify-self: start; }
-  .lp-contrast-grid { grid-template-columns: minmax(0, 1fr); }
-  .lp-contrast-cell { padding: 26px 0; }
-  .lp-contrast-cell + .lp-contrast-cell { border-left: 0; border-top: 1px solid var(--line); }
 }
 
 @media (max-width: 640px) {

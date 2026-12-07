@@ -13,7 +13,7 @@
 // drives it), every loop rests off screen and under the vault's switch, and reduced motion gets still, whole frames.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import { AnimatePresence, motion, useScroll, useSpring, useTransform } from "motion/react";
-import irisSrc from "../../../docs/brand/focal-mark-mid.svg";
+import irisSrc from "../../../docs/brand/focal-mark-mid-light.svg";
 import { ApertureField } from "../components/ApertureField.tsx";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ChatStage } from "../components/ChatStage.tsx";
@@ -39,7 +39,6 @@ export function Landing() {
         <Hero actions={actions} focus={focus} paused={paused} onConfirm={() => setFocus((f) => f + 1)} />
         <Ribbon />
         <Radar />
-        <ContrastStrip />
         <Venues />
         <Vault paused={paused} onPausedChange={setPaused} />
         <Close />
@@ -545,42 +544,6 @@ function PillarIcon({ kind }: { kind: "radar" | "belief" | "split" }) {
         )}
       </svg>
     </span>
-  );
-}
-
-// --- Contrast strip: three verifiable architectural truths separating pillars from venues -----------------------
-
-const CONTRAST = [
-  {
-    figure: "1 thread",
-    body: "Other apps split spot, perps, and prediction markets across separate tabs. focal puts them in one iMessage or Telegram thread.",
-  },
-  {
-    figure: "24/7 analysts",
-    body: "Personal market analysts watch your positions and breaking news around the clock, texting you on big moves—never during quiet hours.",
-  },
-  {
-    figure: "100% isolated",
-    body: "Long or short up to 20× on crypto & commodities (10× on stocks). Every trade is capped at the margin you put in—never your wallet.",
-  },
-] as const;
-
-function ContrastStrip() {
-  const ref = useRef<HTMLDivElement>(null);
-  const rise = useLift(ref);
-  return (
-    <section className="lp-contrast" aria-label="Why focal">
-      <div ref={ref} className="wrap" data-lift={lifted(rise)}>
-        <dl className="lp-contrast-grid">
-          {CONTRAST.map((item) => (
-            <div key={item.figure} className="lp-contrast-cell">
-              <dt className="lp-contrast-fig">{item.figure}</dt>
-              <dd className="lp-contrast-body">{item.body}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </section>
   );
 }
 

@@ -61,13 +61,13 @@ function focusAt(p: number) {
   return 1 - smooth(0.42, 1, p);
 }
 
-/** Sage at full brightness, a cool grey-green at the rim: brightness drives both colour and alpha. */
+/** Warm slate at the rim to editorial forest green at full focus: brightness drives both colour and alpha on White Smoke. */
 function levelStyle(k: number) {
   const b = k / (LEVELS - 1);
-  const r = Math.round(150 + (212 - 150) * b);
-  const g = Math.round(166 + (245 - 166) * b);
-  const bl = Math.round(158 + (196 - 158) * b);
-  return `rgba(${r}, ${g}, ${bl}, ${(0.05 + 0.85 * b ** 1.15).toFixed(3)})`;
+  const r = Math.round(148 + (72 - 148) * b);
+  const g = Math.round(144 + (102 - 144) * b);
+  const bl = Math.round(141 + (53 - 141) * b);
+  return `rgba(${r}, ${g}, ${bl}, ${(0.12 + 0.62 * b ** 1.15).toFixed(3)})`;
 }
 const STYLES = Array.from({ length: LEVELS }, (_, k) => levelStyle(k));
 

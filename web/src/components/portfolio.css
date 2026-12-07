@@ -139,11 +139,11 @@
 /* --- The reveal ------------------------------------------------------------------------------------------------
    A result lands in order: the 30-dot strip fills left to right, then each holding row rises in with its swatch and
    a share bar under its name. Five swatch tones, never coral (coral means a loss). All of it is decoration. */
-.pf-tile[data-k="0"], .pf-strip-run[data-k="0"] { --pf-tone: #d4f5c4; }
-.pf-tile[data-k="1"], .pf-strip-run[data-k="1"] { --pf-tone: #7fe0a0; }
-.pf-tile[data-k="2"], .pf-strip-run[data-k="2"] { --pf-tone: #7fb8d6; }
-.pf-tile[data-k="3"], .pf-strip-run[data-k="3"] { --pf-tone: #cdbf9c; }
-.pf-tile[data-k="4"], .pf-strip-run[data-k="4"] { --pf-tone: #a4aa9f; }
+.pf-tile[data-k="0"], .pf-strip-run[data-k="0"] { --pf-tone: #486635; }
+.pf-tile[data-k="1"], .pf-strip-run[data-k="1"] { --pf-tone: #99b383; }
+.pf-tile[data-k="2"], .pf-strip-run[data-k="2"] { --pf-tone: #32302f; }
+.pf-tile[data-k="3"], .pf-strip-run[data-k="3"] { --pf-tone: #ff8a71; }
+.pf-tile[data-k="4"], .pf-strip-run[data-k="4"] { --pf-tone: #94908d; }
 
 .pf-strip { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 4px 0 2px; }
 .pf-strip-run { display: inline-flex; gap: 4px; }
@@ -200,7 +200,7 @@
   z-index: 2;
   border-radius: 14px;
   background:
-    linear-gradient(180deg, transparent 0%, rgba(212, 245, 196, 0.07) 44%, rgba(212, 245, 196, 0.16) 49.4%, rgba(212, 245, 196, 0.7) 49.8%, transparent 50.2%)
+    linear-gradient(180deg, transparent 0%, rgba(153, 179, 131, 0.09) 44%, rgba(153, 179, 131, 0.2) 49.4%, rgba(72, 102, 53, 0.65) 49.8%, transparent 50.2%)
     0 100% / 100% 240% no-repeat;
   pointer-events: none;
   animation: pf-scanline 1.5s cubic-bezier(0.45, 0, 0.25, 1) infinite;

@@ -3,7 +3,7 @@
 // so this screen never prompts for browser signing — it shows payer, payee, amount, purpose, live
 // chain status, and the Solscan link to its two participants only (anyone else gets a 403).
 import { useEffect, useState, type ReactNode } from "react";
-import chip from "../../../docs/brand/focal-mark-mid.svg";
+import chip from "../../../docs/brand/focal-mark-mid-light.svg";
 import { ApiError } from "../api.ts";
 import { fetchPayment, verifyPayment, type PaymentView } from "../public-api.ts";
 import { useSession } from "../session.ts";

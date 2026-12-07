@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import chip from "../../docs/brand/focal-mark-mid.svg";
+import chip from "../../docs/brand/focal-mark-mid-light.svg";
 import { ApiError, createApi, type Api } from "./api.ts";
 import type { SetupState } from "./contract.ts";
 import { useSession } from "./session.ts";

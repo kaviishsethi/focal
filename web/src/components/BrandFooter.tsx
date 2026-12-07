@@ -164,23 +164,22 @@ function DotWordmark() {
       return true;
     };
 
-    // Four luminous iris-lit bands peaking well above 4.5:1 on #07090a (fixes L6 contrast), plus bright focal light on moved dots.
+    // Four luminous White Smoke & Celery 70 bands on the Dune (#32302F) footer canvas.
     const BANDS = [
-      "rgba(212, 245, 196, 0.82)",
-      "rgba(232, 244, 224, 0.64)",
-      "rgba(236, 243, 228, 0.46)",
-      "rgba(212, 245, 196, 0.28)",
+      "rgba(252, 252, 252, 0.88)",
+      "rgba(252, 252, 252, 0.66)",
+      "rgba(153, 179, 131, 0.56)",
+      "rgba(153, 179, 131, 0.34)",
     ];
-    const LIT = "rgba(224, 255, 210, 0.96)";
+    const LIT = "rgba(153, 179, 131, 0.96)";
 
     const draw = () => {
       if (!ctx) return;
       ctx.clearRect(0, 0, w, h);
-      // Soft iris bloom beneath the dot-matrix letterforms, tying the footer into the hero's single light source.
       const glow = ctx.createRadialGradient(w * 0.5, h * 0.55, 0, w * 0.5, h * 0.55, w * 0.48);
-      glow.addColorStop(0, "rgba(174, 222, 160, 0.09)");
-      glow.addColorStop(0.55, "rgba(174, 222, 160, 0.03)");
-      glow.addColorStop(1, "rgba(174, 222, 160, 0)");
+      glow.addColorStop(0, "rgba(153, 179, 131, 0.1)");
+      glow.addColorStop(0.55, "rgba(153, 179, 131, 0.03)");
+      glow.addColorStop(1, "rgba(153, 179, 131, 0)");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
       for (let b = 0; b < 5; b++) {

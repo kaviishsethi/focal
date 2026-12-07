@@ -10,19 +10,14 @@
   min-width: 0;
   height: 504px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
   border-radius: 30px;
-  background: linear-gradient(180deg, rgba(26, 33, 29, 0.58) 0%, rgba(11, 14, 12, 0.74) 100%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  backdrop-filter: blur(24px) saturate(140%);
+  background: var(--surface);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
-    0 2px 0 rgba(0, 0, 0, 0.35),
-    0 40px 110px -32px rgba(0, 0, 0, 0.92),
-    0 90px 160px -60px rgba(0, 0, 0, 0.7);
+    0 1px 2px rgba(28, 27, 27, 0.05),
+    0 24px 64px -24px rgba(28, 27, 27, 0.16),
+    0 4px 16px -6px rgba(28, 27, 27, 0.06);
 }
-/* The specular top rim: brightest at the centre of the top edge, gone by the corners. */
 .stage::before {
   content: "";
   position: absolute;
@@ -31,7 +26,7 @@
   right: 10%;
   z-index: 2;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(240, 250, 232, 0.42) 50%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(72, 102, 53, 0.22) 50%, transparent);
   pointer-events: none;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -46,10 +41,9 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
   border-radius: 18px;
-  background: rgba(0, 0, 0, 0.28);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: var(--raised);
 }
 .stage-tab {
   position: relative;
@@ -71,8 +65,8 @@
   inset: 0;
   overflow: hidden;
   border-radius: 14px;
-  background: linear-gradient(180deg, #252d28, #1b211d);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 16px -8px rgba(0, 0, 0, 0.7);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(28, 27, 27, 0.1), 0 0 0 1px rgba(28, 27, 27, 0.05);
 }
 /* While the stage loops, the active scene's time runs out along the pill's bottom edge. */
 .stage-progress {
@@ -118,9 +112,9 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 2px solid #121714;
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: #353b37;
+  background: var(--raised);
   color: var(--ink);
   font: 600 0.8125rem/1 var(--font-ui);
 }
@@ -165,15 +159,16 @@
   border-radius: 19px;
   overflow-wrap: anywhere;
 }
-.msg-in .bubble { border-bottom-left-radius: 6px; background: #26262a; color: #f2f2f2; }
+.msg-in .bubble { border-bottom-left-radius: 6px; background: var(--raised); color: var(--ink); }
 .msg-out .bubble { border-bottom-right-radius: 6px; background: var(--imessage); color: #ffffff; }
 .msg-wide .bubble {
   width: 100%;
   padding: 13px 15px 12px;
   border-radius: 18px;
   border-bottom-left-radius: 6px;
-  background: linear-gradient(180deg, #1c2320, #141a17);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 8px -4px rgba(28, 27, 27, 0.08);
 }
 
 /* The thread's first line, as Messages opens one: "iMessage · Today 2:14 PM", centred. */
@@ -187,12 +182,13 @@
   place-items: center;
   width: 30px;
   height: 26px;
-  border: 2px solid #121714;
+  border: 2px solid var(--surface);
   border-radius: 999px;
-  background: #3a3b3e;
+  background: var(--raised);
   color: var(--ink);
   font-size: 0.8125rem;
   line-height: 1;
+  box-shadow: 0 2px 6px rgba(28, 27, 27, 0.12);
 }
 .thumb { display: block; }
 .msg-in .tapback { right: -12px; }
@@ -259,7 +255,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 6px 0;
-  border-top: 1px solid rgba(236, 243, 228, 0.1);
+  border-top: 1px solid var(--line);
   font: 400 0.8125rem/1.3 var(--font-ui);
 }
 .ccard-row .num { font-size: 0.8125rem; }
@@ -281,7 +277,7 @@
 
 /* A fresh slip unrolls down out of the thread like a receipt printer (clip-path), overshoots and settles on a spring;
    its rows print in order behind the paper, and the sage confirmation dots bloom one by one last. */
-.msg-print { --pop: 1; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.5)); }
+.msg-print { --pop: 1; filter: drop-shadow(0 10px 18px rgba(28, 27, 27, 0.14)); }
 .stage-live .msg-print.msg-new { animation: print-in 1000ms linear backwards; }
 .stage-live .msg-print.msg-new :is(.receipt-head, .receipt-line, .receipt-total, .receipt-foot) {
   animation: row-print 440ms var(--ease) calc(300ms + var(--row) * 105ms) backwards;
@@ -304,24 +300,24 @@
   padding: 14px 16px calc(14px + var(--tear));
   border-radius: 8px 8px 0 0;
   background:
-    repeating-linear-gradient(180deg, transparent 0 3px, rgba(16, 21, 17, 0.018) 3px 4px),
-    linear-gradient(180deg, #eef2ea, #e2e8dd);
-  color: #111612;
+    repeating-linear-gradient(180deg, transparent 0 3px, rgba(28, 27, 27, 0.018) 3px 4px),
+    linear-gradient(180deg, #faf9f6, #f1f0ee);
+  color: #1c1b1b;
   font: 500 0.8125rem/1.35 var(--font-ui);
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tear)) 100%;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tear)) 100%;
 }
 .receipt .num { font-size: 0.8125rem; }
-.receipt-head { display: flex; justify-content: space-between; gap: 12px; color: #4a524c; }
-.receipt-brand { font-weight: 600; color: #111612; letter-spacing: -0.005em; }
-.receipt-lines { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed rgba(17, 22, 18, 0.28); }
+.receipt-head { display: flex; justify-content: space-between; gap: 12px; color: #686664; }
+.receipt-brand { font-weight: 600; color: #1c1b1b; letter-spacing: -0.005em; }
+.receipt-lines { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed rgba(28, 27, 27, 0.22); }
 .receipt-line, .receipt-total { display: flex; justify-content: space-between; gap: 12px; }
-.receipt-total { padding-top: 9px; border-top: 1px dashed rgba(17, 22, 18, 0.28); font: 600 0.9375rem/1.2 var(--font-ui); }
+.receipt-total { padding-top: 9px; border-top: 1px dashed rgba(28, 27, 27, 0.22); font: 600 0.9375rem/1.2 var(--font-ui); }
 .receipt-total .num { font-size: 0.9375rem; font-weight: 600; }
-.receipt-foot { display: grid; gap: 6px; color: #4a524c; }
+.receipt-foot { display: grid; gap: 6px; color: #686664; }
 .receipt-tx { display: flex; justify-content: space-between; gap: 12px; }
-.receipt-verify { display: flex; align-items: center; gap: 8px; color: #1f6b3e; font-weight: 600; }
-.receipt .dot-confirm circle { fill: #2f9a5c; }
+.receipt-verify { display: flex; align-items: center; gap: 8px; color: #486635; font-weight: 600; }
+.receipt .dot-confirm circle { fill: #486635; }
 
 /* --- The composer: the faux field, or the visitor's confirm waiting to be pressed ------------------------------- */
 
@@ -338,8 +334,9 @@
   align-items: center;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--line);
   border-radius: 22px;
+  background: var(--bg);
   color: var(--ink-3);
   font: 400 0.9375rem/1 -apple-system, BlinkMacSystemFont, var(--font-ui);
 }
@@ -352,16 +349,16 @@
   gap: 12px;
   min-height: 48px;
   padding: 0 6px 0 16px;
-  border: 1px solid rgba(212, 245, 196, 0.5);
+  border: 1px solid rgba(72, 102, 53, 0.45);
   border-radius: 24px;
-  background: linear-gradient(180deg, rgba(212, 245, 196, 0.14), rgba(212, 245, 196, 0.05));
+  background: rgba(153, 179, 131, 0.14);
   color: var(--ink);
   text-align: left;
-  box-shadow: 0 0 0 0 rgba(169, 231, 154, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55);
+  box-shadow: 0 0 0 0 rgba(153, 179, 131, 0.35), 0 6px 18px -10px rgba(72, 102, 53, 0.25);
   transition: transform 140ms var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
   animation: offer 1.8s var(--ease) infinite;
 }
-.stage-send:hover { border-color: rgba(212, 245, 196, 0.75); background-color: rgba(212, 245, 196, 0.04); }
+.stage-send:hover { border-color: var(--gain); background-color: rgba(153, 179, 131, 0.22); }
 .stage-send:active { transform: scale(0.97); }
 .stage-send:focus-visible { outline-offset: 3px; border-radius: 24px; }
 .stage-send-draft { display: inline-flex; align-items: center; gap: 6px; font: 500 0.9375rem/1 -apple-system, BlinkMacSystemFont, var(--font-ui); white-space: nowrap; }
@@ -373,21 +370,22 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(160deg, var(--focal-light), var(--focal-light-deep));
+  background: var(--action);
   color: var(--on-action);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 18px -6px rgba(169, 231, 154, 0.6);
+  box-shadow: 0 4px 12px -4px rgba(50, 48, 47, 0.4);
 }
 .stage-replay {
   flex: none;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line);
   border-radius: 22px;
+  background: var(--surface);
   color: var(--ink-2);
   font: 500 0.875rem/1 var(--font-ui);
-  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.stage-replay:hover { border-color: rgba(255, 255, 255, 0.2); color: var(--ink); }
+.stage-replay:hover { border-color: var(--line-strong); background: var(--raised); color: var(--ink); }
 
 @keyframes msg-in {
   from { opacity: 0; transform: translateY(10px) scale(var(--pop)); }
@@ -395,7 +393,7 @@
 }
 @keyframes tap-in { from { opacity: 0; transform: scale(0.6); } }
 @keyframes iris-type {
-  0%, 100% { fill: #47494d; }
+  0%, 100% { fill: #afaaa7; }
   30% { fill: var(--focal-light); }
 }
 @keyframes stage-progress { from { transform: scaleX(0); } }
@@ -422,8 +420,8 @@
   60% { transform: scale(1.35); }
 }
 @keyframes offer {
-  0% { box-shadow: 0 0 0 0 rgba(169, 231, 154, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 10px rgba(169, 231, 154, 0), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px -14px rgba(169, 231, 154, 0.55); }
+  0% { box-shadow: 0 0 0 0 rgba(153, 179, 131, 0.42), 0 6px 18px -10px rgba(72, 102, 53, 0.25); }
+  70%, 100% { box-shadow: 0 0 0 10px rgba(153, 179, 131, 0), 0 6px 18px -10px rgba(72, 102, 53, 0.25); }
 }
 
 @media (max-width: 640px) {

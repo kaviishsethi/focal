@@ -4,7 +4,7 @@
 // own "Text focal" is on screen (`quiet`: the landing's hero), the nav's rests as dark glass, so one key is lit at a time.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useSpring } from "motion/react";
-import mark from "../../../docs/brand/focal-mark-mid.svg";
+import mark from "../../../docs/brand/focal-mark-mid-light.svg";
 import { SPRING_UI } from "../lib/motion.ts";
 import "./brand.css";
 
