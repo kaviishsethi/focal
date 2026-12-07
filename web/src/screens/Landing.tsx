@@ -3,6 +3,7 @@
 // plainly that there's nothing yet.
 import { useEffect, useState, type ReactNode } from "react";
 import mark from "../../../docs/brand/bluff-mark.svg";
+import { BayerEye } from "../components/BayerEye.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { ago, SOURCE_NAME } from "../lib/cards.ts";
 import { fetchBoard, fetchPublicTakes, type PublicBoardResponse, type PublicTakeResponse } from "../public-api.ts";
@@ -33,12 +34,13 @@ export function Landing() {
           <span className="lp-nav-links">
             <a className="lp-nav-link" href="/demo">Demo</a>
             <a className="lp-nav-link lp-nav-wide" href="/dashboard">Dashboard</a>
-            <a className="calm-btn calm-btn-ink calm-btn-sm" href="/setup">Text Bluff</a>
+            <a className="calm-btn calm-btn-sm" href="/setup">Text Bluff</a>
           </span>
         </nav>
       </header>
       <main>
         <section className="lp-hero lp-row" aria-labelledby="lp-title">
+          <BayerEye className="lp-eye" />
           <h1 id="lp-title" className="lp-title">
             <span>Text what you believe.</span> <span>Own it on Solana.</span>
           </h1>

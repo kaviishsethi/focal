@@ -662,35 +662,33 @@
 .wc-note { color: var(--ink-2); }
 .wc-error { color: var(--loss); }
 
-/* --- Calm: the light fintech sheet the landing and /dashboard share --------------------------------------------- */
-/* White canvas, one hairline weight, forest gains and Bluff crimson losses. Shared pieces (Segmented, PayoffScrubber,
-   the studio) read these tokens, so they match on both pages. */
+/* --- Calm: warm archival paper + Bluff's dotted halftone character, shared by / and /dashboard ------------------ */
 
 .brand.brand-calm {
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --bone: #fafafa;
-  --card: #ffffff;
-  --sunk: #f4f4f2;
-  --tile: #f4f4f2;
-  --ink: #111214;
-  --ink-2: #6b6d70;
-  --ink-3: #8f9194;
-  --line: rgba(17, 18, 20, 0.08);
-  --line-strong: rgba(17, 18, 20, 0.16);
-  --gain: #166534;
-  --emerald: #166534;
-  --loss: #c81e32;
-  --crimson: #c81e32;
-  --crimson-press: #a8182a;
-  --focus: #111214;
+  --bg: #f2f0eb;
+  --surface: #f8f7f3;
+  --bone: #f2f0eb;
+  --card: #f8f7f3;
+  --sunk: #e7e4dc;
+  --tile: #eae7e0;
+  --ink: #1a1c1b;
+  --ink-2: #5a5c58;
+  --ink-3: #83857f;
+  --line: rgba(26, 28, 27, 0.1);
+  --line-strong: rgba(26, 28, 27, 0.18);
+  --gain: #1b6b3a;
+  --emerald: #1b6b3a;
+  --loss: #ba2c26;
+  --crimson: #ba2c26;
+  --crimson-press: #9f221d;
+  --focus: #1a1c1b;
 
   min-height: 100vh;
   background: var(--bg);
   color: var(--ink);
 }
 
-body:has(> #root > .brand-calm) { background: #fafafa; }
+body:has(> #root > .brand-calm) { background: #f2f0eb; }
 
 .brand-calm a { color: inherit; }
 
@@ -702,7 +700,7 @@ body:has(> #root > .brand-calm) { background: #fafafa; }
   min-height: 40px;
   padding: 0 18px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
   font: 500 14px/1 var(--font-ui);
@@ -712,11 +710,11 @@ body:has(> #root > .brand-calm) { background: #fafafa; }
   cursor: pointer;
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
-.calm-btn:hover:not(:disabled) { border-color: var(--ink-3); }
+.calm-btn:hover:not(:disabled) { border-color: var(--ink-3); background: #fcfbf8; }
 .calm-btn:disabled { opacity: 0.4; cursor: default; }
-.brand-calm .calm-btn-ink { border-color: var(--ink); background: var(--ink); color: #ffffff; }
-.brand-calm .calm-btn-ink:hover:not(:disabled) { border-color: #2a2c2f; background: #2a2c2f; }
-.calm-btn-sm { min-height: 32px; padding: 0 14px; font-size: 13px; }
+.brand-calm .calm-btn-ink { border-color: #1e2528; background: #1e2528; color: #f6f4ef; }
+.brand-calm .calm-btn-ink:hover:not(:disabled) { border-color: #2c3539; background: #2c3539; }
+.calm-btn-sm { min-height: 32px; padding: 0 13px; font-size: 13px; }
 
 .calm-link {
   color: var(--ink-2);
@@ -730,6 +728,6 @@ body:has(> #root > .brand-calm) { background: #fafafa; }
 
 .calm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.brand-calm .seg { padding: 3px; gap: 2px; border-radius: 999px; background: var(--sunk); }
-.brand-calm .seg-option { min-height: 32px; padding: 0 14px; border-radius: 999px; font: 500 13px/1 var(--font-ui); }
+.brand-calm .seg { padding: 3px; gap: 2px; border-radius: 8px; background: var(--sunk); }
+.brand-calm .seg-option { min-height: 32px; padding: 0 14px; border-radius: 6px; font: 500 13px/1 var(--font-ui); }
 .brand-calm .seg-option[aria-checked="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
