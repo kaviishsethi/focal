@@ -1,23 +1,23 @@
-# Bluff
+# focal
 
-Bluff is a Solana investing and money agent in the messages people already use, iMessage first and Telegram too. In a
+focal is a Solana investing and money agent in the messages people already use, iMessage first and Telegram too. In a
 1:1 DM it turns a belief into a researched Solana portfolio; in a group it keeps receipts, builds baskets and keeps the
 tab. These are the words the product and the code share.
 
 ## Who's in the chat
 
-**Bluff**:
-The bot and the product: the deadpan friend who keeps the receipts, and the private line that builds a portfolio from a
+**focal**:
+The bot and the product: the calm friend who keeps the receipts, and the private line that builds a portfolio from a
 belief (docs/CHARACTER.md).
 _Avoid_: assistant, AI, agent, tool
 
 **DM mode**:
-A member's private 1:1 chat with Bluff, on iMessage or Telegram, where a belief becomes one portfolio proposal and only
-that member's confirm fills it. DM beliefs and positions never enter a group board, roast, rivalry or the recap.
+A member's private 1:1 chat with focal, on iMessage or Telegram, where a belief becomes one portfolio proposal and only
+that member's confirm fills it. DM beliefs and positions never enter a group board, verdict, rivalry or the recap.
 _Avoid_: private group, channel, room
 
 **Group**:
-One group chat Bluff has joined (iMessage or Telegram).
+One group chat focal has joined (iMessage or Telegram).
 _Avoid_: channel, room, server
 
 **Member**:
@@ -33,7 +33,7 @@ the social game.
 _Avoid_: take, call, prediction, signal (in the code)
 
 **Portfolio proposal**:
-The card Bluff posts in a DM for one belief: up to five holdings across Jupiter spot, Phoenix 1x perps and Jupiter
+The card focal posts in a DM for one belief: up to five holdings across Jupiter spot, Phoenix 1x perps and Jupiter
 prediction markets, each at an equal weight (basis points summing to 100%), each with one plain-English reason, plus the
 minimum and the left-out list. Code decides every holding and weight. It chooses no amount for the member and is not
 advice.
@@ -54,7 +54,7 @@ _Avoid_: rejected, skipped
 **Basket**:
 The executable set of positions behind a trade: usually a Phoenix perp, plus a Jupiter event market when one matches. A
 portfolio's perp and prediction holdings form one basket; its spot holdings are swapped separately. The member who buys
-it owns it, in their own wallet, and holds it as long as they like. Bluff never holds one.
+it owns it, in their own wallet, and holds it as long as they like. focal never holds one.
 _Avoid_: bundle, portfolio (a basket is the executable part), trade
 
 **Leg**:
@@ -66,9 +66,11 @@ _Avoid_: order, component
 A basket shown as one card in a group chat, built from one member's belief. Anyone in the group can call it.
 _Avoid_: suggestion, recommendation, advice
 
-**Dare**:
-An offer in Bluff's voice: "if you're so confident, why don't you actually put your money where your mouth is".
-_Avoid_: challenge, bet (a dare is backed by real positions, not a side bet)
+**Proactive offer**:
+A priced basket focal posts in a group chat when a member's stated conviction matches live liquidity. It quotes the
+message, lists the legs and the minimum, and anyone in the group can call it or fade it. focal posts one only when
+there is a real market, then stops.
+_Avoid_: dare, challenge, recommendation (the old dare framing is retired)
 
 **Tail**:
 Calling a basket built from someone else's belief, for your own amount from your own wallet.
@@ -81,19 +83,19 @@ _Avoid_: budget, stake
 
 **Setup**:
 The one link a member opens the first time. They sign in with their phone number, which creates their wallet. They let
-Bluff act for them on what they confirm, and add money.
+focal act for them on what they confirm, and add money.
 _Avoid_: onboarding, signup, app
 
 **Amount**:
 The dollars a member puts on a portfolio or basket ("invest 100", "call 20"). Code splits it: a portfolio divides it
 equally across the holdings; a basket gives a perp's event kicker 25% (at least its $5 order) and the perp the rest;
-other legs split evenly; every share rounds down. A plain "call" or a 👍 gets "how much?". Bluff never spends more than
+other legs split evenly; every share rounds down. A plain "call" or a 👍 gets "how much?". focal never spends more than
 that on the portfolio or basket.
 _Avoid_: limit, allowance, budget
 
 **Confirm**:
 A member's "invest", "buy", "call", "fade", "fold" or 👍, or an amount on its own ("20") in reply to a card or its
-"how much?". It's the only thing that lets Bluff move that member's money, and only for the amount it covers.
+"how much?". It's the only thing that lets focal move that member's money, and only for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group
@@ -105,14 +107,14 @@ _Avoid_: proof, log
 ## Tracking
 
 **Update**:
-A message Bluff posts in the group about how a member's basket is doing: on a move of 10% or more since the call or
+A message focal posts in the group about how a member's basket is doing: on a move of 10% or more since the call or
 the last update (at most once a day per basket), and when an event market resolves. Never between 11pm and 9am.
 _Avoid_: alert, notification, report
 
 ## Venues
 
 **Phoenix**:
-Ellipsis Labs' on-chain perps order book on Solana (115 markets: crypto, US stocks, ETFs, commodities, FX). A Bluff perp
+Ellipsis Labs' on-chain perps order book on Solana (115 markets: crypto, US stocks, ETFs, commodities, FX). A focal perp
 leg is always 1x, in its own isolated child account.
 
 **Jupiter Prediction**:
