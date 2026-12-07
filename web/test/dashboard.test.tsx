@@ -199,7 +199,7 @@ describe("/dashboard", () => {
     expect(screen.getByText("$412.00 USDC")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Add money" }).getAttribute("href")).toBe("/setup");
     expect(screen.getByRole("link", { name: "Signer active" }).getAttribute("href")).toBe("/access");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "New portfolio", "Waiting 1", "Rivalries 1", "Settled 1"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Positions 2", "Build", "Waiting 1", "Rivalries 1", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Positions 2" }).getAttribute("aria-selected")).toBe("true");
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary"]);
     expect(seen[0]!.auth).toBe("Bearer token-1");
@@ -209,6 +209,11 @@ describe("/dashboard", () => {
     expect(within(positions).getByText("$24.20")).toBeTruthy();
     expect(within(positions).getByText("▲ +$4.20 · +21%")).toBeTruthy();
     expect(within(positions).getByText("▼ −$1.10 · −11%").classList.contains("tone-loss")).toBe(true);
+    // Each position's legs as a dot strip of where the money went: $15 perp and $5 event; all event on the fade.
+    expect(within(positions).getByRole("img", { name: "Allocation: 75% 1x perp, 25% event" })).toBeTruthy();
+    expect(within(positions).getByRole("img", { name: "Allocation: 100% event" })).toBeTruthy();
+    // The shared nav marks where the member is.
+    expect(within(screen.getByRole("navigation", { name: "main" })).getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBe("page");
     // No fake-terminal labels left on the sheet.
     expect(document.body.textContent).not.toMatch(/#(control|holdings|thesis|proposed)|\/belief|\/legs/);
   });
@@ -219,8 +224,8 @@ describe("/dashboard", () => {
     await screen.findByText("$124");
     screen.getByRole("tab", { name: "Positions 2" }).focus();
     await user.keyboard("{ArrowRight}");
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "New portfolio" }));
-    expect(screen.getByRole("tabpanel", { name: "New portfolio" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Build" }));
+    expect(screen.getByRole("tabpanel", { name: "Build" })).toBeTruthy();
     await user.keyboard("{ArrowLeft}{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "Settled 1" }).getAttribute("aria-selected")).toBe("true");
   });
@@ -517,7 +522,7 @@ describe("/dashboard", () => {
     expect(screen.getByText("No rivalries yet. Call a card someone is fading.")).toBeTruthy();
   });
 
-  it("builds a portfolio from a belief in the New portfolio tab, with the shared studio", async () => {
+  it("builds a portfolio from a belief in the Build tab, with the shared studio", async () => {
     const built: PortfolioBuildResponse = {
       id: "pf-2", name: "AI infra + Solana DeFi", thesis: "AI infra + Solana DeFi, no TSLA", summary: "Compute and the Solana rails it settles on.",
       holdings: [
@@ -538,8 +543,8 @@ describe("/dashboard", () => {
     });
     const user = open("/dashboard");
     await screen.findByText("$124");
-    await openTab(user, "New portfolio");
-    const builder = panelOf(/^New portfolio/);
+    await openTab(user, "Build");
+    const builder = panelOf(/^Build/);
     await user.type(within(builder).getByLabelText("your belief"), "AI infra + Solana DeFi, no TSLA");
     await user.click(within(builder).getByRole("button", { name: "Build" }));
     const tiles = await within(builder).findByRole("list", { name: "proposed holdings" });
@@ -552,9 +557,27 @@ describe("/dashboard", () => {
     expect(within(builder).getByText("you asked to leave it out.")).toBeTruthy();
     expect(within(builder).getByText("Nothing moves until you confirm an amount in iMessage.")).toBeTruthy();
     // The studio keeps its work while the member looks at another tab.
+    expect(within(builder).getByRole("img", { name: "Allocation: 33% spot, 33% 1x perp, 33% event" })).toBeTruthy();
     await openTab(user, "Positions");
-    await openTab(user, "New portfolio");
-    expect(within(panelOf(/^New portfolio/)).getByRole("list", { name: "proposed holdings" })).toBeTruthy();
+    await openTab(user, "Build");
+    expect(within(panelOf(/^Build/)).getByRole("list", { name: "proposed holdings" })).toBeTruthy();
+  });
+
+  it("opens an account with nothing open on Build, with ideas to start from and next steps under Positions", async () => {
+    server({ "GET /api/dashboard/summary": () => ({ json: summary({ positions: [], rivalries: [] }) }) });
+    const user = open("/dashboard");
+    await screen.findByText("$124");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Build", "Positions 0", "Waiting 1", "Rivalries 0", "Settled 1"]);
+    expect(screen.getByRole("tab", { name: "Build" }).getAttribute("aria-selected")).toBe("true");
+    const ideas = within(panelOf(/^Build/)).getByRole("list", { name: "ideas" });
+    await user.click(within(ideas).getByRole("button", { name: "fed cuts rates in december" }));
+    expect((screen.getByLabelText("your belief") as HTMLTextAreaElement).value).toBe("fed cuts rates in december");
+
+    await openTab(user, "Positions");
+    const next = within(positionsOf()).getByRole("list", { name: "next steps" });
+    expect(within(next).getByRole("link", { name: "Text focal a belief" }).getAttribute("href")).toBe("/setup");
+    await user.click(within(next).getByRole("button", { name: "Build one here" }));
+    expect(screen.getByRole("tab", { name: "Build" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("offers sign-in without fetching an account when signed out", () => {

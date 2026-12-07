@@ -1,14 +1,17 @@
-// The member's dashboard: one top bar (who, balance, add money, signer), net equity over a halftone skyline of net
-// P&L, then five underline tabs — positions (expand into legs and payoff, fold only after the dollar figure is read
-// back), the shared portfolio studio, cards waiting on the member (call or fade at an amount), rivalries, and settled
-// history. The wallets close the page: focal's, and a browser wallet connected read-only.
-import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import focalMark from "../../../docs/brand/focal-mark-mid.svg";
+// The member's dashboard, under the shared nav: who and the signer, then net equity in large mono figures over a
+// full-bleed horizon of net P&L (hover for each point), then five underline tabs — positions (each with its venue mix
+// as dots; expand into legs and payoff; fold only after the dollar figure is read back), the Build studio (first when
+// nothing is open), cards waiting on the member, rivalries, and settled history. The wallets close the page.
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { BrandFooter } from "../components/BrandFooter.tsx";
+import { describeMix, DotMix, DotRow, type MixPart } from "../components/Dots.tsx";
+import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { Segmented } from "../components/Segmented.tsx";
+import { SiteNav } from "../components/SiteNav.tsx";
 import { WalletConnect } from "../components/WalletConnect.tsx";
 import { ago, legName, SOURCE_NAME } from "../lib/cards.ts";
 import { signedUsd, usd } from "../lib/payoff.ts";
@@ -45,36 +48,33 @@ export function Dashboard() {
   if (session?.ready && session.address) return <DashboardAccount key={session.address} session={session} />;
   return (
     <Shell>
-      <section className="db-signin" aria-labelledby="db-signin-title">
-        <img src={focalMark} alt="" width={40} height={40} />
-        <h1 id="db-signin-title" className="db-signin-title">Your focal portfolio</h1>
-        {session && !session.ready ? (
-          <p className="db-quiet" role="status">Loading your account…</p>
-        ) : (
-          <>
-            <p className="db-quiet">Sign in to see positions and receipts.</p>
-            <a className="calm-btn calm-btn-ink" href="/setup">Sign in</a>
-          </>
-        )}
+      <section className="db-signin db-wrap" aria-labelledby="db-signin-title">
+        <div className="db-signin-copy">
+          <h1 id="db-signin-title" className="db-signin-title">Your focal portfolio</h1>
+          {session && !session.ready ? (
+            <p className="db-quiet" role="status">Loading your account…</p>
+          ) : (
+            <>
+              <p className="db-lead">Sign in to see positions and receipts.</p>
+              <a className="btn-primary" href="/setup">Sign in</a>
+            </>
+          )}
+        </div>
+        <FocalIris className="db-signin-iris" />
       </section>
     </Shell>
   );
 }
 
-/** The top bar and the page every state shares. */
-function Shell({ member, children }: { member?: ReactNode; children: ReactNode }) {
+/** The nav, the page every state shares, and the footer. */
+function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="db brand brand-calm">
-      <header className="db-bar">
-        <div className="db-wrap db-bar-row">
-          <a className="db-lockup" href="/" aria-label="focal home">
-            <img src={focalMark} alt="" width={24} height={24} />
-            <span>focal</span>
-          </a>
-          {member}
-        </div>
-      </header>
-      <main className="db-main">{children}</main>
+      <SiteNav current="/dashboard" />
+      <main id="main" className="db-main">
+        {children}
+      </main>
+      <BrandFooter />
     </div>
   );
 }
@@ -89,7 +89,8 @@ function DashboardAccount({ session }: { session: Session }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("positions");
+  // Nothing open yet: the account opens on Build, something it can act on.
+  const [tab, setTab] = useState<Tab | null>(null);
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
 
@@ -124,9 +125,9 @@ function DashboardAccount({ session }: { session: Session }) {
   };
 
   return (
-    <Shell member={data && <MemberBar data={data} />}>
+    <Shell>
       {failure && !data && (
-        <section className="db-signin">
+        <section className="db-state db-wrap">
           <p className="db-quiet">{failure}</p>
           <button type="button" className="calm-btn" onClick={() => setLoads((n) => n + 1)}>
             Try again
@@ -134,15 +135,15 @@ function DashboardAccount({ session }: { session: Session }) {
         </section>
       )}
       {!data && !failure && (
-        <section className="db-signin" aria-busy="true">
+        <section className="db-state db-wrap" aria-busy="true">
           <p className="db-quiet">Loading your numbers…</p>
         </section>
       )}
       {data && (
         <>
           <Equity data={data} />
-          <div className="db-wrap">
-            <Tabs data={data} tab={tab} setTab={setTab} notice={notice} token={token} landed={landed} />
+          <div className="db-wrap db-body">
+            <Tabs data={data} tab={tab ?? (data.positions.length ? "positions" : "build")} setTab={setTab} notice={notice} token={token} landed={landed} />
             <Wallets data={data} wallet={wallet} />
           </div>
         </>
@@ -151,7 +152,7 @@ function DashboardAccount({ session }: { session: Session }) {
   );
 }
 
-// --- Top bar -----------------------------------------------------------------------------------------------------
+// --- Member strip ------------------------------------------------------------------------------------------------
 
 function MemberBar({ data }: { data: DashboardSummaryResponse }) {
   const { member } = data;
@@ -166,12 +167,14 @@ function MemberBar({ data }: { data: DashboardSummaryResponse }) {
         {member.displayName}
         {data.mode === "paper" && <span className="db-paper">Paper</span>}
       </span>
-      {member.balanceUsd !== null && <span className="db-member-balance num">{usd(member.balanceUsd, true)} USDC</span>}
-      <a className="calm-btn calm-btn-sm" href="/setup">Add money</a>
-      <a className="db-signer" href={signer.href} aria-label={signer.name} title={signer.name}>
-        <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
-        {signer.label}
-      </a>
+      <span className="db-member-side">
+        <a className="db-signer" href={signer.href} aria-label={signer.name} title={signer.name}>
+          <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
+          {signer.label}
+        </a>
+        {member.balanceUsd !== null && <span className="db-member-balance num">{usd(member.balanceUsd, true)} USDC</span>}
+        <a className="btn-ghost btn-sm" href="/setup">Add money</a>
+      </span>
     </div>
   );
 }
@@ -185,32 +188,64 @@ export function pnlPath(data: Pick<DashboardSummaryResponse, "settled" | "metric
   return [0, ...settled.map((s) => (total += s.pnlUsd!)), data.metrics.netPnlUsd];
 }
 
+/** The words for each point on the net P&L path: where it started, each settlement by date, and now. */
+function pathLabels(data: Pick<DashboardSummaryResponse, "settled">): string[] {
+  const settled = data.settled.filter((s) => s.pnlUsd !== null).sort((a, b) => a.settledAt - b.settledAt);
+  return ["Start", ...settled.map((s) => day(s.settledAt)), "Now"];
+}
+
 function Equity({ data }: { data: DashboardSummaryResponse }) {
   const { metrics } = data;
   const [whole, cents] = equityParts(metrics.totalEquityUsd);
   const net = signedUsd(metrics.netPnlUsd);
   const open = signedUsd(metrics.unrealizedPnlUsd);
   const basis = metrics.totalDeployedUsd;
+  const path = pnlPath(data);
+  const labels = pathLabels(data);
+  const [at, setAt] = useState<number | null>(null);
+  const point = at ?? path.length - 1;
+  const read = signedUsd(path[point]!);
+
+  function onMove(e: PointerEvent<HTMLDivElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width <= 0) return;
+    const nx = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+    setAt(Math.round(nx * (path.length - 1)));
+  }
+
   return (
     <section className="db-equity" aria-label="net equity">
-      <div className="db-wrap db-figure">
-        <p className="db-label">Net equity</p>
-        <p className="db-big num">
-          {whole}
-          <span className="db-cents">{cents}</span>
-        </p>
-        <p className="db-delta num">
-          {basis > 0 ? (
-            <>
-              <span className={`tone-${open.tone}`}>{arrowPct((metrics.unrealizedPnlUsd / basis) * 100)}</span>
-              <span className="db-quiet">{usd(basis, true)} in play</span>
-            </>
-          ) : (
-            <span className="db-quiet">Nothing in play</span>
-          )}
-        </p>
+      <div className="db-wrap">
+        <MemberBar data={data} />
+        <div className="db-figure">
+          <p className="db-label">Net equity</p>
+          <p className="db-big num">
+            {whole}
+            <span className="db-cents">{cents}</span>
+          </p>
+          <p className="db-delta num">
+            {basis > 0 ? (
+              <>
+                <span className={`tone-${open.tone}`}>{arrowPct((metrics.unrealizedPnlUsd / basis) * 100)}</span>
+                <span className="db-quiet">{usd(basis, true)} in play</span>
+              </>
+            ) : (
+              <span className="db-quiet">Nothing in play</span>
+            )}
+          </p>
+        </div>
       </div>
-      <HorizonChart className={`db-chart tone-${net.tone}`} values={pnlPath(data)} label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`} />
+      <div className="db-plot" onPointerMove={onMove} onPointerLeave={() => setAt(null)}>
+        <p className="db-readout db-wrap num" aria-hidden="true">
+          <span>{labels[point]}</span> <span className={`tone-${read.tone}`}>{read.text}</span> <span>net</span>
+        </p>
+        <HorizonChart
+          className={`db-chart tone-${net.tone}`}
+          values={path}
+          focus={at === null ? null : at / Math.max(1, path.length - 1)}
+          label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`}
+        />
+      </div>
     </section>
   );
 }
@@ -241,13 +276,15 @@ function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab
   const { data, tab } = props;
   const base = useId();
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const tabs: readonly { key: Tab; label: string; count?: number }[] = [
+  const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: "positions", label: "Positions", count: data.positions.length },
-    { key: "build", label: "New portfolio" },
+    { key: "build", label: "Build" },
     { key: "waiting", label: "Waiting", count: data.openCards.length },
     { key: "rivalries", label: "Rivalries", count: data.rivalries.length },
     { key: "settled", label: "Settled", count: data.settled.length },
   ];
+  // With nothing open, Build leads.
+  if (data.positions.length === 0) tabs.unshift(...tabs.splice(1, 1));
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -299,7 +336,7 @@ function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab
           {props.notice}
         </p>
       )}
-      {panel("positions", <Positions data={data} token={props.token} landed={props.landed} />)}
+      {panel("positions", <Positions data={data} token={props.token} landed={props.landed} onBuild={() => props.setTab("build")} />)}
       {panel("build", <PortfolioStudio />)}
       {panel("waiting", <WaitingCards data={data} token={props.token} landed={props.landed} />)}
       {panel("rivalries", <Rivalries rivalries={data.rivalries} member={data.member.displayName} />)}
@@ -310,7 +347,7 @@ function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab
 
 // --- Positions ---------------------------------------------------------------------------------------------------
 
-function Positions(props: { data: DashboardSummaryResponse; token: Token; landed: Landed }) {
+function Positions(props: { data: DashboardSummaryResponse; token: Token; landed: Landed; onBuild: () => void }) {
   const { data } = props;
   const [source, setSource] = useState<Source>("all");
   // Only sources with something open (and the one picked); no filter at all when one source has it all.
@@ -335,7 +372,20 @@ function Positions(props: { data: DashboardSummaryResponse; token: Token; landed
           ))}
         </ul>
       ) : (
-        <p className="db-empty">Nothing open. Call a card or text focal.</p>
+        <ul className="db-next" aria-label="next steps">
+          <li>
+            <a href="/setup">
+              <span>Text focal a belief</span>
+              <span aria-hidden="true">→</span>
+            </a>
+          </li>
+          <li>
+            <button type="button" onClick={props.onBuild}>
+              <span>Build one here</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </li>
+        </ul>
       )}
     </>
   );
@@ -392,6 +442,7 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
               <span key={`${leg.kind}-${leg.symbol}-${leg.side}`} className="db-tag">{legName(leg)}</span>
             ))}
           </span>
+          <DotMix className="db-mix" parts={legMix(pos)} count={20} label={describeMix(legMix(pos))} />
           <span className="db-meta">
             {SOURCE_NAME[pos.source]} · {pos.groupLabel}
             {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}
@@ -461,7 +512,8 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
           {(pos.receiptId || pos.explorerUrl) && (
             <p className="db-links">
               {pos.receiptId && (
-                <a className="calm-link" href={`/r/${encodeURIComponent(pos.receiptId)}`}>
+                <a className="calm-link db-stamped" href={`/r/${encodeURIComponent(pos.receiptId)}`}>
+                  <DotRow count={pos.legs.length} />
                   Receipt
                 </a>
               )}
@@ -477,6 +529,9 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
     </li>
   );
 }
+
+/** A position's legs as shares of what went in, by venue. */
+const legMix = (pos: DashboardPosition): MixPart[] => pos.legs.map((leg) => ({ venue: leg.kind, weight: leg.spendUsd }));
 
 /** A position's curve is along its own axis: its way, or against it. */
 function describeMove(kind: "moves" | "binary") {
@@ -717,7 +772,8 @@ function History({ data }: { data: DashboardSummaryResponse }) {
               </span>
               <span className={`db-hist-pnl num tone-${pnl?.tone ?? "flat"}`}>{pnl ? pnl.text : "No money on it"}</span>
               {item.receiptId ? (
-                <a className="calm-link" href={`/r/${encodeURIComponent(item.receiptId)}`}>
+                <a className="calm-link db-stamped" href={`/r/${encodeURIComponent(item.receiptId)}`}>
+                  <DotRow count={1} />
                   Receipt
                 </a>
               ) : (

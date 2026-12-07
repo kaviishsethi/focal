@@ -1,76 +1,84 @@
-/* The studio and its holdings rows. Colours come from the calm sheet it sits on: --surface, --sunk, --ink, --ink-2,
-   --ink-3, --line. One hairline weight, no nested cards. */
+/* The Build studio: the field on one stage, ideas as hairline rows until something is built, then the allocation strip
+   over the holdings rows. One level of containment, one hairline weight. */
 
-.pf-studio { display: grid; gap: 14px; }
+.pf-studio { display: grid; gap: 20px; }
 
 .pf-form {
   display: grid;
-  gap: 12px;
-  padding: 14px;
+  gap: 14px;
+  padding: 18px 18px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
+  border-radius: 20px;
+  background: var(--stage);
+  box-shadow: var(--stage-edge);
+  transition: border-color var(--fast) var(--ease);
 }
 .pf-form:focus-within { border-color: var(--line-strong); }
 
 .pf-field {
   width: 100%;
-  min-height: 52px;
-  padding: 2px 2px 0;
+  min-height: 60px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 400 17px/1.45 var(--font-ui);
-  letter-spacing: -0.01em;
+  font: 400 1.25rem/1.45 var(--font-ui);
+  letter-spacing: -0.015em;
   resize: none;
   outline: none;
 }
-.pf-field::placeholder { color: var(--ink-3); }
+.pf-field::placeholder { color: var(--ink-2); opacity: 0.8; }
 
 .pf-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 
-.pf-examples { display: flex; flex-wrap: wrap; gap: 6px; }
-.pf-example {
-  max-width: 100%;
-  padding: 5px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
+.pf-ideas { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.pf-ideas li { border-bottom: 1px solid var(--line); }
+.pf-idea {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 0;
   color: var(--ink-2);
-  font: 400 12.5px/1.3 var(--font-ui);
+  font: 400 1rem/1.45 var(--font-ui);
   text-align: left;
-  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  transition: color var(--fast) var(--ease);
 }
-.pf-example:hover { border-color: var(--line-strong); color: var(--ink); }
+.pf-idea:hover { color: var(--ink); }
+.pf-idea span:last-child { flex: none; transition: transform var(--fast) var(--ease); }
+.pf-idea:hover span:last-child { transform: translateX(3px); }
 
-.pf-error { margin: 0; color: var(--loss); font: 400 13px/1.45 var(--font-ui); }
-.pf-empty { margin: 0; padding: 20px 0; border-top: 1px solid var(--line); color: var(--ink-3); font: 400 13.5px/1.5 var(--font-ui); }
+.pf-error { margin: 0; color: var(--loss); font: var(--t-small); }
+.pf-empty { margin: 0; padding: 18px 0; border-top: 1px solid var(--line); color: var(--ink-2); font: var(--t-small); }
 
-.pf-result { display: grid; gap: 14px; }
-.pf-head { display: grid; gap: 4px; padding-top: 6px; }
-.pf-head h3 { margin: 0; font: 600 18px/1.25 var(--font-ui); letter-spacing: -0.015em; }
-.pf-head p { margin: 0; color: var(--ink-2); font: 400 14px/1.5 var(--font-ui); }
+.pf-result { display: grid; gap: 16px; }
+.pf-head { display: grid; gap: 6px; padding-top: 4px; }
+.pf-head h3 { margin: 0; font: var(--t-h3); letter-spacing: -0.015em; }
+.pf-head p { margin: 0; color: var(--ink-2); font: var(--t-small); }
+.pf-mix { max-width: 100%; height: auto; }
 
 /* Holdings: one hairline row each — where it's held and its share on top, why it's in underneath. */
 .pf-tiles { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .pf-tile {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 16px;
-  padding: 12px 0;
+  gap: 4px 16px;
+  padding: 14px 0;
   border-bottom: 1px solid var(--line);
 }
-.pf-venue { color: var(--ink); font: 500 14.5px/1.35 var(--font-ui); overflow-wrap: anywhere; }
-.pf-share { grid-row: 1; grid-column: 2; color: var(--ink); font: 500 14.5px/1.35 var(--font-ui); text-align: right; white-space: nowrap; }
-.pf-why { grid-column: 1 / -1; color: var(--ink-2); font: 400 13px/1.45 var(--font-ui); }
+.pf-venue { color: var(--ink); font: 500 0.9375rem/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.pf-share { grid-row: 1; grid-column: 2; color: var(--ink); font: 500 0.875rem/1.35 var(--font-ui); text-align: right; white-space: nowrap; }
+.pf-why { grid-column: 1 / -1; color: var(--ink-2); font: var(--t-small); }
 
 .pf-notes { display: grid; gap: 8px; }
-.pf-shortfall { margin: 0; color: var(--ink); font: 400 13.5px/1.5 var(--font-ui); }
+.pf-shortfall { margin: 0; color: var(--ink); font: var(--t-small); }
 .pf-left-out { display: grid; gap: 4px; margin: 0; }
-.pf-left-out > div { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 400 13px/1.45 var(--font-ui); }
-.pf-left-out dt { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.pf-left-out dd { margin: 0; color: var(--ink-3); }
-.pf-coverage { margin: 0; color: var(--ink-3); font: 400 12.5px/1.45 var(--font-ui); }
+.pf-left-out > div { display: flex; flex-wrap: wrap; gap: 4px 10px; font: var(--t-small); }
+.pf-left-out dt { color: var(--ink); text-decoration: line-through; text-decoration-color: var(--ink-2); }
+.pf-left-out dd { margin: 0; color: var(--ink-2); }
+.pf-coverage { margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.45 var(--font-ui); }
 
 .pf-payoff { padding-top: 4px; }
-.pf-note { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: var(--ink-3); font: 400 13px/1.45 var(--font-ui); }
+.pf-note { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: var(--ink-2); font: var(--t-small); }

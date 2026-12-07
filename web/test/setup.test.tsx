@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMockBackend } from "../mock/api.ts";
 import { GRANTS, MEMBER_ADDRESS } from "../mock/fixtures.ts";
@@ -48,7 +48,8 @@ describe("/setup", () => {
 
     await heading("you're set.");
     expect(screen.getByText("back to the chat.")).toBeTruthy();
-    expect(screen.queryByRole("link")).toBeNull();
+    // A first visit ends on the chat: no link in the page (the shared nav sits above it).
+    expect(within(document.getElementById("main")!).queryByRole("link")).toBeNull();
   });
 
   it("never links a chat silently: it says whose chat it is and links only on the member's tap", async () => {

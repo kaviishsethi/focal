@@ -1,11 +1,16 @@
-/* focal's Night Graphite tokens (docs/brand/REBRAND_EXPLORATION.md §3.04): one dark-first palette for every page. */
+/* focal's Night Graphite tokens (docs/brand/BRAND_KIT.md §3): one dark-first palette for every page. */
 :root {
   --bg: #111312;
   --surface: #1a1d1b;
+  /* The one stage per section: a quiet step up from the surface, one inset highlight, one calm depth shadow. */
+  --stage: #1e221f;
+  --stage-edge: inset 0 1px 0 rgba(236, 233, 225, 0.06);
+  --lift: 0 24px 64px -24px rgba(0, 0, 0, 0.72);
   --raised: #202421;
   --ink: #ece9e1;
   --ink-2: #9a9c95;
-  --ink-3: #8b8d86;
+  /* One muted grey: the old third tier (#8b8d86) read the same as --ink-2. */
+  --ink-3: var(--ink-2);
   --line: #2c302d;
   --line-strong: #3c413d;
   --press: rgba(236, 233, 225, 0.06);
@@ -23,13 +28,28 @@
   --fast: 140ms;
   --slow: 240ms;
 
+  /* Type scale. Display stays under 6rem; tracking never past -0.04em. */
+  --t-display: 500 clamp(3.25rem, 6.2vw, 5.75rem) / 0.96 var(--font-display);
+  --t-h2: 500 clamp(2.25rem, 4.2vw, 3.75rem) / 1 var(--font-display);
+  --t-h3: 600 clamp(1.125rem, 1.4vw, 1.3125rem) / 1.25 var(--font-ui);
+  --t-lead: 400 clamp(1.0625rem, 1.35vw, 1.25rem) / 1.5 var(--font-ui);
+  --t-body: 400 1rem / 1.55 var(--font-ui);
+  --t-small: 400 0.875rem / 1.5 var(--font-ui);
+
+  /* The page grid: 12 columns, 1280 wide. */
+  --wrap: 1280px;
+  --pad: clamp(16px, 4vw, 48px);
+
   --gutter: 20px;
   --bar: calc(120px + env(safe-area-inset-bottom));
   color-scheme: dark;
+  accent-color: var(--action);
+  caret-color: var(--action);
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--line-strong) var(--bg);
 }
 
 /* Money, prices and weights: tabular mono figures. `html` lifts it over a component's own font shorthand. */
@@ -44,6 +64,34 @@ html .num {
   display: block;
   height: 6px;
   background: radial-gradient(circle at 3px 3px, var(--gain) 2px, transparent 2.5px) 0 0 / 10px 6px repeat-x;
+}
+
+/* The browser's own surfaces, themed: selection, focus, scrollbars, underlines. */
+::selection {
+  background: rgba(207, 227, 191, 0.28);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+a {
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1px;
+}
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { border: 3px solid var(--bg); border-radius: 999px; background: var(--line-strong); }
+::-webkit-scrollbar-thumb:hover { background: #4c524d; }
+
+html { scroll-padding-top: 80px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
 }
 
 * {
@@ -1552,3 +1600,7 @@ main > .text-link {
     flex: 1;
   }
 }
+
+/* /setup and /access sit under the shared nav, which already clears the top of the screen. */
+.flow-page .page { min-height: calc(100dvh - 68px); padding-top: 12px; }
+.flow-page .hero { padding-top: 40px; }

@@ -1,15 +1,20 @@
-// Belief → portfolio, one studio for the landing and /dashboard: the request (one at a time, the newest answer wins),
-// an amount, and the holdings it came back with as hairline rows, what was left out, the payoff and the receipt.
+// Belief → portfolio, the dashboard's Build studio: the request (one at a time, the newest answer wins), an amount,
+// and the holdings it came back with: an allocation strip over hairline rows, what was left out, the payoff and the
+// receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from the field.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFor } from "../lib/cards.ts";
 import { curveAt, pnlAt, usd } from "../lib/payoff.ts";
 import { buildPortfolio, PublicApiError, type PayoffView, type PortfolioBuildResponse, type PortfolioHolding } from "../public-api.ts";
+import { describeMix, DotMix, type MixPart } from "./Dots.tsx";
 import { PayoffScrubber } from "./PayoffScrubber.tsx";
 import { Segmented } from "./Segmented.tsx";
 import "./portfolio.css";
 
 const AMOUNTS = [20, 50, 100] as const;
 const EXAMPLES = ["AI infrastructure and Solana DeFi rip this year, no TSLA", "fed cuts rates in december", "btc rips to 110k by new year"];
+
+/** Each holding as a share of the strip, toned by where it's held. */
+const mixOf = (holdings: readonly PortfolioHolding[]): MixPart[] => holdings.map((h) => ({ venue: h.venueKind, weight: h.targetBps }));
 
 export interface PortfolioBuild {
   result: PortfolioBuildResponse | null;
@@ -147,26 +152,11 @@ export function PortfolioStudio({ className }: { className?: string }) {
         />
         <div className="pf-bar">
           <Segmented label="amount" options={AMOUNTS.map((a) => ({ value: a, label: `$${a}`, disabled: a < minimum }))} value={amount} onChange={setAmount} />
-          <button type="submit" className="calm-btn calm-btn-ink" disabled={build.busy} aria-busy={build.busy}>
+          <button type="submit" className="btn-primary btn-sm" disabled={build.busy} aria-busy={build.busy}>
             {build.busy ? "Building…" : "Build"}
           </button>
         </div>
       </form>
-      <div className="pf-examples">
-        {EXAMPLES.map((example) => (
-          <button
-            key={example}
-            type="button"
-            className="pf-example"
-            onClick={() => {
-              setBelief(example);
-              field.current?.focus();
-            }}
-          >
-            {example}
-          </button>
-        ))}
-      </div>
       {build.error && <p className="pf-error" role="alert">{build.error}</p>}
       <div className="pf-result" aria-live="polite" aria-busy={build.busy}>
         {result ? (
@@ -175,7 +165,12 @@ export function PortfolioStudio({ className }: { className?: string }) {
               <h3>{result.name}</h3>
               {result.summary && <p>{result.summary}</p>}
             </header>
-            {result.holdings.length > 0 && <HoldingTiles holdings={result.holdings} amountUsd={amount} />}
+            {result.holdings.length > 0 && (
+              <>
+                <DotMix className="pf-mix" parts={mixOf(result.holdings)} label={describeMix(mixOf(result.holdings))} />
+                <HoldingTiles holdings={result.holdings} amountUsd={amount} />
+              </>
+            )}
             <LeftOut result={result} />
             {curve && take && (
               <div className="pf-payoff">
@@ -189,8 +184,28 @@ export function PortfolioStudio({ className }: { className?: string }) {
               {take && take.legs.length > 0 && <> <a className="calm-link" href={`/t/${encodeURIComponent(take.id)}`}>Open the card</a></>}
             </p>
           </>
+        ) : build.busy ? (
+          <p className="pf-empty" role="status">
+            Checking Solana venues…
+          </p>
         ) : (
-          <p className="pf-empty">{build.busy ? "Checking Solana venues…" : "Holdings, weights, and what’s left out appear here."}</p>
+          <ul className="pf-ideas" aria-label="ideas">
+            {EXAMPLES.map((example) => (
+              <li key={example}>
+                <button
+                  type="button"
+                  className="pf-idea"
+                  onClick={() => {
+                    setBelief(example);
+                    field.current?.focus();
+                  }}
+                >
+                  <span>{example}</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </section>

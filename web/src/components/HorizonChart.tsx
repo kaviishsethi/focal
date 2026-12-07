@@ -1,11 +1,11 @@
 // A full-bleed horizon of dot columns for `values`, redrawn when its box changes width. The crest takes the element's
-// `color` (sage, or clay on a loss); the columns take --ink. The words for it are the caller's (`label`): the canvas is
-// one image to a screen reader.
+// `color` (sage, or clay on a loss); the columns take --ink. `focus` (0..1 along the series) lifts one column, for a
+// hover readout or a callout. The words for it are the caller's (`label`): the canvas is one image to a screen reader.
 import { useLayoutEffect, useRef } from "react";
 import { context2d, drawHorizon } from "../lib/dots.ts";
 import "./dots.css";
 
-export function HorizonChart({ values, label, className }: { values: readonly number[]; label: string; className?: string }) {
+export function HorizonChart({ values, label, className, focus = null }: { values: readonly number[]; label: string; className?: string; focus?: number | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const key = values.join(",");
 
@@ -18,7 +18,7 @@ export function HorizonChart({ values, label, className }: { values: readonly nu
       const ctx = context2d(el, width, height);
       if (!ctx) return;
       const style = getComputedStyle(el);
-      drawHorizon(ctx, width, height, values, style.getPropertyValue("--ink").trim() || "#ECE9E1", style.color || "#8DC6A0");
+      drawHorizon(ctx, width, height, values, style.getPropertyValue("--ink").trim() || "#ECE9E1", style.color || "#8DC6A0", focus);
     };
     draw();
     if (typeof ResizeObserver === "undefined") return;
@@ -32,7 +32,7 @@ export function HorizonChart({ values, label, className }: { values: readonly nu
     observer.observe(el);
     return () => observer.disconnect();
     // `key` stands for `values`' contents
-  }, [key]);
+  }, [key, focus]);
 
   return <canvas ref={canvas} className={`horizon${className ? ` ${className}` : ""}`} role="img" aria-label={label} />;
 }

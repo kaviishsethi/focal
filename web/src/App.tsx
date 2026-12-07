@@ -8,6 +8,8 @@ import { Member } from "./screens/Member.tsx";
 import { Pay } from "./screens/Pay.tsx";
 import { Receipt } from "./screens/Receipt.tsx";
 import { Setup } from "./screens/Setup.tsx";
+import { SiteNav, type NavPage } from "./components/SiteNav.tsx";
+import type { ReactNode } from "react";
 import { Take } from "./screens/Take.tsx";
 
 const receiptRoute = /^\/r\/([^/]+)$/;
@@ -25,8 +27,8 @@ export function App({ path = window.location.pathname + window.location.search }
   const url = new URL(path, "https://focal.invalid");
   const route = url.pathname.replace(/\/+$/, "");
   // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
-  if (route === "/setup") return <Setup linkToken={url.searchParams.get("t")} />;
-  if (route === "/access") return <Access />;
+  if (route === "/setup") return <Flow page="/setup"><Setup linkToken={url.searchParams.get("t")} /></Flow>;
+  if (route === "/access") return <Flow page="/access"><Access /></Flow>;
   if (route === "/dashboard") return <Dashboard />;
   const takeId = takeRoute.exec(route)?.[1];
   if (takeId) return <Take id={decode(takeId)} />;
@@ -40,6 +42,18 @@ export function App({ path = window.location.pathname + window.location.search }
   const groupId = boardRoute.exec(route)?.[1];
   if (groupId) return <Board groupId={decode(groupId)} shareKey={shareKey} />;
   return <Landing />;
+}
+
+/** /setup and /access: the shared nav over the one-column flow. */
+function Flow({ page, children }: { page: NavPage; children: ReactNode }) {
+  return (
+    <>
+      <SiteNav current={page} />
+      <div id="main" className="flow-page">
+        {children}
+      </div>
+    </>
+  );
 }
 
 /** A path segment back to text. A malformed escape falls back to the raw segment. */

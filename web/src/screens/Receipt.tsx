@@ -30,7 +30,7 @@ export function Receipt({ id }: { id: string }) {
   }, [id, loads]);
 
   return (
-    <NightPage label="receipt" links={[]}>
+    <NightPage label="receipt">
       {!receipt && !error && <Loading what="the receipt" />}
       {error && !receipt && <Problem title="no receipt here" line={error} onRetry={() => setLoads((n) => n + 1)} />}
       {receipt && <ReceiptBody receipt={receipt} />}
@@ -241,7 +241,6 @@ function Verdict({ grading, name }: { grading: Grading; name: string }) {
   const view = verdictView(grading);
   return (
     <section className={`rc-verdict rc-verdict-${view.word}`} aria-labelledby="verdict-word">
-      <p className="rc-eyebrow">the verdict</p>
       <h1 className={`rc-verdict-word tone-${view.tone}`} id="verdict-word">
         {view.word}
       </h1>

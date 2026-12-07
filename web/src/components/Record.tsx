@@ -3,17 +3,19 @@
 import type { ReactNode } from "react";
 import type { BoardStanding, Grading, PublicBoardResponse } from "../public-api.ts";
 import { accuracyLabel, initials, recordLabel, safeHttps, streakView, verdictView, when } from "../lib/record.ts";
-import { BrandHeader, type NavLink } from "./BrandHeader.tsx";
+import { BrandFooter } from "./BrandFooter.tsx";
+import { SiteNav } from "./SiteNav.tsx";
 import "./record.css";
 
-/** The graphite page: the shared header, a centred column. */
-export function NightPage({ links, label, children }: { links: readonly NavLink[]; label: string; children: ReactNode }) {
+/** The graphite page: the shared nav, a centred column, the shared footer. */
+export function NightPage({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="rc brand">
-      <BrandHeader links={[...links, { label: "dashboard", href: "/dashboard" }]} action={false} />
-      <main className="rc-main" aria-label={label}>
+      <SiteNav />
+      <main id="main" className="rc-main" aria-label={label}>
         {children}
       </main>
+      <BrandFooter />
     </div>
   );
 }

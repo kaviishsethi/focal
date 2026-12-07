@@ -33,7 +33,7 @@ export function useBoard(groupId: string, key: string | null, memberId?: string)
 export function Board({ groupId, shareKey = null }: { groupId: string; shareKey?: string | null }) {
   const { board, error, retry } = useBoard(groupId, shareKey);
   return (
-    <NightPage label="group board" links={[]}>
+    <NightPage label="group board">
       {!board && !error && <Loading what="the board" />}
       {error && !board && <Problem title="no board here" line={error} onRetry={retry} />}
       {board && <BoardBody board={board} shareKey={shareKey} />}
@@ -47,7 +47,6 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
   return (
     <>
       <header className="rc-head">
-        <p className="rc-eyebrow">group board</p>
         <h1 className="rc-title">{board.groupLabel}</h1>
         <p className="rc-head-meta num">
           updated {when(board.updatedAt)} ·{" "}

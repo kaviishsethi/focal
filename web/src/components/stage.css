@@ -1,0 +1,182 @@
+/* The stage: one elevated Night Graphite surface holding Apple's dark iMessage thread, and the scene switcher under
+   it. iMessage's own blue is the one off-palette colour on the site, scoped to "your" bubbles here. */
+
+.stage { display: grid; gap: 16px; min-width: 0; }
+
+.stage-surface {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 600px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--stage);
+  box-shadow: var(--stage-edge), var(--lift);
+}
+
+.thread-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.thread-head img { display: block; flex: none; border-radius: 50%; }
+.thread-who { display: grid; gap: 2px; min-width: 0; }
+.thread-title { color: var(--ink); font: 600 0.9375rem/1.2 var(--font-ui); }
+.thread-meta { color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
+.thread-faces { display: flex; flex: none; }
+.thread-faces span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--stage);
+  border-radius: 50%;
+  background: #3a3d3b;
+  color: var(--ink);
+  font: 600 0.75rem/1 var(--font-ui);
+}
+.thread-faces span + span { margin-left: -9px; }
+
+/* The thread: bottom-anchored, as Messages is. Older lines leave from the top. */
+.thread {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 20px 18px 22px;
+  overflow: hidden;
+  list-style: none;
+  font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui);
+}
+
+.msg { display: grid; max-width: 80%; }
+/* Only lines that arrive while a scene plays animate in; the first paint is already whole. */
+.stage-live .msg { animation: msg-in 280ms var(--ease) both; }
+.stage-live .tapback { animation: tap-in 320ms var(--ease) both; }
+.msg-in { justify-self: start; align-self: flex-start; justify-items: start; }
+.msg-out { align-self: flex-end; justify-items: end; }
+.msg-wide { width: min(80%, 320px); }
+.msg + .msg-out, .msg-out + .msg-in, .msg-time + .msg { margin-top: 6px; }
+.msg-name { margin: 6px 0 3px 12px; color: var(--ink-2); font: 400 0.75rem/1.2 var(--font-ui); }
+
+.bubble {
+  position: relative;
+  display: block;
+  padding: 8px 13px;
+  border-radius: 19px;
+  overflow-wrap: anywhere;
+}
+.msg-in .bubble { border-bottom-left-radius: 6px; background: #2a2b2d; color: #f2f2f2; }
+.msg-out .bubble { border-bottom-right-radius: 6px; background: #0a6fdb; color: #ffffff; }
+.msg-wide .bubble { width: 100%; padding: 14px 15px; border-radius: 18px; border-bottom-left-radius: 6px; }
+
+.msg-time { align-self: center; margin: 4px 0 6px; color: var(--ink-2); font-size: 0.75rem; }
+
+/* A tapback sits on the bubble's top corner, the far side from the sender. */
+.tapback {
+  position: absolute;
+  top: -14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  border: 2px solid var(--stage);
+  border-radius: 999px;
+  background: #3a3b3e;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.msg-in .tapback { right: -12px; }
+.msg-out .tapback { left: -12px; }
+.msg:has(.tapback) { margin-top: 14px; }
+
+.msg-dots { margin-top: 9px; }
+
+/* Typing: three dots, the same small dots as everything else. */
+.msg-typing .bubble { display: flex; gap: 5px; padding: 13px 14px; }
+.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: #8e8e93; animation: typing 1.1s ease-in-out infinite; }
+.msg-typing i:nth-child(2) { animation-delay: 140ms; }
+.msg-typing i:nth-child(3) { animation-delay: 280ms; }
+
+/* Chat cards: rows on the bubble, never a box inside it. */
+.ccard { display: grid; gap: 10px; color: var(--ink); }
+.ccard-title { font: 600 0.9375rem/1.25 var(--font-ui); letter-spacing: -0.01em; }
+.ccard-sub { margin-top: -6px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
+.ccard-rows { display: grid; }
+.ccard-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(236, 233, 225, 0.1);
+  font: 400 0.8125rem/1.3 var(--font-ui);
+}
+.ccard-row .num { font-size: 0.8125rem; }
+.ccard-mix { max-width: 100%; height: auto; }
+.ccard-out { color: var(--ink-2); font: 400 0.8125rem/1.35 var(--font-ui); }
+.ccard-out s { margin-right: 6px; color: var(--ink); text-decoration-color: var(--ink-2); }
+.ccard-foot { color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
+.ccard-figure { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ccard-figure .num:first-child { font-size: 1.5rem; font-weight: 500; letter-spacing: -0.04em; }
+.ccard-figure .num:last-child { font-size: 0.8125rem; }
+.ccard-chart { height: 64px; }
+.ccard-odds { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 14px; }
+.ccard-grid { width: 72px; }
+.ccard-price { display: grid; gap: 4px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
+.ccard-price .num { color: var(--ink); font-size: 1.75rem; font-weight: 500; letter-spacing: -0.04em; }
+
+/* The switcher: one connected control under the stage. */
+.stage-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.stage-tab {
+  position: relative;
+  min-height: 44px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  white-space: nowrap;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.stage-tab:hover { color: var(--ink); }
+.stage-tab[aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--stage-edge); }
+.stage-progress {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--action);
+  transform-origin: left;
+  animation: stage-progress linear both;
+}
+
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes tap-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+@keyframes stage-progress { from { transform: scaleX(0); } }
+
+@media (max-width: 640px) {
+  .stage-surface { height: 540px; border-radius: 24px; }
+  .thread { padding: 16px 14px 18px; }
+  .msg { max-width: 86%; }
+  .msg-wide { width: min(86%, 300px); }
+  .stage-tab { padding: 0 4px; font-size: 0.8125rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-live .msg, .stage-live .tapback, .msg-typing i, .stage-progress { animation: none; }
+}

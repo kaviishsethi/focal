@@ -1,0 +1,333 @@
+// The landing's live stage: four scripted iMessage threads (Build · Check-in · Group call · Split), played on a
+// timer with no network, model or randomness. Every focal line is a real one, from docs/CHARACTER.md §7 and
+// server/src/bot/tab-voice.ts; "you" are sam throughout. The first scene is complete on first paint, so nothing
+// shifts or flashes. Once the stage is 40% visible the scenes play and loop; choosing a scene plays it and stops the
+// loop. With reduced motion (or no IntersectionObserver) each scene is shown whole and the switcher just swaps them.
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import mark from "../../../docs/brand/focal-mark-mid.svg";
+import { DotMix, DotRow, OddsGrid } from "./Dots.tsx";
+import { HorizonChart } from "./HorizonChart.tsx";
+import "./stage.css";
+
+type Card = "portfolio" | "holding" | "event";
+
+type Step = { wait: number } & (
+  | { kind: "text"; from: string; text: string }
+  | { kind: "card"; from: "focal"; card: Card }
+  | { kind: "filled"; from: "focal"; text: string; legs: number }
+  | { kind: "tap"; target: number }
+  | { kind: "time"; text: string }
+);
+
+interface Scene {
+  key: string;
+  label: string;
+  thread: { title: string; meta: string; group: boolean };
+  steps: readonly Step[];
+}
+
+const DM = { title: "focal", meta: "iMessage", group: false };
+const GROUP = { title: "the group", meta: "maya, dev, jo and you", group: true };
+
+export const SCENES: readonly Scene[] = [
+  {
+    key: "build",
+    label: "Build",
+    thread: DM,
+    steps: [
+      { wait: 300, kind: "text", from: "you", text: "AI infra + Solana DeFi, no TSLA" },
+      { wait: 1400, kind: "card", from: "focal", card: "portfolio" },
+      { wait: 1900, kind: "text", from: "you", text: "invest 100" },
+      { wait: 700, kind: "tap", target: 2 },
+      { wait: 1100, kind: "filled", from: "focal", text: "filled. $99.82 deployed on solana.", legs: 3 },
+    ],
+  },
+  {
+    key: "checkin",
+    label: "Check-in",
+    thread: DM,
+    steps: [
+      { wait: 300, kind: "time", text: "Wed 9:14 AM" },
+      { wait: 1100, kind: "text", from: "focal", text: "sam — nvda is up 12% since entry (+$3.99)." },
+      { wait: 1900, kind: "text", from: "you", text: "portfolio" },
+      { wait: 1100, kind: "card", from: "focal", card: "holding" },
+    ],
+  },
+  {
+    key: "group",
+    label: "Group call",
+    thread: GROUP,
+    steps: [
+      { wait: 300, kind: "text", from: "maya", text: "fed cuts in december, calling it" },
+      { wait: 1200, kind: "text", from: "dev", text: "no shot" },
+      { wait: 2200, kind: "text", from: "focal", text: "priced that on solana if anyone wants in." },
+      { wait: 900, kind: "card", from: "focal", card: "event" },
+      { wait: 1800, kind: "text", from: "you", text: "invest 20" },
+      { wait: 700, kind: "tap", target: 4 },
+      { wait: 1100, kind: "filled", from: "focal", text: "filled. yes on fed cuts in december $20.", legs: 1 },
+    ],
+  },
+  {
+    key: "split",
+    label: "Split",
+    thread: GROUP,
+    steps: [
+      { wait: 300, kind: "text", from: "dev", text: "split 84 4 ways for dinner" },
+      { wait: 1100, kind: "text", from: "focal", text: "$84 for dinner, 4 ways: dev, maya, sam, jo. $21 each. dev, 👍 if that's right." },
+      { wait: 1500, kind: "tap", target: 1 },
+      { wait: 1200, kind: "text", from: "maya", text: "pay dev" },
+      { wait: 1100, kind: "text", from: "focal", text: "maya, $21 to dev from your focal wallet. 👍 to send." },
+      { wait: 1500, kind: "tap", target: 4 },
+      { wait: 1100, kind: "filled", from: "focal", text: "paid. $21 usdc, maya to dev, on chain. maya's square with dev.", legs: 1 },
+    ],
+  },
+];
+
+/** How long focal "types" before a line lands, inside that line's wait. */
+const TYPING = 650;
+/** How long a finished scene holds before the next one plays. */
+const DWELL = 4200;
+
+const sceneMs = (scene: Scene, complete: boolean) => (complete ? 0 : scene.steps.reduce((ms, s) => ms + s.wait, 0)) + DWELL;
+const typed = (step: Step | undefined) => !!step && "from" in step && step.from === "focal";
+
+function useStageMotion(root: RefObject<HTMLElement | null>) {
+  const [visible, setVisible] = useState(false);
+  const [still, setStill] = useState(true);
+  useEffect(() => {
+    const el = root.current;
+    const reduce = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!el || reduce || typeof IntersectionObserver === "undefined") return;
+    setStill(false);
+    const io = new IntersectionObserver(([entry]) => setVisible(!!entry && entry.intersectionRatio >= 0.4), { threshold: [0, 0.4, 0.6] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+  return { still, playing: !still && visible };
+}
+
+export function ChatStage({ className }: { className?: string }) {
+  const base = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const { still, playing } = useStageMotion(root);
+  const [at, setAt] = useState(0);
+  const [shown, setShown] = useState(SCENES[0]!.steps.length);
+  const [typing, setTyping] = useState(false);
+  const [auto, setAuto] = useState(true);
+  // Bumps each time a scene starts, so the progress hairline restarts with it.
+  const [run, setRun] = useState(0);
+  const scene = SCENES[at]!;
+
+  useEffect(() => {
+    if (!playing) return;
+    const next = scene.steps[shown];
+    if (next) {
+      if (typed(next) && !typing) {
+        const t = setTimeout(() => setTyping(true), Math.max(0, next.wait - TYPING));
+        return () => clearTimeout(t);
+      }
+      const t = setTimeout(
+        () => {
+          setTyping(false);
+          setShown((n) => n + 1);
+        },
+        typed(next) ? TYPING : next.wait,
+      );
+      return () => clearTimeout(t);
+    }
+    if (!auto) return;
+    const t = setTimeout(() => {
+      setAt((i) => (i + 1) % SCENES.length);
+      setShown(0);
+      setRun((r) => r + 1);
+    }, DWELL);
+    return () => clearTimeout(t);
+  }, [playing, scene, shown, typing, auto]);
+
+  function choose(i: number) {
+    setAuto(false);
+    setTyping(false);
+    setAt(i);
+    setShown(still ? SCENES[i]!.steps.length : 0);
+    setRun((r) => r + 1);
+  }
+
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? SCENES.length - 1 : step ? (at + step + SCENES.length) % SCENES.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    choose(next);
+    tabs.current[next]?.focus();
+  }
+
+  const visible = scene.steps.slice(0, shown);
+  const taps = new Set(visible.flatMap((s) => (s.kind === "tap" ? [s.target] : [])));
+
+  return (
+    <div ref={root} className={`stage${run > 0 && !still ? " stage-live" : ""}${className ? ` ${className}` : ""}`}>
+      <div className="stage-surface" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${at}`}>
+        <ThreadHead thread={scene.thread} />
+        <ol className="thread" role="log" aria-live="off" aria-label={`${scene.label}: an iMessage thread with focal`}>
+          {visible.map((step, i) => {
+            if (step.kind === "tap") return null;
+            if (step.kind === "time") {
+              return (
+                <li key={i} className="msg-time num">
+                  {step.text}
+                </li>
+              );
+            }
+            const prev = visible.slice(0, i).reverse().find((s) => s.kind !== "tap");
+            const named = scene.thread.group && step.from !== "you" && !(prev && "from" in prev && prev.from === step.from);
+            return (
+              <Message key={i} from={step.from} name={named ? step.from : null} tapped={taps.has(i)} wide={step.kind === "card"}>
+                {step.kind === "text" && step.text}
+                {step.kind === "card" && <ChatCard card={step.card} />}
+                {step.kind === "filled" && (
+                  <>
+                    {step.text}
+                    <DotRow className="msg-dots" count={step.legs} />
+                  </>
+                )}
+              </Message>
+            );
+          })}
+          {typing && (
+            <li className="msg msg-in msg-typing" aria-hidden="true">
+              <span className="bubble">
+                <i />
+                <i />
+                <i />
+              </span>
+            </li>
+          )}
+        </ol>
+      </div>
+      <div className="stage-tabs" role="tablist" aria-label="scenes" onKeyDown={onKey}>
+        {SCENES.map((s, i) => (
+          <button
+            key={s.key}
+            ref={(el) => {
+              tabs.current[i] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`${base}-tab-${i}`}
+            aria-controls={`${base}-panel`}
+            aria-selected={i === at}
+            tabIndex={i === at ? 0 : -1}
+            className="stage-tab"
+            onClick={() => choose(i)}
+          >
+            {s.label}
+            {i === at && auto && playing && <span key={run} className="stage-progress" style={{ animationDuration: `${sceneMs(s, run === 0)}ms` }} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ThreadHead({ thread }: { thread: Scene["thread"] }) {
+  return (
+    <header className="thread-head">
+      {thread.group ? (
+        <span className="thread-faces" aria-hidden="true">
+          {["m", "d", "j"].map((c) => (
+            <span key={c}>{c}</span>
+          ))}
+        </span>
+      ) : (
+        <img src={mark} alt="" width={32} height={32} />
+      )}
+      <span className="thread-who">
+        <span className="thread-title">{thread.title}</span>
+        <span className="thread-meta">{thread.meta}</span>
+      </span>
+    </header>
+  );
+}
+
+function Message({ from, name, tapped, wide, children }: { from: string; name: string | null; tapped: boolean; wide: boolean; children: ReactNode }) {
+  const out = from === "you";
+  return (
+    <li className={`msg ${out ? "msg-out" : "msg-in"}${wide ? " msg-wide" : ""}`}>
+      {name && <span className="msg-name">{name}</span>}
+      <span className="bubble">
+        {children}
+        {tapped && (
+          <span className="tapback" role="img" aria-label="thumbs up">
+            👍
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** An example path for the check-in card: flat, a dip, then the 12% climb. */
+const CHECKIN_PATH = [100, 100.4, 99.6, 99.1, 100.2, 101.4, 100.9, 102.2, 103.4, 102.8, 104.1, 103.81];
+
+function ChatCard({ card }: { card: Card }) {
+  if (card === "portfolio") {
+    return (
+      <span className="ccard">
+        <span className="ccard-title">AI infra + Solana DeFi</span>
+        <span className="ccard-rows">
+          {[
+            ["SOL · Jupiter Spot", "33.3%"],
+            ["JUP · Jupiter Spot", "33.3%"],
+            ["NVDA · Phoenix 1x", "33.3%"],
+          ].map(([name, share]) => (
+            <span key={name} className="ccard-row">
+              <span>{name}</span>
+              <span className="num">{share}</span>
+            </span>
+          ))}
+        </span>
+        <DotMix
+          className="ccard-mix"
+          parts={[
+            { venue: "spot", weight: 1 },
+            { venue: "spot", weight: 1 },
+            { venue: "perp", weight: 1 },
+          ]}
+          label="equal weights: two spot holdings and one 1x perp"
+        />
+        <span className="ccard-out">
+          <s>TSLA</s> you asked to leave it out.
+        </span>
+        <span className="ccard-foot num">min $15 · invest 100</span>
+      </span>
+    );
+  }
+  if (card === "holding") {
+    return (
+      <span className="ccard">
+        <span className="ccard-title">AI infra + Solana DeFi</span>
+        <span className="ccard-figure">
+          <span className="num">$103.81</span>
+          <span className="num tone-gain">▲ +$3.99</span>
+        </span>
+        <HorizonChart className="ccard-chart tone-gain" values={CHECKIN_PATH} label="example: the portfolio's path since entry, up $3.99" />
+        <span className="ccard-foot">fold closes it.</span>
+      </span>
+    );
+  }
+  return (
+    <span className="ccard">
+      <span className="ccard-title">Fed cuts in December</span>
+      <span className="ccard-sub">YES · Jupiter Predictions</span>
+      <span className="ccard-odds">
+        <OddsGrid className="ccard-grid" filled={62} label="62 in 100 odds" />
+        <span className="ccard-price">
+          <span className="num">62¢</span>
+          <span>pays $1 if it happens</span>
+        </span>
+      </span>
+      <span className="ccard-foot num">min $5 · invest 20 · fade 20</span>
+    </span>
+  );
+}

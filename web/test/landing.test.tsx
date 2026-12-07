@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
+import { PortfolioStudio } from "../src/components/PortfolioBuild.tsx";
 import { legDetail, legName, legTicker } from "../src/lib/cards.ts";
 import { breakevenLabelLeft, curveAt, legShares, pnlAt, signedUsd } from "../src/lib/payoff.ts";
 import type { PortfolioBuildResponse, PublicTakeResponse } from "../src/public-api.ts";
@@ -53,7 +54,7 @@ const portfolio: PortfolioBuildResponse = {
 type Route = unknown | { status: number; json: unknown };
 
 /** A fetch that answers `METHOD url` from `routes` ({ status, json } for a refusal) and fails the network otherwise. */
-function open(routes: Record<string, Route>) {
+function stubFetch(routes: Record<string, Route>) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const route = routes[`${init?.method ?? "GET"} ${url}`];
     if (route === undefined) throw new TypeError("network down");
@@ -61,72 +62,133 @@ function open(routes: Record<string, Route>) {
     return new Response(JSON.stringify(refused ? refused.json : route), { status: refused?.status ?? 200 });
   });
   vi.stubGlobal("fetch", fetch);
-  const user = userEvent.setup();
-  render(<App path="/" />);
   const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([url, init]) => [url, JSON.parse(String(init!.body))]);
-  return { user, fetch, posts };
+  return { fetch, posts };
 }
 
+function openLanding() {
+  const { fetch } = stubFetch({});
+  const user = userEvent.setup();
+  render(<App path="/" />);
+  return { user, fetch };
+}
+
+function openStudio(routes: Record<string, Route>) {
+  const { posts } = stubFetch(routes);
+  const user = userEvent.setup();
+  render(<PortfolioStudio />);
+  return { user, posts };
+}
+
+const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
+
 describe("landing page", () => {
-  it("lays out the page: one nav row, the pitch and its way in, three short sections and a one-row footer", async () => {
-    const { fetch } = open({ "GET /api/takes": { takes: [] } });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Where conviction comes into focus.");
+  it("lays out six bands under the shared nav, and asks the network for nothing", () => {
+    const { fetch } = openLanding();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Investing that texts you first.");
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["focal", "/"], ["Dashboard", "/dashboard"], ["Text focal", "/setup"],
+      ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "Where conviction comes into focus." });
+    const hero = screen.getByRole("region", { name: "Investing that texts you first." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
+    expect(within(hero).getByRole("link", { name: "Open dashboard →" }).getAttribute("href")).toBe("/dashboard");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Text focal directly. Own the portfolio.", "Nothing moves until you confirm.", "Proactive in your group chats too.",
-    ]);
-    // The DM, drawn: equal weights, as the code splits them.
-    const thread = screen.getByRole("figure", { name: "an iMessage thread with focal" });
-    expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
-    expect(within(thread).getByText("Filled on Solana.")).toBeTruthy();
-    const safety = screen.getByRole("region", { name: "Nothing moves until you confirm." });
-    expect(within(safety).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Confirm-only signing", "Zero open transfer authority", "Pause or revoke in one tap",
+      "It texts you first. Only when it matters.",
+      "Three Solana venues. One thread.",
+      "Nothing moves without your word. Every dollar is read back first.",
+      "Where conviction comes into focus.",
+      "Product", "Venues", "Safety",
     ]);
     const footer = screen.getByRole("navigation", { name: "site" });
     expect(within(footer).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/dashboard", "/setup", "/access"]);
-    expect(screen.getByText("© 2026 focal")).toBeTruthy();
-    // No old rails: no composer beside the studio, no fake-terminal prefixes.
-    expect(screen.getAllByRole("textbox")).toHaveLength(1);
-    expect(document.body.textContent).not.toMatch(/(^|\s)[#/][a-z]/);
-    expect(await screen.findByText("No public takes yet.")).toBeTruthy();
-    expect(screen.getByText("Holdings, weights, and what’s left out appear here.")).toBeTruthy();
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/takes"]);
+    expect(screen.getByText("focal is software, not a broker or investment adviser. Illustrative figures on this page.")).toBeTruthy();
+    // No retired routes or names, no loading or empty stubs, and nothing fetched.
+    expect(document.querySelectorAll('a[href^="/demo"]')).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/harbor|demo|Loading|Public takes/i);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("keeps the marketing copy short", () => {
-    open({ "GET /api/takes": { takes: [] } });
-    const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
-    for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(7);
-    for (const p of document.querySelectorAll(".lp-sub, .lp-line")) expect(words(p)).toBeLessThanOrEqual(14);
+    openLanding();
+    expect(words(screen.getByRole("heading", { level: 1 }))).toBeLessThanOrEqual(6);
+    expect(words(document.querySelector(".lp-lead")!)).toBeLessThanOrEqual(22);
+    for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(11);
   });
 
-  it("says plainly when the takes can't be read", async () => {
-    open({});
-    expect(await screen.findByText("Public takes are unavailable right now.")).toBeTruthy();
+  it("opens the stage on a whole Build scene, in focal's own words", () => {
+    openLanding();
+    const tabs = within(screen.getByRole("tablist", { name: "scenes" })).getAllByRole("tab");
+    expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
+      ["Build", "true"], ["Check-in", "false"], ["Group call", "false"], ["Split", "false"],
+    ]);
+    const thread = screen.getByRole("log", { name: "Build: an iMessage thread with focal" });
+    expect(within(thread).getByText("AI infra + Solana DeFi, no TSLA")).toBeTruthy();
+    expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
+    expect(within(thread).getByText("NVDA · Phoenix 1x")).toBeTruthy();
+    expect(within(thread).getByRole("img", { name: "equal weights: two spot holdings and one 1x perp" })).toBeTruthy();
+    expect(within(thread).getByText("you asked to leave it out.")).toBeTruthy();
+    expect(within(thread).getByText("invest 100")).toBeTruthy();
+    expect(within(thread).getByRole("img", { name: "thumbs up" })).toBeTruthy();
+    expect(within(thread).getByText("filled. $99.82 deployed on solana.")).toBeTruthy();
   });
 
-  it("says it's loading before the takes answer", () => {
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-    render(<App path="/" />);
-    expect(screen.getByText("Loading public takes…")).toBeTruthy();
+  it("switches scenes from the tabs and the arrow keys", async () => {
+    const { user } = openLanding();
+    await user.click(screen.getByRole("tab", { name: "Split" }));
+    const split = screen.getByRole("log", { name: "Split: an iMessage thread with focal" });
+    expect(within(split).getByText("$84 for dinner, 4 ways: dev, maya, sam, jo. $21 each. dev, 👍 if that's right.")).toBeTruthy();
+    expect(within(split).getByText("maya, $21 to dev from your focal wallet. 👍 to send.")).toBeTruthy();
+    expect(within(split).getAllByRole("img", { name: "thumbs up" })).toHaveLength(2);
+    expect(within(split).getByText("paid. $21 usdc, maya to dev, on chain. maya's square with dev.")).toBeTruthy();
+
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Group call" }));
+    const group = screen.getByRole("log", { name: "Group call: an iMessage thread with focal" });
+    expect(within(group).getByText("priced that on solana if anyone wants in.")).toBeTruthy();
+    expect(within(group).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
+    expect(within(group).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
+
+    await user.keyboard("{ArrowLeft}");
+    const checkin = screen.getByRole("log", { name: "Check-in: an iMessage thread with focal" });
+    expect(within(checkin).getByText("sam — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
+    expect(within(checkin).getByText("$103.81")).toBeTruthy();
   });
 
-  it("shows the live group proof: the public takes, linking to each card", async () => {
-    open({ "GET /api/takes": { takes: [take] } });
-    const group = screen.getByRole("region", { name: "Proactive in your group chats too." });
-    expect((await within(group).findByRole("link", { name: /btc rips to 110k/ })).getAttribute("href")).toBe("/t/btc-take");
-    expect(within(group).getByText("@satsstacker · X · just now")).toBeTruthy();
+  it("marks the day's two check-ins on the horizon and reads each one back", async () => {
+    const { user } = openLanding();
+    const day = screen.getByRole("figure", { name: "An example day with focal" });
+    expect(within(day).getByText("sam — nvda is up 14% since entry (+$4.72).")).toBeTruthy();
+    expect(within(day).getByText("Quiet hours")).toBeTruthy();
+    await user.click(within(day).getByRole("button", { name: "Event settled 6:04 PM" }));
+    expect(within(day).getByRole("button", { name: "Event settled 6:04 PM" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(day).getByText("25 bps decrease resolved yes. sam called it (+$5.00).")).toBeTruthy();
   });
 
+  it("shows what focal can't do beside the pause switch, which links to the real one", async () => {
+    const { user } = openLanding();
+    const guard = screen.getByRole("region", { name: "Nothing moves without your word. Every dollar is read back first." });
+    expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "focal prices it", "You type the amount", "Your wallet signs that", "Solana settles it",
+    ]);
+    const cant = within(guard).getByText("Fill a trade you didn’t confirm.").closest("ul")!;
+    expect(within(cant).getAllByRole("listitem")).toHaveLength(4);
+    const toggle = within(guard).getByRole("switch", { name: "focal can sign" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(within(guard).getByText("Paused. Nothing moves until you turn it back on.")).toBeTruthy();
+    expect(within(guard).getByRole("link", { name: "Pause or revoke in Access →" }).getAttribute("href")).toBe("/access");
+  });
+});
+
+describe("Build studio", () => {
   it("builds a portfolio from a belief: holdings, weights, what was left out, the payoff and the receipt", async () => {
-    const { user, posts } = open({ "GET /api/takes": { takes: [] }, "POST /api/portfolio/build": portfolio });
+    const { user, posts } = openStudio({ "POST /api/portfolio/build": portfolio });
     const studio = screen.getByRole("region", { name: "portfolio studio" });
+    // Nothing built yet: the empty state is a few beliefs to start from, not a sentence about what appears.
+    expect(within(within(studio).getByRole("list", { name: "ideas" })).getAllByRole("button")).toHaveLength(3);
     await user.click(within(studio).getByRole("button", { name: portfolio.thesis }));
     expect((within(studio).getByLabelText("your belief") as HTMLTextAreaElement).value).toBe(portfolio.thesis);
     expect(posts()).toEqual([]);
@@ -154,7 +216,7 @@ describe("landing page", () => {
   });
 
   it("builds on Enter, and lifts the amount to a minimum above it", async () => {
-    const { user, posts } = open({ "GET /api/takes": { takes: [] }, "POST /api/portfolio/build": { ...portfolio, minCallUsd: 40 } });
+    const { user, posts } = openStudio({ "POST /api/portfolio/build": { ...portfolio, minCallUsd: 40 } });
     await user.type(screen.getByLabelText("your belief"), "AI infra + Solana DeFi, no TSLA{Enter}");
     expect(posts()).toEqual([["/api/portfolio/build", { belief: "AI infra + Solana DeFi, no TSLA", amountUsd: 20 }]]);
     await screen.findByRole("list", { name: "proposed holdings" });
@@ -163,8 +225,7 @@ describe("landing page", () => {
   });
 
   it("falls back to pricing the belief as one take when the server has no portfolio route", async () => {
-    const { user, posts } = open({
-      "GET /api/takes": { takes: [] },
+    const { user, posts } = openStudio({
       "POST /api/portfolio/build": { status: 404, json: { error: "not found" } },
       "POST /api/takes": take,
     });
@@ -183,7 +244,7 @@ describe("landing page", () => {
   });
 
   it("refuses a too-short belief without asking, and says the server's refusal", async () => {
-    const { user, posts } = open({ "GET /api/takes": { takes: [] }, "POST /api/portfolio/build": { status: 429, json: { error: "the studio's busy. try again in a minute." } } });
+    const { user, posts } = openStudio({ "POST /api/portfolio/build": { status: 429, json: { error: "the studio's busy. try again in a minute." } } });
     await user.type(screen.getByLabelText("your belief"), "ai");
     await user.click(screen.getByRole("button", { name: "Build" }));
     expect(screen.getByRole("alert").textContent).toBe("a belief is 3 to 280 characters.");

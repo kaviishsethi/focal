@@ -17,3 +17,15 @@
 }
 
 .horizon { display: block; width: 100%; height: 100%; }
+
+/* The small dot pieces (Dots.tsx). stroke: none for the same reason as .iris. */
+.dots { display: block; overflow: visible; }
+.dots circle { stroke: none; }
+.dots .dot-spot { fill: var(--ink); }
+.dots .dot-perp { fill: var(--gain); }
+.dots .dot-event { fill: none; stroke: var(--action); stroke-width: 1.2; }
+.dots .dot-on { fill: var(--action); }
+.dots .dot-off { fill: var(--line-strong); }
+.dot-confirm circle { fill: var(--action); }
+.perp-pair .perp-mid { stroke: var(--line-strong); stroke-width: 1; }
+.odds-grid, .perp-pair { width: 100%; height: auto; }

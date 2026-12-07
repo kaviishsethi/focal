@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
-import { BrandHeader } from "../components/BrandHeader.tsx";
+import { SiteNav } from "../components/SiteNav.tsx";
 import { ConvictionTicket } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { Segmented } from "../components/Segmented.tsx";
@@ -45,8 +45,8 @@ export function Take({ id }: { id: string }) {
 
   return (
     <div className="tk brand">
-      <BrandHeader />
-      <main className="tk-main">
+      <SiteNav />
+      <main id="main" className="tk-main">
         {!take && !error && (
           <p className="tk-note" aria-busy="true">
             loading the card…

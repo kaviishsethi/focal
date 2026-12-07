@@ -9,7 +9,7 @@ export function Member({ groupId, memberId, shareKey = null }: { groupId: string
   const { board, error, retry } = useBoard(groupId, shareKey, memberId);
   const back = boardHref(groupId, shareKey);
   return (
-    <NightPage label="member profile" links={[{ label: "group board", href: back }]}>
+    <NightPage label="member profile">
       {!board && !error && <Loading what="the profile" />}
       {error && !board && <Problem title="no board here" line={error} onRetry={retry} />}
       {board && <Profile board={board} memberId={memberId} back={back} />}
