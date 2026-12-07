@@ -1,18 +1,16 @@
 # Bluff
 
-**Bluff keeps the receipts.** Bluff is a chat account you add to the group, iMessage first. When someone says what they
-actually believe ("fed cuts rates in december, lock it"), Bluff stamps the take on Solana and scores it against the
-market. When the price moves or the event resolves, it says who was right, by name: a roast, "fine. you called it.", or
-"you were right, still $0 down. all talk." The boards rank who's up and who's all talk. None of that needs a wallet.
+**Bluff is a Solana investing and money agent in iMessage.** Text Bluff a belief — "AI infrastructure + Solana DeFi, no
+TSLA" — and it builds a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps** and **Jupiter
+prediction markets**: a plain-English reason for every leg, an equal-weight allocation for each, and exactly what it
+left out and why. Reply `invest 100` (or `buy 100`, `call 100`, 👍) and it fills from your own non-custodial Privy
+wallet. Manage it in the same thread: `portfolio`, `balance`, `fold`, `dashboard`.
 
-Money is the dare. Bluff offers a basket that backs the take: a Phoenix perp, plus a Jupiter prediction position when
-an event market matches. Anyone in the group calls it with "call 20", their own amount from their own wallet: a perp
-with an event kicker splits it 75/25, anything else evenly. Friends can fade each other. There is no app, and Bluff
-never moves money between members: it can't transfer anyone's USDC anywhere.
-
-Paper mode is the default: no real money moves until live execution is switched on (see running Bluff, below).
-Receipts are hashed locally at once, and stamped on Solana once `BLUFF_RECEIPTS_LIVE=1` (or `BLUFF_LIVE=1`) is set
-with an RPC URL and Bluff's receipt key.
+Bluff is also the group chat's referee. Add it to the group and it reads every message without being tagged, stamps
+each take on Solana with an SPL Memo v2 receipt, and scores it against the market: roasts by name, an all-talk board,
+call-vs-fade rivalries. When someone's sure, Bluff dares them to back it with real positions. The group's tab — who owes
+whom, USDC sends, splits — runs from that same wallet. Group boards, roasts, rivalries and tabs never see a private DM
+position.
 
 Bluff is the entry for the Solana Foundation's
 [Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon, in the
@@ -25,42 +23,77 @@ brief's Consumer category. Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, a
 
 Planning lives in Notion under **Bluff HQ**.
 
+## Two modes, one wallet
+
+| Mode | What happens | Where |
+| --- | --- | --- |
+| **1-on-1 DM** | A belief becomes a researched Solana portfolio: Jupiter spot tokens, Phoenix 1x perps, and a Jupiter prediction hedge when one fits. Code decides the holdings, equal weights, exclusions and minimum; the card says what it left out. `invest 100` fills it, `portfolio` tracks it, `fold` closes it. Private: never on a group board. | `server/src/bot/`, `server/src/portfolio/`, `server/src/basket/` |
+| **Group chat** | A silent reader for the group's takes: on-chain receipts, verdicts and roasts by name, boards, rivalries, and the group's tab with P2P USDC. | `server/src/bot/`, `server/src/social/`, `server/src/ledger/` |
+
+Both modes share **one Privy wallet per member**: the same dollars back a DM portfolio, a group call, a tab payment or
+a send to a friend. One setup link, once.
+
 ## What's here
 
 | Part | What it does | Where |
 | --- | --- | --- |
 | **Belief reader** | Turns whole threads into beliefs, with the exact quote | `server/src/reader/` |
+| **DM portfolio builder** | Reads the ask (theme, count, exclusions, named assets), grounds candidates in the live catalog, and decides the holdings, equal weights (basis points summing to 100%), what was left out and why. The model reads and proposes; code checks and decides. It never sizes. | `server/src/portfolio/` |
+| **Spot legs** | Ten curated SPL tokens through Jupiter spot: SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT. The registry is the one allowlist; a swap into or out of any other mint is refused. | `server/src/venues/spot.ts`, `server/src/wallets/sign.ts` |
 | **Basket builder** | Matches a belief to markets: a Phoenix perp, plus a Jupiter event market (YES, or the NO of the opposite question) when one fits; up to three beliefs from one message make one thesis basket. It never sizes: a call's amount is split by code (sizeBasket), and the card's payoff estimate is code too (payoff.ts) | `server/src/basket/` |
 | **Take intake** | One take from any source (iMessage, Telegram, the web, X) read and priced the same way: beliefs, basket, payoff | `server/src/sources/` |
 | **Chat loop** | One loop on iMessage (messages.dev) and Telegram: reads the group, waits and types like a person, posts offers, prices a take at once on "bluff that" or "@bluff", and takes calls ("call 20", or "20" in reply to a card or its "how much?"; a plain "call" or 👍 gets "how much?") from anyone in the group | `server/src/bot/` |
 | **iMessage via messages.dev** | HTTP server, verified webhooks, a durable inbox and the messages.dev API client | `server/src/http/`, `server/src/imessage/` |
-| **Text to instruments** | Every Phoenix perp, and Jupiter YES or NO legs on any event, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
+| **Text to instruments** | Every Phoenix perp, Jupiter YES or NO legs on any event, and Jupiter spot legs, with the model reading only and code deciding | `server/src/basket/`, `server/src/reader/` |
 | **Setup and access** | The one link: phone sign-in, wallet, your name, letting Bluff act on your calls, and Apple Pay or USDC; `/access` pauses or removes Bluff | `web/`, `server/src/wallets/api.ts` |
-| **Signer and amount guard** | Bluff's Privy signer under one shared policy with no token-transfer rule at all, and the server guard that holds every trade to the amount confirmed and refuses any token instruction but the gas swap's own account close | `server/src/wallets/` |
-| **Live venue data** | Fresh Phoenix and Jupiter catalogs, re-quoted when an offer is made; event venues plug in behind `EventVenue` | `server/src/venues/` |
-| **Execution** | Real Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders and the first-trade USDC→SOL swap, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
-| **Exit and claim** | "fold" or "close" (optionally with a ticker) closes a basket: Phoenix closes the perp and sweeps the margin, Jupiter sells or claims the event leg, and the chat gets the realized P&L | `server/src/execution/close.ts`, `server/src/bot/` |
+| **Signer and amount guard** | Bluff's Privy signer under one shared policy with no open transfer authority, and the server guard that holds every trade to the amount confirmed and refuses any instruction outside the signed plan | `server/src/wallets/` |
+| **Live venue data** | Fresh Phoenix, Jupiter and Jupiter spot catalogs, re-quoted when an offer is made; event venues plug in behind `EventVenue` | `server/src/venues/` |
+| **Execution** | Real Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL swap, each signed through the amount guard and reconciled only on proof; off until `BLUFF_LIVE=1` and every key is present | `server/src/execution/` |
+| **Exit and claim** | "fold" or "close" (optionally with a ticker) closes a portfolio or basket: Phoenix closes the perp and sweeps the margin, Jupiter sells or claims the event leg, spot sells back to USDC, and the chat gets the realized P&L | `server/src/execution/close.ts`, `server/src/bot/` |
 | **Fade and rivalries** | "fade" or "fade 20" takes the other side of a card as its own basket, and every card becomes a call vs. fade matchup | `server/src/basket/fade.ts`, `server/src/social/` |
 | **Social game** | "bags", "board", "all talk", "rivalries", "recap" and "dashboard", and a blunt roast for every take once the market answers it, money down or not | `server/src/social/` |
+| **Tabs** | "split 84 with sam maya", "pay sam", "send jo $15 for coffee": pairwise balances, read back in the chat and paid in USDC from the payer's own wallet on their confirm | `server/src/ledger/`, `server/src/bot/` |
 | **Belief receipts** | Each belief is hashed (SHA-256) and stamped on Solana with SPL Memo v2 by Bluff's own receipt key, which never touches funds; `/r/:id` checks the hash and the transaction | `server/src/receipts/` |
 | **Cards and boards** | 1200×630 PNG receipt, rivalry and board cards (`@resvg/resvg-js`), a group's board at `/g/:groupId` | `server/src/cards/`, `server/src/http/`, `web/src/screens/` |
 
-Two rules hold everywhere:
-- **The model reads; code decides.** Sizes, caps, matches, sides, orders, payoffs and outcomes come from deterministic code.
-- **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat, and only for the
-  amount they confirmed.
+Three rules hold everywhere:
+- **The model reads; code decides.** Sizes, weights, caps, matches, sides, orders, payoffs and outcomes come from
+  deterministic code. A model never picks a holding's weight or a dollar amount.
+- **Bluff acts only on a confirmation.** It moves a member's money only when they confirm in the chat or on the web, and
+  only for the amount they confirmed.
+- **Private stays private.** A DM belief is a receipt and a portfolio, never a group post: no board, roast, rivalry or
+  tab ever sees it.
 
-Run the web app locally:
+## Not in this release
+
+No automated workflows, no DCA or recurring buys, no autonomous trading, no background research nudges, and no MCP
+bridge. Bluff builds a portfolio only when a member asks for one, and fills it only on their explicit confirm. There is
+also no investment advice: Bluff holds only what the member's own words asked for, and shows every left-out name.
+
+## Safety
+
+`server/src/wallets/policy.ts` is unchanged for this release. Privy's policy allows Bluff's signer to call only the
+trading venues (Phoenix, Ember, Jupiter prediction, Jupiter spot), the Associated Token and Compute Budget programs,
+Jupiter's swap program, a close of the member's own token account back to them, and one legacy SPL Token USDC
+`TransferChecked` of at most $500 for a payment the member confirmed. It has no open SOL or token transfer authority,
+no Token-2022, and no other mint. The server signer (`sign.ts`) binds every instruction to the confirmed plan; a Jupiter
+spot swap must be on the spot allowlist and can only move USDC from, or the allowlisted token back to, the member's own
+accounts. Every dollar a member confirms is the ceiling, never a suggestion.
+
+## Run it
 
 ```sh
 npm ci && npm run build -w web && npm run start -w server
 open http://127.0.0.1:3000/
 ```
 
+`/demo` has both modes: the **Group chat** sandbox served by the server, and a **1-on-1 DM** walkthrough simulated in the
+browser with the same rules and numbers.
+
 Run the checks from the repo root: `npm ci`, then `npm test` and `npm run typecheck`.
 
 Run Bluff with `npm run start -w server`: the HTTP server, the live catalog, the iMessage loop and, with
-`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls stay in paper mode unless `BLUFF_LIVE=1` and the
+`TELEGRAM_BOT_TOKEN` set, the Telegram loop. Calls and portfolios stay in paper mode unless `BLUFF_LIVE=1` and the
 signer's keys and an RPC URL are present.
 The iMessage loop runs on messages.dev with `MESSAGES_DEV_API_KEY`, `MESSAGES_DEV_WEBHOOK_SECRET` and
 `MESSAGES_DEV_LINE` (Bluff's line as messages.dev's `from` takes it: its +1… number or Apple ID). Point the line's
@@ -71,8 +104,10 @@ account. Recorded threads are in `server/test/fixtures/imessage/`.
 
 ## Success criterion
 
-The scoreboard asks nothing of anyone: a take has its receipt the moment it's said. Backing one has this bar: a new
-friend goes from being added to the group to holding a live basket in **under sixty seconds**:
-1. someone adds Bluff to the group
+A new friend goes from being added to holding a live position in **under sixty seconds**:
+1. add Bluff to the group, or text it 1:1
 2. one setup link: phone sign-in and Apple Pay
-3. "call 20" in the chat
+3. `invest 100` in the DM, or `call 20` in the group
+
+The scoreboard still asks nothing of anyone: a group take has its receipt the moment it's said. The DM asks only for a
+belief, then shows the whole portfolio before a dollar moves.

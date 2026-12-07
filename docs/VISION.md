@@ -21,7 +21,7 @@ signer; the next update replaced both.)
 Updated later on 5 Dec 2026: **one wallet for everything.** A member deposits dollars once into their Privy wallet,
 and that same wallet backs their calls (Phoenix, Ember, Jupiter), pays their tabs ("pay sam") and sends money to anyone
 in the group ("send sam $20 for coffee"), all in the chat. No link to sign on: Bluff reads the payment back and the
-payer's own 👍 sends it. Bluff's signer may now make that one transfer, within the limits in §6, and a basket
+payer's own 👍 sends it. Bluff's signer may now make that one transfer, within the limits in §7, and a basket
 confirmation still allows no token transfer of any kind.
 
 Updated later on 4 Dec 2026: **scoreboard first, money as the dare.** Most people in a group chat won't fund a wallet,
@@ -29,25 +29,39 @@ but everyone will get roasted. So Bluff is the group chat's receipts first: ever
 against the market, and an all-talk board shows who never backs their takes. Putting money down is the escalation. The
 engine didn't change; the story, the demo order and the landing page did.
 
+Updated on 6 Dec 2026: **1-on-1 DM investing.** Bluff's second mode is a private line with Bluff. A belief — "AI
+infrastructure + Solana DeFi, no TSLA" — becomes a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and
+Jupiter prediction markets, with every holding's reason, equal weights, the minimum, and what was left out. "invest 100"
+fills it; "portfolio", "balance" and "fold" manage it. DM positions stay off every group board. The group chat is
+unchanged. This release has no automated workflows, DCA, autonomous trading, background research nudges or MCP bridge.
+
 This is the source of truth for what Bluff is and where it is going. Decisions and open questions are logged in Notion
 (Bluff HQ → Decisions); when one is settled, update this file to match.
 
 ## 1. What Bluff is
 
-**Bluff keeps the receipts.**
+**Bluff is a Solana investing and money agent in your messages.**
 
-Bluff is a chat account you add to your group chat, iMessage first. It picks up what you actually believe from normal
-conversation, stamps each take on Solana, and scores it against the market: when the price moves or the event
-resolves, it says who was right, by name. The board ranks who's up, and the all-talk board shows who's right but never
-puts money down. None of that needs a wallet.
+It works in two modes, from one non-custodial Privy wallet per member:
 
-When someone's sure, they back the take with one reply: a basket of real Solana positions (a Phoenix perp, plus a
-Jupiter prediction position when one matches) that stays in the conversation as it moves. Money is the escalation, not
-the entry.
+**1-on-1 DM investing.** Text Bluff a belief — "AI infrastructure + Solana DeFi, no TSLA", "Solana ecosystem recovery,
+no memecoins", "hedge a hawkish Fed with gold and rates". It reads the words, and deterministic code builds a researched
+Solana portfolio: **Jupiter spot** tokens, **Phoenix 1x perps**, and a **Jupiter prediction** hedge when one fits. Every
+holding carries a plain-English reason and an equal-weight allocation; anything that can't be held, or that the member
+ruled out, is listed with the reason. The card shows the minimum and waits. `invest 100` (or `buy 100`, `call 100`, 👍)
+splits the amount by code and fills it from the member's own wallet. `portfolio`, `balance`, `fold` and `dashboard`
+manage it. Private DM positions never appear on a group board.
 
-There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down.
-One wallet does it all: a member funds it once, and the same dollars back their calls, pay what they owe on the tab and
-send money to friends in the group.
+**Group chat.** Add Bluff to a group, iMessage first. It picks up what people actually believe from normal conversation,
+stamps each take on Solana, and scores it against the market: when the price moves or the event resolves, it says who was
+right, by name. The board ranks who's up, and the all-talk board shows who's right but never puts money down. None of
+that needs a wallet. When someone's sure, they back the take with one reply: a basket of real Solana positions that
+stays in the conversation as it moves. The group's tab — who owes whom, P2P USDC sends, splits — runs from the same
+wallet. Money is the escalation, not the entry.
+
+There is no app. Everything happens in the chat, apart from one setup link the first time someone puts money down. One
+wallet does it all: a member funds it once, and the same dollars back their portfolios and calls, pay what they owe on
+the tab and send money to friends in the group.
 
 ### The goal
 
@@ -129,59 +143,104 @@ anyone who's sure calls it with one reply.
 
 The persona is in [CHARACTER.md](CHARACTER.md). Banter is flavor; usability is the product.
 
-## 4. Success criterion
+## 4. 1-on-1 DM investing
+
+The private line. A group trade is a dare in front of friends; a DM is the member's own portfolio: a belief in, a
+researched Solana portfolio out, one confirm to fill it.
+
+1. **Text a belief.** Bluff reads only the member's words and the few messages before them: "AI infrastructure + Solana
+   DeFi, no TSLA", "Solana ecosystem recovery, no memecoins", "hedge a hawkish Fed with gold and rates". A message
+   with no belief gets a plain ask for one, not a portfolio.
+2. **Code builds the portfolio.** The ask is parsed for its theme, requested count, exclusions and named assets. The
+   candidates are grounded in the live catalog — **Jupiter spot** tokens, **Phoenix** perps and **Jupiter prediction**
+   markets — and code alone decides what goes in:
+   - equal weights in basis points summing to 100%, never a model-chosen percentage;
+   - at most five holdings, and at most one event hedge;
+   - anything excluded, unpriced, closed or past the cap is left out with a plain reason;
+   - a spot holding is a separate 1x long swapped through Jupiter; the perp and event holdings form one executable
+     basket. A spot token can't be shorted, so a fade uses the matching perp's short or leaves it out.
+3. **The proposal card.** It shows a short name, the belief's exact quote, one sentence on the thesis, every holding
+   with its venue, side, reason and share, the full left-out list, what the build checked, and the minimum. It never
+   picks an amount for the member, and it never gives advice.
+4. **Confirm.** `invest 100` — or `buy 100`, `call 100`, or 👍 — is the only thing that moves money. The amount is the
+   ceiling: below the minimum or above the wallet's balance it's refused in plain words; at or above it, code splits it
+   across the holdings, floors every share, and keeps the leftover cents in USDC. Max loss is the amount confirmed,
+   because every leg is a 1x spot long, a 1x isolated perp or a fully funded event deposit.
+   - Jupiter spot swaps go through the already-allowed `JUPITER_SWAP_PROGRAM`, and the server's spot allowlist holds
+     every swap to the ten curated mints and the member's own token accounts. `policy.ts` is unchanged.
+   - A confirmed fill posts a Solana receipt in the thread; nothing is signed ahead of the confirm.
+5. **Manage.** `portfolio` reads the open positions with their current marks, `balance` reads cash and positions,
+   `fold` closes them and returns the proceeds to the wallet, and `dashboard` points at the web view. A DM belief is a
+   receipt only: it is never logged for the social game, so no group board, roast, rivalry or frozen call sees it.
+
+## 5. Success criterion
 
 The scoreboard asks nothing of anyone: a take has its receipt the moment it's said. Backing one has this bar:
 
-A new friend goes from being added to the group to holding a live basket in under sixty seconds.
+A new friend goes from a belief to a filled portfolio in under sixty seconds — or from being added to the group to
+holding a live basket.
 
-- **Join:** someone adds Bluff's contact to the group. There are no setup screens for the group.
+- **Join:** someone adds Bluff's contact to the group, or texts Bluff 1:1. There are no setup screens for the group.
+- **Text:** in the DM, one belief becomes one proposal with every leg, weight and left-out name already decided.
 - **Set up:** one link. The member signs in with their phone number and adds money with Apple Pay.
-- **Call:** they reply "call 20" with their own amount, split by code across the card's legs. A plain "call" or 👍 gets
-  "how much?". There are no wallet pop-ups or venue screens.
-- **Track:** the basket's performance shows up in the chat on its own. Nobody checks anything by hand.
+- **Confirm:** `invest 100` in the DM, or `call 20` in the group, split by code across the legs. There are no wallet
+  pop-ups or venue screens.
+- **Track:** the portfolio or basket's performance shows up in the chat on its own or on `portfolio` / `dashboard`.
+  Nobody checks anything by hand.
 
-## 5. Venues
+## 6. Venues
 
 - **Phoenix perps** (Ellipsis Labs): a fully on-chain order book with 115 markets covering crypto, US stocks, ETFs,
   commodities and FX. REST API, WebSocket feeds and the Rise SDK.
 - **Jupiter Prediction API** (beta): event markets with order books, currently sourced from Polymarket. It lists
   sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
   perp-only baskets.
+- **Jupiter spot**: ten curated SPL tokens on Solana — SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT — bought
+  and sold with USDC through Jupiter's swap. The registry is the one allowlist: code fixes the canonical mints, the
+  signing guard refuses any other, and a frozen or unpriced token is left out of a build rather than quoted stale.
 
 **Why Solana:** a receipt is a memo on Solana, cheap enough to stamp every take in a group chat and public enough that
-anyone can check it. Both venues are on Solana too, and fees and confirmation are fast and cheap enough that a $5 dare
-taken mid-conversation is worth doing.
+anyone can check it. All three venues are on Solana too, and fees and confirmation are fast and cheap enough that a $5
+dare taken mid-conversation is worth doing.
 
-## 6. Principles
+## 7. Principles
 
 - **Go where the chat already is.** Nobody moves their group chat to a new app (Fora and Toaster, both past winners, ran
-  into this). Bluff is a contact that joins the chats groups already use.
+  into this). Bluff is a contact that joins the chats groups already use — and the same contact takes a private belief.
 - **The model reads; code decides.**
-  - The model turns banter into a belief and reads what a market's question means.
-  - Sizes, caps, market matches, sides, orders, payoffs and outcomes come from deterministic code.
+  - The model turns banter or a DM belief into a structured view and reads what a market's question means.
+  - Sizes, portfolio weights, caps, market matches, exclusions, sides, orders, payoffs and outcomes come from
+    deterministic code.
   - When anything is ambiguous, there's no offer.
-- **Always show the quote.** Every offer carries the exact message it came from, because reading beliefs from banter
-  will sometimes misfire.
-- **Members own their baskets.** A member buys into a basket of perps and prediction markets and holds it in their own
-  wallet. Bluff never holds a position or has a portfolio; it builds baskets and tracks them.
+- **Always show the quote.** Every offer and portfolio carries the exact words it came from, because reading beliefs
+  from banter will sometimes misfire.
+- **Always show what was left out.** A portfolio lists every asset or market the build considered and didn't hold, with
+  the plain reason: excluded by the member's rule, no live price, market closed, past the cap.
+- **Members own their positions.** A member buys into a bundle of spot, perps and prediction markets and holds it in
+  their own wallet. Bluff never holds a position or runs a fund; it builds and tracks.
 - **Bluff acts only on a confirmation, for the amount confirmed.**
   - Each member authorises Bluff once, at setup. After that, Bluff moves their money only when they confirm in the chat
-    ("call", "call 20", "fade 20", "fold", or a 👍; for a payment, their own 👍 or "confirm" on Bluff's readback), and
-    only for the amount that confirmation covers.
+    ("invest 100", "call", "call 20", "fade 20", "fold", or a 👍; for a payment, their own 👍 or "confirm" on Bluff's
+    readback), and only for the amount that confirmation covers.
   - **What Privy's policy enforces** (`policy.ts`, on every member's wallet, whatever Bluff's server asks): Bluff's
-    signer may call only the trading venues (Phoenix, Ember, Jupiter), the Associated Token and Compute Budget
-    programs, Jupiter's swap for the gas swap, a close of the member's own token account back to them, and one kind of
-    token move: a legacy SPL Token USDC `TransferChecked` whose authority is the member's own wallet, at most $500,
-    alongside a Memo instruction. No SOL transfers (the System program isn't allowed), no Token-2022, no other mint.
-    The policy can't pin the recipient or the memo's text.
+    signer may call only the trading venues (Phoenix, Ember, Jupiter prediction, Jupiter spot), the Associated Token and
+    Compute Budget programs, Jupiter's swap for the gas swap and allowlisted spot swaps, a close of the member's own
+    token account back to them, and one kind of token move: a legacy SPL Token USDC `TransferChecked` whose authority is
+    the member's own wallet, at most $500, alongside a Memo instruction. No SOL transfers (the System program isn't
+    allowed), no Token-2022, no other mint. The policy can't pin the recipient or the memo's text.
   - **What Bluff's server signer enforces** (`sign.ts`, before anything reaches Privy): a transfer is signed only under
     a payment confirmation, never a basket one. That transaction is exactly one USDC transfer of at most the amount read
     back, from the member's own USDC account to the canonical USDC account of the one group member the readback named,
     whose Bluff wallet is verified; one memo carrying Bluff's commitment to that payment; and, only if the recipient has
     no USDC account yet, the instruction that creates it. Nothing else, and never to a typed address. Bluff's payment
-    service also refuses any payment over the $500 single-send cap before it's read back and again at the 👍.
+    service also refuses any payment over the $500 single-send cap before it's read back and again at the 👍. A spot
+    swap must be on the ten-token allowlist, from or into the member's own accounts, and only for the confirmed amount.
   - Members can pause Bluff or revoke it at any time.
+- **Private stays private.**
+  - A DM belief is a receipt and a portfolio, not a group post. DM positions never enter a group board, the all-talk
+    board, a recap, a rivalry or a frozen call.
+  - A group's cards never see the DM's portfolio, and a DM's offers have their own cap; neither kind of chat uses up the
+    other's.
 - **Bluff keeps the tab; members pay each other from the same wallet.**
   - Bluff records bills and IOUs in the group as pairwise balances, read back in the chat with every amount from code.
     Whoever posts a bill paid it, and an odd cent lands on them.
@@ -202,28 +261,37 @@ taken mid-conversation is worth doing.
   orders need a little SOL of the member's own. So a member's first trade starts by swapping about $1.10 of their
   USDC into SOL, inside the amount they called; the SOL stays theirs. Bluff's own small key signs only the on-chain
   receipts of beliefs, never anyone's money.
-- **No investment advice.** Bluff never tells anyone what to buy. It only builds baskets from views members have
-  already stated in the chat.
-- **The amount is the limit.** There are no fixed spending limits. Bluff never sizes a basket: the member's call sets
-  the amount (any amount down to the card's minimum, where each leg's share still buys its smallest order), code splits
-  it across the legs, and Bluff never spends past it.
-- **Rare offers.** A few a day at most, none without a real market.
+- **No investment advice.** Bluff never tells anyone what to buy. It only builds portfolios and baskets from views
+  members have already stated in their own words, and shows the reasoning and the excluded names.
+- **The amount is the limit.** There are no fixed spending limits. Bluff never sizes a portfolio or basket: the
+  member's call sets the amount (any amount down to the card's minimum, where each leg's share still buys its smallest
+  order), code splits it across the holdings, and Bluff never spends past it.
+- **No autonomous anything.** No DCA, no recurring buys, no automated workflows, no autonomous trading, no background
+  research nudges and no MCP bridge. Bluff builds and trades only when a member asks and confirms.
+- **Rare offers.** A group gets a few offers a day; a DM has its own, larger cap, and neither counts against the other.
+  None without a real market.
 - **Human feel, never a human claim.** Bluff feels like a person in the chat but never says it is one if asked.
 
-## 7. The demo
+## 8. The demo
 
-The scoreboard first, then the dare:
-1. Someone says a take in the group chat. Bluff stamps it on Solana, and the receipt opens on Solscan.
-2. The market answers. Bluff says who was right, by name: the roast, the "fine. you called it.", or "all talk" for
+The scoreboard first, then the dare — and beside it, the private line:
+1. In `/demo`'s **1-on-1 DM**, click a belief ("AI infra + Solana DeFi, no TSLA"). Bluff answers with a portfolio
+   proposal: five holdings across Jupiter spot, a Phoenix 1x perp and a Jupiter prediction, equal weights, a reason for
+   each, and the names it left out. `invest 100` fills it and posts a Solana receipt; `portfolio` and `fold` manage it.
+   The thread is a browser simulation with no real money and no server calls.
+2. In the **Group chat** sandbox, someone says a take. Bluff stamps it on Solana, and the receipt opens on Solscan.
+3. The market answers. Bluff says who was right, by name: the roast, the "fine. you called it.", or "all talk" for
    someone who was right with nothing down. The board shows who's up and who's all talk.
-3. Bluff dares the next take ("back it then"). A new friend sets up with one link and calls it within 60 seconds, and
+4. Bluff dares the next take ("back it then"). A new friend sets up with one link and calls it within 60 seconds, and
    another fades it. Bluff posts updates as the basket moves.
 
-## 8. Open risks
+## 9. Open risks
 
 - **Distribution** (the biggest): answered by living in the group chats people already use, and by asking nothing of
-  anyone until they want to put money down.
+  anyone until they want to put money down. The DM gives the same contact a private, useful first job.
 - **Trust:** answered by a confirmation for every money movement, never past the amount confirmed, plus Privy policies
-  and showing the exact quote and every number.
-- **Inference misfires:** answered by showing the exact quote with every offer and failing closed on ambiguity.
-- **Market coverage:** the basket is only as good as the markets it can match, so check Jupiter's live markets early.
+  and showing the exact quote, every weight, every left-out name and every number.
+- **Inference misfires:** answered by showing the exact quote with every offer and failing closed on ambiguity; in a DM,
+  an unclear belief gets a question, not a portfolio.
+- **Market coverage:** the portfolio and basket are only as good as the markets they can match, so check Jupiter's live
+  spot and event books early.
