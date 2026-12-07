@@ -53,6 +53,7 @@ function phoenixBody(path: string, at: number) {
 function jupiterBody(url: URL) {
   const { pathname, searchParams } = url;
   const id = decodeURIComponent(pathname.split("/").at(-1) ?? "");
+  if (pathname === "/price/v3") return Response.json({});
   if (pathname.endsWith("/events")) {
     return page(fixtureEvents.filter(({ category }) => category === searchParams.get("category")));
   }
@@ -280,7 +281,7 @@ it("preserves fixture offers while refreshing only the exact event market and th
 
     calls.length = 0;
     const decidePrice = await provider.prepareBelief(priceBelief, read);
-    expect(calls).toEqual(roundTrips(["POLY-7425153", "POLY-7425151", "POLY-7425155"]));
+    expect(calls).toEqual(roundTrips(["POLY-7425153", "POLY-7425155", "POLY-7425157"]));
     expect(decidePrice([], clock.now())).toMatchObject({
       kind: "offer", basket: { legs: [{ kind: "perp", symbol: "BTC" }] },
     });
@@ -463,7 +464,7 @@ it("carries the curated spot tokens' fresh prices into the catalog and the offer
   const options = { ...clock, fetch: async (input: string | URL | Request) => {
     const url = new URL(String(input));
     if (url.hostname !== "api.jup.ag") return phoenixBody(url.pathname, clock.now());
-    if (url.pathname === "/price/v2") return Response.json({ data: { [wif]: { price: "1.2345" } } });
+    if (url.pathname === "/price/v3") return Response.json({ [wif]: { usdPrice: 1.2345, decimals: 6 } });
     return jupiterBody(url);
   } };
   const provider = new LiveCatalogProvider(db, options, {

@@ -102,9 +102,13 @@ describe("generalised price templates", () => {
   });
 
   it("never accept a (SYMBOL) alone, another asset's name or the wrong category", () => {
+    // Curated RWA aliases (S&P 500 -> SPY) DO match even when Phoenix omits metadata.name.
     expect(spyMarket.eventTitle).toBe("S&P 500 (SPY) closes above ___ on December 2?");
     expect(instrument("SPY").name).toBeNull();
-    expect(parseEvent(spyMarket, instrument("SPY"))).toBeUndefined();
+    expect(parseEvent(spyMarket, instrument("SPY"))).toEqual({ direction: "up", kind: "close_above", strike: "$740" });
+    // An uncurated instrument with no name never matches by (SYMBOL) alone.
+    const uncurated = { symbol: "FAKE", name: null, assetClass: "equity" as const };
+    expect(parseEvent({ ...spyMarket, eventTitle: "Some Index (FAKE) closes above ___ on December 2?" }, uncurated)).toBeUndefined();
     const bp = { ...nvdaMarket, eventTitle: "What will BP plc (BP) hit in December 2026?" };
     expect(instrument("BP")).toMatchObject({ name: "Backpack", assetClass: "crypto" });
     expect(parseEvent(bp, instrument("BP"))).toBeUndefined();

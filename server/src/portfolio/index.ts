@@ -6,16 +6,17 @@
 //      the deterministic theme engine picks instead (builder.ts deterministicProposal);
 //   3. code verifies every pick and decides the rest (builder.ts buildPortfolio).
 import OpenAI from "openai";
+import { config } from "../basket/config.ts";
 import { formatMoney } from "../basket/money.ts";
 import { previewLine } from "../basket/render.ts";
 import { isPricedSpot } from "../basket/spot.ts";
-import type { Catalog } from "../basket/types.ts";
+import type { Catalog, EventMarket } from "../basket/types.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import { buildPortfolio, deterministicProposal, portfolioMinimum, sizePortfolio } from "./builder.ts";
 import type { PortfolioOrigin } from "./builder.ts";
 import { cleanSummary, parseConstraints, portfolioName, withoutExclusions } from "./constraints.ts";
 import { proposePortfolio } from "./model.ts";
-import { buildShortlist, candidateEvents } from "./themes.ts";
+import { buildShortlist, candidateEvents, preselectPortfolioEvents } from "./themes.ts";
 import type { PortfolioProposal, SpotToken } from "./types.ts";
 
 export {
@@ -29,8 +30,8 @@ export {
 export { portfolioInstructions, portfolioModelConfig, portfolioOutput, proposePortfolio, renderPortfolioInput } from "./model.ts";
 export type { ModelProposal, PortfolioModelDeps, PortfolioModelInput } from "./model.ts";
 export {
-  assetInfo, buildShortlist, candidateEvents, canonicalSymbol, coverageLine, matchThemes, namedIn, resolveExclusions,
-  themeEvent, themes,
+  assetInfo, buildShortlist, candidateEvents, canonicalSymbol, coverageLine, matchThemes, namedIn,
+  preselectPortfolioEvents, resolveExclusions, themeEvent, themes,
 } from "./themes.ts";
 export type { AssetInfo, Candidate, EventRule, Shortlist, ThemeDef } from "./themes.ts";
 export type * from "./types.ts";
@@ -51,6 +52,8 @@ export interface BuildFromBeliefInput {
   preferSpot?: boolean;
   /** Spot tokens Bluff can swap into (Workstream A's catalog). */
   spot?: readonly SpotToken[];
+  /** Optional orderbook refresh for candidate prediction markets before quoting event legs. */
+  refreshEvents?: (marketIds: readonly string[], candidates: readonly EventMarket[]) => Promise<Map<string, { market: EventMarket; asOf: number }>>;
   origin?: PortfolioOrigin;
   logger?: Pick<Console, "warn">;
 }
@@ -70,8 +73,32 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
   const shortlist = buildShortlist({
     theme: constraints.theme || withoutExclusions(thesis), named: constraints.named,
     excluded: new Set(constraints.excludedSymbols), catalog, spot, preferSpot: input.preferSpot === true,
+    direction: constraints.direction, excludePerps: constraints.excludePerps,
   });
-  const common = { thesis, constraints, catalog, now, shortlist, spot, preferSpot: input.preferSpot === true, origin: input.origin };
+  // Refresh live orderbooks for top candidate prediction markets when the crawl snapshot has empty asks.
+  let liveCatalog = catalog;
+  if (input.refreshEvents && !constraints.excludeEvents && !constraints.namedOnly && catalog.events.length) {
+    const needsBooks = preselectPortfolioEvents(constraints.theme || thesis, shortlist.themes, catalog.events, now, 4)
+      .filter((market) => market.yesAsks.length === 0 && market.noAsks.length === 0);
+    if (needsBooks.length) {
+      try {
+        const quotes = await input.refreshEvents(needsBooks.map((m) => m.marketId), needsBooks);
+        if (quotes.size) {
+          let asOf = catalog.asOf;
+          const events = catalog.events.map((market) => {
+            const quote = quotes.get(market.marketId);
+            if (!quote || now - quote.asOf > config.maxCatalogAgeMs) return market;
+            asOf = Math.min(asOf, quote.asOf);
+            return quote.market;
+          });
+          liveCatalog = { ...catalog, asOf, events };
+        }
+      } catch {
+        logger.warn("portfolio event orderbook refresh failed");
+      }
+    }
+  }
+  const common = { thesis, constraints, catalog: liveCatalog, now, shortlist, spot, preferSpot: input.preferSpot === true, origin: input.origin };
 
   const client = input.openai === undefined
     ? (process.env.OPENAI_API_KEY ? (defaultClient ??= new OpenAI({ logLevel: "off", maxRetries: 0 })) : null)
@@ -79,12 +106,12 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
   const holdable = shortlist.candidates.filter(({ status }) => status === "eligible" || status === "spot").slice(0, modelCandidates);
   if (client && holdable.length) {
     try {
-      const events = constraints.excludeEvents ? [] : candidateEvents(constraints.theme || thesis, shortlist.themes, catalog.events, now);
+      const events = constraints.excludeEvents ? [] : candidateEvents(constraints.theme || thesis, shortlist.themes, liveCatalog.events, now);
       const proposal = await proposePortfolio({ thesis, constraints, candidates: holdable, events, now }, { client, model: input.model });
       const built = buildPortfolio({
         ...common, picks: proposal.picks, engine: "model",
         name: portfolioName(proposal.name, thesis, shortlist.themes),
-        summary: cleanSummary(proposal.summary) || deterministicProposal({ thesis, constraints, shortlist, catalog, now }).summary,
+        summary: cleanSummary(proposal.summary) || deterministicProposal({ thesis, constraints, shortlist, catalog: liveCatalog, now }).summary,
       });
       if (built.holdings.length) return built;
       logger.warn("portfolio model picks held nothing; the theme engine builds it");
@@ -92,7 +119,7 @@ export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Pro
       logger.warn(`portfolio model failed; the theme engine builds it: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   }
-  const offline = deterministicProposal({ thesis, constraints, shortlist, catalog, now });
+  const offline = deterministicProposal({ thesis, constraints, shortlist, catalog: liveCatalog, now });
   return buildPortfolio({ ...common, ...offline, engine: "deterministic" });
 }
 
@@ -116,6 +143,9 @@ export function formatPortfolioCard(
   lines.push(...proposal.holdings.map(holdingLine));
   if (proposal.leftOut.length) {
     lines.push("", `left out: ${proposal.leftOut.map(({ ticker, reason }) => `${ticker} (${reason})`).join(" · ")}`);
+  }
+  if (proposal.unresolvedExclusions?.length) {
+    lines.push(`note: couldn't match ${proposal.unresolvedExclusions.map((term) => `“${term}”`).join(", ")} to an asset, so nothing was left out for it.`);
   }
   if (proposal.shortfall) lines.push(proposal.shortfall);
   const minimum = portfolioMinimum(proposal);

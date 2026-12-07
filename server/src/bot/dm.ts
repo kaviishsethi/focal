@@ -17,6 +17,7 @@ import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
+import { clip } from "../social/voice.ts";
 import { isDmGroup } from "./transport.ts";
 
 export const dmConfig = {
@@ -71,7 +72,7 @@ export interface PortfolioPlan {
    * The offer on the request's history as it is now, or why there's none. Synchronous: the loop reserves what it
    * returns before anything else runs, so two takes can't be offered the same position.
    */
-  decide(at: number): { offer: TakeOffer | null; reason: NoOfferReason | null };
+  decide(at: number): { offer: TakeOffer | null; reason: NoOfferReason | null; reply?: string };
 }
 
 export type PortfolioBuilder = (request: PortfolioRequest) => Promise<PortfolioPlan>;
@@ -101,6 +102,7 @@ export function dmPortfolioBuilder(
         openai: deps.portfolioClient ?? null,
         now,
         preferSpot: true,
+        refreshEvents: deps.catalog.refreshMarkets ? (ids, candidates) => deps.catalog.refreshMarkets!(ids, candidates) : undefined,
         origin: { groupId: window.groupId, memberId, messageId },
         logger: deps.logger,
       });
@@ -134,7 +136,7 @@ export function dmPortfolioBuilder(
                 text: {
                   chatLines: [],
                   card: {
-                    lines: [`“${text}”`, ...cardLines],
+                    lines: [`“${clip(text, 140)}”`, ...cardLines],
                     amountMicros,
                     ...(kinds.has("perp") && kinds.has("event") && !kinds.has("spot") ? { drop: "event" as const } : {}),
                   },
@@ -143,6 +145,18 @@ export function dmPortfolioBuilder(
               reason: null,
             };
           },
+        };
+      }
+      if (proposal.shortfall || proposal.leftOut.length) {
+        const parts = [
+          proposal.shortfall,
+          ...proposal.leftOut.length
+            ? [`left out: ${proposal.leftOut.map(({ ticker, reason }) => `${ticker} (${reason})`).join(" · ")}`]
+            : [],
+        ].filter(Boolean);
+        return {
+          beliefs: [],
+          decide: () => ({ offer: null, reason: "no_market", reply: parts.join("\n") }),
         };
       }
     }

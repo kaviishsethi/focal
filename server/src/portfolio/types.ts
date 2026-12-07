@@ -35,6 +35,10 @@ export interface PortfolioConstraints {
   unresolvedExclusions: string[];
   /** "no prediction markets", "no bets": no event legs. */
   excludeEvents: boolean;
+  /** "no perps", "spot only", "no leverage": only spot/event legs. */
+  excludePerps?: boolean;
+  /** Bearish/short portfolio direction when the thesis asks to short/fade assets. */
+  direction?: "short";
   /** Assets the words name directly, as canonical symbols, in the order said. */
   named: string[];
   /** The ask is only those named assets ("NVDA, AMD and TSM"): no others go in. */
@@ -78,6 +82,8 @@ export interface PortfolioProposal {
   leftOut: PortfolioLeftOut[];
   /** What the build looked at, in plain words. */
   coverage: string;
+  /** Exclusion terms that couldn't be matched to any asset or group. */
+  unresolvedExclusions?: string[];
   /** Asked for more than could be held, or why there is no portfolio, in plain words. */
   shortfall?: string;
   /** The perp and event holdings as one executable basket (each holding its own part); null with fewer than two. */

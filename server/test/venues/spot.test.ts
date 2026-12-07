@@ -59,7 +59,7 @@ describe("SpotPriceClient", () => {
     await client.refresh();
     const [input, init] = fetcher.mock.calls[0]!;
     const url = new URL(String(input));
-    expect(url.origin + url.pathname).toBe("https://api.jup.ag/price/v2");
+    expect(url.origin + url.pathname).toBe("https://api.jup.ag/price/v3");
     expect(url.searchParams.get("ids")?.split(",")).toEqual(SPOT_TOKENS.map(({ mint }) => mint));
     expect(new Headers(init?.headers).get("x-api-key")).toBe("mock-key");
     expect(client.forTime(now).map(({ symbol, priceMicros }) => [symbol, priceMicros]).filter(([, price]) => price !== null))

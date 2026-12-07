@@ -203,6 +203,30 @@ export function createChatLoop({
   const running = new Set<string>();
   /** Cards reserved and not yet sent, by offer, to their group: an unthreaded call waits for them. */
   const queuedCards = new Map<string, string>();
+  /** Message IDs of proactive alerts sent via notify() (agent alerts) so replies never hit unrelated cards. */
+  const alertMessageIds = new Set<string>();
+  const recordAlertMessage = (id: string | undefined) => {
+    if (!id) return;
+    alertMessageIds.add(id);
+    if (alertMessageIds.size > 500) {
+      const oldest = alertMessageIds.values().next().value;
+      if (oldest !== undefined) alertMessageIds.delete(oldest);
+    }
+  };
+  /** Lightweight per-handle DM LLM rate limiter (rolling 15 min window). */
+  const dmModelCalls = new Map<string, number[]>();
+  const dmRateWindowMs = 15 * 60_000;
+  const dmRateMax = 25;
+  const checkDmRateLimit = (handle: string, now: number): boolean => {
+    const recent = (dmModelCalls.get(handle) ?? []).filter((at) => now - at < dmRateWindowMs);
+    if (recent.length >= dmRateMax) {
+      dmModelCalls.set(handle, recent);
+      return false;
+    }
+    recent.push(now);
+    dmModelCalls.set(handle, recent);
+    return true;
+  };
   const labels = [...catalog.prepareBelief ? [] : [botConfig.recordedPricesLabel], ...executor.label ? [executor.label] : []];
   const send = (groupId: string, text: string, options: SendOptions = {}): Line =>
     (signal) => transport.send(groupId, text, options, signal);
@@ -770,7 +794,7 @@ export function createChatLoop({
   ): boolean {
     const stale = staleness(event, card, named, now);
     if (!stale) return false;
-    if (stale === "gone" && !named) return true;
+    if (stale === "gone" && !named && !isDmGroup(event.groupId)) return true;
     members.refuseCall(event.eventId, card.offerId, event.handle, "expired", now);
     say(stale === "gone" ? lines.gone : isDmGroup(event.groupId) ? dmLines.noCard : lines.noCard);
     return true;
@@ -1093,7 +1117,7 @@ export function createChatLoop({
     const ticker = symbol?.toLowerCase();
     const matching = onCard ? open.filter((position) => onCard.has(position.offerId))
       : ticker ? open.filter((position) => position.subject === ticker
-        || position.legs.some((leg) => leg.kind === "perp" && leg.symbol.toLowerCase() === ticker))
+        || position.legs.some((leg) => (leg.kind === "perp" || leg.kind === "spot") && leg.symbol.toLowerCase() === ticker))
         : open;
     const holding = matching.at(-1);
     if (!holding) {
@@ -1143,6 +1167,7 @@ export function createChatLoop({
     members.finishCall(eventId, outcome.kind === "nothing_open" ? "failed" : outcome.kind);
     const said = outcome.lines ?? [];
     if (outcome.kind === "done") {
+      storage.clearOfferKeys(offerId);
       await transport.react(groupId, replyTo, "👀").catch(() => {});
       const subject = basketSubject(basket);
       return say(foldLine("ticker" in subject ? subject.ticker : undefined, outcome.realizedPnlMicros ?? 0n), ...said);
@@ -1263,6 +1288,12 @@ export function createChatLoop({
       if (fresh && recent) await lookupNow(event, lookup);
       return;
     }
+    // Agent/alert commands in a group chat are never directional takes: point the member to their DM.
+    const groupAgentText = trigger ? trigger.take : words;
+    if (agents && event.directed && !isExplicitPriceTrigger(said) && groupAgentText && parseAgentCommand(groupAgentText)) {
+      if (fresh && recent) post(groupId, [["set alerts in a dm with me.", { replyTo: event.messageId, topicId: event.topicId }]]);
+      return;
+    }
     // "@bluff are you a bot" or "@bluff is nvda bullish or bearish?" is a stock line, never a take.
     if (trigger && !(trigger.take && stockLine(trigger.take) !== undefined)) {
       if (fresh && recent) await priceNow(event, trigger.take);
@@ -1302,8 +1333,10 @@ export function createChatLoop({
     const callOption = callMe || invest ? undefined : parseCallOption(words);
     const amount = callMe || invest || callOption ? undefined : parseAmount(words);
     const folding = executor.closeBasket ? parseFold(words) : undefined;
-    // A fade or a tab line ("split 84 with sam", "pay maya") is a group's. Reply-only tab words ("got it") are chat here.
-    const command = parseDmCommand(words) ?? (parseFade(words) || parseTabCommand(words) ? "group_only" : undefined);
+    // A fade or a tab line ("split 84 with sam", "pay maya") is a group's. A raw pasted address is explicitly refused.
+    const dmTab = parseTabCommand(words);
+    const command = parseDmCommand(words)
+      ?? (dmTab?.command.kind === "raw_address_refusal" ? undefined : (parseFade(words) || dmTab ? "group_only" : undefined));
     const recent = event.at >= now - botConfig.read.windowMs;
     // Kept like a group's messages (a take's source, a reply's parent). Its read record names the DM's app, which is
     // how its positions are found (holdings, the dashboard), but the cadence never reads a DM, restart included.
@@ -1321,9 +1354,23 @@ export function createChatLoop({
     }
     const call = invest ?? callOption?.call ?? amount;
     if (call) {
-      // A reply to a card (or to its take, or its "how much?" line) is on that card; anything else is on the DM's newest.
+      // Never route a reply to a proactive alert or unrelated message onto an old card (CHARACTER.md §9).
+      if (replyTo !== undefined && alertMessageIds.has(replyTo)) {
+        if (live) {
+          const dashboard = publicUrl ? `${publicUrl}/dashboard` : undefined;
+          post(groupId, dashboard
+            ? [["confirm it on your dashboard.", { replyTo: event.messageId }], [dashboard, { link: true }]]
+            : [["confirm it on your dashboard.", { replyTo: event.messageId }]]);
+        }
+        return;
+      }
+      // A reply to a card (or to its take, or its "how much?" line) is on that card; unthreaded calls land on the DM's newest.
       const asked = replyTo === undefined ? undefined : storage.ask(groupId, replyTo);
       const named = replyTo === undefined ? undefined : storage.cardForReply(app, groupId, replyTo, event) ?? asked?.card;
+      if (replyTo !== undefined && !named) {
+        if (live && !members.seenCall(event.eventId)) reply(dmLines.noCard);
+        return;
+      }
       const card = named ?? storage.newestCard(app, groupId, event);
       if (!card) {
         // A redelivered call was answered the first time.
@@ -1334,16 +1381,23 @@ export function createChatLoop({
     }
     if (folding) return fold(event, folding.symbol);
     if (!live || !event.original) return;
+    if (dmTab?.command.kind === "raw_address_refusal") return reply(tabLines.rawAddress);
     if (command) return dmAnswer(event, command);
     const agentCommand = agents ? parseAgentCommand(words) : undefined;
     if (agents && agentCommand) {
       const member = identities.member(app, handle) ?? handle;
-      return reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+      try {
+        return reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+      } catch {
+        logger.warn("agent command failed", { groupId });
+        return reply(lines.readFailed);
+      }
     }
     const lookup = parseLookup(words);
     if (lookup) return lookupNow(event, lookup);
     const line = stockLine(words);
     if (line !== undefined) return reply(line);
+    if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
     await dmPrice(event, words);
   }
 
@@ -1376,7 +1430,15 @@ export function createChatLoop({
     if (pacing.stopped) return;
     const beliefs = plan.beliefs.filter((belief) =>
       belief.groupId === groupId && belief.memberId === handle && belief.messageIds[0] === event.messageId);
-    if (!beliefs.length) return reply(dmLines.noTake);
+    if (!beliefs.length) {
+      try {
+        const check = plan.decide(now);
+        if (check.reply) return reply(check.reply);
+      } catch {
+        // Fall through to standard noTake reply.
+      }
+      return reply(dmLines.noTake);
+    }
     // A DM's beliefs are receipts only: never logged for the social game, so no board, roast or frozen call has them.
     stampBeliefs(beliefs.filter((belief) => storage.addBelief(belief, now)));
     // No awaits from here to the reservation (postOffer).
@@ -1389,7 +1451,7 @@ export function createChatLoop({
     }
     const { offer, reason } = decided;
     const ours = new Set(beliefs.map((belief) => belief.id));
-    if (!offer) return reply(noOfferLine(reason ?? "no_market"));
+    if (!offer) return reply(decided.reply ?? noOfferLine(reason ?? "no_market"));
     if (!offer.beliefs.every((belief) => ours.has(belief.id)) || !ours.has(offer.basket.belief.id)) {
       logger.warn("portfolio offer outside its take", { groupId });
       return reply(lines.noMarket);
@@ -1541,11 +1603,13 @@ export function createChatLoop({
       let posted = false;
       await pacing.enqueue(groupId, undefined, [
         async (signal) => {
-          await transport.send(groupId, text, {}, signal);
+          const sentId = await transport.send(groupId, text, {}, signal);
+          recordAlertMessage(sentId);
           posted = true;
         },
         ...link ? [async (signal: AbortSignal) => {
-          await transport.send(groupId, link, { link: true }, signal);
+          const sentId = await transport.send(groupId, link, { link: true }, signal);
+          recordAlertMessage(sentId);
         }] : [],
       ], () => {});
       return posted;

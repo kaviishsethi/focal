@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { deserialize, serialize } from "node:v8";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { parseJupiterAsks, parseJupiterMarkets } from "../basket/index.ts";
 import type { EventBelief, EventMarket } from "../basket/index.ts";
 import { words } from "../basket/claims.ts";
@@ -9,7 +10,9 @@ import type { EventVenue, MarketQuote } from "./event-venue.ts";
 import { pathSegment, record, VenueHttp } from "./http.ts";
 import type { SendResult, VenueOptions } from "./http.ts";
 
-export const jupiterCategories = ["crypto", "sports", "politics", "esports", "culture", "economics", "tech", "finance"] as const;
+export const jupiterCategories = [
+  "crypto", "sports", "politics", "esports", "culture", "economics", "tech", "finance", "climate & science", "weather",
+] as const;
 export const jupiterCrawlIntervalMs = 30 * 60_000;
 type Category = typeof jupiterCategories[number];
 
@@ -107,7 +110,10 @@ export class JupiterClient implements EventVenue {
       const row = read.get(category);
       if (!(row?.payload instanceof Uint8Array)) continue;
       try {
-        const cached = deserialize(row.payload) as CategoryCache;
+        const raw = row.payload.byteLength >= 2 && row.payload[0] === 0x1f && row.payload[1] === 0x8b
+          ? gunzipSync(row.payload)
+          : row.payload;
+        const cached = deserialize(raw) as CategoryCache;
         // Older snapshots joined the two rule fields and cannot supply settlement-rule boundaries.
         if (cached.markets.some((market) => market.rulesPrimary === undefined || market.rulesSecondary === undefined)) continue;
         this.cache.set(category, cached);
@@ -184,9 +190,12 @@ export class JupiterClient implements EventVenue {
       if (previous && this.http.now() - previous.updatedAt < jupiterCrawlIntervalMs) continue;
       const next = await this.crawlCategory(category);
       if (!next) continue;
-      const payload = serialize(next);
+      // Always keep the crawled category in memory so large categories (e.g. politics) are never dropped or re-crawled every 60s.
+      this.cache.set(category, next);
+      this.rebuildMarkets();
+      const payload = gzipSync(serialize(next));
       if (payload.byteLength > maxCategoryBytes) {
-        this.warn(`jupiter ${category} crawl exceeded cache size limit`);
+        this.warn(`jupiter ${category} crawl exceeded disk cache size limit (kept in memory)`);
         continue;
       }
       try {
@@ -195,8 +204,6 @@ export class JupiterClient implements EventVenue {
       } catch {
         this.warn(`jupiter ${category} cache could not be saved`);
       }
-      this.cache.set(category, next);
-      this.rebuildMarkets();
     }
   }
 
@@ -219,7 +226,7 @@ export class JupiterClient implements EventVenue {
   private async eventMarkets(event: EventHeader): Promise<EventMarket[]> {
     const path = pathSegment(event.eventId);
     if (!path) return [];
-    const body = record(await this.http.get(`/events/${path}`));
+    const body = record(await this.http.getPriority(`/events/${path}`));
     const header = eventHeader(body, event.category);
     return header?.eventId === event.eventId ? uniqueMarkets(parseEventRows(header, body?.markets), this.warn) : [];
   }
@@ -231,7 +238,7 @@ export class JupiterClient implements EventVenue {
       const candidate = byId.get(id);
       const path = pathSegment(id);
       if (!candidate || !path || this.refused) continue;
-      const pricing = record(await this.http.get(`/markets/${path}`));
+      const pricing = record(await this.http.getPriority(`/markets/${path}`));
       const asOf = this.http.now();
       if (pricing?.marketId !== id || pricing.eventId !== candidate.eventId) continue;
       const market = parseMarket({
@@ -242,7 +249,7 @@ export class JupiterClient implements EventVenue {
       if (!market || market.status !== "open" || market.closesAt <= asOf || market.closesAt !== candidate.closesAt
         || market.title !== candidate.title || market.rulesPrimary !== candidate.rulesPrimary
         || market.rulesSecondary !== candidate.rulesSecondary) continue;
-      const book = record(await this.http.get(`/orderbook/${path}`));
+      const book = record(await this.http.getPriority(`/orderbook/${path}`));
       if (!book || (!Array.isArray(book.yes_dollars) && !Array.isArray(book.no_dollars))) continue;
       const asks = parseBook(book);
       quotes.set(id, { market: { ...market, category: candidate.category, yesAsks: asks.yes, noAsks: asks.no }, asOf });
@@ -253,7 +260,7 @@ export class JupiterClient implements EventVenue {
   /** One market's state (GET /markets/{id}), open or not, through the crawl's rate limit. Unknown on any failure. */
   async marketState(marketId: string, now: number): Promise<MarketState> {
     const path = pathSegment(marketId);
-    return parseMarketState(path ? await this.http.get(`/markets/${path}`) : undefined, marketId, now);
+    return parseMarketState(path ? await this.http.getPriority(`/markets/${path}`) : undefined, marketId, now);
   }
 
   /** A trading call through the same rate limit as the crawl, ahead of it (execution/jupiter.ts). */

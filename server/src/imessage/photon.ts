@@ -29,7 +29,8 @@ export interface PhotonSdk {
 
 export interface PhotonOptions {
   sdk?: PhotonSdk;
-  storage: Pick<IMessageStorage, "acceptEvent" | "lineMessage" | "setGroup" | "verifiedGroup">;
+  storage: Pick<IMessageStorage, "acceptEvent" | "lineMessage" | "setGroup" | "verifiedGroup">
+    & Partial<Pick<IMessageStorage, "unacceptEvent" | "aliasMessageGuid" | "getState" | "setState" | "rawChatId" | "pruneInbox">>;
   databasePath?: string;
   logger?: Pick<Console, "warn" | "info">;
   now?: () => number;
@@ -39,15 +40,48 @@ export interface PhotonOptions {
   sendAckTimeoutMs?: number;
   /** Brief wait before re-querying chat.db when hasAttachments is set before the join row flushes. */
   attachmentRetryMs?: number;
+  /** Periodic catch-up poll interval (0 disables). Default 60s. */
+  heartbeatMs?: number;
+  /** Base backoff for watcher reconnect after an error. Default 2s. */
+  reconnectBaseMs?: number;
 }
 
 const defaultLineSpacingMs = 1_000;
 const defaultSendAckTimeoutMs = 5_000;
 const defaultAttachmentRetryMs = 250;
+const defaultHeartbeatMs = 60_000;
+const defaultReconnectBaseMs = 2_000;
+const maxReconnectMs = 30_000;
+const pruneIntervalMs = 60 * 60_000;
+const fallbackEchoWindowMs = 60_000;
+const imageBubbleWindowMs = 15_000;
+const checkpointKey = "photon:checkpoint";
 const guidPrefix = /^(?:p:\d+\/|bp:)/;
 const objectReplacement = /\uFFFC/g;
+const contactFirstError = /recipient not found|can't get buddy|can't send|not registered/i;
+const preSendError = /recipient not found|can't get buddy|can't send|not registered|not running|closed/i;
+const directedAddress = /(?:^|[\s,:(])@(?:focal|bluff)\w*\b|^\s*(?:hey\s+)?(?:focal|bluff)(?:[\s,:!?]|$)|\b(?:focal|bluff)\s+(?:that|this)\b|,\s*(?:focal|bluff)[?!.\s]*$/i;
+
+const compactText = (text: string) => text.replace(/\s+/g, " ").trim();
+
+function matchesPendingText(pendingText: string, body: string): boolean {
+  if (pendingText === body) return true;
+  const a = compactText(pendingText);
+  const b = compactText(body);
+  if (a === b) return true;
+  // Messages.app can split a trailing URL into a separate link-preview bubble.
+  const firstLine = compactText(pendingText.split("\n")[0] ?? "");
+  return firstLine.length >= 4 && b === firstLine;
+}
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** Strips phone numbers and email addresses before writing SDK/AppleScript errors to local logs. */
+function redactPii(text: string): string {
+  return text
+    .replace(/\+?\d[\d\s()-]{6,}\d/g, "<phone>")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "<email>");
+}
 
 /** Strips Apple's part prefixes (p:0/<guid>, bp:<guid>) so reply and tapback targets match message.guid. */
 export function normalizeGuid(raw: string): string {
@@ -116,7 +150,22 @@ export function parseParticipant(raw: string | null | undefined): string | undef
 interface PendingSend {
   groupId: string;
   text: string;
+  hasImage: boolean;
+  resolvedId?: string;
   resolve: (messageId: string | undefined) => void;
+}
+
+interface RecentFallback {
+  groupId: string;
+  text: string;
+  messageId: string;
+  sentAt: number;
+}
+
+interface RecentImageSend {
+  groupId: string;
+  messageId: string;
+  sentAt: number;
 }
 
 export function createPhotonIMessage(options: PhotonOptions) {
@@ -127,16 +176,31 @@ export function createPhotonIMessage(options: PhotonOptions) {
     lineSpacingMs = defaultLineSpacingMs,
     sendAckTimeoutMs = defaultSendAckTimeoutMs,
     attachmentRetryMs = defaultAttachmentRetryMs,
+    heartbeatMs = defaultHeartbeatMs,
+    reconnectBaseMs = defaultReconnectBaseMs,
   } = options;
-  const sdk: PhotonSdk = options.sdk ?? new IMessageSDK(
-    options.databasePath ? { databasePath: options.databasePath } : undefined,
-  );
+  const sdk: PhotonSdk = options.sdk ?? new IMessageSDK({
+    maxConcurrentSends: 1,
+    ...(options.databasePath ? { databasePath: options.databasePath } : {}),
+  });
 
-  /** Bluff's clean groupId ("chat...") → Photon's raw chatId ("iMessage;+;chat...") for outbound sends. */
+  /** focal's clean groupId ("chat...") → Photon's raw chatId ("iMessage;+;chat...") for outbound sends. */
   const groupTargets = new Map<string, string>();
   const pendingSends: PendingSend[] = [];
+  const recentFallbacks: RecentFallback[] = [];
+  const recentImageSends: RecentImageSend[] = [];
+  /** Per-chat FIFO execution queues so slow LLM/on-chain calls never block other chats or onFromMeMessage echoes. */
+  const chatQueues = new Map<string, Promise<void>>();
   let nextSendAt = 0;
   let stopped = false;
+  let activeReceive: ((event: InboundEvent) => Promise<void>) | undefined;
+  let lastCheckpoint = Number(storage.getState?.(checkpointKey) ?? 0) || 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let reconnectAttempts = 0;
+  let reconnecting = false;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let pruneTimer: ReturnType<typeof setInterval> | undefined;
+  let catchingUp = false;
 
   async function space(): Promise<void> {
     if (lineSpacingMs <= 0) return;
@@ -146,22 +210,74 @@ export function createPhotonIMessage(options: PhotonOptions) {
     if (delayMs > 0) await wait(delayMs);
   }
 
+  function advanceCheckpoint(at: number): void {
+    if (!Number.isFinite(at) || at <= lastCheckpoint) return;
+    lastCheckpoint = at;
+    try {
+      storage.setState?.(checkpointKey, String(at));
+    } catch {
+      // Best effort.
+    }
+  }
+
+  function pruneRecent(at: number): void {
+    while (recentFallbacks.length && at - recentFallbacks[0]!.sentAt > fallbackEchoWindowMs) recentFallbacks.shift();
+    while (recentImageSends.length && at - recentImageSends[0]!.sentAt > imageBubbleWindowMs) recentImageSends.shift();
+  }
+
   function recordFromMe(message: Message): void {
     const groupId = scopeOf(message);
     if (groupId === undefined) return;
     const id = normalizeGuid(message.id);
     const sentAt = message.createdAt.getTime();
+    const at = now();
+    pruneRecent(at);
+    const body = cleanMessageText(message.text);
+
+    // 1. Companion attachment bubble for a recent image card send: alias its GUID onto the card's message_id.
+    if (message.hasAttachments && body === "") {
+      const imgIndex = recentImageSends.findIndex((item) => item.groupId === groupId);
+      if (imgIndex !== -1) {
+        const [img] = recentImageSends.splice(imgIndex, 1);
+        storage.aliasMessageGuid?.(id, img!.messageId, at);
+        return;
+      }
+    }
+
+    // 2. Active pending send waiting for its chat.db GUID (exact first, then whitespace/first-line match).
+    let index = pendingSends.findIndex((pending) => pending.groupId === groupId && pending.text === body);
+    if (index === -1) {
+      const groupPending = pendingSends.filter((pending) => pending.groupId === groupId);
+      const match = pendingSends.findIndex((pending) => pending.groupId === groupId && matchesPendingText(pending.text, body));
+      if (match !== -1) index = match;
+      else if (groupPending.length === 1 && body.length > 0 && compactText(groupPending[0]!.text).startsWith(compactText(body))) {
+        index = pendingSends.indexOf(groupPending[0]!);
+      }
+    }
+    if (index !== -1) {
+      const [matched] = pendingSends.splice(index, 1);
+      matched!.resolvedId = id;
+      storage.acceptEvent({
+        eventId: `photon:fromme:${id}`,
+        message: { messageId: id, guid: id, chatId: groupId, fromMe: true, sentAt },
+      }, at);
+      if (matched!.hasImage) recentImageSends.push({ groupId, messageId: id, sentAt: at });
+      matched!.resolve(id);
+      return;
+    }
+
+    // 3. Late echo for a send that fell back to photon:sent:<uuid>: alias the real Apple GUID onto the fallback ID.
+    const fbIndex = recentFallbacks.findIndex((item) => item.groupId === groupId && matchesPendingText(item.text, body));
+    if (fbIndex !== -1) {
+      const [fb] = recentFallbacks.splice(fbIndex, 1);
+      storage.aliasMessageGuid?.(id, fb!.messageId, at);
+      return;
+    }
+
     storage.acceptEvent({
       eventId: `photon:fromme:${id}`,
       message: { messageId: id, guid: id, chatId: groupId, fromMe: true, sentAt },
-    }, now());
-
-    const body = cleanMessageText(message.text);
-    const index = pendingSends.findIndex((pending) => pending.groupId === groupId && pending.text === body);
-    if (index !== -1) {
-      const [matched] = pendingSends.splice(index, 1);
-      matched!.resolve(id);
-    }
+    }, at);
   }
 
   async function hydrateAttachments(message: Message): Promise<Message> {
@@ -176,17 +292,18 @@ export function createPhotonIMessage(options: PhotonOptions) {
   }
 
   async function toInbound(raw: Message): Promise<InboundEvent | undefined> {
-    if (raw.isFromMe || !raw.chatId || raw.hasError || raw.retractedAt !== null) return;
+    if (!raw.chatId || raw.hasError || raw.retractedAt !== null || raw.isSpam) return;
     const groupId = scopeOf(raw);
     if (groupId === undefined) return;
     const dm = raw.chatKind === "dm";
     const chatKind = dm ? { chatKind: "dm" as const } : {};
     groupTargets.set(groupId, raw.chatId);
-    storage.setGroup(groupId, !dm, true);
+    storage.setGroup(groupId, !dm, true, raw.chatId);
 
     const sentAt = raw.createdAt.getTime();
 
-    if (!dm && (raw.kind === "memberAdded" || raw.kind === "memberRemoved")) {
+    // Allow group membership updates even when initiated from this Mac (isFromMe=true).
+    if (!dm && (raw.kind === "memberAdded" || raw.kind === "memberRemoved" || (raw.kind === "groupAction" && raw.affectedParticipant))) {
       const member = parseParticipant(raw.affectedParticipant);
       if (!member) return;
       const eventId = `photon:member:${normalizeGuid(raw.id)}`;
@@ -201,6 +318,8 @@ export function createPhotonIMessage(options: PhotonOptions) {
         at: sentAt,
       };
     }
+
+    if (raw.isFromMe) return;
 
     if (raw.isSystem) return;
     const sender = parseParticipant(raw.participant);
@@ -261,11 +380,121 @@ export function createPhotonIMessage(options: PhotonOptions) {
       original,
       at: sentAt,
       replyTo,
-      // Everything in a 1:1 chat is said to focal (or to "bluff", the name it still answers to).
-      directed: dm || /\b(?:focal|bluff)\b/i.test(text) || parent?.fromMe === true,
+      // Everything in a 1:1 chat is said to focal; in groups, require direct address or reply to focal.
+      directed: dm || directedAddress.test(text) || parent?.fromMe === true,
       directedText: text,
       ...chatKind,
     };
+  }
+
+  function enqueueChat(groupId: string, work: () => Promise<void>): void {
+    const prev = chatQueues.get(groupId);
+    const next = (prev ? prev.then(work, work) : work()).catch(() => {});
+    const tracked = next.finally(() => {
+      if (chatQueues.get(groupId) === tracked) chatQueues.delete(groupId);
+    });
+    chatQueues.set(groupId, tracked);
+  }
+
+  async function deliverInbound(event: InboundEvent, receive: (event: InboundEvent) => Promise<void>): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (stopped) {
+        storage.unacceptEvent?.(event.eventId);
+        return;
+      }
+      try {
+        await receive(event);
+        advanceCheckpoint(event.at);
+        return;
+      } catch (error) {
+        if (stopped) {
+          storage.unacceptEvent?.(event.eventId);
+          return;
+        }
+        if (attempt < 2) {
+          await wait(300 * (attempt + 1));
+          continue;
+        }
+        storage.unacceptEvent?.(event.eventId);
+        const msg = error instanceof Error ? redactPii(error.message) : "unknown error";
+        logger.warn(`Photon inbound handling failed: ${msg}`);
+      }
+    }
+  }
+
+  async function dispatchMessage(raw: Message, receive: (event: InboundEvent) => Promise<void>): Promise<void> {
+    if (stopped) return;
+    const event = await toInbound(raw);
+    if (!event || stopped) return;
+    const queueKey = "groupId" in event ? event.groupId : event.handle;
+    enqueueChat(queueKey, () => deliverInbound(event, receive));
+  }
+
+  async function catchUp(receive: (event: InboundEvent) => Promise<void>): Promise<void> {
+    if (stopped || catchingUp || lastCheckpoint <= 0) return;
+    catchingUp = true;
+    try {
+      const since = new Date(Math.max(0, lastCheckpoint - 5_000));
+      const missed = await sdk.getMessages({ since, limit: 200 });
+      const ordered = [...missed].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      for (const message of ordered) {
+        if (stopped) return;
+        if (message.isFromMe) recordFromMe(message);
+        else await dispatchMessage(message, receive);
+      }
+    } catch {
+      // Best-effort catch-up; next heartbeat or live watcher will retry.
+    } finally {
+      catchingUp = false;
+    }
+  }
+
+  function scheduleReconnect(): void {
+    if (stopped || reconnecting || !activeReceive) return;
+    reconnecting = true;
+    const delay = Math.min(maxReconnectMs, reconnectBaseMs * 2 ** Math.min(reconnectAttempts++, 4));
+    reconnectTimer = setTimeout(async () => {
+      reconnectTimer = undefined;
+      if (stopped || !activeReceive) {
+        reconnecting = false;
+        return;
+      }
+      try {
+        await sdk.stopWatching();
+      } catch {
+        // Ignore stop errors before restart.
+      }
+      try {
+        await attachWatcher(activeReceive);
+        reconnectAttempts = 0;
+        reconnecting = false;
+        void catchUp(activeReceive);
+      } catch (error) {
+        reconnecting = false;
+        const msg = error instanceof Error ? redactPii(error.message) : "unknown error";
+        logger.warn(`Photon reconnect failed: ${msg}`);
+        scheduleReconnect();
+      }
+    }, delay);
+    reconnectTimer.unref();
+  }
+
+  async function attachWatcher(receive: (event: InboundEvent) => Promise<void>): Promise<void> {
+    await sdk.startWatching({
+      onGroupMessage: (message) => dispatchMessage(message, receive),
+      onDirectMessage: (message) => dispatchMessage(message, receive),
+      onFromMeMessage: (message) => {
+        if (message.chatKind === "group" && (message.kind === "memberAdded" || message.kind === "memberRemoved" || (message.kind === "groupAction" && message.affectedParticipant))) {
+          void dispatchMessage(message, receive);
+          return;
+        }
+        recordFromMe(message);
+      },
+      onError: (error) => {
+        logger.warn(`Photon iMessage error: ${redactPii(error.message)}`);
+        scheduleReconnect();
+      },
+    });
   }
 
   const transport: ChatTransport = {
@@ -275,12 +504,13 @@ export function createPhotonIMessage(options: PhotonOptions) {
     async send(groupId, text, options, signal) {
       await space();
       if (signal.aborted || stopped) throw new ChatSendError(false);
-      // A DM scope sends to its handle when this process hasn't seen the chat yet.
-      const target = groupTargets.get(groupId) ?? chatTarget(groupId);
+      // Use persisted raw chatId across restarts, or fall back to DM handle / clean groupId.
+      const target = groupTargets.get(groupId) ?? storage.rawChatId?.(groupId) ?? chatTarget(groupId);
       const trimmed = cleanMessageText(text);
+      const hasImage = Boolean(options?.imagePng && options.imagePng.byteLength > 0);
 
       let settle!: (messageId: string | undefined) => void;
-      const pending: PendingSend = { groupId, text: trimmed, resolve: (id) => settle(id) };
+      const pending: PendingSend = { groupId, text: trimmed, hasImage, resolve: (id) => settle(id) };
       const ack = new Promise<string | undefined>((resolve) => {
         settle = resolve;
       });
@@ -288,17 +518,21 @@ export function createPhotonIMessage(options: PhotonOptions) {
 
       let tempAttachment: string | undefined;
       try {
-        if (options?.imagePng && options.imagePng.byteLength > 0) {
+        if (hasImage && options?.imagePng) {
           tempAttachment = join(tmpdir(), `focal-card-${randomUUID()}.png`);
           await writeFile(tempAttachment, options.imagePng, { mode: 0o600 });
           await sdk.send({ to: target, text, attachments: [tempAttachment] });
         } else {
           await sdk.send({ to: target, text });
         }
-      } catch {
+      } catch (error) {
         const index = pendingSends.indexOf(pending);
         if (index !== -1) pendingSends.splice(index, 1);
-        throw new ChatSendError(false);
+        // If Messages.app already wrote our outgoing row despite AppleScript throwing, treat the send as succeeded.
+        if (pending.resolvedId) return pending.resolvedId;
+        const msg = error instanceof Error ? error.message : "";
+        const definitelyNotSent = stopped || preSendError.test(msg);
+        throw new ChatSendError(!definitelyNotSent, { contactFirst: contactFirstError.test(msg) });
       } finally {
         if (tempAttachment) void unlink(tempAttachment).catch(() => {});
       }
@@ -317,11 +551,14 @@ export function createPhotonIMessage(options: PhotonOptions) {
       try {
         const confirmedId = await ack;
         if (confirmedId) return confirmedId;
+        const at = now();
         const fallbackId = `photon:sent:${randomUUID()}`;
         storage.acceptEvent({
           eventId: `photon:fromme:${fallbackId}`,
-          message: { messageId: fallbackId, guid: fallbackId, chatId: groupId, fromMe: true, sentAt: now() },
-        }, now());
+          message: { messageId: fallbackId, guid: fallbackId, chatId: groupId, fromMe: true, sentAt: at },
+        }, at);
+        recentFallbacks.push({ groupId, text: trimmed, messageId: fallbackId, sentAt: at });
+        if (hasImage) recentImageSends.push({ groupId, messageId: fallbackId, sentAt: at });
         return fallbackId;
       } finally {
         clearTimeout(timer);
@@ -339,8 +576,11 @@ export function createPhotonIMessage(options: PhotonOptions) {
       if (stopped) throw new ChatSendError(false);
       try {
         await sdk.send({ to: recipient, text });
-      } catch {
-        throw new ChatSendError(false);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : "";
+        const contactFirst = contactFirstError.test(msg);
+        const definitelyNotSent = stopped || preSendError.test(msg);
+        throw new ChatSendError(!definitelyNotSent, { contactFirst });
       }
     },
   };
@@ -349,12 +589,12 @@ export function createPhotonIMessage(options: PhotonOptions) {
     const known = storage.verifiedGroup(groupId);
     if (known !== undefined) return known;
     try {
-      const target = groupTargets.get(groupId) ?? groupId;
+      const target = groupTargets.get(groupId) ?? storage.rawChatId?.(groupId) ?? groupId;
       const chats = await sdk.listChats({ chatId: target, kind: "group", limit: 1 });
       const found = chats.some((chat) => groupIdOf(chat.chatId) === groupId && chat.kind === "group");
       if (found) {
         groupTargets.set(groupId, chats[0]!.chatId);
-        storage.setGroup(groupId, true, true);
+        storage.setGroup(groupId, true, true, chats[0]!.chatId);
       }
       return found;
     } catch {
@@ -363,27 +603,44 @@ export function createPhotonIMessage(options: PhotonOptions) {
   }
 
   async function start(receive: (event: InboundEvent) => Promise<void>): Promise<void> {
-    await sdk.startWatching({
-      onGroupMessage: async (message) => {
-        const event = await toInbound(message);
-        if (event) await receive(event);
-      },
-      onDirectMessage: async (message) => {
-        const event = await toInbound(message);
-        if (event) await receive(event);
-      },
-      onFromMeMessage: (message) => {
-        recordFromMe(message);
-      },
-      onError: (error) => {
-        logger.warn(`Photon iMessage error: ${error.message}`);
-      },
-    });
+    activeReceive = receive;
+    await attachWatcher(receive);
+    void catchUp(receive);
+    if (heartbeatMs > 0) {
+      heartbeatTimer = setInterval(() => {
+        if (activeReceive) void catchUp(activeReceive);
+      }, heartbeatMs);
+      heartbeatTimer.unref();
+    }
+    if (storage.pruneInbox) {
+      pruneTimer = setInterval(() => {
+        try {
+          storage.pruneInbox?.(now());
+        } catch {
+          logger.warn("Photon iMessage storage prune failed");
+        }
+      }, pruneIntervalMs);
+      pruneTimer.unref();
+    }
   }
 
   async function stop(): Promise<void> {
     stopped = true;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = undefined;
+    clearInterval(pruneTimer);
+    pruneTimer = undefined;
     while (pendingSends.length) pendingSends.pop()!.resolve(undefined);
+    try {
+      await sdk.stopWatching();
+    } catch {
+      // Ignore stop errors during shutdown.
+    }
+    if (chatQueues.size > 0) {
+      await Promise.race([Promise.allSettled(chatQueues.values()), wait(5_000)]);
+    }
     await sdk.close();
   }
 

@@ -104,7 +104,10 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
       say({ ticker: symbol, name, reason: reasons.excluded });
       continue;
     }
-    const where = availability(symbol, catalog, spot, input.preferSpot === true);
+    const where = availability(symbol, catalog, spot, input.preferSpot === true, {
+      side: pick.side,
+      excludePerps: constraints.excludePerps === true,
+    });
     if (where.status !== "eligible" && where.status !== "spot") {
       say({ ticker: symbol, name, reason: where.reason ?? reasons.noPrice });
       continue;
@@ -191,7 +194,9 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
       : [],
   ].join(" ");
   const base = {
-    id, name: input.name || basketNameOf(thesis), thesis, summary: input.summary, leftOut, coverage, asOf: now, engine: input.engine,
+    id, name: input.name || basketNameOf(thesis), thesis, summary: input.summary, leftOut, coverage,
+    ...constraints.unresolvedExclusions.length && { unresolvedExclusions: constraints.unresolvedExclusions },
+    asOf: now, engine: input.engine,
   };
 
   if (drafts.length < 2) {
@@ -273,9 +278,13 @@ export function deterministicProposal(input: {
   const [lead] = shortlist.themes;
   return {
     name: constraints.namedOnly ? basketNameOf(thesis) : portfolioName(undefined, thesis, shortlist.themes),
-    summary: constraints.namedOnly || !lead
+    summary: constraints.namedOnly
       ? "An equal-weight portfolio of the assets you named, each held on a Solana venue."
-      : lead.summary,
+      : lead
+        ? (constraints.direction === "short" ? `An equal-weight short basket expressing the opposite side of ${lead.label}.` : lead.summary)
+        : constraints.named.length > 0
+          ? "An equal-weight portfolio of the assets you named, each held on a Solana venue."
+          : "An equal-weight portfolio built from matching Solana venues.",
     picks,
   };
 }

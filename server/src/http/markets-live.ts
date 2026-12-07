@@ -91,8 +91,8 @@ export function policySummary(): PolicySummary {
 
 /** Recognizable markets first, in this order, when the venue lists them with a mark. */
 const featuredOrder = [
-  "NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU", "GOLD", "AAPL", "MSFT", "META", "AMZN", "GOOGL", "SPY", "QQQ",
-  "JUP", "kBONK", "WIF", "PYTH", "RAY", "HNT", "XAG", "EUR", "GBP", "JPY",
+  "NVDA", "BTC", "SOL", "ETH", "TSLA", "GOLD", "SILVER", "WTIOIL", "COPPER", "AAPL", "MSFT", "META", "AMZN", "GOOGL",
+  "SPY", "QQQ", "TLT", "EURUSD", "GBPUSD", "USDJPY", "PLTR", "COIN", "JUP", "HYPE",
 ];
 const featuredPerpCount = 24;
 const featuredEventCount = 6;

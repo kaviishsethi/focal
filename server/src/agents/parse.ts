@@ -116,7 +116,7 @@ export function extractSymbols(text: string, catalog: Catalog): string[] {
     const instrument = catalog.instruments.find(({ symbol, name }) =>
       symbol.toLowerCase() === word || thousands(symbol) === word || (name !== null && !name.includes(" ") && name.toLowerCase() === word))
       ?? (curated === undefined ? undefined : catalog.instruments.find(({ symbol, name }) =>
-        symbol === curated || (name !== null && assets[curated as keyof typeof assets].aliases.some((alias) => alias === name.toLowerCase()))));
+        symbol === curated || (name !== null && assets[curated]?.aliases.some((alias) => alias === name.toLowerCase()) === true)));
     const spot = instrument ? undefined : (catalog.spots ?? []).find(({ symbol, aliases }) =>
       symbol.toLowerCase() === word || aliases.includes(word));
     const symbol = instrument?.symbol ?? spot?.symbol ?? curated;
@@ -155,9 +155,9 @@ function directionOf(said: string): "above" | "below" | undefined {
 
 /** The trade the member would confirm: "buy $50", "long $25 3x", "short 5x $20", "buy yes $20", "no $10". */
 function readAction(text: string): { action: NonNullable<AgentTrigger["action"]>; start: number; end: number } | undefined {
-  const match = /\b(buy|long|short|yes|no)\s+(?:(\d{1,2})\s*x\s+)?(?:(yes|no|[a-z]{2,10})\s+)?\$?(\d{1,6}(?:\.\d{1,2})?)(?![\d,.]|\s*(?:%|¢|k\b|x\b|c\b|cents?\b))(?:\s+(?:of\s+)?(yes|no)\b)?/i.exec(text);
+  const match = /\b(buy|long|short|yes|no)\s+(?:(\d{1,2})\s*x\s+)?(?:(yes|no|[a-z]{2,10})\s+)?(\$|)?(\d{1,6}(?:\.\d{1,2})?)(?![\d,.]|\s*(?:%|¢|k\b|x\b|c\b|cents?\b|shares?\b|coins?\b|tokens?\b|contracts?\b))(?:\s+(?:of\s+)?(yes|no)\b)?/i.exec(text);
   if (!match) return undefined;
-  const [, verb, leverageBefore, word, amount, sideAfter] = match;
+  const [, verb, leverageBefore, word, _dollar, amount, sideAfter] = match;
   const said = verb!.toLowerCase();
   const pick = [word, sideAfter].map((value) => value?.toLowerCase()).find((value) => value === "yes" || value === "no");
   const side = (pick ?? said) as NonNullable<AgentTrigger["action"]>["side"];
@@ -218,6 +218,25 @@ function readOdds(focus: string): OddsRead | undefined {
   return { subject, direction, cents, outcome };
 }
 
+interface PercentMoveRead { subject: string; direction: "above" | "below"; percent: number }
+
+/** "nvda drops 5%", "sol pumps 10%": a percent move from the live price, turned into a concrete price trigger. */
+function readPercentMove(focus: string): PercentMoveRead | undefined {
+  const { text } = withoutAction(focus.replace(makePrefix, ""));
+  const body = text.replace(notifyPrefix, "");
+  if (new RegExp(`\\b${oddsWord}\\b`, "i").test(body)) return undefined;
+  const down = String.raw`(?:drops?|dips?|falls?|sinks?|slides?|dumps?|tanks?|crashes|crash|is\s+down|down)`;
+  const up = String.raw`(?:rises?|climbs?|pumps?|rips?|runs?|jumps?|moves?\s+up|is\s+up|up|gains?|rallies|rally)`;
+  const match = new RegExp(`(\\$?[\\p{L}][\\p{L}\\p{N}.]*)\\s+(${down}|${up})\\s+(?:by\\s+)?(\\d{1,2}(?:\\.\\d+)?)\\s*(?:%|percent\\b)`, "iu").exec(` ${body}`);
+  if (!match) return undefined;
+  const [, subject, said, pctStr] = match;
+  if (!subject || stopWords.has(subject.toLowerCase().replace(/^\$/, ""))) return undefined;
+  const percent = Number(pctStr);
+  if (!(percent > 0 && percent < 95)) return undefined;
+  const direction = new RegExp(`^${down}$`, "i").test(said!.trim().replace(/\s+/g, " ")) ? "below" : "above";
+  return { subject, direction, percent };
+}
+
 /** USD per whole unit (a perp's mark, else a spot price), or null. */
 export function livePrice(symbol: string, catalog: Catalog): number | null {
   const perp = catalog.perps.find((market) => market.symbol.toUpperCase() === symbol.toUpperCase());
@@ -268,6 +287,26 @@ export function extractAgentSpec(focus: string, catalog: Catalog, now: number): 
     };
   }
 
+  const pct = readPercentMove(said);
+  const pctSymbol = pct && (extractSymbols(pct.subject, catalog)[0] ?? symbols[0]);
+  if (pct && pctSymbol) {
+    const live = livePrice(pctSymbol, catalog);
+    if (live !== null) {
+      const factor = pct.direction === "below" ? 1 - pct.percent / 100 : 1 + pct.percent / 100;
+      const targetValue = Math.round(live * factor * 100) / 100;
+      if (targetValue > 0) {
+        const trigger: AgentTrigger = {
+          kind: "price", symbol: pctSymbol, direction: pct.direction, targetValue,
+          ...action && action.side !== "yes" && action.side !== "no" && { action },
+        };
+        return {
+          name: triggerName({ ...trigger, label: pctSymbol }, false), focus: said, kind: "trigger",
+          symbols: symbols.includes(pctSymbol) ? symbols : [pctSymbol, ...symbols].slice(0, maxSymbols), trigger,
+        };
+      }
+    }
+  }
+
   return { name: analystName(said, symbols), focus: said, kind: "analyst", symbols, trigger: null };
 }
 
@@ -316,9 +355,10 @@ export function parseAgentCommand(text: string): AgentCommand | undefined {
   if (/^(?:please\s+)?(?:watch|track|cover|monitor|follow|keep\s+an\s+eye\s+on|keep\s+tabs\s+on)\s+\S/i.test(said)) {
     const beat = said.replace(/^(?:please\s+)?(?:watch|track|cover|monitor|follow|keep\s+an\s+eye\s+on|keep\s+tabs\s+on)\s+/i, "");
     if (takeWords.test(beat) || tabWords.test(beat)) return undefined;
+    if (/^follow\s+(?:up|through|back|it|this|that)\b/i.test(said)) return undefined;
     return { kind: "create", focus: said };
   }
-  if (/^(?:if|when|once)\s+\S/i.test(said) && notifyPhrase.test(said) && (readPrice(said) || readOdds(said))) {
+  if (/^(?:if|when|once)\s+\S/i.test(said) && notifyPhrase.test(said) && (readPrice(said) || readOdds(said) || readPercentMove(said))) {
     return { kind: "create", focus: said };
   }
   return undefined;

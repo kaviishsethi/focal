@@ -2,13 +2,24 @@
 // exclusively, holding the PID. A lock whose process is gone is taken over; one whose process is
 // alive refuses the start. `npm run reconcile` and `npm run live:test` settle only on proof, so they
 // take no lock and may run alongside.
-import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { uptime } from "node:os";
 
 export class LockHeld extends Error {
   readonly pid: number;
   constructor(pid: number) {
     super(`another focal is running on this database (pid ${pid})`);
     this.pid = pid;
+  }
+}
+
+/** Whether the lock file was written before the current OS boot (PID may have been reused by another process). */
+function writtenBeforeBoot(path: string): boolean {
+  try {
+    const bootTimeMs = Date.now() - uptime() * 1_000;
+    return statSync(path).mtimeMs < bootTimeMs - 1_000;
+  } catch {
+    return false;
   }
 }
 
@@ -22,7 +33,8 @@ export function lockDatabase(path: string): () => void {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const holder = holderOf(path);
-      if (holder !== undefined && (attempt > 0 || alive(holder))) throw new LockHeld(holder);
+      const staleByReboot = holder !== undefined && writtenBeforeBoot(path);
+      if (holder !== undefined && !staleByReboot && (attempt > 0 || alive(holder))) throw new LockHeld(holder);
       if (attempt > 0) throw error;
       removeIfHeldBy(path, holder);
       continue;

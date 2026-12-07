@@ -5,10 +5,21 @@ function normalize(text: string): string {
   return text.replace(/^[\p{P}\s$]+|[\p{P}\s$]+$/gu, "").toLowerCase();
 }
 
+/**
+ * FX quote-currency names that move INVERSELY to the listed pair (e.g., "yen" vs USDJPY, where long USDJPY profits
+ * when the yen FALLS). Fail closed rather than putting real money on the opposite direction.
+ */
+const invertedFxSubjects: Readonly<Record<string, ReadonlySet<string>>> = {
+  USDJPY: new Set(["yen", "jpy", "japanese yen"]),
+};
+
 export function findAsset(subject: string): string | undefined {
   const normalized = normalize(subject);
-  return Object.keys(assets).find((symbol) =>
-    assets[symbol as keyof typeof assets].aliases.some((alias) => alias === normalized));
+  return Object.keys(assets).find((symbol) => {
+    const entry = assets[symbol]!;
+    return entry.aliases.some((alias) => alias === normalized)
+      || entry.symbolAliases?.some((alias) => alias.toLowerCase() === normalized) === true;
+  });
 }
 
 function wholeWord(text: string, word: string): boolean {
@@ -28,8 +39,9 @@ export function resolveInstrument(belief: PriceBelief, instruments: readonly Ins
   const ticker = belief.ticker === null ? "" : normalize(belief.ticker);
   const subject = normalize(belief.subject);
   const curated = findAsset(belief.subject);
+  const curatedTicker = ticker === "" ? undefined : findAsset(ticker);
   const byTicker = ticker === "" ? [] : instruments.filter(({ symbol }) =>
-    ticker === symbol.toLowerCase() || ticker === thousands(symbol));
+    ticker === symbol.toLowerCase() || ticker === thousands(symbol) || symbol === curatedTicker);
   const byName = subject === "" ? [] : instruments.filter(({ name }) => subject === name?.toLowerCase());
   const byAlias = subject === "" ? [] : instruments.filter(({ symbol }) =>
     subject === thousands(symbol) || symbol === curated);
@@ -42,12 +54,15 @@ export function resolveInstrument(belief: PriceBelief, instruments: readonly Ins
   if (fromTicker) {
     if (instrument && instrument !== fromTicker) return undefined;
     const { symbol, name } = fromTicker;
-    if (!instrument && ![symbol, thousands(symbol), name].some((word) => word && wholeWord(belief.subject, word))) {
+    const aliases = assets[symbol]?.aliases ?? [];
+    if (!instrument && ![symbol, thousands(symbol), name, ...aliases].some((word) => word && wholeWord(belief.subject, word))) {
       return undefined;
     }
     instrument = fromTicker;
   }
-  return instrument?.assetClass === belief.assetClass ? instrument : undefined;
+  if (!instrument || instrument.assetClass !== belief.assetClass) return undefined;
+  if (instrument.assetClass === "fx" && invertedFxSubjects[instrument.symbol]?.has(subject)) return undefined;
+  return instrument;
 }
 
 /**

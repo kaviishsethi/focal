@@ -69,6 +69,7 @@ export const assetInfo: Readonly<Record<string, AssetInfo>> = {
   IBM: equity("IBM", "software consulting enterprise quantum", "Sells enterprise software, consulting and mainframes, and is building quantum computers.", "ibm"),
   ANT: equity("Anthropic", "ai lab models", "Tracks Anthropic, an AI lab building the Claude models.", "anthropic"),
   SPCX: equity("SpaceX", "space aerospace satellites defense", "Tracks SpaceX, the rocket launch and Starlink satellite company.", "spacex"),
+  SHAZ: equity("SharonAI Holdings", "ai cloud gpu datacenter compute infrastructure", "Runs GPU cloud infrastructure for AI compute workloads.", "sharonai,sharon ai"),
   // Markets, rates and other stocks.
   SPY: equity("S&P 500 ETF", "index broad market", "Tracks the S&P 500, the broad US large-cap market.", "s and p 500,s and p,sp500"),
   QQQ: equity("Nasdaq-100 ETF", "index tech bigtech", "Tracks the Nasdaq-100, weighted toward large US tech companies.", "nasdaq,nasdaq 100"),
@@ -90,7 +91,7 @@ export const assetInfo: Readonly<Record<string, AssetInfo>> = {
   COPPER: commodity("Copper", "copper metals industrial electrification commodities", "Tracks copper, a metal central to power grids, data centers and EVs.", "copper"),
   EURUSD: fx("Euro", "fx currency euro dollar", "Tracks the euro against the US dollar.", "euro"),
   GBPUSD: fx("Pound Sterling", "fx currency pound dollar", "Tracks the British pound against the US dollar.", "pound,sterling"),
-  USDJPY: fx("Dollar-Yen", "fx currency yen dollar", "Tracks the US dollar against the yen; it rises when the dollar strengthens.", "yen,dollar yen"),
+  USDJPY: fx("Dollar-Yen", "fx currency dollar", "Tracks the US dollar against the yen; it rises when the dollar strengthens.", "dollar yen,usd jpy,usd/jpy"),
   // Crypto.
   BTC: crypto("Bitcoin", "majors store of value", "The largest crypto asset, held as a scarce digital store of value.", "bitcoin"),
   ETH: crypto("Ethereum", "majors smart contracts layer1", "The largest smart-contract network, home to most DeFi and stablecoins.", "ethereum,ether"),
@@ -145,8 +146,8 @@ export const assetInfo: Readonly<Record<string, AssetInfo>> = {
 
 /** Symbols that name the same exposure on another venue or in another spelling: the first is canonical. */
 const symbolAliases: readonly (readonly string[])[] = [
-  ["GOLD", "XAU", "GLD"], ["SILVER", "XAG", "SLV"], ["WTIOIL", "WTI", "OIL", "USO", "CL"], ["kBONK", "BONK"],
-  ["kPEPE", "PEPE"], ["kSHIB", "SHIB"], ["GOOGL", "GOOG"], ["XYZ", "SQ"], ["TSM", "TSMC"],
+  ["GOLD", "XAU", "XAUUSD", "GC", "GLD"], ["SILVER", "XAG", "XAGUSD", "SI", "SLV"], ["WTIOIL", "WTI", "OIL", "USO", "CL"], ["kBONK", "BONK"],
+  ["kPEPE", "PEPE"], ["kSHIB", "SHIB"], ["GOOGL", "GOOG"], ["XYZ", "SQ"], ["TSM", "TSMC"], ["SPY", "SPX"], ["QQQ", "NDX"],
 ];
 
 /** The canonical symbol for a ticker as written ("XAU" → "GOLD", "bonk" → "kBONK"), or the ticker in upper case. */
@@ -520,18 +521,25 @@ const notListed = "not listed on Solana venues";
 /** Where a canonical symbol can be held right now, and why not when it can't. */
 export function availability(
   symbol: string, catalog: Catalog, spot: readonly SpotToken[], preferSpot: boolean,
+  options: { side?: "long" | "short"; excludePerps?: boolean } = {},
 ): { status: CandidateStatus; catalogSymbol: string | null; reason?: string; spot?: SpotToken } {
+  const short = options.side === "short";
+  const excludePerps = options.excludePerps === true;
   const token = spot.find((candidate) => canonicalSymbol(candidate.symbol) === symbol);
-  if (token?.tradable && preferSpot) return { status: "spot", catalogSymbol: token.symbol, spot: token };
+  if (!short && token?.tradable && (preferSpot || excludePerps)) {
+    return { status: "spot", catalogSymbol: token.symbol, spot: token };
+  }
   const instrument = catalogInstrument(symbol, catalog);
-  if (instrument) {
+  if (instrument && !excludePerps) {
     const market = catalog.perps.find((perp) => perp.symbol === instrument.symbol);
     if (market && isEligiblePerp(market)) return { status: "eligible", catalogSymbol: instrument.symbol };
-    if (token?.tradable) return { status: "spot", catalogSymbol: token.symbol, spot: token };
+    if (!short && token?.tradable) return { status: "spot", catalogSymbol: token.symbol, spot: token };
     if (market && market.marketStatus !== "active") return { status: "paused", catalogSymbol: instrument.symbol, reason: "market paused" };
     return { status: "no_price", catalogSymbol: instrument.symbol, reason: "no live price right now" };
   }
-  if (token?.tradable) return { status: "spot", catalogSymbol: token.symbol, spot: token };
+  if (short && token) return { status: "unlisted", catalogSymbol: null, reason: "can't short spot" };
+  if (excludePerps && instrument) return { status: "unlisted", catalogSymbol: null, reason: "excluded by your rule" };
+  if (!short && token?.tradable) return { status: "spot", catalogSymbol: token.symbol, spot: token };
   if (token) return { status: "unlisted", catalogSymbol: null, reason: token.reason ?? "can't be swapped right now" };
   return { status: "unlisted", catalogSymbol: null, reason: notListed };
 }
@@ -580,8 +588,10 @@ export function buildShortlist(input: {
   catalog: Catalog;
   spot?: readonly SpotToken[];
   preferSpot?: boolean;
+  direction?: "short";
+  excludePerps?: boolean;
 }): Shortlist {
-  const { catalog, named, excluded } = input;
+  const { catalog, named, excluded, direction, excludePerps } = input;
   const spot = input.spot ?? [];
   const matchedThemes = matchThemes(input.theme);
   const universe = universeOf(catalog);
@@ -595,10 +605,11 @@ export function buildShortlist(input: {
   matchedThemes.forEach((theme, rank) => {
     const weight = 1 / (1 + rank * 0.25);
     theme.members.forEach(({ symbol, side = "long" }, index) => {
-      add(symbol, weight * (3 + 2 * (1 - index / theme.members.length)), side, weight);
+      const effectiveSide = direction === "short" ? "short" : side;
+      add(symbol, weight * (3 + 2 * (1 - index / theme.members.length)), effectiveSide, weight);
     });
   });
-  for (const symbol of named) add(symbol, 6);
+  for (const symbol of named) add(symbol, 6, direction === "short" ? "short" : "long", direction === "short" ? 2 : 0);
   const query = tokens(input.theme);
   const docs = universe.map((asset) => ({
     symbol: asset.symbol, terms: tokens([asset.name, ...asset.tags, ...asset.aliases, asset.blurb].join(" ")),
@@ -607,7 +618,7 @@ export function buildShortlist(input: {
     // Inside a curated theme the search only breaks ties: a stray word ("energy" on Tesla) never adds an asset. With
     // no theme, a strong match is a candidate on its own.
     if (byScore.has(symbol)) add(symbol, score);
-    else if (!matchedThemes.length && score >= 0.35) add(symbol, 2 * score);
+    else if (!matchedThemes.length && score >= 0.35) add(symbol, 2 * score, direction === "short" ? "short" : undefined, direction === "short" ? 1 : 0);
   }
 
   const assets = new Map(universe.map((asset) => [asset.symbol, asset]));
@@ -615,7 +626,7 @@ export function buildShortlist(input: {
   for (const [symbol, { score, side }] of byScore) {
     const asset = assets.get(symbol);
     if (!asset) continue;
-    const where = availability(symbol, catalog, spot, input.preferSpot === true);
+    const where = availability(symbol, catalog, spot, input.preferSpot === true, { side, excludePerps });
     const holdable = where.status === "eligible" || where.status === "spot";
     all.push({
       symbol, name: where.spot?.name ?? asset.name, assetClass: asset.assetClass, catalogSymbol: where.catalogSymbol,
@@ -645,6 +656,38 @@ export function coverageLine(shortlist: Shortlist, theme: string): string {
 
 /** The window an event hedge must close in: what a claim with no stated horizon reads (claims.ts claimWindow). */
 export const eventWindow = config.claimUnspecified;
+
+/** Whether an event market's top-of-book quote sits in the tradable band and spread before orderbook depth is fetched. */
+function inEventBand(market: EventMarket, outcome: Outcome): boolean {
+  const { minPrice, maxPrice, maxSpread } = config.event;
+  const buy = outcome === "yes" ? market.buyYesPriceUsd : market.buyNoPriceUsd;
+  const sell = outcome === "yes" ? market.sellYesPriceUsd : market.sellNoPriceUsd;
+  return buy !== null && buy >= minPrice && buy <= maxPrice && sell !== null && sell <= buy && buy - sell <= maxSpread;
+}
+
+/**
+ * Open event markets whose cached quotes look tradable before fetching live orderbook depth, ranked with theme hedge
+ * rules first. Used to select a small batch for `refreshMarkets` before quoting portfolio event legs.
+ */
+export function preselectPortfolioEvents(
+  theme: string, shortlistThemes: readonly ThemeDef[], events: readonly EventMarket[], now: number, limit = 4,
+): EventMarket[] {
+  const query = new Set([...tokens(theme), ...shortlistThemes.flatMap((t) => (t.eventWords ?? []).flatMap((word) => [...words(word)]))]);
+  const rules = shortlistThemes.flatMap((t) => t.events ?? []);
+  if (!query.size && !rules.length) return [];
+  return events.flatMap((market) => {
+    if (!inWindow(market, eventWindow, now)) return [];
+    const rule = rules.find((candidate) => candidate.event.test(market.eventTitle) && candidate.market.test(market.title));
+    const looksTradable = rule
+      ? inEventBand(market, rule.outcome)
+      : inEventBand(market, "yes") || inEventBand(market, "no");
+    if (!looksTradable) return [];
+    const text = words(`${market.eventTitle} ${market.title}`);
+    const score = (rule ? 10 : 0) + [...query].filter((word) => text.has(word)).length;
+    return score > 0 ? [{ market, score }] : [];
+  }).sort((a, b) => b.score - a.score || a.market.closesAt - b.market.closesAt || a.market.marketId.localeCompare(b.market.marketId))
+    .slice(0, limit).map(({ market }) => market);
+}
 
 /** An open event market a hedge can be priced on right now, on that outcome. */
 export function quotableEvent(market: EventMarket, outcome: Outcome, now: number): boolean {

@@ -198,10 +198,15 @@ export function createTakeStudio({
   async function portfolioFor(
     text: string, mode: "auto" | "always", at: number, origin: { groupId: string; memberId: string; messageId: string },
   ): Promise<PortfolioProposal | undefined> {
-    const current = catalog().forTime(at);
+    const provider = catalog();
+    const current = provider.forTime(at);
     if (mode === "auto" && !isPortfolioPrompt(text, current)) return undefined;
     try {
-      return await buildPortfolioFromBelief({ text, catalog: current, openai: portfolioClient, now: at, preferSpot: true, origin, logger });
+      return await buildPortfolioFromBelief({
+        text, catalog: current, openai: portfolioClient, now: at, preferSpot: true,
+        refreshEvents: provider.refreshMarkets ? (ids, candidates) => provider.refreshMarkets!(ids, candidates) : undefined,
+        origin, logger,
+      });
     } catch (error) {
       if (mode === "always") throw error;
       logger.warn("take portfolio failed");

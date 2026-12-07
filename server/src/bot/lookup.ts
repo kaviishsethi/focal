@@ -17,6 +17,7 @@ export type CatalystLookup = (query: LookupQuery, now: number) => Promise<string
 
 export interface VenueSnapshot {
   perp?: { symbol: string; mark: bigint };
+  spot?: { symbol: string; priceMicros: bigint };
   event?: { marketId: string; title: string; yesCents: number };
 }
 
@@ -66,11 +67,18 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
       (market.symbol.toLowerCase() === normalized || thousands(market.symbol) === normalized)
       && market.mark !== null && market.mark > 0n,
     );
+  const spotMarket = perpMarket
+    ? undefined
+    : (catalog.spots ?? []).find((spot) =>
+      spot.priceMicros !== null && spot.priceMicros > 0n
+      && (spot.symbol.toLowerCase() === normalized || spot.name.toLowerCase() === normalized || spot.aliases.includes(normalized)),
+    );
 
   // Match active Jupiter event markets by subject tokens (or resolved symbol/name).
   const terms = new Set([
     ...tokenize(subject),
     ...(instrument ? [instrument.symbol.toLowerCase(), ...(instrument.name ? tokenize(instrument.name) : [])] : []),
+    ...(spotMarket ? [spotMarket.symbol.toLowerCase(), ...tokenize(spotMarket.name)] : []),
   ]);
   let bestEvent: EventMarket | undefined;
   let bestScore = 0;
@@ -94,6 +102,8 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
   const snapshot: VenueSnapshot = {};
   if (perpMarket && perpMarket.mark !== null) {
     snapshot.perp = { symbol: perpMarket.symbol, mark: perpMarket.mark };
+  } else if (spotMarket && spotMarket.priceMicros !== null) {
+    snapshot.spot = { symbol: spotMarket.symbol, priceMicros: spotMarket.priceMicros };
   }
   if (bestEvent && bestEvent.buyYesPriceUsd !== null) {
     const yesCents = Number((bestEvent.buyYesPriceUsd + MICRO_PER_CENT / 2n) / MICRO_PER_CENT);
@@ -139,8 +149,11 @@ export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, c
   if (snapshot.perp) {
     const label = snapshot.perp.symbol.toLowerCase();
     facts.push(`${label}'s at ${formatMoney(snapshot.perp.mark)}${catalyst ? "" : " on phoenix"}.`);
+  } else if (snapshot.spot) {
+    const label = snapshot.spot.symbol.toLowerCase();
+    facts.push(`${label}'s at ${formatMoney(snapshot.spot.priceMicros)}${catalyst ? "" : " on jupiter"}.`);
   }
-  if (snapshot.event && (!snapshot.perp || query.kind === "quote")) {
+  if (snapshot.event && ((!snapshot.perp && !snapshot.spot) || query.kind === "quote")) {
     const title = cleanChatText(snapshot.event.title).toLowerCase();
     facts.push(`yes ${snapshot.event.yesCents}¢ on ${title}.`);
   }
@@ -171,7 +184,7 @@ export function createCatalystSearcher({ client, model = readerConfig.model }: C
       tools: [{ type: "web_search" }],
       reasoning: { effort: "low" },
       text: { format: zodTextFormat(catalystSchema, "catalyst") },
-      max_output_tokens: 240,
+      max_output_tokens: 1_500,
       store: false,
     }, { timeout: catalystTimeoutMs });
     if (response.status !== "completed") return null;

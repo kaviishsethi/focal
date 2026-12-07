@@ -161,7 +161,7 @@ export const instructions = `You read a window of Telegram group chat for focal 
 focal offers a member a small real position that backs their own words and shows the exact quote with the offer. A missed belief costs one offer; a wrong one puts a member's words and money behind something they didn't say. When unsure, leave it out.
 
 A belief is a member's own view, held now, about what comes next. It has one of two kinds:
-- "price": the price or level of something goes up or down. A price target is still a price view ("btc to 65k this month" is Bitcoin up). So are everyday levels that can't be traded: rent, groceries, housing prices, oil, election odds.
+- "price": the price or level of something goes up or down. A price target is still a price view ("btc to 65k this month" is Bitcoin up). So are everyday levels that can't be traded: rent, groceries, housing prices, election odds.
 - "event": a prediction that something will or won't happen by some time: a central bank decision, a macro print (CPI, jobs, unemployment), an election or nomination, a sports result, a company event (earnings beat or miss, IPO, launch, merger, acquisition), a release date. "X wins" is an event. A private or unlisted company's valuation, market cap or milestone is an event, not a price, threshold and date included ("Anthropic will be valued at $1.75T or more by Dec 31", "SpaceX hits a $500B valuation", "OpenAI IPOs before 2027"): its claim keeps the exact number, the comparison ("or more", "above") and the date.
 Read the whole thread, not one message alone: replies, nicknames and earlier messages tell you what a message is about and whether it was meant. One message can hold a price view and an event view; return both, each with its own quote.
 

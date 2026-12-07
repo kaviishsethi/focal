@@ -91,14 +91,19 @@ export function parseFade(text: string): Call | undefined {
   return amountCall(match[1], match[2]);
 }
 
+const nonFoldTickers = new Set(["HALF", "ALL", "PART", "SOME", "IT", "THIS", "THAT", "ONE", "OUT", "UP", "NOW", "POSITION", "POSITIONS"]);
+
 /** "fold", "close", "cash out", or one of the first two with a ticker: "fold nvda", "close $nvda". */
 export function parseFold(text: string): { kind: "fold"; symbol?: string } | undefined {
   if (lineBreak.test(text)) return;
   const said = text.trim();
   if (new RegExp(`^cash${space}out$`, "iu").test(said)) return { kind: "fold" };
-  const match = new RegExp(`^(?:fold|close)(?:${space}\\$?([a-z][a-z0-9]{0,9}))?$`, "iu").exec(said);
+  const match = new RegExp(`^(?:fold|close)(?:${space}(\\$?)([a-z][a-z0-9]{0,9}))?$`, "iu").exec(said);
   if (!match) return;
-  return match[1] === undefined ? { kind: "fold" } : { kind: "fold", symbol: match[1].toUpperCase() };
+  if (match[2] === undefined) return { kind: "fold" };
+  const symbol = match[2].toUpperCase();
+  if (!match[1] && nonFoldTickers.has(symbol)) return undefined;
+  return { kind: "fold", symbol };
 }
 
 export type SocialCommand = "bags" | "board" | "all_talk" | "rivalries" | "recap" | "receipts" | "dashboard";

@@ -67,9 +67,11 @@ export class VenueHttp {
   private readonly base: string;
   private readonly headers: HeadersInit;
   private readonly spacingMs: number;
-  // Two lanes through one rate limit: trading calls go ahead of the catalog crawl's reads.
+  // Three lanes through one rate limit: trading calls first, live quote refreshes second, background crawls last.
   private readonly urgent: (() => Promise<void>)[] = [];
+  private readonly priority: (() => Promise<void>)[] = [];
   private readonly normal: (() => Promise<void>)[] = [];
+  private readonly warnedStatuses = new Set<string>();
   private draining = false;
   private nextRequestAt = 0;
   private cooldownUntil = 0;
@@ -95,6 +97,11 @@ export class VenueHttp {
     return this.schedule(this.normal, () => this.request(path), undefined);
   }
 
+  /** A user-facing read (live quote/orderbook refresh), queued ahead of background crawls and behind trades. */
+  getPriority(path: string): Promise<unknown> {
+    return this.schedule(this.priority, () => this.request(path), undefined);
+  }
+
   /** A trading call (an order build or an execute), ahead of every queued read. Never retried. */
   send(method: "GET" | "POST", path: string, body?: unknown): Promise<SendResult> {
     return this.schedule(this.urgent, () => this.trade(method, path, body), { kind: "no_response" });
@@ -111,7 +118,11 @@ export class VenueHttp {
     if (this.draining) return;
     this.draining = true;
     try {
-      for (let next = this.urgent.shift() ?? this.normal.shift(); next; next = this.urgent.shift() ?? this.normal.shift()) {
+      for (
+        let next = this.urgent.shift() ?? this.priority.shift() ?? this.normal.shift();
+        next;
+        next = this.urgent.shift() ?? this.priority.shift() ?? this.normal.shift()
+      ) {
         await next();
       }
     } finally {
@@ -168,6 +179,17 @@ export class VenueHttp {
     return undefined;
   }
 
+  private warnOnce(key: string, message: string): void {
+    if (this.warnedStatuses.has(key)) return;
+    this.warnedStatuses.add(key);
+    this.warn(message);
+  }
+
+  private pathPrefix(path: string): string {
+    const bare = path.split("?")[0] ?? path;
+    return bare.split("/").slice(0, 3).join("/") || "/";
+  }
+
   private async request(path: string): Promise<unknown> {
     const { signal } = this.shutdown;
     if (this.blocked || signal.aborted) return;
@@ -177,13 +199,20 @@ export class VenueHttp {
     if (wait > 0) await this.sleep(wait, signal);
     if (signal.aborted) return;
     this.nextRequestAt = this.now() + this.spacingMs;
-    const response = await this.fetch(this.base + path, {
-      method: "GET",
-      redirect: "error",
-      cache: "no-store",
-      headers: this.headers,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-    });
+    const prefix = this.pathPrefix(path);
+    let response: Response;
+    try {
+      response = await this.fetch(this.base + path, {
+        method: "GET",
+        redirect: "error",
+        cache: "no-store",
+        headers: this.headers,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      });
+    } catch {
+      if (!signal.aborted) this.warnOnce(`err:${prefix}`, `${this.name} request failed (${prefix})`);
+      return;
+    }
     if (response.status === 403 || response.status === 451) {
       void response.body?.cancel().catch(() => undefined);
       return this.refuse();
@@ -201,8 +230,12 @@ export class VenueHttp {
       this.backOff(response);
       return;
     }
-    if (!response.ok) return;
+    if (!response.ok) {
+      this.warnOnce(`${response.status}:${prefix}`, `${this.name} ${response.status} ${prefix}`);
+      return;
+    }
     this.failures = 0;
+    this.warnedStatuses.delete(`err:${prefix}`);
     return body;
   }
 }

@@ -47,7 +47,12 @@ export class IMessageStorage {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS imessage_messages_guid ON imessage_messages (guid);
       CREATE INDEX IF NOT EXISTS imessage_messages_retention ON imessage_messages (received_at);
+      CREATE TABLE IF NOT EXISTS imessage_message_aliases (
+        guid TEXT PRIMARY KEY, message_id TEXT NOT NULL, received_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS imessage_message_aliases_retention ON imessage_message_aliases (received_at);
       CREATE TABLE IF NOT EXISTS imessage_chats (chat_id TEXT PRIMARY KEY, is_group INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS imessage_state (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS imessage_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS imessage_requests_window ON imessage_requests (at);
     `);
@@ -55,6 +60,7 @@ export class IMessageStorage {
     // chats), or recorded before this column. The group's tab changes nothing until a chat is verified.
     const chatColumns = db.prepare("SELECT name FROM pragma_table_info('imessage_chats')").all().map((c) => c.name);
     if (!chatColumns.includes("verified")) db.exec("ALTER TABLE imessage_chats ADD COLUMN verified INTEGER");
+    if (!chatColumns.includes("raw_chat_id")) db.exec("ALTER TABLE imessage_chats ADD COLUMN raw_chat_id TEXT");
   }
 
   /**
@@ -116,10 +122,34 @@ export class IMessageStorage {
     this.db.prepare("UPDATE imessage_inbox SET attempts = ?, next_at = ? WHERE seq = ?").run(attempts, nextAt, seq);
   }
 
+  /** Removes a dedupe row when transient processing failed so catch-up or retry can redeliver the event. */
+  unacceptEvent(eventId: string): void {
+    this.db.prepare("DELETE FROM imessage_webhook_events WHERE event_id = ?").run(eventId);
+  }
+
+  /** Maps an extra Apple GUID (late echo or companion attachment bubble) onto an existing stored message_id. */
+  aliasMessageGuid(guid: string, messageId: string, now = Date.now()): void {
+    this.db.prepare(`
+      INSERT INTO imessage_message_aliases (guid, message_id, received_at) VALUES (?, ?, ?)
+      ON CONFLICT(guid) DO UPDATE SET message_id = excluded.message_id, received_at = excluded.received_at
+    `).run(guid, messageId, now);
+  }
+
+  getState(key: string): string | undefined {
+    const row = this.db.prepare("SELECT value FROM imessage_state WHERE key = ?").get(key);
+    return row ? String(row.value) : undefined;
+  }
+
+  setState(key: string, value: string): void {
+    this.db.prepare("INSERT INTO imessage_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(key, value);
+  }
+
   pruneInbox(now: number): void {
     this.db.prepare("DELETE FROM imessage_inbox WHERE state != 'pending' AND finished_at <= ?").run(now - retentionMs);
     this.db.prepare("DELETE FROM imessage_webhook_events WHERE received_at <= ?").run(now - dedupeRetentionMs);
     this.db.prepare("DELETE FROM imessage_messages WHERE received_at <= ?").run(now - retentionMs);
+    this.db.prepare("DELETE FROM imessage_message_aliases WHERE received_at <= ?").run(now - retentionMs);
   }
 
   /** The message Bluff's outbox item became, once messages.dev's message.sent has arrived. */
@@ -133,12 +163,18 @@ export class IMessageStorage {
     };
   }
 
-  /** A message's msg_ ID from its GUID or msg_ ID, and whether Bluff sent it; undefined for one the line never saw. */
+  /** A message's msg_ ID from its GUID, alias GUID, or msg_ ID, and whether focal sent it; undefined when unseen. */
   lineMessage(id: string): { messageId: string; fromMe: boolean } | undefined {
     const row = this.db.prepare(`
       SELECT message_id, from_me FROM imessage_messages WHERE message_id = ? OR guid = ? ORDER BY message_id = ? DESC LIMIT 1
     `).get(id, id, id);
-    return row && { messageId: String(row.message_id), fromMe: row.from_me === 1 };
+    if (row) return { messageId: String(row.message_id), fromMe: row.from_me === 1 };
+    const alias = this.db.prepare(`
+      SELECT m.message_id, m.from_me FROM imessage_message_aliases a
+      JOIN imessage_messages m ON m.message_id = a.message_id
+      WHERE a.guid = ? LIMIT 1
+    `).get(id);
+    return alias && { messageId: String(alias.message_id), fromMe: alias.from_me === 1 };
   }
 
   isGroup(chatId: string): boolean | undefined {
@@ -146,12 +182,20 @@ export class IMessageStorage {
     return row && row.is_group === 1;
   }
 
-  /** Records whether a chat is a group: `verified` when messages.dev said so, not when it was assumed. */
-  setGroup(chatId: string, isGroup: boolean, verified = true): void {
+  /** Records whether a chat is a group and optionally its raw Photon chatId ("iMessage;+;chat...") for restarts. */
+  setGroup(chatId: string, isGroup: boolean, verified = true, rawChatId?: string): void {
     this.db.prepare(`
-      INSERT INTO imessage_chats (chat_id, is_group, verified) VALUES (?, ?, ?)
-      ON CONFLICT DO UPDATE SET is_group = excluded.is_group, verified = excluded.verified
-    `).run(chatId, isGroup ? 1 : 0, verified ? 1 : null);
+      INSERT INTO imessage_chats (chat_id, is_group, verified, raw_chat_id) VALUES (?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET
+        is_group = excluded.is_group,
+        verified = excluded.verified,
+        raw_chat_id = COALESCE(excluded.raw_chat_id, imessage_chats.raw_chat_id)
+    `).run(chatId, isGroup ? 1 : 0, verified ? 1 : null, rawChatId ?? null);
+  }
+
+  rawChatId(chatId: string): string | undefined {
+    const row = this.db.prepare("SELECT raw_chat_id FROM imessage_chats WHERE chat_id = ?").get(chatId);
+    return row && row.raw_chat_id != null ? String(row.raw_chat_id) : undefined;
   }
 
   /** Whether messages.dev has said this chat is a group: true, false, or undefined while only assumed or unknown. */

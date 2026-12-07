@@ -214,8 +214,8 @@ function parseBody(body: string, hasReply: boolean, viaTab: boolean): TabCommand
   if (confirm) return viaTab || /\d/.test(confirm[1]!) ? { kind: "confirm", id: confirm[1]! } : null;
   if (/^(?:confirm|send it)$/iu.test(said)) return hasReply ? { kind: "confirm" } : null;
 
-  // A typed address in a tab line is refused out loud, never read as a name.
-  const verb = /^(?:split|i paid|pay|paid|nudge)\s/iu.test(said) || /\s(?:owes me|paid me)\b/iu.test(said);
+  // A typed address in a tab/send line is refused out loud, never read as a name.
+  const verb = /^(?:split|i paid|pay|paid|nudge|send|transfer)\s/iu.test(said) || /\s(?:owes me|paid me)\b/iu.test(said);
   if (verb && hasAddress(said)) return { kind: "raw_address_refusal" };
 
   const split = new RegExp(`^(split|i paid)\\s+${amount}(.*)$`, "iu").exec(said);

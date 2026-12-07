@@ -3,7 +3,7 @@
 // an API. The basket engine reads it through the catalog (Catalog.spots), and the signing guard
 // (wallets/sign.ts) refuses a spot swap into or out of any mint not on it.
 //
-// Prices come from Jupiter's Price API (GET /price/v2?ids=…), keyed when JUPITER_API_KEY is set. A
+// Prices come from Jupiter's Price API (GET /price/v3?ids=…), keyed when JUPITER_API_KEY is set. A
 // price is kept from its last good read and served until it's older than the basket's catalog age
 // (basket config maxCatalogAgeMs); after that the token reads as unpriced, so a rate limit or an
 // outage leaves spot legs out rather than quoting a stale price.
@@ -53,8 +53,9 @@ export function parseJupiterPrices(body: unknown): Map<string, bigint> {
   const root = record(body);
   const rows = record(root?.data) ?? root;
   const prices = new Map<string, bigint>();
-  for (const { mint } of SPOT_TOKENS) {
+  for (const { mint, decimals } of SPOT_TOKENS) {
     const row = record(rows?.[mint]);
+    if (typeof row?.decimals === "number" && row.decimals !== decimals) continue;
     const raw = row?.price ?? row?.usdPrice;
     if (typeof raw !== "string" && typeof raw !== "number") continue;
     try {
@@ -80,7 +81,7 @@ export class SpotPriceClient {
 
   /** One read of every allowlisted price. A failed read keeps the last good prices, which then age out. */
   async refresh(): Promise<void> {
-    const body = await this.http.get(`/price/v2?ids=${SPOT_TOKENS.map(({ mint }) => mint).join(",")}`);
+    const body = await this.http.get(`/price/v3?ids=${SPOT_TOKENS.map(({ mint }) => mint).join(",")}`);
     const asOf = this.http.now();
     for (const [mint, priceMicros] of parseJupiterPrices(body)) this.prices.set(mint, { priceMicros, asOf });
   }

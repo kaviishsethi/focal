@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { BPS, config, MICRO_PER_USD } from "./config.ts";
+import { assets, BPS, config, MICRO_PER_USD } from "./config.ts";
 import { abs, decimalToMicro, divideUp, formatMoney } from "./money.ts";
 import { renderClaimDescription, renderDate, renderEventCondition, renderEventDescription } from "./render.ts";
 import type {
@@ -17,22 +17,23 @@ const thresholds = [
   { template: new RegExp(`^(.+) (above|below) ___ on ${day}\\?$`, "i"), close: false },
 ];
 const hits = [
-  new RegExp(`^What price will (.+) hit (?:in (?:${month}|\\d{4})|on ${day}|${day}-${day})\\??$`, "i"),
-  new RegExp(`^What will (.+) hit (?:in ${month} \\d{4}|Week of ${day} \\d{4})\\??$`, "i"),
+  new RegExp(`^What price will (.+) hit (?:in (?:${month}|\\d{4})|on ${day}|${day}-(?:${day}|(?:[1-9]|[12]\\d|3[01])))\\??$`, "i"),
+  new RegExp(`^What will (.+) hit(?:__)? (?:in ${month} \\d{4}|Week of ${day} \\d{4}|by end of ${month}(?: \\d{4})?)\\??$`, "i"),
 ];
 
 const listedSymbol = /^(.*?)\s*\(([^()]+)\)$/;
-const corporateSuffixes = /(?:,?\s+(?:Inc\.?|plc|Corp\.?|Corporation|Holdings|Ltd\.?))+$/i;
+const corporateSuffixes = /(?:\.com)?(?:,?\s+(?:Inc\.?|plc|Corp\.?|Corporation|Holdings|Ltd\.?|Platforms|Global|Markets|Technology|Group|Company))+$/i;
 // Jupiter's documented event categories (prediction_events-and-markets.md), plus "finance", which the recorded catalog uses.
 const venueCategories = new Set(["crypto", "sports", "politics", "esports", "culture", "economics", "tech", "finance"]);
-const bareName = (name: string) => name.trim().replace(corporateSuffixes, "").trim().toLowerCase();
+const bareName = (name: string) => name.trim().replace(corporateSuffixes, "").replace(/\.com$/i, "").trim().toLowerCase();
 
-// The title's asset part, without a trailing "(SYMBOL)", must be the instrument's Phoenix name once both drop corporate
-// suffixes, and the event's known category must fit the instrument's class: a symbol alone could name a different asset
-// (BP plc).
+// The title's asset part, without a trailing "(SYMBOL)", must match the instrument's Phoenix name or curated aliases
+// once both drop corporate suffixes, and the event's known category must fit the instrument's class: a symbol alone
+// could name a different asset (BP plc vs Backpack).
 function namesInstrument(assetPart: string | undefined, instrument: Instrument, category: string | null): boolean {
   const venueCategory = category?.trim().toLowerCase();
-  if (assetPart === undefined || instrument.name === null || !venueCategory || !venueCategories.has(venueCategory)) {
+  const curated = assets[instrument.symbol];
+  if (assetPart === undefined || (instrument.name === null && !curated) || !venueCategory || !venueCategories.has(venueCategory)) {
     return false;
   }
   if ((venueCategory === "crypto") !== (instrument.assetClass === "crypto")) return false;
@@ -40,11 +41,18 @@ function namesInstrument(assetPart: string | undefined, instrument: Instrument, 
   const listed = listedSymbol.exec(name);
   if (listed) {
     const symbol = listed[2]?.trim().toUpperCase();
-    const symbols = [instrument.symbol, instrument.symbol.replace(/^k(?=[A-Z])/, "")].map((s) => s.toUpperCase());
+    const symbols = [
+      instrument.symbol,
+      instrument.symbol.replace(/^k(?=[A-Z])/, ""),
+      ...(curated?.symbolAliases ?? []),
+    ].map((s) => s.toUpperCase());
     if (symbol === undefined || !symbols.includes(symbol)) return false;
     name = listed[1] ?? "";
   }
-  return bareName(name) === bareName(instrument.name);
+  const normalized = bareName(name);
+  if (instrument.name !== null && normalized === bareName(instrument.name)) return true;
+  if (curated && curated.aliases.some((alias) => bareName(alias) === normalized)) return true;
+  return false;
 }
 
 export function rulesHash({ rulesPrimary, rulesSecondary }: EventMarket): string {

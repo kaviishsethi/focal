@@ -8,6 +8,7 @@ export type PreparedOffer = (history: readonly PastOffer[], now: number) => Offe
 export interface CatalogProvider {
   forTime(now: number): Catalog;
   prepareBelief?(belief: Belief, readMarkets: ReadMarkets): Promise<PreparedOffer>;
+  refreshMarkets?(marketIds: readonly string[], candidates?: readonly EventMarket[]): Promise<Map<string, { market: EventMarket; asOf: number }>>;
 }
 
 export function recordedCatalog(): CatalogProvider {

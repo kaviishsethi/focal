@@ -58,13 +58,16 @@ const notExcluded = new Set((
   + "no not without excluding exclude except minus avoid avoiding skip skipping leave leaving but"
 ).split(" "));
 const excludeTerm = String.raw`(?!(?:${[...notExcluded].join("|")})\b)\$?[A-Za-z][A-Za-z0-9.&'’]*(?:-[A-Za-z0-9]+)?`;
-const excludeSeparator = String.raw`\s*(?:,|&|\band\b|\bor\b|\bnor\b)\s*`;
+const excludeSuffix = String.raw`(?:companies|stocks|names|firms|shares|coins|tokens|exposure|markets)`;
+const excludeSeparator = String.raw`\s*(?:,(?=\s*${excludeTerm}(?:\s*(?:,|&|\band\b|\bor\b|\bnor\b|${excludeSuffix}\b)|[.;!?]?$))|&|\band\b|\bor\b|\bnor\b)\s*`;
 const exclusionPattern = () => new RegExp(String.raw`(?<![\w-])(?:(?:without|excluding|exclude|except(?:\s+for)?|minus|other\s+than|not\s+including|avoiding|avoid|skipping|skip|leaving\s+out|leave\s+out|but\s+not|no)\b\s*|ex[-\s]+)(?:(?:any|the)\s+)?(${excludeTerm}(?:${excludeSeparator}${excludeTerm}){0,3})(?:\s+(?:companies|stocks|names|firms|shares|coins|tokens|exposure)\b)?`, "gi");
+const perpExclusionCue = /\b(?:no\s+perps?|without\s+perps?|excluding\s+perps?|spot\s+only|only\s+spot|no\s+leverage|without\s+leverage)\b/i;
+const shortPortfolioCue = /\b(?:short(?:ing)?|bearish|fade|bet(?:ting)?\s+against|puts?\s+on)\b/i;
 
 /** The names in one cue's list, up to the first word that names nothing ("NVDA and give me 5" → NVDA). */
 function termsOf(list: string): string[] {
   const terms: string[] = [];
-  for (const raw of list.split(new RegExp(excludeSeparator, "i"))) {
+  for (const raw of list.split(/\s*(?:,|&|\band\b|\bor\b|\bnor\b)\s*/i)) {
     const term = raw.trim().replace(/^\$/, "").replace(/[.,;:]+$/, "");
     if (!term || notExcluded.has(term.toLowerCase())) break;
     terms.push(term);
@@ -95,6 +98,7 @@ const countPrefix = new RegExp(String.raw`^${countNumber}[- ]${notCountUnit}${ho
 export function themeOf(text: string): string {
   return withoutExclusions(text)
     .replace(/^(?:hey\s+)?(?:focal|bluff)[,:]?\s+/i, "")
+    .replace(/^(?:(?:i\s+)?(?:have\s+)?no\s+idea|(?:i'?m\s+)?not\s+sure|idk|honestly)[,;:\s]+/i, "")
     .replace(/^(?:(?:can|could|would)\s+you\s+|please\s+|pls\s+)*(?:build|make|create|give|put\s+together|set\s+up|construct|design|suggest|show)\s+(?:me\s+|us\s+)?(?:an?\s+|the\s+|my\s+)?/i, "")
     .replace(countPrefix, "")
     .replace(/^(?:portfolio|basket|allocation|mix)\s+(?:for|of|on|around|about|in|that\s+bets\s+on|betting\s+on)\s+(?:the\s+)?/i, "")
@@ -151,8 +155,8 @@ export function cleanSummary(text: string): string {
 const listWords = new Set((
   "a an the and or plus with of in into for me my i want would like to please just only build make create give put buy "
   + "get basket baskets portfolio portfolios mix allocation stock stocks company companies name names share shares ticker "
-  + "tickers holding holdings pick picks asset assets coin coins token tokens position positions perp perps long equal "
-  + "equally weight weighted weights split each one two three four five six seven eight nine ten focal bluff hey d"
+  + "tickers holding holdings pick picks asset assets coin coins token tokens position positions perp perps long short "
+  + "bearish fade equal equally weight weighted weights split each one two three four five six seven eight nine ten focal bluff hey d"
 ).split(" "));
 
 /** The request is only the assets the person named (`said`, their words for each) and nothing else: "NVDA, AMD and TSM". */
@@ -169,7 +173,7 @@ const portfolioNoun = /\b(?:portfolio|basket|allocation)\s+(?:for|of|on|around|a
 const investAsk = /\b(?:invest(?:ing)?|allocate|exposure|diversify|diversified|position\s+(?:for|into))\b/i;
 const hedgeAsk = /\bhedg(?:e|ed|es|ing)\b/i;
 /** Words that make a theme a broad belief rather than one asset's price call. */
-const broad = /\b(?:dominat\w*|theme|thematic|sector|sectors|ecosystem|recovery|plays|names|stocks|equities|coins|tokens|infrastructure|diversif\w*|secular|supercycle|boom|era|decade|cycle|wave|revolution|winners|long[-\s]term|next\s+\d+\s+(?:months|years)|over\s+the\s+next)\b/i;
+const broad = /\b(?:dominat\w*|theme|thematic|sector|sectors|ecosystem|recovery|plays|names|stocks|equities|coins|tokens|infra|infrastructure|diversif\w*|secular|supercycle|boom|era|decade|cycle|wave|revolution|winners|long[-\s]term|next\s+\d+\s+(?:months|years)|over\s+the\s+next)\b/i;
 /** A price target: "to 300", "$500", "100k". */
 const priceTarget = /\$\s?\d|\b\d+(?:\.\d+)?k\b|\bto\s+\d/i;
 
@@ -180,11 +184,15 @@ const priceTarget = /\$\s?\d|\b\d+(?:\.\d+)?k\b|\bto\s+\d/i;
  */
 export function isPortfolioPrompt(text: string, catalog?: Pick<Catalog, "instruments">): boolean {
   if (portfolioAsk.test(text) || portfolioNoun.test(text) || requestedCountRaw(text) !== undefined) return true;
+  const exclusions = parseExclusions(text);
   const rest = withoutExclusions(text);
   // A bare list of three or more assets ("NVDA, AMD and TSM") is a portfolio of those.
   const named = catalog ? namedIn(rest, catalog) : [];
   if (named.length >= 3 && onlyNames(rest, named.map(({ said }) => said))) return true;
-  if (!matchThemes(rest).length) return false;
+  const matched = matchThemes(rest);
+  if (exclusions.length > 0 && (matched.length > 0 || named.length >= 2)) return true;
+  if (matched.length >= 2 && !(priceTarget.test(rest) && named.length === 1)) return true;
+  if (!matched.length) return false;
   if (investAsk.test(rest) || hedgeAsk.test(rest)) return true;
   if (!broad.test(rest)) return false;
   return !(priceTarget.test(rest) && named.length === 1);
@@ -193,11 +201,14 @@ export function isPortfolioPrompt(text: string, catalog?: Pick<Catalog, "instrum
 /** Every constraint the words state, resolved against the catalog's assets. */
 export function parseConstraints(text: string, catalog: Pick<Catalog, "instruments">): PortfolioConstraints {
   const exclusions = parseExclusions(text);
-  const resolved = resolveExclusions(exclusions, catalog);
+  const excludePerps = perpExclusionCue.test(text);
+  const perpWords = new Set(["perp", "perps"]);
+  const resolved = resolveExclusions(exclusions.filter((term) => !perpWords.has(term.toLowerCase())), catalog);
   const rest = withoutExclusions(text);
   const named = namedIn(rest, catalog).filter(({ symbol }) => !resolved.symbols.has(symbol));
   const countAsked = requestedCountRaw(text);
   const count = requestedCount(text);
+  const direction = shortPortfolioCue.test(rest) ? "short" as const : undefined;
   return {
     theme: themeOf(text),
     ...count !== undefined && { count },
@@ -206,6 +217,8 @@ export function parseConstraints(text: string, catalog: Pick<Catalog, "instrumen
     excludedSymbols: [...resolved.symbols],
     unresolvedExclusions: resolved.unresolved,
     excludeEvents: resolved.events,
+    ...excludePerps && { excludePerps: true },
+    ...direction && { direction },
     named: named.map(({ symbol }) => symbol),
     namedOnly: onlyNames(rest, named.map(({ said }) => said)),
   };

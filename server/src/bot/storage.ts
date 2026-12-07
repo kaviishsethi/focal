@@ -63,7 +63,7 @@ const legacyOfferColumns = "id beliefId groupId memberId kind key side offeredAt
 
 // Tables other modules keep in the same database file.
 const sharedTables = new Set([
-  "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_chats", "imessage_requests",
+  "imessage_webhook_events", "imessage_inbox", "imessage_members", "imessage_messages", "imessage_message_aliases", "imessage_chats", "imessage_state", "imessage_requests",
   "member_wallets", "money_confirmations", "money_reservations",
   "legacy_money_confirmations", "legacy_money_reservations",
   "chat_members", "member_names", "chat_calls", "paper_executions", "chat_link_tokens", "chat_identities",
@@ -538,6 +538,13 @@ export class BotStorage {
       takes.set(id, (takes.get(id) ?? false) || followed);
     }
     return [...takes.values()].some((followed) => !followed);
+  }
+
+  /** Removes an offer's repeat-blocking keys once its position is folded, while keeping the offer row for history. */
+  clearOfferKeys(id: string): void {
+    const parent = parentOffer(this.db, id);
+    this.db.prepare("DELETE FROM offer_keys WHERE offerId = ?").run(id);
+    if (parent && parent !== id) this.db.prepare("DELETE FROM offer_keys WHERE offerId = ?").run(parent);
   }
 
   markCalled(id: string): void {

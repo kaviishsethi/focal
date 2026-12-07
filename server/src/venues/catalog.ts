@@ -97,8 +97,10 @@ export class LiveCatalogProvider implements CatalogProvider {
     const relations = belief.kind === "event" && retrieved.length ? await readMarkets(belief, retrieved, now) : [];
     const ranked = belief.kind === "event"
       ? rankClaimMarkets(belief, retrieved, relations, this.now()).map(({ market }) => market)
-      : instrument ? rankPriceMarkets(events, instrument, belief.direction, belief.horizon, now)
-        .slice(0, maxPriceTemplates) : [];
+      : instrument ? rankPriceMarkets(events, instrument, belief.direction, belief.horizon, now, {
+        mark: cached.perps.find((perp) => perp.symbol === instrument.symbol)?.mark,
+        quote: belief.quote,
+      }).slice(0, maxPriceTemplates) : [];
     const candidates = ranked.slice(0, maxMarketRefreshes);
     const quotes = await this.refreshMarkets(candidates.map(({ marketId }) => marketId), candidates);
 

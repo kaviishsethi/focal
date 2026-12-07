@@ -54,6 +54,8 @@ import { WalletStorage } from "./wallets/storage.ts";
 const off = (part: string, setting: string) => console.warn(`${part} is off: set ${setting}`);
 
 const PAYMENT_FINALITY_POLL_MS = 5_000;
+const RECONCILE_POLL_MS = 30_000;
+const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 async function run(): Promise<void> {
   // grammY polling debug output can include a failed request URL.
@@ -71,7 +73,8 @@ async function run(): Promise<void> {
   }
   const stops: (() => Promise<unknown>)[] = [];
   try {
-    db.exec("PRAGMA busy_timeout = 1000");
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA busy_timeout = 5000");
     const wallets = new WalletStorage(db);
     const imessage = new IMessageStorage(db);
     const storage = new BotStorage(db);
@@ -105,8 +108,23 @@ async function run(): Promise<void> {
       db, wallets, basket: (offerId) => storage.basket(offerId), jupiter, quotes: catalog, choice,
     });
     const executor: Executor = live.executor;
-    // Settle whatever a stop left open; nothing new waits on it.
-    void live.reconcile().catch(() => console.warn("Reconciling live steps failed"));
+    // Settle whatever a stop or ambiguous live confirmation left open, on startup and periodically.
+    let reconcileStopped = false;
+    let reconcileInFlight: Promise<unknown> | undefined;
+    const runReconcile = () => {
+      if (reconcileStopped || reconcileInFlight) return;
+      reconcileInFlight = live.reconcile()
+        .catch(() => console.warn("Reconciling live steps failed"))
+        .finally(() => { reconcileInFlight = undefined; });
+    };
+    runReconcile();
+    const reconcileTimer = setInterval(runReconcile, RECONCILE_POLL_MS);
+    reconcileTimer.unref();
+    stops.push(async () => {
+      reconcileStopped = true;
+      clearInterval(reconcileTimer);
+      await reconcileInFlight;
+    });
     console.info("Live execution is on");
     const publicUrl = (env.FOCAL_PUBLIC_URL ?? env.BLUFF_PUBLIC_URL)?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "FOCAL_PUBLIC_URL");
@@ -217,6 +235,7 @@ async function run(): Promise<void> {
         startPhoton = () => photon.start((event) => loop.receive(event)).then(() => {
           console.info("iMessage is on (Photon local chat.db)");
         }).catch((error: unknown) => {
+          loops.delete("imessage");
           const message = error instanceof Error ? error.message : "unknown error";
           console.warn(`Photon iMessage failed to start (check macOS Full Disk Access for chat.db): ${message}`);
         });
@@ -229,7 +248,6 @@ async function run(): Promise<void> {
     }
 
     const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
-    stops.push(async () => takesDb.close());
     const takes = createTakeStudio({ db: takesDb, catalog: () => catalog, ...reader, receipts, members, portfolioClient, includeSeeded: false });
 
     const groupSource = { db, members, catalog, execution, social, receipts, identities };
@@ -282,10 +300,10 @@ async function run(): Promise<void> {
       listen((event) => loop.receive(event));
       loops.set("telegram", loop);
       const startup = new AbortController();
-      stops.push(() => loop.stop(), async () => {
+      stops.push(async () => {
         startup.abort();
         await bot.stop();
-      });
+      }, () => loop.stop());
       telegram = bot.init(telegramSignal(startup.signal)).then(() => {
         if (bot.botInfo?.username) telegramUsername = bot.botInfo.username;
         return startup.signal.aborted ? undefined : bot.start({ allowed_updates: [...telegramUpdates] });
@@ -312,7 +330,7 @@ async function run(): Promise<void> {
     if (startPhoton) void startPhoton();
     tracker.start();
     agentRunner.start();
-    stops.push(() => agentRunner.stop(), () => tracker.stop(), () => catalog.stop(), () => service.close());
+    stops.push(() => agentRunner.stop(), () => tracker.stop(), () => catalog.stop(), () => service.close(), async () => takesDb.close());
 
     if (livePaymentsEnabled) {
       let paymentPollStopped = false;
@@ -371,7 +389,13 @@ async function run(): Promise<void> {
 
     let stopping: Promise<unknown> | undefined;
     const stop = () => {
-      stopping ??= Promise.allSettled(stops.map((part) => part()));
+      // Stop components sequentially (transports before loops, loops before storage/HTTP) with a bounded deadline.
+      stopping ??= Promise.race([
+        (async () => {
+          for (const part of stops) await Promise.resolve().then(part).catch(() => {});
+        })(),
+        new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref()),
+      ]);
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

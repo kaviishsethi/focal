@@ -22,6 +22,7 @@ export function retrieveMarkets(belief: EventBelief, events: readonly EventMarke
     const score = [...query].filter((word) => text.has(word)).length;
     return score > 0 ? [{ market, score }] : [];
   }).sort((a, b) => b.score - a.score
+    || b.market.volume - a.market.volume
     || (a.market.marketId < b.market.marketId ? -1 : a.market.marketId > b.market.marketId ? 1 : 0));
   const perEvent = new Map<string, number>();
   const candidates: EventMarket[] = [];
