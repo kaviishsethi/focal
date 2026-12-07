@@ -61,15 +61,22 @@ function focusAt(p: number) {
   return 1 - smooth(0.42, 1, p);
 }
 
-/** Warm slate at the rim to editorial forest green at full focus: brightness drives both colour and alpha on White Smoke. */
-function levelStyle(k: number) {
+/** Light (White Smoke): warm slate to forest green. Dark (True Black): slate to Celery 70. */
+function levelStyle(k: number, dark: boolean) {
   const b = k / (LEVELS - 1);
+  if (dark) {
+    const r = Math.round(148 + (153 - 148) * b);
+    const g = Math.round(144 + (179 - 144) * b);
+    const bl = Math.round(141 + (131 - 141) * b);
+    return `rgba(${r}, ${g}, ${bl}, ${(0.1 + 0.78 * b ** 1.15).toFixed(3)})`;
+  }
   const r = Math.round(148 + (72 - 148) * b);
   const g = Math.round(144 + (102 - 144) * b);
   const bl = Math.round(141 + (53 - 141) * b);
   return `rgba(${r}, ${g}, ${bl}, ${(0.12 + 0.62 * b ** 1.15).toFixed(3)})`;
 }
-const STYLES = Array.from({ length: LEVELS }, (_, k) => levelStyle(k));
+const STYLES_LIGHT = Array.from({ length: LEVELS }, (_, k) => levelStyle(k, false));
+const STYLES_DARK = Array.from({ length: LEVELS }, (_, k) => levelStyle(k, true));
 
 interface Field {
   w: number;
@@ -269,8 +276,9 @@ export function ApertureField({ className, pulseKey = 0, paused = false }: { cla
         f.k[i] = Math.min(LEVELS - 1, Math.max(0, Math.round(Math.min(1, b) * (LEVELS - 1))));
       }
       ctx.clearRect(0, 0, f.w, f.h);
+      const styles = document.documentElement.dataset.theme === "dark" ? STYLES_DARK : STYLES_LIGHT;
       for (let k = 1; k < LEVELS; k++) {
-        ctx.fillStyle = STYLES[k]!;
+        ctx.fillStyle = styles[k]!;
         ctx.beginPath();
         for (let i = 0; i < f.n; i++) {
           if (f.k[i] !== k) continue;
@@ -394,6 +402,11 @@ export function ApertureField({ className, pulseKey = 0, paused = false }: { cla
       },
     };
 
+    const onTheme = () => {
+      if (size()) draw(0);
+    };
+    window.addEventListener("focal-theme", onTheme);
+
     return () => {
       api.current = null;
       if (frame) cancelAnimationFrame(frame);
@@ -405,6 +418,7 @@ export function ApertureField({ className, pulseKey = 0, paused = false }: { cla
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerout", onOut);
+      window.removeEventListener("focal-theme", onTheme);
     };
   }, []);
 

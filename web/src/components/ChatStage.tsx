@@ -19,7 +19,7 @@
 // it arrives, and the receipt unrolls out of the thread like thermal paper, its lines and dots printing in order.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { MotionConfig, motion } from "motion/react";
-import mark from "../../../docs/brand/focal-mark-mid-light.svg";
+import { useFocalMark } from "../lib/theme.ts";
 import { irisDots } from "../lib/dots.ts";
 import { SPRING_UI } from "../lib/motion.ts";
 import { DotMix, DotRow, OddsGrid } from "./Dots.tsx";
@@ -486,6 +486,7 @@ function trim(el: HTMLElement) {
 
 /** Messages' own header: the avatar beside the thread's name, compact on the slab. */
 function ThreadHead({ thread }: { thread: Scene["thread"] }) {
+  const mark = useFocalMark();
   return (
     <header className="thread-head">
       {thread.group ? (

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import chip from "../../docs/brand/focal-mark-mid-light.svg";
+import { useFocalMark } from "./lib/theme.ts";
 import { ApiError, createApi, type Api } from "./api.ts";
 import type { SetupState } from "./contract.ts";
 import { useSession } from "./session.ts";
 
 export function Header() {
+  const chip = useFocalMark();
   return (
     <header className="header">
       <img src={chip} alt="" width={32} height={32} />
@@ -96,6 +97,7 @@ export function SignIn({ title }: { title: string }) {
 
 /** focal's chip, a big headline and a one-line subhead, centered, with the page's content under it. */
 export function Hero(props: { title: string; sub?: string; children?: ReactNode }) {
+  const chip = useFocalMark();
   return (
     <main className="page hero">
       <img className="hero-chip" src={chip} alt="" width={88} height={88} />

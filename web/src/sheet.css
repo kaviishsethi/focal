@@ -1640,6 +1640,60 @@ p.db-meta { margin: 0; }
   .db-signin-iris { order: -1; width: 148px; }
 }
 
+.ws-member-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+.ws-member-actions .ws-wallet-btn { margin-left: 0; }
+.ws-theme-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.ws-theme-btn:hover { border-color: var(--line-strong); color: var(--ink); background: var(--raised); }
+.ws-theme-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ws-theme-btn svg { width: 14px; height: 14px; }
+.ws-theme-mobile { display: none; }
+
+/* True Black (#000000) dark-mode overrides for dashboard shell, charts & modals */
+:root[data-theme="dark"] .db {
+  --db-ink-3: #94908d;
+  --amber: #f2b66d;
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 20px 44px -28px rgba(0, 0, 0, 0.95);
+}
+:root[data-theme="dark"] .ws-side { background: #000000; border-right-color: var(--line); }
+:root[data-theme="dark"] .db .seg-thumb,
+:root[data-theme="dark"] .db-tf-thumb { background: #222222; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+:root[data-theme="dark"] .db .db-chart { --ink: rgba(252, 252, 252, 0.42); }
+:root[data-theme="dark"] .db-notice { border-color: #2c2c2c; background: #141414; box-shadow: 0 22px 44px -16px rgba(0, 0, 0, 0.96); }
+:root[data-theme="dark"] .db-modal-layer,
+:root[data-theme="dark"] .cmdk-scrim { background: rgba(0, 0, 0, 0.78); }
+:root[data-theme="dark"] .db-modal-card,
+:root[data-theme="dark"] .cmdk { background: #0a0a0a; border-color: #242424; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 32px 84px -16px rgba(0, 0, 0, 0.98); }
+:root[data-theme="dark"] .db-tk-side .seg-option:first-child .seg-thumb { background: #182116; box-shadow: inset 0 0 0 1px rgba(153, 179, 131, 0.35); }
+@media (max-width: 767px) {
+  .ws-theme-mobile {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  :root[data-theme="dark"] .ws-side::before { background: rgba(0, 0, 0, 0.88); }
+  :root[data-theme="dark"] .ws-nav { background: rgba(10, 10, 10, 0.94); border-color: #222222; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 -10px 30px rgba(0, 0, 0, 0.9); }
+  :root[data-theme="dark"] .ws::after { background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.86) 35%, #000000 60%); }
+}
+
 /* Touch: every control at least 44px tall, and inputs at 16px so iOS Safari never auto-zooms. */
 @media (pointer: coarse) {
   .db .seg-option { min-height: 44px; }

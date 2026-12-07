@@ -4,7 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#FCFCFC" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        if (localStorage.getItem("focal-theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.content = "#000000";
+        }
+      } catch (e) {}
+    </script>
     <title>focal · One contact for all your money</title>
     <meta name="description" content="One contact for RWAs, perps, prediction markets, and spot crypto in iMessage and Telegram. Turn beliefs into portfolios, run 24/7 analysts, and split bills — nothing moves until you confirm." />
     <link rel="icon" href="/favicon.svg?v=focal3" type="image/svg+xml" />

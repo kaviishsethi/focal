@@ -1141,6 +1141,30 @@
 }
 @keyframes ring-spin { to { transform: rotate(360deg); } }
 
+/* True Black (#000000) dark-mode overrides for landing canvas instruments */
+:root[data-theme="dark"] .lp::before { border-inline-color: rgba(255, 255, 255, 0.055); }
+:root[data-theme="dark"] .day,
+:root[data-theme="dark"] .vi-card,
+:root[data-theme="dark"] .vault-term,
+:root[data-theme="dark"] .access { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 28px 72px -32px rgba(0, 0, 0, 0.95); }
+:root[data-theme="dark"] .day-chart { --ink: #94908d; }
+:root[data-theme="dark"] .day-quiet { background: rgba(0, 0, 0, 0.72); }
+:root[data-theme="dark"] .day-callout,
+:root[data-theme="dark"] .day-guide-tag,
+:root[data-theme="dark"] .day-quiet-pill { background: #111111; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.9); }
+:root[data-theme="dark"] .day-note { background: #111111; box-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.95); }
+:root[data-theme="dark"] .vi-w-off,
+:root[data-theme="dark"] .vi-matrix circle:not(.dot-lit) { fill: rgba(255, 255, 255, 0.12); }
+:root[data-theme="dark"] .vi-lev-thumb { background: #222222; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+:root[data-theme="dark"] .vault-mouth { border-color: #242424; background: #141414; }
+:root[data-theme="dark"] .vault-mouth::after { background: #000000; }
+:root[data-theme="dark"] .access-knob-face { background: #fcfcfc; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55); }
+:root[data-theme="dark"] .access-switch[aria-checked="true"] .access-knob-face { background: #000000; }
+:root[data-theme="dark"] .lp-ring line { stroke: rgba(252, 252, 252, calc(0.24 + 0.3 * var(--aim))); }
+:root[data-theme="dark"] .lp-ring .lp-tick-long { stroke: rgba(252, 252, 252, calc(0.45 + 0.35 * var(--aim))); }
+:root[data-theme="dark"] .lp-ring-1 circle { stroke: rgba(255, 255, 255, calc(0.14 + 0.1 * var(--aim))); }
+:root[data-theme="dark"] .lp-ring-3 circle { stroke: rgba(255, 255, 255, calc(0.1 + 0.09 * var(--aim))); }
+
 /* --- Narrower -------------------------------------------------------------------------------------------------- */
 
 @media (max-width: 1080px) {

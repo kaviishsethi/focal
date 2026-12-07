@@ -13,7 +13,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import focalMark from "../../../docs/brand/focal-mark-mid-light.svg";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { CommandPalette, useCommandShortcut, type PaletteItem } from "../components/CommandPalette.tsx";
 import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
@@ -25,12 +24,14 @@ import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { SiteNav } from "../components/SiteNav.tsx";
+import { ThemeToggle } from "../components/ThemeToggle.tsx";
 import { WalletConnect } from "../components/WalletConnect.tsx";
 import { ago, legName, SOURCE_NAME } from "../lib/cards.ts";
 import { horizonColumn, irisDots, ridge } from "../lib/dots.ts";
 import { canMove, EASE_OUT, SPRING_UI } from "../lib/motion.ts";
 import { signedUsd, usd } from "../lib/payoff.ts";
 import { shortAddress, useSolanaWallet, type WalletState } from "../lib/solana-wallet.ts";
+import { toggleTheme, useFocalMark, useTheme } from "../lib/theme.ts";
 import {
   actOnDashboardCard,
   buyDashboardAsset,
@@ -623,6 +624,7 @@ function paletteItems(ctx: {
     ? [
         { id: "act-fund", group: "Actions", label: "Add money", keywords: "deposit fund cash usdc apple pay card", run: ctx.fund },
         { id: "act-wallet", group: "Actions", label: "Wallet & Access", keywords: "wallet address access signing pause solana", run: ctx.openWallet },
+        { id: "act-theme", group: "Actions", label: "Toggle dark mode", keywords: "theme dark light black appearance", run: () => { toggleTheme(); } },
         { id: "act-build", group: "Actions", label: "Build a portfolio from a belief", keywords: "thesis studio idea", run: ctx.build },
       ]
     : [];
@@ -708,6 +710,7 @@ function Sidebar(props: {
   go: (view: View) => void;
 }) {
   const { data } = props;
+  const focalMark = useFocalMark();
   const still = useReducedMotion();
   // A count shows only when there's something to count: never a page that reads 0.
   const some = (n: number) => (n > 0 ? n : null);
@@ -740,6 +743,7 @@ function Sidebar(props: {
           {shortcutLabel()}
         </kbd>
       </button>
+      <ThemeToggle className="ws-theme-mobile" />
       <nav className="ws-nav" aria-label="Workspace">
         <ul>
           {items.map((item) => (
@@ -802,12 +806,15 @@ function Account({ member, onFund, onWallet }: { member: DashboardSummaryRespons
                 {signer.label}
               </a>
             )}
-            <button type="button" className="ws-wallet-btn" aria-label="Wallet and access" title="Wallet & Access" onClick={onWallet}>
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="11" rx="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-            </button>
+            <span className="ws-member-actions">
+              <ThemeToggle className="ws-theme-btn" />
+              <button type="button" className="ws-wallet-btn" aria-label="Wallet and access" title="Wallet & Access" onClick={onWallet}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </button>
+            </span>
           </div>
           {address && (
             <p className="ws-addr">
@@ -1808,7 +1815,8 @@ function ExploreView(props: { markets: Markets; sparklines: SparkMap; retry: () 
 }
 
 /** Allocation tones: sage, green, sky, sand, stone. Never coral, which means a loss. */
-const ALLOC_PALETTE = ["#486635", "#99b383", "#32302f", "#ff8a71", "#94908d"] as const;
+const ALLOC_PALETTE_LIGHT = ["#486635", "#99b383", "#32302f", "#ff8a71", "#94908d"] as const;
+const ALLOC_PALETTE_DARK = ["#99b383", "#fcfcfc", "#ff8a71", "#c6c2be", "#686664"] as const;
 
 /** Portfolio: boxed Allocation summary by asset, then the flush holdings table, cash last, then external wallet. */
 function PortfolioView(props: {
@@ -1821,6 +1829,8 @@ function PortfolioView(props: {
   onFund: () => void;
   onBuild: () => void;
 }) {
+  const theme = useTheme();
+  const palette = theme === "dark" ? ALLOC_PALETTE_DARK : ALLOC_PALETTE_LIGHT;
   const { metrics, member, positions } = props.data;
   const weights = weightsOf(positions, member.balanceUsd);
   const unreal = signedUsd(metrics.unrealizedPnlUsd);
@@ -1830,9 +1840,9 @@ function PortfolioView(props: {
       key: pos.id,
       label: primaryOf(pos) ?? holdingName(pos.legs, pos.quote),
       pct: weights.positions[i] ?? 0,
-      color: ALLOC_PALETTE[i % ALLOC_PALETTE.length]!,
+      color: palette[i % palette.length]!,
     })),
-    ...(weights.cash > 0 ? [{ key: "cash", label: "Cash", pct: weights.cash, color: "#e4e2e1" }] : []),
+    ...(weights.cash > 0 ? [{ key: "cash", label: "Cash", pct: weights.cash, color: theme === "dark" ? "#262626" : "#e4e2e1" }] : []),
   ].filter((s) => s.pct > 0);
 
   return (

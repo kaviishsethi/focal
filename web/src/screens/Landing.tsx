@@ -13,7 +13,7 @@
 // drives it), every loop rests off screen and under the vault's switch, and reduced motion gets still, whole frames.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import { AnimatePresence, motion, useScroll, useSpring, useTransform } from "motion/react";
-import irisSrc from "../../../docs/brand/focal-mark-mid-light.svg";
+import { useFocalMark } from "../lib/theme.ts";
 import { ApertureField } from "../components/ApertureField.tsx";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ChatStage } from "../components/ChatStage.tsx";
@@ -353,6 +353,7 @@ function Comet({ grid }: { grid: Grid }) {
 
 /** The check-in as it lands on your phone. Live, it drops in like a notification and the old one lifts away first. */
 function DayNote({ callout, live }: { callout: (typeof CALLOUTS)[number]; live: boolean }) {
+  const irisSrc = useFocalMark();
   return (
     <motion.span
       className="day-note"

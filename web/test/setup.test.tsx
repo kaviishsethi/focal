@@ -279,7 +279,7 @@ describe("/setup", () => {
   it("says focal isn't set up yet before the server has its signer", async () => {
     renderApp("/setup", "not-ready");
     await heading("focal isn’t set up yet");
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("button")).toBeNull();
   });
 });
 

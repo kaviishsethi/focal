@@ -256,6 +256,20 @@ describe("landing page", () => {
     expect(within(day).getByText("25 bps decrease resolved yes. sam +$5.00.")).toBeTruthy();
   });
 
+  it("toggles between Wealthsimple light and True Black dark mode and persists the choice", async () => {
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem("focal-theme");
+    const { user } = openLanding();
+    const toggle = screen.getByRole("button", { name: "Switch to dark mode" });
+    await user.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("focal-theme")).toBe("dark");
+    const back = screen.getByRole("button", { name: "Switch to light mode" });
+    await user.click(back);
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(localStorage.getItem("focal-theme")).toBe("light");
+  });
+
   it("makes the three venues working instruments, with honest leverage", async () => {
     const { user } = openLanding();
     const venues = screen.getByRole("region", { name: "Spot, perps, and prediction markets. One wallet." });

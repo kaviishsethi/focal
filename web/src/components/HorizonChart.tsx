@@ -9,6 +9,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { context2d, drawHorizon, HORIZON_PITCH, horizonColumn, ridge } from "../lib/dots.ts";
 import type { Reveal } from "../lib/motion.ts";
+import { useTheme } from "../lib/theme.ts";
 import "./dots.css";
 
 const SWEEP_MS = 750;
@@ -32,6 +33,7 @@ export function HorizonChart({
   sweep?: Reveal;
   trace?: boolean;
 }) {
+  const theme = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(sweep === "still" ? 1 : HELD);
   const swept = useRef(false);
@@ -65,7 +67,7 @@ export function HorizonChart({
     observer.observe(el);
     return () => observer.disconnect();
     // `key` stands for `values`' contents
-  }, [key, focus, trace]);
+  }, [key, focus, trace, theme]);
 
   useEffect(() => {
     if (sweep !== "go" || swept.current) return;

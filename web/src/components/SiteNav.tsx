@@ -4,8 +4,9 @@
 // own "Text focal" is on screen (`quiet`: the landing's hero), the nav's rests as dark glass, so one key is lit at a time.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useSpring } from "motion/react";
-import mark from "../../../docs/brand/focal-mark-mid-light.svg";
 import { SPRING_UI } from "../lib/motion.ts";
+import { useFocalMark } from "../lib/theme.ts";
+import { ThemeToggle } from "./ThemeToggle.tsx";
 import "./brand.css";
 
 export type NavPage = "/dashboard" | "/access" | "/setup";
@@ -18,6 +19,7 @@ const CHAPTERS = [
 ] as const;
 
 export function SiteNav({ current, quiet = false }: { current?: NavPage; quiet?: boolean }) {
+  const mark = useFocalMark();
   const [scrolled, setScrolled] = useState(false);
   const [inView, setInView] = useState<string | null>(null);
   const chapters = current === undefined;
@@ -79,7 +81,8 @@ export function SiteNav({ current, quiet = false }: { current?: NavPage; quiet?:
             </a>
           </div>
         )}
-        <div className="nav-links">
+        <div className="nav-links nav-right">
+          <ThemeToggle />
           {current === "/setup" ? (
             <a className="nav-link" href="/dashboard">
               Dashboard

@@ -80,6 +80,79 @@
   scrollbar-color: var(--line-strong) var(--bg);
 }
 
+/* True Black (#000000) dark mode: OLED pitch black canvas with Wealthsimple White Smoke, Celery 70 & Terracotta 70. */
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --band: #050505;
+  --surface: #0a0a0a;
+  --stage: #0a0a0a;
+  --raised: #141414;
+  --hover: #1e1e1e;
+
+  --glass-bg: rgba(10, 10, 10, 0.84);
+  --glass-bg-strong: rgba(10, 10, 10, 0.94);
+  --glass-rim-top: rgba(255, 255, 255, 0.09);
+  --glass-rim-bottom: rgba(0, 0, 0, 0.7);
+  --glass-border: #1f1f1f;
+  --stage-edge: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --lift: 0 28px 72px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  --ink: #fcfcfc;
+  --ink-soft: #c6c2be;
+  --ink-2: #94908d;
+  --ink-3: #686664;
+  --line: #1f1f1f;
+  --line-strong: #383635;
+  --press: #141414;
+
+  --focal-light: #99b383;
+  --focal-light-deep: #7b9b64;
+  --celery: #99b383;
+  --focal-glow: rgba(153, 179, 131, 0.14);
+  --focal-glow-strong: rgba(153, 179, 131, 0.34);
+  --gain: #99b383;
+  --gain-soft: rgba(153, 179, 131, 0.16);
+  --loss: #ff8a71;
+  --loss-soft: rgba(255, 138, 113, 0.16);
+  --terracotta: #ff8a71;
+  --imessage: #0a84ff;
+
+  --action: #fcfcfc;
+  --action-press: #e4e2e1;
+  --on-action: #000000;
+  --focus: #fcfcfc;
+
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] .film-grain { opacity: 0.022; }
+:root[data-theme="dark"] .switch-knob { background: #fcfcfc; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+:root[data-theme="dark"] .switch[aria-checked="true"] .switch-knob,
+:root[data-theme="dark"] .switch[data-on="true"] .switch-knob { background: #000000; }
+:root[data-theme="dark"] .sheet-backdrop,
+:root[data-theme="dark"] .sheet-page { background: rgba(0, 0, 0, 0.78); }
+@media (max-width: 639px) {
+  :root[data-theme="dark"] .sheet-page { background: #000000; }
+}
+:root[data-theme="dark"] .sheet-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 32px 84px -16px rgba(0, 0, 0, 0.95); }
+
+/* Clean sun/moon theme toggle button */
+.theme-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.theme-btn:hover { border-color: var(--line-strong); background: var(--raised); color: var(--ink); }
+.theme-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 /* Signature serif italic accent word inside display headlines */
 .serif-accent {
   font-family: var(--font-serif);
