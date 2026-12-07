@@ -2,23 +2,22 @@
 import { useId, useState, type PointerEvent } from "react";
 import type { ChartPoint, ChartRange } from "../public-api.ts";
 
-/** Known official Phoenix CDN SVG logos when a feed entry omits logoUri (e.g. demo mode or older server). */
+/** Official Phoenix CDN SVG logos for common markets when a feed entry omits logoUri (e.g. demo mode or older server). */
 const KNOWN_LOGOS: Record<string, string> = {
-  NVDA: "https://phoenixcdn.trade/logos/nvda.svg",
-  SOL: "https://phoenixcdn.trade/logos/sol.svg",
-  BTC: "https://phoenixcdn.trade/logos/btc.svg",
-  ETH: "https://phoenixcdn.trade/logos/eth.svg",
-  TSLA: "https://phoenixcdn.trade/logos/tsla.svg",
-  AAPL: "https://phoenixcdn.trade/logos/aapl.svg",
-  MSFT: "https://phoenixcdn.trade/logos/msft.svg",
-  AMZN: "https://phoenixcdn.trade/logos/amzn.svg",
-  META: "https://phoenixcdn.trade/logos/meta.svg",
-  GOOGL: "https://phoenixcdn.trade/logos/googl.svg",
-  SPY: "https://phoenixcdn.trade/logos/spy.svg",
-  QQQ: "https://phoenixcdn.trade/logos/qqq.svg",
-  GOLD: "https://phoenixcdn.trade/logos/gold.svg",
-  XAU: "https://phoenixcdn.trade/logos/gold.svg",
-  JUP: "https://phoenixcdn.trade/logos/jup.svg",
+  NVDA: "https://phoenixcdn.trade/logos/NVDA/625b14891bf1562684704d0f8f2b3b536b9ca13d2d2ae96f9094f0b728259f25.svg",
+  SOL: "https://phoenixcdn.trade/logos/SOL/b82944495839f0a92b535eaa8923ea68283b875e8c444840b9eff4fac8819c01.svg",
+  BTC: "https://phoenixcdn.trade/logos/BTC/29e92755162f3146841609e71d09b81142196df38b3d7301c82d4cb51dd692dd.svg",
+  ETH: "https://phoenixcdn.trade/logos/ETH/b3e3b01e539aed5885ba95670767e8a88bb5c43f1db39c7cbeccec1aeb1899a7.svg",
+  TSLA: "https://phoenixcdn.trade/logos/TSLA/c61faa4743f931d5bac1b24424d5be564dfb24e0e89ebfc03f636530ddba8f84.svg",
+  AAPL: "https://phoenixcdn.trade/logos/AAPL/b051c10671321f665ba528b9ee32ad500c0410cf06d44e99a3fabdf6ecccacee.svg",
+  MSFT: "https://phoenixcdn.trade/logos/MSFT/e27b41fe33090791593f1deeddb6a06b36333b49d02e71b9b31438ca704fc10b.svg",
+  AMZN: "https://phoenixcdn.trade/logos/AMZN/e316d2239790f78864badf9166c53708b173115c12330697d076611694f36cf1.svg",
+  META: "https://phoenixcdn.trade/logos/META/04607c98a1f50d10ec0f5473133e1c7547a73da45bb2e8ec64fbefdc731e2d2c.svg",
+  SPY: "https://phoenixcdn.trade/logos/SPY/b063b0e5de7a638f097536717c268f682edb8a6b5586df74297e2952493806.svg",
+  QQQ: "https://phoenixcdn.trade/logos/QQQ/b6b9c4be4f3d15cb5572b6134ad834ee71d4ea06adbdd0be2dd5b650bfa5a62.svg",
+  GOLD: "https://phoenixcdn.trade/logos/GOLD/f745ce39bc4dac585e4b10077ff7c54e2f8192c0aa21b244e6122def06f9fe7e.svg",
+  XAU: "https://phoenixcdn.trade/logos/GOLD/f745ce39bc4dac585e4b10077ff7c54e2f8192c0aa21b244e6122def06f9fe7e.svg",
+  JUP: "https://phoenixcdn.trade/logos/JUP/83139e852e26e9d32c0c8d4c059697a55bc0ac35419187495c2e503602ee2112.svg",
 };
 
 export function logoUriFor(symbol: string, explicit?: string): string | null {

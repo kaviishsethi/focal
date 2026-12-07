@@ -738,10 +738,10 @@ function Performance({ data }: { data: DashboardSummaryResponse }) {
           label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`}
         />
       </div>
-      {totalMakeup > 0 && (
+      {invested > 0 && cash > 0 && (
         <div className="db-makeup-bar" aria-hidden="true">
-          {investedPct > 0 && <span className="db-makeup-inv" style={{ width: `${investedPct}%` }} />}
-          {investedPct < 100 && <span className="db-makeup-cash" style={{ width: `${100 - investedPct}%` }} />}
+          <span className="db-makeup-inv" style={{ width: `${investedPct}%` }} />
+          <span className="db-makeup-cash" style={{ width: `${100 - investedPct}%` }} />
         </div>
       )}
       <Kpis data={data} />

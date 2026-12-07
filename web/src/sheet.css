@@ -11,7 +11,7 @@
 
 /* --- The shell ------------------------------------------------------------------------------------------------- */
 
-.ws { position: relative; display: grid; grid-template-columns: 244px minmax(0, 1fr); align-content: start; max-width: 1440px; margin-inline: auto; }
+.ws { position: relative; display: grid; grid-template-columns: 244px minmax(0, 1fr); align-content: start; width: 100%; min-height: 100vh; min-height: 100dvh; }
 .ws .nav-skip { z-index: 40; }
 
 .ws-side {
@@ -23,7 +23,7 @@
   gap: 18px;
   height: 100vh;
   height: 100dvh;
-  padding: 20px 16px;
+  padding: 20px 16px 24px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: #151816;
@@ -60,7 +60,7 @@
 
 /* The foot: Deposit CTA, member avatar/status, wallet copy, and Text focal link (zero green active dots). */
 .ws-foot { display: grid; gap: 12px; margin-top: auto; padding: 16px 4px 0; border-top: 1px solid var(--line); }
-.ws-deposit { width: 100%; min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 0.875rem; }
+.ws-deposit { width: 100%; height: 40px; min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 0.875rem; }
 .ws-profile { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ws-avatar {
   display: grid;
@@ -77,12 +77,12 @@
 .ws-foot .db-status { justify-self: start; max-width: 100%; padding: 0; border: 0; min-height: 0; border-radius: 0; }
 .db-status-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-addr { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.35 var(--font-num); }
-.ws-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
 .ws-text { font-size: 0.8125rem; white-space: nowrap; }
 
-.ws-main { min-width: 0; padding: 36px 48px 96px; }
-.ws-body { max-width: 980px; }
-.ws-wide { max-width: 1140px; }
+.ws-main { min-width: 0; padding: 36px clamp(24px, 4vw, 56px) 96px; }
+.ws-body { max-width: 1020px; margin-inline: auto; }
+.ws-wide { max-width: 1180px; margin-inline: auto; }
 .db-col { container: col / inline-size; min-width: 0; }
 
 /* Selective quiet surface — frames only load-bearing focal modules, never long tables or nested cards. */
@@ -154,9 +154,9 @@ p.db-meta { margin: 0; }
 .db-makeup-bar {
   display: flex;
   gap: 3px;
-  height: 6px;
+  height: 4px;
   margin-top: 18px;
-  border-radius: 3px;
+  border-radius: 2px;
   overflow: hidden;
 }
 .db-makeup-inv { background: var(--action); border-radius: 3px; }
