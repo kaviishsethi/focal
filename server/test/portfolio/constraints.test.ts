@@ -93,6 +93,7 @@ describe("isPortfolioPrompt", () => {
       "I want exposure to defense",
       "i think we see rotation into crypto",
       "capital flows into semis this quarter",
+      "tech stocks recovery this quarter",
     ]) expect(isPortfolioPrompt(text, catalog), text).toBe(true);
   });
 

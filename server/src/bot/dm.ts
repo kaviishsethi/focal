@@ -11,7 +11,7 @@
 // group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
 import { config, marksOf, minimumOf, offerKeys, partsOf, previewAmount } from "../basket/index.ts";
 import type { Belief, NoOfferReason, PastOffer } from "../basket/index.ts";
-import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, matchThemes, namedIn } from "../portfolio/index.ts";
+import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, namedIn } from "../portfolio/index.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
@@ -172,13 +172,14 @@ export function dmPortfolioBuilder(
       if (themePlan) return themePlan;
     }
     const singlePlan = await fallback(request);
-    // If the reader found a real directional take on a broad theme/sector (e.g. "crypto is gonna rip",
-    // "short big tech", or "rotation into semis") that didn't map to one single ticker, promote it to a portfolio.
-    if (text && singlePlan.beliefs.length > 0 && matchThemes(text).length > 0 && namedIn(text, current).length === 0) {
+    // If the reader found a real directional take on a broad theme/sector (e.g. "tech rips later this month",
+    // "crypto is gonna rip", "short big tech", or "cloud bounces") that didn't map to one single ticker,
+    // promote it to the researched Solana portfolio engine whenever it can build a real basket.
+    if (text && singlePlan.beliefs.length > 0 && namedIn(text, current).length === 0) {
       const probe = singlePlan.decide(now);
       if (!probe.offer && (probe.reason === "no_market" || probe.reason === "unknown_subject")) {
         const themePlan = await buildThemePlan();
-        if (themePlan) return themePlan;
+        if (themePlan && themePlan.beliefs.length > 0) return themePlan;
       }
     }
     return singlePlan;

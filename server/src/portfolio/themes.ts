@@ -265,8 +265,8 @@ export const themes: readonly ThemeDef[] = [
   },
   {
     id: "bigtech", label: "Big Tech",
-    keywords: ["big tech", "bigtech", "mag 7", "mag7", "magnificent seven", "magnificent 7", "megacap", "megacaps", "mega cap", "faang", "tech giants"],
-    members: long("AAPL MSFT GOOGL AMZN META NVDA"),
+    keywords: ["big tech", "bigtech", "tech", "technology", "tech stocks", "software", "saas", "cloud", "mag 7", "mag7", "magnificent seven", "magnificent 7", "megacap", "megacaps", "mega cap", "faang", "tech giants"],
+    members: long("AAPL MSFT GOOGL AMZN META NVDA QQQ"),
     summary: "The largest US tech platforms keep compounding on scale, cloud and AI.",
   },
   {
@@ -314,7 +314,7 @@ export const themes: readonly ThemeDef[] = [
   },
   {
     id: "market", label: "Broad Market",
-    keywords: ["stock market", "the market", "us stocks", "s and p", "s and p 500", "nasdaq", "index", "indexes", "broad market"],
+    keywords: ["stock market", "the market", "us stocks", "us equities", "s and p", "s and p 500", "sp500", "nasdaq", "index", "indexes", "broad market", "risk on", "risk-on"],
     members: long("SPY QQQ"),
     summary: "US stocks keep rising broadly.",
   },
