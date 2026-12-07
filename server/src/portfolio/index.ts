@@ -1,0 +1,126 @@
+// Belief → researched Solana portfolio. One build, in three steps:
+//   1. code reads the ask (constraints.ts) and builds a grounded shortlist from the curated themes, the assets named and
+//      BM25 over the universe, each checked against the live catalog (themes.ts);
+//   2. the model (model.ts, OpenAI, when a client is given or OPENAI_API_KEY is set) picks from that shortlist and
+//      writes a title, a summary and a line per pick; without one, or when its call fails or its picks hold nothing,
+//      the deterministic theme engine picks instead (builder.ts deterministicProposal);
+//   3. code verifies every pick and decides the rest (builder.ts buildPortfolio).
+import OpenAI from "openai";
+import { formatMoney } from "../basket/money.ts";
+import { previewLine } from "../basket/render.ts";
+import type { Catalog } from "../basket/types.ts";
+import type { BeliefClient } from "../reader/reader.ts";
+import { buildPortfolio, deterministicProposal, portfolioMinimum, sizePortfolio } from "./builder.ts";
+import type { PortfolioOrigin } from "./builder.ts";
+import { cleanSummary, parseConstraints, portfolioName, withoutExclusions } from "./constraints.ts";
+import { proposePortfolio } from "./model.ts";
+import { buildShortlist, candidateEvents } from "./themes.ts";
+import type { PortfolioProposal, SpotToken } from "./types.ts";
+
+export {
+  basketShareBps, buildPortfolio, deterministicProposal, equalBps, portfolioMinimum, questionOf, sizePortfolio,
+} from "./builder.ts";
+export type { BuildPortfolioInput, PortfolioOrigin } from "./builder.ts";
+export {
+  basketNameOf, cleanRationale, cleanSummary, isPortfolioPrompt, onlyNames, parseConstraints, parseExclusions,
+  portfolioLimits, portfolioName, requestedCount, requestedCountRaw, themeOf, withoutExclusions,
+} from "./constraints.ts";
+export { portfolioInstructions, portfolioModelConfig, portfolioOutput, proposePortfolio, renderPortfolioInput } from "./model.ts";
+export type { ModelProposal, PortfolioModelDeps, PortfolioModelInput } from "./model.ts";
+export {
+  assetInfo, buildShortlist, candidateEvents, canonicalSymbol, coverageLine, matchThemes, namedIn, resolveExclusions,
+  themeEvent, themes,
+} from "./themes.ts";
+export type { AssetInfo, Candidate, EventRule, Shortlist, ThemeDef } from "./themes.ts";
+export type * from "./types.ts";
+
+/** A thesis longer than this is cut: a sentence or two. */
+export const maxThesisChars = 300;
+/** Candidates the model reads. */
+const modelCandidates = 24;
+
+export interface BuildFromBeliefInput {
+  text: string;
+  catalog: Catalog;
+  /** The model's client; null for the deterministic engine only. Undefined: OpenAI when OPENAI_API_KEY is set. */
+  openai?: BeliefClient | null;
+  model?: string;
+  now?: number;
+  /** Hold a crypto asset as a spot token rather than a perp when `spot` lists it as tradable. */
+  preferSpot?: boolean;
+  /** Spot tokens Bluff can swap into (Workstream A's catalog). */
+  spot?: readonly SpotToken[];
+  origin?: PortfolioOrigin;
+  logger?: Pick<Console, "warn">;
+}
+
+let defaultClient: OpenAI | undefined;
+
+/** A researched portfolio for a belief. Never throws on a model failure: the deterministic engine builds it instead. */
+export async function buildPortfolioFromBelief(input: BuildFromBeliefInput): Promise<PortfolioProposal> {
+  const { catalog, logger = console } = input;
+  const now = input.now ?? Date.now();
+  const thesis = input.text.replace(/\s+/g, " ").trim().slice(0, maxThesisChars);
+  const constraints = parseConstraints(thesis, catalog);
+  const spot = input.spot ?? [];
+  const shortlist = buildShortlist({
+    theme: constraints.theme || withoutExclusions(thesis), named: constraints.named,
+    excluded: new Set(constraints.excludedSymbols), catalog, spot, preferSpot: input.preferSpot === true,
+  });
+  const common = { thesis, constraints, catalog, now, shortlist, spot, preferSpot: input.preferSpot === true, origin: input.origin };
+
+  const client = input.openai === undefined
+    ? (process.env.OPENAI_API_KEY ? (defaultClient ??= new OpenAI({ logLevel: "off", maxRetries: 0 })) : null)
+    : input.openai;
+  const holdable = shortlist.candidates.filter(({ status }) => status === "eligible" || status === "spot").slice(0, modelCandidates);
+  if (client && holdable.length) {
+    try {
+      const events = constraints.excludeEvents ? [] : candidateEvents(constraints.theme || thesis, shortlist.themes, catalog.events, now);
+      const proposal = await proposePortfolio({ thesis, constraints, candidates: holdable, events, now }, { client, model: input.model });
+      const built = buildPortfolio({
+        ...common, picks: proposal.picks, engine: "model",
+        name: portfolioName(proposal.name, thesis, shortlist.themes),
+        summary: cleanSummary(proposal.summary) || deterministicProposal({ thesis, constraints, shortlist, catalog, now }).summary,
+      });
+      if (built.holdings.length) return built;
+      logger.warn("portfolio model picks held nothing; the theme engine builds it");
+    } catch (error) {
+      logger.warn(`portfolio model failed; the theme engine builds it: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+  }
+  const offline = deterministicProposal({ thesis, constraints, shortlist, catalog, now });
+  return buildPortfolio({ ...common, ...offline, engine: "deterministic" });
+}
+
+const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%`;
+
+/** A holding as the card says it: "25% long NVDA perp", "20% yes on Fed Decision in December? No change". */
+function holdingLine({ targetBps, venueKind, side, symbol, name, rationale }: PortfolioProposal["holdings"][number]): string {
+  const what = venueKind === "event" ? `${side} on ${name}` : venueKind === "spot" ? `${symbol} spot` : `${side} ${symbol} perp`;
+  return `${pct(targetBps)} ${what} · ${rationale}`;
+}
+
+/**
+ * The portfolio as a chat card (iMessage, Telegram): its name and thesis, each holding with its allocation and line,
+ * what was left out and why, and, at `amountMicros`, what the basket pays when the thesis is right, when nothing moves
+ * and at most loses, or the least a call takes when the amount is under it. Every number is from code.
+ */
+export function formatPortfolioCard(
+  proposal: PortfolioProposal, amountMicros: bigint, marks: ReadonlyMap<string, bigint> = new Map(),
+): string {
+  const lines = [proposal.holdings.length ? `${proposal.name} · ${proposal.holdings.length} holdings` : proposal.name, proposal.summary, ""];
+  lines.push(...proposal.holdings.map(holdingLine));
+  if (proposal.leftOut.length) {
+    lines.push("", `left out: ${proposal.leftOut.map(({ ticker, reason }) => `${ticker} (${reason})`).join(" · ")}`);
+  }
+  if (proposal.shortfall) lines.push(proposal.shortfall);
+  const minimum = portfolioMinimum(proposal);
+  if (proposal.basket && minimum !== null) {
+    const sized = sizePortfolio(proposal, amountMicros);
+    lines.push("");
+    // The preview is the basket's own: at its share of the amount when spot holdings take the rest.
+    if (amountMicros >= minimum && sized.basket?.kind === "sized") lines.push(previewLine(proposal.basket, sized.basketMicros, marks));
+    lines.push(`min ${formatMoney(minimum)}`);
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}

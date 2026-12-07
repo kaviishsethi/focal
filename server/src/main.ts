@@ -165,8 +165,11 @@ async function run(): Promise<void> {
     const shareSecret = env.BLUFF_SHARE_SECRET?.trim() || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
     let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets" | "lookupCatalyst">;
+    // The model a web portfolio build reads with; without a key, the deterministic theme engine builds it.
+    let portfolioClient: OpenAI | null = null;
     if (env.OPENAI_API_KEY) {
       const client = new OpenAI({ logLevel: "off", maxRetries: 0 });
+      portfolioClient = client;
       reader = {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
@@ -231,7 +234,7 @@ async function run(): Promise<void> {
 
     const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
     stops.push(async () => takesDb.close());
-    const takes = createTakeStudio({ db: takesDb, catalog: () => catalog, ...reader, receipts, members });
+    const takes = createTakeStudio({ db: takesDb, catalog: () => catalog, ...reader, receipts, members, portfolioClient });
 
     const groupSource = { db, members, catalog, execution, social, receipts, identities };
     const publicApi = createPublicApi({
