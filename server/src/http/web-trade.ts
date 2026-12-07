@@ -7,14 +7,27 @@
 //   - the claim and its single-use confirmation recorded together, then the executor, never retried when ambiguous
 // Each web action is its own event (web:<uuid>), the way each chat message is. Nothing is posted in the group: the
 // basket shows on the boards and the tracker's updates like any other.
+//
+// A manual buy (one spot token, one perp side, or one side of one event market, picked on /dashboard) has no card, so
+// it gets one of its own under the member's private 1:1 scope (dmGroupId("imessage", member)): a belief in their words,
+// an offer with that one leg and a message ID (never a postedAt) so tracking reads it. Nothing in a DM scope reaches a group's board,
+// roast or recap, or any public page. The same guards then run as on a card, plus the one decideOffer puts on a card:
+// no second perp on an asset, or a second side of an event market, while one is held or in flight (they would net).
 import { randomUUID } from "node:crypto";
-import { config, fadeBasket, keepOnly, sizeBasket, spotPricesOf } from "../basket/index.ts";
+import {
+  config, fadeBasket, isPricedSpot, keepOnly, quoteSpot, sizeBasket, spotPricesOf,
+} from "../basket/index.ts";
+import type { Basket, EventBelief, Horizon, Instrument, Leg, PriceBelief } from "../basket/index.ts";
+import { claimWindow } from "../basket/claims.ts";
+import { inWindow, isOpenEvent, quoteClaim } from "../basket/event.ts";
+import { isEligiblePerp, quotePerp } from "../basket/perp.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import type { CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { groupApp, knownResolutions, readOpenPositions } from "../bot/group-state.ts";
 import type { ChatMembers } from "../bot/members.ts";
-import { isFadeOffer, isVariant, parentOffer, variantId } from "../bot/storage.ts";
+import { decodeBasket, isFadeOffer, isVariant, parentOffer, variantId } from "../bot/storage.ts";
 import type { BotStorage } from "../bot/storage.ts";
+import { dmGroupId } from "../bot/transport.ts";
 import { belowMinimumLine, boughtLine, foldLine, lines, noLegLine, outcomeLine } from "../bot/voice.ts";
 import { closeRef } from "../execution/close.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
@@ -25,9 +38,9 @@ import type { WalletStorage } from "../wallets/storage.ts";
 
 /** A refused web action: what the chat would have said, and an HTTP status for it. */
 export class TradeRefusal extends Error {
-  readonly status: 403 | 404 | 409 | 410;
+  readonly status: 400 | 403 | 404 | 409 | 410;
 
-  constructor(status: 403 | 404 | 409 | 410, message: string) {
+  constructor(status: 400 | 403 | 404 | 409 | 410, message: string) {
     super(message);
     this.name = "TradeRefusal";
     this.status = status;
@@ -53,6 +66,17 @@ export interface WebAction {
   /** Drop one kind of a two-leg card's legs (a call only): "event" keeps the perps. */
   dropLeg?: "perp" | "event";
 }
+
+/** One asset bought by hand from /dashboard: a spot token, a perp side, or a side of an event market (its marketId). */
+export interface WebBuy {
+  kind: "spot" | "perp" | "event";
+  symbol: string;
+  side: "buy" | "long" | "short" | "yes" | "no";
+  amountMicros: bigint;
+}
+
+/** The horizons an event belief can carry, shortest first: a manual event buy takes the first whose window holds it. */
+const eventHorizons: readonly Horizon[] = ["today", "week", "weeks", "months"];
 
 export function createWebTrade(deps: WebTradeDeps) {
   const { storage, members, identities, wallets, executor, catalog, social, execution, now = Date.now } = deps;
@@ -169,7 +193,120 @@ export function createWebTrade(deps: WebTradeDeps) {
     throw new TradeRefusal(409, [...said, outcome.kind === "failed" ? lines.foldFailed : lines.foldUnsure].join("\n"));
   }
 
-  return { act, fold };
+  /** Whether the member holds, or has in flight, a basket with a leg like this one: a second one would net against it. */
+  function holdsLike(member: string, at: number, like: (leg: { kind: string; symbol?: string; marketId?: string }) => boolean): boolean {
+    const open = readOpenPositions({ db, members, catalog: catalog.forTime(at), now: at, execution })
+      .some((position) => position.handle === member && !position.settled && position.legs.some(like));
+    if (open) return true;
+    return db.prepare("SELECT o.basket FROM chat_calls c JOIN offers o ON o.id = c.offer_id WHERE c.handle = ? AND c.outcome IS NULL")
+      .all(member).some((row) => decodeBasket(String(row.basket)).legs.some(like));
+  }
+
+  /** The one-leg basket a manual buy names, priced from the catalog now, under the member's private scope. */
+  function manualBasket(member: string, { kind, symbol, side }: Omit<WebBuy, "amountMicros">, at: number): Basket {
+    const market = catalog.forTime(at);
+    if (at - market.asOf > config.maxCatalogAgeMs) throw new TradeRefusal(409, "prices are stale right now. try again in a minute.");
+    const groupId = dmGroupId("imessage", member);
+    const base = { id: randomUUID(), groupId, memberId: member, messageIds: [`web:${randomUUID()}`], confidence: "medium" as const, tell: null, at };
+    const wanted = symbol.trim().toUpperCase();
+    const priced = (legs: Leg[], belief: PriceBelief | EventBelief, instrument: Instrument | null): Basket =>
+      ({ belief, instrument, offeredAt: at, legs });
+
+    if (kind === "spot") {
+      if (side !== "buy") throw new TradeRefusal(400, "a spot token can only be bought.");
+      const spot = (market.spots ?? []).find((candidate) => candidate.symbol.toUpperCase() === wanted);
+      if (!spot || !spot.mint || !isPricedSpot(spot)) throw new TradeRefusal(404, `no price on ${symbol.toLowerCase()} right now.`);
+      const ticker = spot.symbol.toLowerCase();
+      return priced([quoteSpot(spot)], {
+        ...base, kind: "price", quote: `buy ${ticker}`, horizon: "unspecified", subject: ticker, ticker: spot.symbol,
+        assetClass: "crypto", direction: "up",
+      }, { symbol: spot.symbol, name: spot.name, assetClass: "crypto" });
+    }
+
+    if (kind === "perp") {
+      if (side !== "long" && side !== "short") throw new TradeRefusal(400, "a perp is long or short.");
+      const perp = market.perps.find((candidate) => candidate.symbol.toUpperCase() === wanted);
+      if (!perp || !isEligiblePerp(perp)) throw new TradeRefusal(404, `${symbol.toLowerCase()} isn't trading right now.`);
+      const ticker = perp.symbol.toLowerCase();
+      if (holdsLike(member, at, (leg) => leg.kind === "perp" && leg.symbol === perp.symbol)) {
+        throw new TradeRefusal(409, `you already hold ${ticker}. fold it first.`);
+      }
+      const direction = side === "long" ? "up" : "down";
+      const leg = quotePerp(perp, direction);
+      if (!leg) throw new TradeRefusal(409, `${ticker} isn't trading right now.`);
+      const instrument = market.instruments.find((candidate) => candidate.symbol === perp.symbol)
+        ?? { symbol: perp.symbol, name: null, assetClass: "crypto" as const };
+      return priced([leg], {
+        ...base, kind: "price", quote: `${side} ${ticker}`, horizon: "unspecified", subject: instrument.name?.toLowerCase() ?? ticker,
+        ticker: perp.symbol, assetClass: instrument.assetClass, direction,
+      }, instrument);
+    }
+
+    if (side !== "yes" && side !== "no") throw new TradeRefusal(400, "an event market is yes or no.");
+    const event = market.events.find((candidate) => candidate.marketId === symbol.trim());
+    if (!event || !isOpenEvent(event, at) || event.buyYesPriceUsd === null || event.buyNoPriceUsd === null) {
+      throw new TradeRefusal(404, "that market isn't open right now.");
+    }
+    if (holdsLike(member, at, (leg) => leg.kind === "event" && leg.marketId === event.marketId)) {
+      throw new TradeRefusal(409, "you already hold that market. fold it first.");
+    }
+    const leg = quoteClaim(event, side);
+    if (!leg) throw new TradeRefusal(409, `${side} is priced outside what i'll buy on that one.`);
+    const belief = (horizon: Horizon): EventBelief => ({
+      ...base, kind: "event", quote: `${side} on ${event.title.toLowerCase()}`, horizon, claim: event.title, stance: side, topics: [],
+    });
+    // Execution requotes an event leg inside its belief's window, so the belief's horizon must hold the market's close.
+    const horizon = eventHorizons.find((candidate) => inWindow(event, claimWindow(belief(candidate)), at));
+    if (!horizon) throw new TradeRefusal(409, "that market closes outside the windows i trade.");
+    return priced([leg], belief(horizon), null);
+  }
+
+  /** A manual buy from /dashboard: priced, sized and claimed as a call on its own private card, then executed once. */
+  async function buy(member: string, input: WebBuy): Promise<{ positionId: string; message: string; ambiguous: boolean }> {
+    const wallet = wallets.member(member);
+    if (!wallet || wallet.signer !== "active") throw new TradeRefusal(409, lines.setup);
+    if (wallet.paused) throw new TradeRefusal(409, lines.paused);
+    const at = now();
+    const basket = manualBasket(member, input, at);
+    const { amountMicros } = input;
+    const sized = sizeBasket(basket, amountMicros);
+    if (sized.kind === "below_minimum") throw new TradeRefusal(409, belowMinimumLine(amountMicros, sized.minimumMicros, "invest"));
+
+    // Its own card under the member's private scope, read and posted, so tracking and the dashboard read it like any other.
+    const { groupId } = basket.belief;
+    const offerId = randomUUID();
+    const messageId = basket.belief.messageIds[0]!;
+    storage.addBelief(basket.belief, at);
+    storage.reserveOffer(offerId, basket);
+    storage.recordRead(groupId, "imessage", 0);
+    // Its message, but no postedAt: it's never the DM's newest card, so an unthreaded "in" there never lands on it.
+    db.prepare("UPDATE offers SET messageId = ? WHERE id = ?").run(messageId, offerId);
+
+    const eventId = `web:${randomUUID()}`;
+    const claimed = members.claimCall(eventId, offerId, member, at, () =>
+      wallets.recordConfirmation({ handle: member, kind: "basket", ref: offerId, amountMicros, eventId, at }).id);
+    if (claimed === "seen" || claimed === "already_in") {
+      storage.withdrawOffer(offerId);
+      throw new TradeRefusal(409, lines.alreadyIn);
+    }
+    const outcome = await executor.callBasket({
+      groupId, offerId, handle: member, amountMicros, confirmationId: claimed.confirmationId, resumed: false,
+    }).catch((): ExecutorOutcome => ({ kind: "ambiguous" }));
+    members.finishCall(eventId, outcome.kind);
+    const said = outcome.lines?.length ? outcome.lines.join("\n") : undefined;
+    const message = outcome.kind === "done"
+      ? (outcome.bought ? boughtLine(outcome.bought, amountMicros) : said) ?? "in."
+      : said ?? outcomeLine(outcome, amountMicros) ?? "that didn't go in.";
+    if (outcome.kind !== "done" && outcome.kind !== "ambiguous") {
+      // Nothing went in: the private card is withdrawn, so it never shows as one to call.
+      storage.withdrawOffer(offerId);
+      throw new TradeRefusal(409, message);
+    }
+    storage.markCalled(offerId);
+    return { positionId: String(claimed.confirmationId), message, ambiguous: outcome.kind === "ambiguous" };
+  }
+
+  return { act, fold, buy };
 }
 
 export type WebTrade = ReturnType<typeof createWebTrade>;
