@@ -404,11 +404,11 @@ p.db-meta { margin: 0; }
     grid-template-columns: auto auto auto minmax(0, 1fr);
     grid-template-areas: "main main main main" "val ret wt act";
     align-items: end;
-    gap: 12px 24px;
+    gap: 10px 14px;
   }
   .db-pos-main, .db-cash-main { grid-area: main; }
   .db-pos-wt { grid-area: wt; justify-self: start; text-align: left; }
-  .db-wt-of { display: inline; }
+  .db-wt-of { display: none; }
   .db-pos-val { grid-area: val; justify-self: start; text-align: left; }
   .db-pos-ret { grid-area: ret; justify-self: start; text-align: left; }
   .db-pos-act { grid-area: act; }
