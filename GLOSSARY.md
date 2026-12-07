@@ -1,41 +1,69 @@
 # Bluff
 
-Bluff lives in group chats, iMessage first and Telegram too. It hears what people believe, offers a basket that backs
-it, and keeps score. These are the words the product and the code share.
+Bluff is a Solana investing and money agent in the messages people already use, iMessage first and Telegram too. In a
+1:1 DM it turns a belief into a researched Solana portfolio; in a group it keeps receipts, builds baskets and keeps the
+tab. These are the words the product and the code share.
 
 ## Who's in the chat
 
 **Bluff**:
-The bot in the group, and the product: the deadpan friend who keeps the receipts (docs/CHARACTER.md).
+The bot and the product: the deadpan friend who keeps the receipts, and the private line that builds a portfolio from a
+belief (docs/CHARACTER.md).
 _Avoid_: assistant, AI, agent, tool
+
+**DM mode**:
+A member's private 1:1 chat with Bluff, on iMessage or Telegram, where a belief becomes one portfolio proposal and only
+that member's confirm fills it. DM beliefs and positions never enter a group board, roast, rivalry or the recap.
+_Avoid_: private group, channel, room
 
 **Group**:
 One group chat Bluff has joined (iMessage or Telegram).
 _Avoid_: channel, room, server
 
 **Member**:
-A person in a group. Each member has their own wallet and offer cap.
+A person in a group or a DM. Each member has their own wallet.
 _Avoid_: user (in anything a person reads), trader, player
 
 ## From talk to trade
 
 **Belief**:
 What a member actually thinks, read from a whole thread: subject, direction, time horizon and confidence, plus the exact
-quote it came from. Every belief is logged with a timestamp, traded or not.
+quote it came from. Every belief is logged with a timestamp, traded or not. A DM belief is stamped but never logged for
+the social game.
 _Avoid_: take, call, prediction, signal (in the code)
 
+**Portfolio proposal**:
+The card Bluff posts in a DM for one belief: up to five holdings across Jupiter spot, Phoenix 1x perps and Jupiter
+prediction markets, each at an equal weight (basis points summing to 100%), each with one plain-English reason, plus the
+minimum and the left-out list. Code decides every holding and weight. It chooses no amount for the member and is not
+advice.
+_Avoid_: recommendation, allocation advice, signal
+
+**Spot leg**:
+One 1x long position in an allowlisted Solana token, bought with USDC through Jupiter spot at the token's live price. It
+rises and falls with the token and can lose at most what went in. Only ten mints are allowed: SOL, JITOSOL, JUP, WBTC,
+WETH, BONK, WIF, PYTH, RAY, HNT. A spot token can't be shorted, so a fade uses the matching Phoenix perp's short or leaves
+it out.
+_Avoid_: altcoin pick, token shill
+
+**Left out**:
+An asset or market the build considered and did not hold, with the plain reason: excluded by the member's rule, no live
+price right now, market closed or too thin, or past the five-holding cap. Every proposal shows its left-out list.
+_Avoid_: rejected, skipped
+
 **Basket**:
-The set of positions offered to back one belief: usually a Phoenix perp, plus a Jupiter event market when one matches.
-The member who buys it owns it, in their own wallet, and holds it as long as they like. Bluff never holds one.
-_Avoid_: bundle, portfolio, trade
+The executable set of positions behind a trade: usually a Phoenix perp, plus a Jupiter event market when one matches. A
+portfolio's perp and prediction holdings form one basket; its spot holdings are swapped separately. The member who buys
+it owns it, in their own wallet, and holds it as long as they like. Bluff never holds one.
+_Avoid_: bundle, portfolio (a basket is the executable part), trade
 
 **Leg**:
-One position inside a basket, with the reason it's there. A member can drop any leg before confirming.
+One position inside a basket or a portfolio holding, with the reason it's there. A member can drop any leg before
+confirming a group call.
 _Avoid_: order, component
 
 **Offer**:
-A basket shown as one card in the chat, built from one member's belief. That member gets a few a day at most, and
-none when no market matches. Anyone in the group can call it.
+A basket shown as one card in a group chat, built from one member's belief. Anyone in the group can call it.
 _Avoid_: suggestion, recommendation, advice
 
 **Dare**:
@@ -47,24 +75,25 @@ Calling a basket built from someone else's belief, for your own amount from your
 _Avoid_: copy, follow
 
 **Maximum loss**:
-The most one basket can lose: the amount it was called for, because every leg is a 1x perp or an event deposit.
+The most one portfolio or basket can lose: the amount it was invested for, because every leg is a 1x spot long, a 1x
+isolated perp or a fully funded event deposit.
 _Avoid_: budget, stake
 
 **Setup**:
-The one link a member opens the first time. They sign in with their phone number, which creates their wallet. They set
-Bluff to act for them on their calls, and add money.
+The one link a member opens the first time. They sign in with their phone number, which creates their wallet. They let
+Bluff act for them on what they confirm, and add money.
 _Avoid_: onboarding, signup, app
 
 **Amount**:
-The dollars a member puts on a basket when they call it ("call 20"). Code splits it: a perp with its event kicker gives
-the event 25% (at least its $5 order) and the perp the rest; other legs, and each belief of a thesis, split it evenly;
-every share rounds down. A plain "call" or a 👍 gets "how much?". Bluff never spends more than that on the basket.
-There are no fixed spending limits.
+The dollars a member puts on a portfolio or basket ("invest 100", "call 20"). Code splits it: a portfolio divides it
+equally across the holdings; a basket gives a perp's event kicker 25% (at least its $5 order) and the perp the rest;
+other legs split evenly; every share rounds down. A plain "call" or a 👍 gets "how much?". Bluff never spends more than
+that on the portfolio or basket.
 _Avoid_: limit, allowance, budget
 
 **Confirm**:
-A member's "call", "fade", "fold" or 👍 in the chat, or an amount on its own ("20") in reply to a card or to its "how much?". It's
-the only thing that lets Bluff move that member's money, and only for the amount it covers.
+A member's "invest", "buy", "call", "fade", "fold" or 👍, or an amount on its own ("20") in reply to a card or its
+"how much?". It's the only thing that lets Bluff move that member's money, and only for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
 
 ## Money in the group
@@ -83,7 +112,12 @@ _Avoid_: alert, notification, report
 ## Venues
 
 **Phoenix**:
-Ellipsis Labs' on-chain perps order book on Solana (about 110 markets: crypto, US stocks, gold, FX).
+Ellipsis Labs' on-chain perps order book on Solana (115 markets: crypto, US stocks, ETFs, commodities, FX). A Bluff perp
+leg is always 1x, in its own isolated child account.
 
 **Jupiter Prediction**:
 Jupiter's event markets with order books (beta), currently sourced from Polymarket. A leg can be YES or NO.
+
+**Jupiter Spot**:
+Jupiter's swap into and out of the ten allowlisted Solana tokens. The token registry is the one allowlist; the signing
+guard refuses any other mint.

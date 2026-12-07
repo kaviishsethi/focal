@@ -20,10 +20,42 @@
 
 .dm-subbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 0 4px;
+}
+
+/* 1-on-1 DM | Group chat */
+
+.dm-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--sunk);
+}
+
+.dm-modes button {
+  min-height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 13px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.dm-modes button:hover { color: var(--ink); }
+
+.dm-modes button[aria-selected="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .dm-note {
@@ -885,10 +917,330 @@
   font-size: 13px;
 }
 
+/* ---------- 1-on-1 DM: one private iMessage thread with Bluff ---------- */
+
+.dm-dm {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  height: min(820px, calc(100svh - 150px));
+  min-height: 560px;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.dm-dm-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dm-dm-head img {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+}
+
+.dm-dm-id {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dm-private {
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-3);
+  font: 600 10px/1 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dm-dm-scroll {
+  overflow-y: auto;
+  padding: 18px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: color-mix(in srgb, var(--bone) 45%, var(--card));
+}
+
+.dm-dm .dm-msg { max-width: 86%; }
+.dm-dm .dm-msg-card { max-width: 100%; width: 100%; }
+.dm-dm .dm-msg-card .dm-avatar { margin-top: 2px; }
+
+.dm-dm-card-body {
+  flex: 1 1 auto;
+  max-width: 560px;
+}
+
+.dm-dm .dm-composer { padding: 10px 16px 14px; }
+
+/* The proposal: a paper card with a hairline ledger and a tear line above the confirm. */
+
+.dm-proposal {
+  width: 100%;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--bone);
+  display: grid;
+  gap: 10px;
+}
+
+.dm-proposal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dm-proposal-kicker {
+  margin: 0;
+  color: var(--ink-3);
+  font: 600 10px/14px var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.dm-proposal-weight {
+  color: var(--ink-3);
+  font: 500 11px/14px var(--font-ui);
+}
+
+.dm-proposal-name {
+  margin: 0;
+  font: 800 20px/25px var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.dm-proposal-thesis {
+  margin: 0;
+  color: var(--ink-2);
+  font: 400 13px/19px var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.dm-proposal-summary {
+  margin: 0;
+  color: var(--ink);
+  font: 400 13px/19px var(--font-ui);
+}
+
+.dm-holdings {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.dm-holding {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dm-holding-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.dm-venue {
+  flex: none;
+  padding: 3px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--ink-3);
+  font: 600 9px/1 var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dm-venue-spot { color: var(--gain); border-color: color-mix(in srgb, var(--gain) 35%, var(--line)); }
+.dm-venue-perp { color: var(--ink-2); }
+.dm-venue-event { color: var(--loss); border-color: color-mix(in srgb, var(--loss) 30%, var(--line)); }
+
+.dm-holding-name {
+  min-width: 0;
+  color: var(--ink-2);
+  font: 400 12px/17px var(--font-ui);
+}
+
+.dm-holding-name strong { color: var(--ink); font-weight: 600; }
+
+.dm-holding-share {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink);
+  font: 700 13px/17px var(--font-ui);
+  white-space: nowrap;
+}
+
+.dm-holding-usd { color: var(--ink-3); font-weight: 500; font-size: 11px; }
+
+.dm-holding-why {
+  margin: 0;
+  color: var(--ink-3);
+  font: 400 12px/17px var(--font-ui);
+}
+
+.dm-leftout {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--sunk);
+}
+
+.dm-leftout-title {
+  margin: 0 0 4px;
+  color: var(--ink-3);
+  font: 600 10px/14px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dm-leftout ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.dm-leftout li {
+  color: var(--ink-2);
+  font: 400 12px/17px var(--font-ui);
+}
+
+.dm-leftout strong { color: var(--ink); font-weight: 600; }
+
+.dm-coverage {
+  margin: 0;
+  color: var(--ink-3);
+  font: 400 11px/16px var(--font-ui);
+}
+
+.dm-proposal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.dm-proposal-min {
+  display: grid;
+  gap: 2px;
+  color: var(--ink);
+  font: 600 12px/16px var(--font-ui);
+}
+
+.dm-proposal-hint {
+  color: var(--ink-3);
+  font: 400 11px/15px var(--font-ui);
+}
+
+.dm-invest {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-size: 13px;
+}
+
+/* The fill: the same paper stock, a shorter ledger, and the receipt line. */
+
+.dm-fill {
+  width: 100%;
+  max-width: 460px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--card);
+  display: grid;
+  gap: 8px;
+}
+
+.dm-fill-title {
+  margin: 0;
+  font: 700 15px/20px var(--font-ui);
+}
+
+.dm-fill-legs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.dm-fill-legs li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font: 400 12px/17px var(--font-ui);
+}
+
+.dm-fill-legs li:last-child { border-bottom: 0; }
+
+.dm-fill-note {
+  margin: 0;
+  color: var(--ink-3);
+  font: 400 11px/16px var(--font-ui);
+}
+
+.dm-fill-receipt {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font: 500 11px/16px var(--font-ui);
+}
+
+.dm-fill-next {
+  margin: 0;
+  color: var(--ink-3);
+  font: 400 12px/17px var(--font-ui);
+}
+
 /* Tablet and mobile */
 
 @media (max-width: 960px) {
   .dm-main { padding: 12px 16px 32px; }
+  .dm-modes { order: 1; }
+  .dm-subbar .dm-note { order: 2; }
+  .dm-subbar .dm-reset { order: 3; }
+  .dm-dm {
+    height: min(680px, calc(100svh - 220px));
+    min-height: 480px;
+    border-radius: 16px;
+  }
+  .dm-dm-head { padding: 13px 16px 12px; }
+  .dm-dm-scroll { padding: 14px 14px 18px; }
+  .dm-dm .dm-msg { max-width: 94%; }
+  .dm-proposal { padding: 14px 14px 12px; }
+  .dm-proposal-name { font-size: 18px; line-height: 23px; }
+  .dm-proposal-foot { align-items: stretch; }
+  .dm-invest { width: 100%; }
   .dm-mobile-tabs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
