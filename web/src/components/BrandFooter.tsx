@@ -149,28 +149,51 @@ function DotWordmark() {
       ox = new Float32Array(n);
       oy = new Float32Array(n);
       band = new Uint8Array(n);
-      for (let k = 0; k < n; k++) band[k] = Math.min(3, Math.floor((hy[k]! / h) * 4));
-      r = pitch * 0.3;
+      const cx = w * 0.5;
+      const cy = h * 0.42;
+      const rx = w * 0.42;
+      const ry = h * 0.62;
+      for (let k = 0; k < n; k++) {
+        // Combine vertical gradient with a soft radial iris bloom so the centre of the wordmark glows like optical light.
+        const dy = hy[k]! / h;
+        const dist = Math.hypot((hx[k]! - cx) / rx, (hy[k]! - cy) / ry);
+        const lum = Math.max(0, Math.min(1, 1 - dy * 0.52 - dist * 0.36));
+        band[k] = lum > 0.66 ? 0 : lum > 0.46 ? 1 : lum > 0.28 ? 2 : 3;
+      }
+      r = pitch * 0.32;
       return true;
     };
 
-    // Four depth bands fading toward the page's foot (top rows ≥ 2.5:1 on #07090a), and one sage tone for moved dots.
-    const BANDS = ["rgba(236, 243, 228, 0.44)", "rgba(236, 243, 228, 0.34)", "rgba(236, 243, 228, 0.25)", "rgba(236, 243, 228, 0.16)"];
-    const LIT = "rgba(212, 245, 196, 0.85)";
+    // Four luminous iris-lit bands peaking well above 4.5:1 on #07090a (fixes L6 contrast), plus bright focal light on moved dots.
+    const BANDS = [
+      "rgba(212, 245, 196, 0.82)",
+      "rgba(232, 244, 224, 0.64)",
+      "rgba(236, 243, 228, 0.46)",
+      "rgba(212, 245, 196, 0.28)",
+    ];
+    const LIT = "rgba(224, 255, 210, 0.96)";
 
     const draw = () => {
       if (!ctx) return;
       ctx.clearRect(0, 0, w, h);
+      // Soft iris bloom beneath the dot-matrix letterforms, tying the footer into the hero's single light source.
+      const glow = ctx.createRadialGradient(w * 0.5, h * 0.55, 0, w * 0.5, h * 0.55, w * 0.48);
+      glow.addColorStop(0, "rgba(174, 222, 160, 0.09)");
+      glow.addColorStop(0.55, "rgba(174, 222, 160, 0.03)");
+      glow.addColorStop(1, "rgba(174, 222, 160, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, w, h);
       for (let b = 0; b < 5; b++) {
         ctx.fillStyle = b < 4 ? BANDS[b]! : LIT;
+        const rad = b === 4 ? r * 1.14 : r;
         ctx.beginPath();
         for (let k = 0; k < n; k++) {
           const moved = Math.abs(ox[k]!) + Math.abs(oy[k]!) > 2;
           if (b < 4 ? moved || band[k] !== b : !moved) continue;
           const x = hx[k]! + ox[k]!;
           const y = hy[k]! + oy[k]!;
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.moveTo(x + rad, y);
+          ctx.arc(x, y, rad, 0, Math.PI * 2);
         }
         ctx.fill();
       }

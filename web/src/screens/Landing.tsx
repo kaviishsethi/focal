@@ -20,6 +20,7 @@ import { ChatStage, ThumbsUp } from "../components/ChatStage.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { AccessSwitch, PolicyVault } from "../components/PolicyVault.tsx";
+import { AssetLogo } from "../components/MarketChart.tsx";
 import { MagneticLink, SiteNav } from "../components/SiteNav.tsx";
 import { VenueInteractive } from "../components/VenueInteractive.tsx";
 import { HORIZON_PITCH, horizonColumn, irisDots, ridge } from "../lib/dots.ts";
@@ -40,6 +41,7 @@ export function Landing() {
         <Hero actions={actions} focus={focus} paused={paused} scene={scene} onConfirm={() => setFocus((f) => f + 1)} onScene={setScene} />
         <Ribbon />
         <Radar />
+        <ContrastStrip />
         <Venues />
         <Vault paused={paused} onPausedChange={setPaused} />
         <Close />
@@ -132,6 +134,60 @@ function useSpotlight(group: RefObject<HTMLElement | null>, selector: string) {
 /** The lead's rolling noun, one per stage scene: Invest, Analysts, Group call, Split. */
 const NOUNS = ["RWAs & perps", "24/7 analysts", "prediction markets", "group tabs"] as const;
 
+/** Curated live-market marks cycled in the hero pill (5 fixed icons, cached once, zero polling). */
+const HERO_MARKS = [
+  { symbol: "NVDA", name: "NVDA", tag: "RWA Perp", kind: "price" as const },
+  { symbol: "XAU", name: "Gold", tag: "RWA Perp", kind: "price" as const },
+  { symbol: "TSLA", name: "TSLA", tag: "RWA Perp", kind: "price" as const },
+  { symbol: "FED", name: "Fed Odds", tag: "Prediction", kind: "event" as const },
+  { symbol: "SOL", name: "SOL", tag: "Spot Crypto", kind: "price" as const },
+] as const;
+
+/** Compact optical glass pill cycling focal's flagship RWA, perp, event, and spot marks above the headline. */
+function HeroTickerPill({ paused }: { paused: boolean }) {
+  const pill = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(pill);
+  const live = useLive();
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    if (!live || paused || !onScreen) return;
+    const t = window.setInterval(() => setIdx((i) => (i + 1) % HERO_MARKS.length), 2800);
+    return () => window.clearInterval(t);
+  }, [live, paused, onScreen]);
+  const item = HERO_MARKS[idx]!;
+  return (
+    <div ref={pill} className="lp-hero-pill" aria-hidden="true">
+      <span className="lp-hero-pill-dot" />
+      <span className="lp-hero-pill-slot">
+        {live ? (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={item.symbol}
+              className="lp-hero-pill-item"
+              initial={{ y: 18 }}
+              animate={{ y: 0 }}
+              exit={{ y: -18, transition: { duration: 0.14, ease: "easeIn" } }}
+              transition={SPRING_UI}
+            >
+              <AssetLogo symbol={item.symbol} kind={item.kind} size={20} />
+              <span className="lp-hero-pill-name">{item.name}</span>
+              <span className="lp-hero-pill-sep">·</span>
+              <span className="lp-hero-pill-tag">{item.tag}</span>
+            </motion.span>
+          </AnimatePresence>
+        ) : (
+          <span className="lp-hero-pill-item">
+            <AssetLogo symbol={item.symbol} kind={item.kind} size={20} />
+            <span className="lp-hero-pill-name">{item.name}</span>
+            <span className="lp-hero-pill-sep">·</span>
+            <span className="lp-hero-pill-tag">{item.tag}</span>
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
 /** Words that rise one by one out of a mask, with real spaces between them so the heading reads as one sentence. */
 function Words({ text, from = 0 }: { text: string; from?: number }) {
   return (
@@ -202,6 +258,7 @@ function Hero({
       <ApertureField className="lp-aperture" pulseKey={focus} paused={paused} />
       <div className="lp-hero-inner wrap">
         <div className="lp-hero-copy" data-aperture-calm>
+          <HeroTickerPill paused={paused} />
           <h1 id="lp-title" className="lp-display">
             <Words text="One contact for" />{" "}
             <em className="serif-accent">
@@ -580,6 +637,42 @@ function PillarIcon({ kind }: { kind: "radar" | "belief" | "split" }) {
         )}
       </svg>
     </span>
+  );
+}
+
+// --- Contrast strip: three verifiable architectural truths separating pillars from venues -----------------------
+
+const CONTRAST = [
+  {
+    figure: "1 thread",
+    body: "Other apps split RWAs, perps, prediction markets, and spot across four tabs. focal puts them in one iMessage or Telegram thread.",
+  },
+  {
+    figure: "$0 unconfirmed",
+    body: "No blind approvals, no autonomous drain, no hidden leverage. Nothing leaves your Privy wallet past the exact dollar you type.",
+  },
+  {
+    figure: "100% isolated",
+    body: "Long or short up to 20× on crypto & commodities (10× on stocks). Every trade is capped at the margin you put in—never your wallet.",
+  },
+] as const;
+
+function ContrastStrip() {
+  const ref = useRef<HTMLDivElement>(null);
+  const rise = useLift(ref);
+  return (
+    <section className="lp-contrast" aria-label="Why focal">
+      <div ref={ref} className="wrap" data-lift={lifted(rise)}>
+        <dl className="lp-contrast-grid">
+          {CONTRAST.map((item) => (
+            <div key={item.figure} className="lp-contrast-cell">
+              <dt className="lp-contrast-fig">{item.figure}</dt>
+              <dd className="lp-contrast-body">{item.body}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
   );
 }
 

@@ -7,6 +7,21 @@
    - every loop rests under reduced motion and while the vault's switch is off (.lp[data-paused]) */
 
 .lp { position: relative; overflow-x: clip; }
+/* Architectural vertical frame rails aligning the 1280px editorial chassis from hero to footer on desktop. */
+@media (min-width: 960px) {
+  .lp::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    z-index: 2;
+    width: min(calc(var(--wrap) + 2 * var(--pad)), 100%);
+    transform: translateX(-50%);
+    border-inline: 1px solid rgba(255, 255, 255, 0.045);
+    pointer-events: none;
+  }
+}
 .lp p { text-wrap: pretty; }
 .lp[data-paused] *,
 .lp[data-paused] *::before,
@@ -87,7 +102,57 @@
 }
 .lp-aperture { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; }
 .lp-hero-inner { display: grid; justify-items: center; text-align: center; }
-.lp-hero-copy { display: grid; justify-items: center; gap: clamp(14px, 1.3vw, 18px); width: 100%; max-width: 1240px; }
+.lp-hero-copy { display: grid; justify-items: center; gap: clamp(12px, 1.2vw, 16px); width: 100%; max-width: 1240px; }
+
+/* Compact glass ticker pill cycling focal's flagship RWA, perp, event, and spot marks above the display h1. */
+.lp-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(16, 21, 18, 0.74);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px -12px rgba(0, 0, 0, 0.85);
+}
+.lp-hero-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--focal-light);
+  box-shadow: 0 0 8px rgba(212, 245, 196, 0.65);
+  flex: none;
+}
+.lp-hero-pill-slot {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  overflow: hidden;
+}
+.lp-hero-pill-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font: 500 0.8125rem/1 var(--font-ui);
+}
+.lp-hero-pill .db-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  flex: none;
+}
+.lp-hero-pill .db-logo img { display: block; object-fit: contain; }
+.lp-hero-pill .db-logo-event { color: var(--focal-light); }
+.lp-hero-pill-name { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; }
+.lp-hero-pill-sep { color: var(--ink-3); }
+.lp-hero-pill-tag { color: var(--ink-2); font-family: var(--font-num); font-size: 0.75rem; }
 .lp-display .serif-accent { display: block; }
 
 /* Kinetic headline: each word rises out of its own mask, 52ms apart, the whole line done by 850ms. The mask is padded
@@ -525,6 +590,43 @@
   .vi-card:hover::before,
   .vi-card:hover::after,
   .vi-card:hover .vi-specular { --spot: 1; }
+}
+
+/* --- Contrast strip: three verifiable architectural facts separating pillars from venues ---------------------- */
+
+.lp-contrast {
+  position: relative;
+  border-block: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(14, 18, 16, 0.45), rgba(7, 9, 10, 0.85));
+}
+.lp-contrast-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+.lp-contrast-cell {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: clamp(32px, 4vw, 52px) clamp(20px, 2.8vw, 36px);
+}
+.lp-contrast-cell:first-child { padding-left: 0; }
+.lp-contrast-cell:last-child { padding-right: 0; }
+.lp-contrast-cell + .lp-contrast-cell { border-left: 1px solid var(--line); }
+.lp-contrast-fig {
+  margin: 0;
+  color: var(--ink);
+  font: 600 clamp(2.125rem, 3.8vw, 3.25rem) / 1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+}
+.lp-contrast-cell:nth-child(2) .lp-contrast-fig { color: var(--focal-light); }
+.lp-contrast-body {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--ink-2);
+  font: var(--t-small);
+  line-height: 1.55;
 }
 
 /* --- Band 4: the venue triptych -------------------------------------------------------------------------------- */
@@ -1165,6 +1267,9 @@
 @media (max-width: 900px) {
   .lp-radar-head { grid-template-columns: minmax(0, 1fr); }
   .lp-aside { justify-self: start; }
+  .lp-contrast-grid { grid-template-columns: minmax(0, 1fr); }
+  .lp-contrast-cell { padding: 26px 0; }
+  .lp-contrast-cell + .lp-contrast-cell { border-left: 0; border-top: 1px solid var(--line); }
 }
 
 @media (max-width: 640px) {
