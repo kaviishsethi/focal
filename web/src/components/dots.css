@@ -1,0 +1,19 @@
+/* The dot pieces: no frame, no shadow, no glow. */
+
+.iris { display: block; overflow: visible; }
+/* stroke: none because styles.css strokes every bare svg circle for the older pages' icons. */
+.iris circle { stroke: none; }
+.iris-dot { fill: var(--ink); animation: iris-resolve 640ms var(--ease) var(--delay) both; }
+.iris-pupil { fill: var(--action); animation: iris-resolve 640ms var(--ease) 560ms both; }
+.iris-band { transition: transform 900ms var(--ease); }
+
+@keyframes iris-resolve {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iris-dot, .iris-pupil { animation: none; }
+  .iris-band { transition: none; }
+}
+
+.horizon { display: block; width: 100%; height: 100%; }

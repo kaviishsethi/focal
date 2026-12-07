@@ -1,10 +1,11 @@
-// A full-bleed skyline of `values` in 2px Bayer halftone, redrawn when its box changes width. The words for it are
-// the caller's (`label`): the canvas is one image to a screen reader.
+// A full-bleed horizon of dot columns for `values`, redrawn when its box changes width. The crest takes the element's
+// `color` (sage, or clay on a loss); the columns take --ink. The words for it are the caller's (`label`): the canvas is
+// one image to a screen reader.
 import { useLayoutEffect, useRef } from "react";
-import { context2d, drawSkyline } from "../lib/bayer.ts";
-import "./bayer.css";
+import { context2d, drawHorizon } from "../lib/dots.ts";
+import "./dots.css";
 
-export function BayerChart({ values, label, className }: { values: readonly number[]; label: string; className?: string }) {
+export function HorizonChart({ values, label, className }: { values: readonly number[]; label: string; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const key = values.join(",");
 
@@ -15,7 +16,9 @@ export function BayerChart({ values, label, className }: { values: readonly numb
       const { width, height } = el.getBoundingClientRect();
       if (!(width > 0 && height > 0)) return;
       const ctx = context2d(el, width, height);
-      if (ctx) drawSkyline(ctx, width, height, values, getComputedStyle(el).color || "#1E2223");
+      if (!ctx) return;
+      const style = getComputedStyle(el);
+      drawHorizon(ctx, width, height, values, style.getPropertyValue("--ink").trim() || "#ECE9E1", style.color || "#8DC6A0");
     };
     draw();
     if (typeof ResizeObserver === "undefined") return;
@@ -31,5 +34,5 @@ export function BayerChart({ values, label, className }: { values: readonly numb
     // `key` stands for `values`' contents
   }, [key]);
 
-  return <canvas ref={canvas} className={`bayer-chart${className ? ` ${className}` : ""}`} role="img" aria-label={label} />;
+  return <canvas ref={canvas} className={`horizon${className ? ` ${className}` : ""}`} role="img" aria-label={label} />;
 }

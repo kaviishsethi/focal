@@ -37,11 +37,11 @@ function setup() {
 
 async function openDm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("tab", { name: "1-on-1 DM" }));
-  await screen.findByRole("region", { name: "1-on-1 chat with bluff" });
+  await screen.findByRole("region", { name: "1-on-1 chat with focal" });
 }
 
 async function ask(user: ReturnType<typeof userEvent.setup>, text: string) {
-  await user.type(screen.getByLabelText("message bluff"), text);
+  await user.type(screen.getByLabelText("message focal"), text);
   await user.click(screen.getByRole("button", { name: "send" }));
 }
 

@@ -104,7 +104,6 @@ function TakeCard({ take }: { take: PublicTakeResponse }) {
         meta={`${take.source} · ${ago(take.createdAt, Date.now())}`}
         quote={take.quote}
         read={readOf(take)}
-        face={take.legs.length === 0 ? "smirk" : "poker"}
         legs={take.legs.map((leg, i) => ({
           label: leg.label,
           detail: drop === leg.kind ? "dropped" : legDetail(leg),
@@ -218,7 +217,7 @@ function Verify({ takeId, amount, drop }: { takeId: string; amount: number; drop
         />
       </div>
 
-      {!current && <p className="tk-note">checking with bluff's guards</p>}
+      {!current && <p className="tk-note">checking with focal's guards</p>}
       {current && "error" in current && (
         <p className="tk-note tone-loss" role="alert">
           {current.error}
@@ -262,7 +261,7 @@ function Verify({ takeId, amount, drop }: { takeId: string; amount: number; drop
             ))}
           </ul>
           <p className={`tk-verdict${plan.allowed ? "" : " tone-loss"}`}>
-            {plan.allowed ? "bluff's guards would sign this." : `refused. ${plan.refusalReason ?? ""}`.trim()}
+            {plan.allowed ? "focal's guards would sign this." : `refused. ${plan.refusalReason ?? ""}`.trim()}
           </p>
         </>
       )}

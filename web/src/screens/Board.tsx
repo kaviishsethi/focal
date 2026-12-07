@@ -51,7 +51,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
         <h1 className="rc-title">{board.groupLabel}</h1>
         <p className="rc-head-meta num">
           updated {when(board.updatedAt)} ·{" "}
-          <a className="b-link" href={board.cardPngUrl} download="bluff-board.png">
+          <a className="b-link" href={board.cardPngUrl} download="focal-board.png">
             download board
           </a>
         </p>
@@ -97,7 +97,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
           </h2>
           <span className="rc-count num">{baskets.length} with baskets</span>
         </div>
-        <p className="rc-provenance">p&amp;l on baskets members called through bluff.</p>
+        <p className="rc-provenance">p&amp;l on baskets members called through focal.</p>
         {baskets.length === 0 ? (
           <p className="rc-empty">no money down yet. someone has to go first.</p>
         ) : (
@@ -140,7 +140,7 @@ function BoardBody({ board, shareKey }: { board: PublicBoardResponse; shareKey: 
                   <Side label="callers" people={rivalry.callers} />
                   <Side label="faders" people={rivalry.faders} />
                 </div>
-                <a className="b-link rc-meta" href={rivalry.cardPngUrl} download="bluff-rivalry.png">
+                <a className="b-link rc-meta" href={rivalry.cardPngUrl} download="focal-rivalry.png">
                   rivalry card
                 </a>
               </li>

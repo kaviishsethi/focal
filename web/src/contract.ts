@@ -1,9 +1,9 @@
-// What the Bluff server's setup API sends the web app (server/src/wallets/api.ts). Money is a
+// What the focal server's setup API sends the web app (server/src/wallets/api.ts). Money is a
 // decimal string.
 
 export type Signer = "none" | "active" | "mismatch";
 
-/** Exactly what the page passes to Privy's addSigners: Bluff's key quorum under its one policy. */
+/** Exactly what the page passes to Privy's addSigners: focal's key quorum under its one policy. */
 export interface SignerGrant {
   signerId: string;
   policyIds: string[];
@@ -14,7 +14,7 @@ export type SetupState =
   | {
       status: "ready";
       walletAddress: string | null;
-      /** What Bluff calls the member in the chat; null until they've said. */
+      /** What focal calls the member in the chat; null until they've said. */
       displayName: string | null;
       signer: Signer;
       paused: boolean;

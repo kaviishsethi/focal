@@ -1,10 +1,10 @@
 // The member's dashboard: one top bar (who, balance, add money, signer), net equity over a halftone skyline of net
 // P&L, then five underline tabs — positions (expand into legs and payoff, fold only after the dollar figure is read
 // back), the shared portfolio studio, cards waiting on the member (call or fade at an amount), rivalries, and settled
-// history. The wallets close the page: Bluff's, and a browser wallet connected read-only.
+// history. The wallets close the page: focal's, and a browser wallet connected read-only.
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import bluffMark from "../../../docs/brand/bluff-mark.svg";
-import { BayerChart } from "../components/BayerChart.tsx";
+import focalMark from "../../../docs/brand/focal-mark-mid.svg";
+import { HorizonChart } from "../components/HorizonChart.tsx";
 import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
@@ -46,8 +46,8 @@ export function Dashboard() {
   return (
     <Shell>
       <section className="db-signin" aria-labelledby="db-signin-title">
-        <img src={bluffMark} alt="" width={40} height={40} />
-        <h1 id="db-signin-title" className="db-signin-title">Your Bluff portfolio</h1>
+        <img src={focalMark} alt="" width={40} height={40} />
+        <h1 id="db-signin-title" className="db-signin-title">Your focal portfolio</h1>
         {session && !session.ready ? (
           <p className="db-quiet" role="status">Loading your account…</p>
         ) : (
@@ -67,9 +67,9 @@ function Shell({ member, children }: { member?: ReactNode; children: ReactNode }
     <div className="db brand brand-calm">
       <header className="db-bar">
         <div className="db-wrap db-bar-row">
-          <a className="db-lockup" href="/" aria-label="bluff home">
-            <img src={bluffMark} alt="" width={24} height={24} />
-            <span>bluff</span>
+          <a className="db-lockup" href="/" aria-label="focal home">
+            <img src={focalMark} alt="" width={24} height={24} />
+            <span>focal</span>
           </a>
           {member}
         </div>
@@ -210,7 +210,7 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
           )}
         </p>
       </div>
-      <BayerChart className={`db-chart tone-${net.tone}`} values={pnlPath(data)} label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`} />
+      <HorizonChart className={`db-chart tone-${net.tone}`} values={pnlPath(data)} label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`} />
     </section>
   );
 }
@@ -335,7 +335,7 @@ function Positions(props: { data: DashboardSummaryResponse; token: Token; landed
           ))}
         </ul>
       ) : (
-        <p className="db-empty">Nothing open. Call a card or text Bluff.</p>
+        <p className="db-empty">Nothing open. Call a card or text focal.</p>
       )}
     </>
   );
@@ -492,7 +492,7 @@ const mark = (label: string) => (label === "—" || label === "-" ? "no mark yet
 function WaitingCards({ data, token, landed }: { data: DashboardSummaryResponse; token: Token; landed: Landed }) {
   const now = Date.now();
   const member = data.member;
-  const blocked = member.paused ? "Bluff is paused. Turn it back on in Access." : member.signer !== "active" ? "Finish setup to call from here." : null;
+  const blocked = member.paused ? "focal is paused. Turn it back on in Access." : member.signer !== "active" ? "Finish setup to call from here." : null;
   if (data.openCards.length === 0) return <p className="db-empty">Nothing waiting on you.</p>;
   return (
     <ul className="db-rows">
@@ -742,7 +742,7 @@ function Wallets({ data, wallet }: { data: DashboardSummaryResponse; wallet: Wal
     <section className="db-wallets" aria-label="wallets">
       {address && (
         <p className="db-wallet">
-          <span className="db-label">Bluff wallet</span>
+          <span className="db-label">focal wallet</span>
           <span className="addr" title={address}>
             {shortAddress(address)}
           </span>

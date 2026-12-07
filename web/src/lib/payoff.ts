@@ -90,7 +90,7 @@ export function usd(value: number, keepCents = false): string {
   return `$${abs.toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 })}`;
 }
 
-/** A signed figure as Bluff prints it: arrow, sign, true minus. */
+/** A signed figure as focal prints it: arrow, sign, true minus. */
 export function signedUsd(value: number): { text: string; tone: "gain" | "loss" | "flat" } {
   const rounded = Math.round(value * 100) / 100;
   if (rounded === 0) return { text: "$0.00", tone: "flat" };

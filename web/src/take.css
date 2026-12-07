@@ -1,11 +1,9 @@
 /* /t/:id. Tokens and components come from components/brand.css; this is the page's layout. Every class is tk- or
-   db-prefixed so nothing here reaches the other pages. BRAND_KIT.md §6–§8. */
-
-body:has(.tk) { background: #f7f4ee; }
+   db-prefixed so nothing here reaches the other pages. */
 
 .tk {
   min-height: 100vh;
-  background: var(--bone);
+  background: var(--bg);
   overflow-x: clip;
 }
 
@@ -41,7 +39,7 @@ body:has(.tk) { background: #f7f4ee; }
 .tk-verify-spend { display: grid; gap: 4px; transition: opacity var(--fast) var(--ease); }
 .tk-verify[aria-busy="true"] .tk-verify-spend { opacity: 0.55; }
 .tk-verify-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-.tk-h2 { margin: 0; font: 700 28px/32px var(--font-display); letter-spacing: -0.015em; }
+.tk-h2 { margin: 0; font: 600 28px/32px var(--font-display); letter-spacing: -0.015em; }
 .tk-verify-figure { margin: 0; font: 600 22px/28px var(--font-ui); letter-spacing: -0.01em; }
 
 .tk-verify-legs,
@@ -78,11 +76,11 @@ body:has(.tk) { background: #f7f4ee; }
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  font: 700 13px/1 var(--font-ui);
+  font: 600 13px/1 var(--font-ui);
 }
 
-.tk-check-pass .tk-check-mark { background: var(--emerald); color: #ffffff; }
-.tk-check-fail .tk-check-mark { background: var(--crimson); color: var(--on-crimson); }
+.tk-check-pass .tk-check-mark { background: var(--gain); color: var(--bg); }
+.tk-check-fail .tk-check-mark { background: var(--loss); color: var(--bg); }
 .tk-check-label { font: 500 16px/24px var(--font-ui); }
 .tk-verdict { margin: 0; font: 600 16px/24px var(--font-ui); }
 .tk-verify-wallet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

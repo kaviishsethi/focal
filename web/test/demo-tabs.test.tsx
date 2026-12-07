@@ -52,7 +52,7 @@ function setup(
 }
 
 async function openTabs(user: ReturnType<typeof userEvent.setup>) {
-  const tabs = await screen.findByRole("tablist", { name: "what bluff is tracking" });
+  const tabs = await screen.findByRole("tablist", { name: "what focal is tracking" });
   await user.click(within(tabs).getByRole("tab", { name: "tabs" }));
 }
 
@@ -121,7 +121,7 @@ describe("/demo tabs & unified wallet", () => {
     ]);
   });
 
-  it("confirms a tab payment from bluff's message and immediately updates both members' wallet balances", async () => {
+  it("confirms a tab payment from focal's message and immediately updates both members' wallet balances", async () => {
     const ask: DemoMessage = {
       id: "m1", senderId: "bluff", senderName: "bluff", text: "maya, $21 to sam. 👍 or say confirm set_1 to send.", at: 0, reactions: [],
       payAction: { settlementId: "set_1", amountLabel: "$21", payer: "maya", payerHandle: "maya", payee: "sam", purpose: "tab", settled: false },
@@ -152,10 +152,10 @@ describe("/demo tabs & unified wallet", () => {
     };
     const { user } = setup(state(emptyTab, [ask]), () => ({
       status: 409,
-      body: { error: "not enough in your bluff wallet (have $10.00, need $15)." },
+      body: { error: "not enough in your focal wallet (have $10.00, need $15)." },
     }));
     await user.click(await screen.findByRole("button", { name: "👍 send $15 from wallet" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("not enough in your bluff wallet (have $10.00, need $15).");
+    expect((await screen.findByRole("alert")).textContent).toContain("not enough in your focal wallet (have $10.00, need $15).");
   });
 
   it("shows a completed direct send as sent", async () => {
@@ -172,7 +172,7 @@ describe("/demo tabs & unified wallet", () => {
       id: "m4",
       senderId: "bluff",
       senderName: "bluff",
-      text: "paper mode. no real money moves.\nmaya, $21 to sam from your bluff wallet. 👍 to send.",
+      text: "paper mode. no real money moves.\nmaya, $21 to sam from your focal wallet. 👍 to send.",
       at: 0,
       reactions: [],
       payAction: {
@@ -190,6 +190,6 @@ describe("/demo tabs & unified wallet", () => {
     const button = await screen.findByRole("button", { name: "👍 confirm $21 (wallet)" });
     const bubble = button.previousElementSibling;
     expect(bubble?.classList.contains("dm-bubble")).toBe(true);
-    expect(bubble?.textContent?.trim()).toBe("maya, $21 to sam from your bluff wallet. 👍 to send.");
+    expect(bubble?.textContent?.trim()).toBe("maya, $21 to sam from your focal wallet. 👍 to send.");
   });
 });

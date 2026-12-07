@@ -51,7 +51,7 @@ export function describeFor(take: Pick<PublicTakeResponse, "beliefs" | "payoff" 
   };
 }
 
-/** Why a take has no basket, in Bluff's words. */
+/** Why a take has no basket, in focal's words. */
 export const NO_OFFER: Record<string, string> = {
   no_take: "no take in there. just vibes.",
   unknown_subject: "nothing to back this one with yet.",

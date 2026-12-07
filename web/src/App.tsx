@@ -1,4 +1,4 @@
-// Bluff posts one link: /setup. /access is where a member pauses or removes Bluff afterwards.
+// focal posts one link: /setup. /access is where a member pauses or removes focal afterwards.
 // /demo is the live playground; /pay/:id is the read-only payment receipt for a payment's payer and payee.
 import { Access } from "./screens/Access.tsx";
 import { Board } from "./screens/Board.tsx";
@@ -23,7 +23,7 @@ export function isPublicPath(path: string): boolean {
 }
 
 export function App({ path = window.location.pathname + window.location.search }: { path?: string }) {
-  const url = new URL(path, "https://bluff.invalid");
+  const url = new URL(path, "https://focal.invalid");
   const route = url.pathname.replace(/\/+$/, "");
   // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
   if (route === "/setup") return <Setup linkToken={url.searchParams.get("t")} />;

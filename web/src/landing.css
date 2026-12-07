@@ -1,4 +1,4 @@
-/* The landing: a white canvas, one column at a time, generous air between sections. Tokens come from .brand-calm. */
+/* The landing: the graphite canvas, one column at a time, generous air between sections. Tokens come from styles.css. */
 
 .lp-row { width: 100%; max-width: 1040px; margin-inline: auto; padding-inline: 24px; }
 
@@ -13,19 +13,19 @@
   backdrop-filter: saturate(1.4) blur(12px);
 }
 .lp-nav .lp-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 60px; }
-.lp-lockup { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font: 600 17px/1 var(--font-ui); letter-spacing: -0.02em; text-decoration: none; }
-.lp-lockup img { display: block; border-radius: 6px; }
+.lp-lockup { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font: 600 18px/1 var(--font-display); letter-spacing: -0.035em; text-decoration: none; }
+.lp-lockup img { display: block; }
 .lp-nav-links { display: flex; align-items: center; gap: 22px; }
 .lp-nav-link { color: var(--ink-2); font: 500 14px/1 var(--font-ui); text-decoration: none; }
 .lp-nav-link:hover { color: var(--ink); }
 
 /* Hero */
 .lp-hero { display: grid; justify-items: center; gap: 16px; padding-top: clamp(44px, 7vw, 72px); padding-bottom: 40px; text-align: center; }
-.lp-eye { margin-bottom: 6px; }
-.lp-title { margin: 0; font: 500 clamp(36px, 5.5vw, 56px)/1.06 var(--font-ui); letter-spacing: -0.03em; }
+.lp-iris { width: 168px; height: 168px; margin-bottom: 8px; }
+.lp-title { margin: 0; font: 500 clamp(38px, 6vw, 60px)/1.04 var(--font-display); letter-spacing: -0.05em; }
 .lp-title span { display: block; }
 .lp-title span + span { color: var(--ink-2); }
-.lp-sub { max-width: 34em; margin: 0; color: var(--ink-2); font: 400 clamp(16px, 1.6vw, 18px)/1.5 var(--font-ui); letter-spacing: -0.01em; }
+.lp-sub { max-width: 34em; margin: 0; text-wrap: balance; color: var(--ink-2); font: 400 clamp(16px, 1.6vw, 18px)/1.5 var(--font-ui); letter-spacing: -0.01em; }
 .lp-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
 .lp-cta .calm-btn { min-height: 44px; padding: 0 22px; font-size: 15px; }
 
@@ -35,11 +35,11 @@
 /* Sections */
 .lp-section { display: grid; gap: 36px; padding-top: clamp(88px, 11vw, 120px); }
 .lp-section-head { display: grid; gap: 10px; max-width: 760px; }
-.lp-h2 { margin: 0; font: 600 clamp(28px, 3.6vw, 40px)/1.1 var(--font-ui); letter-spacing: -0.03em; }
+.lp-h2 { margin: 0; font: 500 clamp(28px, 3.6vw, 40px)/1.1 var(--font-display); letter-spacing: -0.035em; }
 .lp-line { margin: 0; color: var(--ink-2); font: 400 16px/1.5 var(--font-ui); }
 .lp-h3 { margin: 0 0 12px; color: var(--ink-2); font: 500 13px/1.4 var(--font-ui); }
 
-/* The DM: iMessage bubbles on crisp archival paper. */
+/* The DM: Apple's dark iMessage chrome, as the member sees it. */
 .lp-thread {
   display: grid;
   gap: 8px;
@@ -47,17 +47,18 @@
   margin: 0;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border-radius: 20px;
+  background: #000000;
+  color: #ffffff;
 }
-.lp-bubble { max-width: 78%; margin: 0; padding: 9px 14px; border-radius: 14px; font: 400 14.5px/1.38 var(--font-ui); }
-.lp-out { justify-self: end; border-bottom-right-radius: 4px; background: #1e2528; color: #f6f4ef; }
-.lp-in { justify-self: start; border-bottom-left-radius: 4px; background: var(--sunk); color: var(--ink); }
+.lp-bubble { max-width: 78%; margin: 0; padding: 9px 14px; border-radius: 18px; font: 400 14.5px/1.38 -apple-system, BlinkMacSystemFont, var(--font-ui); }
+.lp-out { justify-self: end; border-bottom-right-radius: 4px; background: #0a84ff; }
+.lp-in { justify-self: start; border-bottom-left-radius: 4px; background: #262629; }
 .lp-card { display: grid; gap: 8px; width: 78%; padding: 12px 14px; }
 .lp-card-name { margin: 0; font: 600 14px/1.3 var(--font-ui); }
 .lp-card ul { margin: 0; padding: 0; list-style: none; }
-.lp-card li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid rgba(17, 18, 20, 0.08); font: 400 13.5px/1.3 var(--font-ui); }
-.lp-card-foot { margin: 0; color: var(--ink-2); font: 400 12.5px/1.3 var(--font-ui); }
+.lp-card li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid rgba(255, 255, 255, 0.12); font: 400 13.5px/1.3 var(--font-ui); }
+.lp-card-foot { margin: 0; color: rgba(255, 255, 255, 0.6); font: 400 12.5px/1.3 var(--font-ui); }
 
 /* The guard: three facts on hairlines. */
 .lp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }

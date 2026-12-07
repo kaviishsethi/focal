@@ -1,5 +1,5 @@
-// The Tell lockup, site links, and display wordmark.
-import wordmarkDark from "../../../docs/brand/bluff-wordmark-dark.svg";
+// The lockup and the site links.
+import mark from "../../../docs/brand/focal-mark-mid.svg";
 import "./brand.css";
 
 const PRODUCT_ROUTES = [
@@ -14,12 +14,13 @@ const ACCOUNT_ROUTES = [
 
 export function BrandFooter() {
   return (
-    <footer className="bf brand brand-dark">
+    <footer className="bf brand">
       <div className="bf-inner">
         <div className="bf-top">
           <div className="bf-brand">
-            <a href="/" aria-label="bluff home" className="bf-lockup">
-              <img src={wordmarkDark} alt="bluff" width={84} height={32} />
+            <a href="/" aria-label="focal home" className="bf-lockup">
+              <img src={mark} alt="" width={24} height={24} />
+              <span>focal</span>
             </a>
           </div>
           <nav aria-label="site" className="bf-nav">
@@ -44,9 +45,6 @@ export function BrandFooter() {
               </div>
             </div>
           </nav>
-        </div>
-        <div className="bf-monument" aria-hidden="true">
-          bluff
         </div>
       </div>
     </footer>

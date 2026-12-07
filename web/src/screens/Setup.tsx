@@ -1,7 +1,7 @@
 // /setup: the one link a member opens, once. Five steps on one page:
 //   1. sign in with their phone number (Privy), which makes their wallet
-//   2. what Bluff should call them, since the iMessage line gets no display names
-//   3. let Bluff act on their calls: Privy's addSigners with the server's signers, verbatim
+//   2. what focal should call them, since the iMessage line gets no display names
+//   3. let focal act on their calls: Privy's addSigners with the server's signers, verbatim
 //   4. add money (Apple Pay or Send USDC), or skip
 //   5. done, back to the chat
 // A member who comes back lands on the first step they haven't finished, so one who already has a
@@ -88,13 +88,13 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   // Whether this visit started already set up: only then does Done link to /access.
   const [returning, setReturning] = useState<boolean | null>(null);
 
-  if (state?.status === "not_ready") return <Hero title="bluff isn't set up yet" sub="try the link again in a bit." />;
-  if (session.ready && !session.address) return <SignIn title="set up bluff" />;
+  if (state?.status === "not_ready") return <Hero title="focal isn't set up yet" sub="try the link again in a bit." />;
+  if (session.ready && !session.address) return <SignIn title="set up focal" />;
   if (link.status === "expired") return <Hero title="that link's expired" sub="say call in the chat for a new one." />;
   if (link.status === "failed") {
     return (
       <Hero title="couldn't link your chat">
-        <ActionBar label="try again" onPress={chat.retry} error="couldn't reach bluff. try again." />
+        <ActionBar label="try again" onPress={chat.retry} error="couldn't reach focal. try again." />
       </Hero>
     );
   }
@@ -145,7 +145,7 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
       <Hero title="you're set." sub="back to the chat.">
         {returning && (
           <a className="text-link hero-link" href="/access">
-            pause or remove bluff
+            pause or remove focal
           </a>
         )}
       </Hero>
@@ -169,7 +169,7 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
     setError(null);
     // Privy treats a signer without a policy as unlimited: never add one.
     if (!bounded(state.signers)) {
-      setError("bluff's setup isn't right yet. try again later.");
+      setError("focal's setup isn't right yet. try again later.");
       return;
     }
     setBusy(true);
@@ -193,20 +193,20 @@ function Approve({ state, onDone }: { state: ReadyState; onDone: (state: ReadySt
   }
 
   return (
-    <Hero title="bluff moves money only when you say so" sub="you call it in the chat. bluff does the rest.">
+    <Hero title="focal moves money only when you say so" sub="you call it in the chat. focal does the rest.">
       <ul className="promises">
         <Row icon={<path d="M5 6.5h14v9H10l-4 3v-3H5z" />}>only on your “call” or “fade” in the chat</Row>
         <Row icon={<path d="M12 4v16M8 8.5c0-1.7 1.8-2.5 4-2.5s4 .8 4 2.5-1.8 2.3-4 2.9-4 1.3-4 3.1 1.8 2.5 4 2.5 4-.8 4-2.5" />}>
           never more than the amount you say
         </Row>
-        <Row icon={<path d="M9 6v12M15 6v12" />}>pause or remove bluff anytime</Row>
+        <Row icon={<path d="M9 6v12M15 6v12" />}>pause or remove focal anytime</Row>
       </ul>
-      <ActionBar label="let bluff act on my calls" busy={busy} onPress={approve} error={error} note="your wallet stays yours, secured by privy." />
+      <ActionBar label="let focal act on my calls" busy={busy} onPress={approve} error={error} note="your wallet stays yours, secured by privy." />
     </Hero>
   );
 }
 
-/** What Bluff should call the member. Prefilled with the name the server has, if any. */
+/** What focal should call the member. Prefilled with the name the server has, if any. */
 export function Name({ state, onDone }: { state: ReadyState; onDone: (state: ReadyState) => void }) {
   const api = useApi();
   const [value, setValue] = useState(state.displayName ?? "");
@@ -234,7 +234,7 @@ export function Name({ state, onDone }: { state: ReadyState; onDone: (state: Rea
     <main className="page name-step">
       <form className="name-form" onSubmit={save}>
         <h1 className="name-question">
-          <label htmlFor="display-name">what should bluff call you?</label>
+          <label htmlFor="display-name">what should focal call you?</label>
         </h1>
         <input
           id="display-name"

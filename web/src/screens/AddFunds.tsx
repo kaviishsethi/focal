@@ -195,8 +195,8 @@ function Receive({ address }: { address: string }) {
   return (
     <div className="receive">
       <svg className="qr" viewBox={`0 0 ${qr.size} ${qr.size}`} role="img" aria-label="qr code for your address">
-        <rect width={qr.size} height={qr.size} fill="#fff" />
-        <path d={path} fill="#1B1B1F" shapeRendering="crispEdges" />
+        <rect width={qr.size} height={qr.size} fill="#EFECE4" />
+        <path d={path} fill="#111312" shapeRendering="crispEdges" />
       </svg>
       <p className="address">{address}</p>
       <p className="receive-hint">send usdc on solana to this address.</p>

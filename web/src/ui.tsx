@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import chip from "../../docs/brand/bluff-poker-face.svg";
+import chip from "../../docs/brand/focal-mark-mid.svg";
 import { ApiError, createApi, type Api } from "./api.ts";
 import type { SetupState } from "./contract.ts";
 import { useSession } from "./session.ts";
@@ -8,7 +8,7 @@ export function Header() {
   return (
     <header className="header">
       <img src={chip} alt="" width={32} height={32} />
-      <span>bluff</span>
+      <span>focal</span>
     </header>
   );
 }
@@ -88,13 +88,13 @@ export function SignIn({ title }: { title: string }) {
     }
   }
   return (
-    <Hero title={title} sub="sign in with the number you text bluff from.">
+    <Hero title={title} sub="sign in with the number you text focal from.">
       <ActionBar label="sign in with your number" busy={busy} onPress={signIn} error={error} />
     </Hero>
   );
 }
 
-/** Bluff's chip, a big headline and a one-line subhead, centered, with the page's content under it. */
+/** focal's chip, a big headline and a one-line subhead, centered, with the page's content under it. */
 export function Hero(props: { title: string; sub?: string; children?: ReactNode }) {
   return (
     <main className="page hero">
@@ -106,12 +106,12 @@ export function Hero(props: { title: string; sub?: string; children?: ReactNode 
   );
 }
 
-/** Short copy for anything that went wrong talking to Bluff. */
+/** Short copy for anything that went wrong talking to focal. */
 export function problem(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 401) return "sign in didn't stick. try again.";
-    if (e.status === 403) return "bluff needs the number you text it from. sign in with that one.";
+    if (e.status === 403) return "focal needs the number you text it from. sign in with that one.";
     if (e.status === 409) return "that didn't take. try again.";
   }
-  return "couldn't reach bluff. try again.";
+  return "couldn't reach focal. try again.";
 }
