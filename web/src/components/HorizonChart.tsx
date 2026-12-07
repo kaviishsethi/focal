@@ -26,7 +26,8 @@ export function HorizonChart({
   sweep?: Reveal;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drawn = useRef(sweep === "wait" ? 0 : 1);
+  const drawn = useRef(1);
+  const swept = useRef(false);
   const paint = useRef<() => void>(() => {});
   const key = values.join(",");
 
@@ -58,23 +59,24 @@ export function HorizonChart({
   }, [key, focus]);
 
   useEffect(() => {
-    if (sweep === "wait") {
-      drawn.current = 0;
-      paint.current();
-      return;
-    }
-    if (sweep !== "go" || drawn.current >= 1) return;
+    if (sweep !== "go" || swept.current) return;
+    swept.current = true;
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      drawn.current = easeOut((now - start) / SWEEP_MS);
+      drawn.current = 0.12 + 0.88 * easeOut((now - start) / SWEEP_MS);
       paint.current();
-      if (drawn.current < 1) frame = requestAnimationFrame(tick);
+      if (now - start < SWEEP_MS) frame = requestAnimationFrame(tick);
+      else {
+        drawn.current = 1;
+        paint.current();
+      }
     };
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
       drawn.current = 1;
+      paint.current();
     };
   }, [sweep]);
 

@@ -19,7 +19,7 @@
 
 /* A band held below the fold ("wait") rises in, its children one beat apart, once it scrolls in ("go"). Without the
    attribute (no script, no IntersectionObserver, reduced motion, or already on screen) it simply stands there. */
-.lp [data-rise="wait"] > * { opacity: 0; transform: translateY(16px); }
+.lp [data-rise="wait"] > * { opacity: 0.72; transform: translateY(12px); }
 .lp [data-rise="go"] > * { animation: rise 900ms var(--ease-out) backwards; }
 .lp [data-rise="go"] > :nth-child(2) { animation-delay: 80ms; }
 .lp [data-rise="go"] > :nth-child(3) { animation-delay: 160ms; }
@@ -114,7 +114,7 @@
 .day-guide-flip .day-guide-tag { left: auto; right: 10px; }
 
 /* While the horizon draws in, its callouts and quiet hours wait; they settle once the columns under them arrive. */
-.day[data-sweep="wait"] .day-mark, .day[data-sweep="wait"] .day-quiet { opacity: 0; }
+.day[data-sweep="wait"] .day-mark, .day[data-sweep="wait"] .day-quiet { opacity: 0.72; }
 .day[data-sweep="go"] .day-quiet { animation: settle 600ms var(--ease-out) 460ms backwards; }
 .day[data-sweep="go"] .day-mark { animation: settle 600ms var(--ease-out) 380ms backwards; }
 .day[data-sweep="go"] .day-mark-1 { animation-delay: 520ms; }
@@ -222,8 +222,8 @@
    odds fill dot by dot to 62. On screen, the perp breathes (long and short in opposition, a wave across the columns)
    and the odds' frontier dot keeps a sonar; a pointer on spot runs a crest wave across its horizon. */
 .venues .dot-on { transform-box: fill-box; transform-origin: center; }
-.venues[data-enter="wait"] :is(.spot-col, .perp-long, .perp-short) { opacity: 0; }
-.venues[data-enter="wait"] .dot-on { opacity: 0.2; transform: scale(0.6); }
+.venues[data-enter="wait"] :is(.spot-col, .perp-long, .perp-short) { opacity: 0.72; }
+.venues[data-enter="wait"] .dot-on { opacity: 0.55; transform: scale(0.86); }
 .venues[data-enter="go"] .spot-col { animation: col-rise 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
 .venues[data-enter="go"] .perp-long { animation: grow-up 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
 .venues[data-enter="go"] .perp-short { animation: grow-down 680ms var(--ease-out) calc(var(--c) * 14ms) backwards; }
@@ -322,13 +322,13 @@
   88% { opacity: 1; }
   100% { opacity: 0; transform: translateX(calc(100% - 26px)); }
 }
-@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes rise { from { opacity: 0.72; transform: translateY(12px); } }
 @keyframes ribbon { to { transform: translateX(-50%); } }
-@keyframes settle { from { opacity: 0; transform: translateY(6px); } }
-@keyframes col-rise { from { opacity: 0; transform: translateY(14px); } }
-@keyframes grow-up { from { opacity: 0; transform: translateY(8px); } }
-@keyframes grow-down { from { opacity: 0; transform: translateY(-8px); } }
-@keyframes odds-fill { from { opacity: 0.2; transform: scale(0.6); } }
+@keyframes settle { from { opacity: 0.72; transform: translateY(6px); } }
+@keyframes col-rise { from { opacity: 0.55; transform: translateY(10px); } }
+@keyframes grow-up { from { opacity: 0.55; transform: translateY(7px); } }
+@keyframes grow-down { from { opacity: 0.55; transform: translateY(-7px); } }
+@keyframes odds-fill { from { opacity: 0.45; transform: scale(0.75); } }
 @keyframes breathe-up { 50% { transform: translateY(-3px); } }
 @keyframes breathe-down { 50% { transform: translateY(3px); } }
 @keyframes crest-wave { 30% { transform: translateY(-5px); } }
