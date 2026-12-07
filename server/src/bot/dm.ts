@@ -1,0 +1,95 @@
+// A member's 1:1 chat with Bluff: their own investing line. What's here is what a DM decides differently from a group;
+// the loop (loop.ts) does the rest with the group's own call, fold and setup paths.
+//
+// The daily cap. A group's cap (config.dailyCap) keeps Bluff from flooding a group with cards. In a DM the member is
+// asking Bluff to price their takes, so a DM has its own, larger cap, and neither kind of chat's offers count toward
+// the other's: a DM never uses up a member's cards in their groups, or a group's in their DM. Repeats are unchanged
+// across both, because a member has one wallet and an opposite leg on the same asset would net against theirs.
+//
+// The portfolio. A DM's take is priced by a PortfolioBuilder. Building is async (the reader, market reads); deciding
+// is not, so the loop decides on the history at that moment and reserves the offer with no await in between, as a
+// group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
+import { config } from "../basket/index.ts";
+import type { Belief, NoOfferReason, PastOffer } from "../basket/index.ts";
+import type { ChatWindow } from "../reader/types.ts";
+import { decideTakes, prepareOffers } from "../sources/intake.ts";
+import type { OfferDeps } from "../sources/intake.ts";
+import type { TakeOffer } from "../sources/types.ts";
+import { isDmGroup } from "./transport.ts";
+
+export const dmConfig = {
+  /** Cards a member can be offered in their DM in config.dailyWindowMs. */
+  dailyCap: 25,
+} as const;
+
+/**
+ * An offer as decideOffer reads it, moved out of the daily window without changing whether it's a repeat: one still
+ * active (open, not expired) reads as called, which is active at any age, and every other one is already past it.
+ */
+function uncapped(offer: PastOffer, now: number): PastOffer {
+  const active = offer.status === "called" || (offer.status === "open" && now - offer.offeredAt < config.offerLifetimeMs);
+  return {
+    keys: offer.keys,
+    status: active ? "called" : offer.status,
+    offeredAt: Math.min(offer.offeredAt, now - config.dailyWindowMs - 60_000),
+  };
+}
+
+/**
+ * The history a take in a DM (`dm`) or a group is decided on: the other kind of chat's offers never count toward this
+ * one's cap, and a DM's own count only once it reaches dmConfig.dailyCap. Every offer still counts for repeats.
+ */
+export function cappedHistory(history: readonly (PastOffer & { groupId: string })[], dm: boolean, now: number): PastOffer[] {
+  const own = history.filter((offer) => isDmGroup(offer.groupId) === dm);
+  const capped = dm && own.filter((offer) => offer.offeredAt > now - config.dailyWindowMs).length >= dmConfig.dailyCap;
+  return history.map((offer) => {
+    const { groupId, ...past } = offer;
+    return isDmGroup(groupId) === dm && (!dm || capped) ? past : uncapped(past, now);
+  });
+}
+
+/** What a PortfolioBuilder is asked to price: one DM message, said to Bluff. */
+export interface PortfolioRequest {
+  /** The member's message last, after a few of their DM's messages before it. `window.groupId` is the DM's scope. */
+  window: ChatWindow;
+  /** The message to build from: only beliefs read from it count. */
+  messageId: string;
+  /** Who said it, as the chat identifies them (their handle). */
+  memberId: string;
+  now: number;
+  /** The member's offer history as the DM's cap reads it (cappedHistory), read fresh on each call. */
+  history: (memberId: string) => readonly PastOffer[];
+}
+
+/** A built portfolio, read and ready to decide. */
+export interface PortfolioPlan {
+  /** Every belief read from the message, each a receipt whatever's decided. */
+  beliefs: readonly Belief[];
+  /**
+   * The offer on the request's history as it is now, or why there's none. Synchronous: the loop reserves what it
+   * returns before anything else runs, so two takes can't be offered the same position.
+   */
+  decide(at: number): { offer: TakeOffer | null; reason: NoOfferReason | null };
+}
+
+export type PortfolioBuilder = (request: PortfolioRequest) => Promise<PortfolioPlan>;
+
+/** The group's pipeline as a PortfolioBuilder: the reader's beliefs, then prepareOffers and decideTakes (combineThesis). */
+export function beliefPortfolio(
+  deps: Omit<OfferDeps, "history"> & { readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]> },
+): PortfolioBuilder {
+  return async ({ window, messageId, now, history }) => {
+    const beliefs = (await deps.readBeliefs(window, now)).filter((belief) => belief.messageIds[0] === messageId);
+    const prepared = await prepareOffers(beliefs, { ...deps, history }, now);
+    return {
+      beliefs,
+      decide(at) {
+        const { decided, offers } = decideTakes(beliefs, prepared, { catalog: deps.catalog, history }, at);
+        const [offer] = offers;
+        if (offer) return { offer, reason: null };
+        const first = beliefs.map((belief) => decided.get(belief.id)).find((decision) => decision !== undefined);
+        return { offer: null, reason: first?.kind === "none" ? first.reason : "no_market" };
+      },
+    };
+  };
+}

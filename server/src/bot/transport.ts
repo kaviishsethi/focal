@@ -2,6 +2,31 @@
 // (imessage/transport.ts) each provide one.
 import type { ChatApp } from "../wallets/identities.ts";
 
+/**
+ * A group chat, or a member's own 1:1 chat with Bluff. An event that leaves it out is a group's: every transport
+ * before DMs, and every test, says nothing.
+ */
+export type ChatKind = "group" | "dm";
+
+/**
+ * A 1:1 chat's private scope: "dm:<app>:<target>", where the target is what the transport sends to (a Telegram
+ * private chat's ID, an iMessage handle or chat). Everything Bluff keeps for a DM (its cards, beliefs, positions) is
+ * under this group ID, so no group's board, roast or recap ever reads it, and the public pages refuse it (isDmGroup).
+ */
+export function dmGroupId(app: ChatApp, target: string): string {
+  return `dm:${app}:${target}`;
+}
+
+/** Whether a group ID is a 1:1 chat's private scope (dmGroupId). */
+export const isDmGroup = (groupId: string) => groupId.startsWith("dm:");
+
+/** The chat a group ID sends to: a DM scope's target, else the group ID itself. */
+export function chatTarget(groupId: string): string {
+  if (!isDmGroup(groupId)) return groupId;
+  const app = groupId.indexOf(":", 3);
+  return app === -1 ? groupId.slice(3) : groupId.slice(app + 1);
+}
+
 /** A photo or file on a message: a URL on iMessage, a file ID on Telegram. Its presence makes a message not original. */
 export interface InboundMedia {
   url: string;
@@ -37,6 +62,8 @@ export interface InboundMessage {
    * tab resolves only against these, never against a display name. Undefined where the app has no usernames.
    */
   username?: string | null;
+  /** "dm" for a member's 1:1 chat with Bluff, whose `groupId` is its private scope (dmGroupId). Group when absent. */
+  chatKind?: ChatKind;
 }
 
 export interface InboundReaction {
@@ -50,6 +77,8 @@ export interface InboundReaction {
   emoji: string;
   added: boolean;
   at: number;
+  /** As on InboundMessage. */
+  chatKind?: ChatKind;
 }
 
 export interface InboundMembership {

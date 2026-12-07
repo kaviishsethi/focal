@@ -184,6 +184,8 @@ async function run(): Promise<void> {
       transport, storage, members, identities, wallets, executor, catalog, ...reader,
       setupUrl: publicUrl && `${publicUrl}/setup`, logger: console, receipts, social, execution, publicUrl,
       shareToken,
+      // A DM's "balance": the wallet's USDC, read the way the dashboard reads it.
+      ...privy && { balance: (walletId: string) => usdcBalance(privy, walletId).catch(() => null) },
       forecastScope,
       tabs: { store: tabStore, payments, app: transport.app, publicUrl, ...tabExtras },
     });

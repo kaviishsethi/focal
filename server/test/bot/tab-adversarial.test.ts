@@ -368,11 +368,13 @@ describe("tab routing and verified chat identity", () => {
     h.groupType.mockImplementation(async (id) => id === privateChat ? false : undefined);
     await h.imessageText(chat, debtor, "hey");
     await h.imessageText(chat, payer, "split 40 with …1234");
-    await h.imessageText(privateChat, debtor, "hey");
+    expect(h.said()).toEqual([]);
+    // A 1:1 chat is the member's DM: a tab line there is only ever redirected, and nothing goes on any tab.
     await h.imessageText(privateChat, payer, "split 40 with …1234");
     expect(h.snapshot(chat).expenses).toEqual([]);
     expect(h.snapshot(privateChat).expenses).toEqual([]);
-    expect(h.said()).toEqual([]);
+    expect(h.snapshot(`dm:imessage:${privateChat}`).expenses).toEqual([]);
+    expect(h.said()).toEqual(["add me to a group chat for boards and splits. here it's just your portfolio."]);
     h.groupType.mockResolvedValue(true);
     await h.imessageText(chat, payer, "split 40 with …1234");
     expect(h.snapshot(chat).balances).toMatchObject([{ fromHandle: debtor, toHandle: payer, amountCents: 2_000n }]);

@@ -104,6 +104,7 @@ function makeHarness() {
     chats,
     photon,
     emitGroup: async (msg: Message) => watchers.onGroupMessage?.(msg),
+    emitDirect: async (msg: Message) => watchers.onDirectMessage?.(msg),
     emitFromMe: async (msg: Message) => watchers.onFromMeMessage?.(msg),
   };
 }
@@ -210,6 +211,49 @@ describe("createPhotonIMessage", () => {
     await h.photon.stop();
   });
 
+  it("takes a 1:1 chat as the member's DM: every text said to Bluff, its card acked, its 👍 a DM reaction", async () => {
+    const h = makeHarness();
+    const events: InboundEvent[] = [];
+    await h.photon.start(async (event) => {
+      events.push(event);
+    });
+    const dmChat = "iMessage;-;+15551234567";
+    const dm = (overrides: Partial<Message>) => fakeMessage({ chatId: dmChat, chatKind: "dm", ...overrides });
+
+    // No "bluff" in it, and still said to Bluff.
+    await h.emitDirect(dm({ id: "DM-1", text: "sol rips this week" }));
+    expect(events).toEqual([expect.objectContaining({
+      kind: "message", groupId: "dm:imessage:+15551234567", chatKind: "dm", handle: "+15551234567",
+      text: "sol rips this week", directed: true, directedText: "sol rips this week", original: true,
+    })]);
+
+    // The card goes back to the 1:1 chat, and its chat.db GUID is matched under the DM's scope.
+    const sending = h.photon.transport.send("dm:imessage:+15551234567", "the card", {}, new AbortController().signal);
+    await Promise.resolve();
+    await h.emitFromMe(dm({ id: "DM-CARD", isFromMe: true, text: "the card" }));
+    expect(await sending).toBe("DM-CARD");
+    expect(h.sent.at(-1)).toEqual({ to: dmChat, text: "the card" });
+
+    await h.emitDirect(dm({
+      id: "DM-RXN", text: "Liked “the card”",
+      reaction: { kind: "like", targetMessageId: "p:0/DM-CARD", emoji: null, textRange: { location: 0, length: 0 }, isRemoved: false },
+    }));
+    expect(events.at(-1)).toMatchObject({
+      kind: "reaction", groupId: "dm:imessage:+15551234567", chatKind: "dm", messageId: "DM-CARD", emoji: "👍", added: true,
+    });
+    // A DM is never verified as a group, so no group's tab ever applies to it.
+    expect(await h.photon.verifyGroup("dm:imessage:+15551234567")).toBe(false);
+    await h.photon.stop();
+  });
+
+  it("sends to a DM's handle when this process hasn't seen the chat yet", async () => {
+    const h = makeHarness();
+    await h.photon.start(async () => {});
+    await h.photon.transport.send("dm:imessage:+15559998888", "hi", {}, new AbortController().signal);
+    expect(h.sent.at(-1)).toEqual({ to: "+15559998888", text: "hi" });
+    await h.photon.stop();
+  });
+
   it("hydrates WAL-delayed attachments, strips \\uFFFC, and marks media messages non-original", async () => {
     const h = makeHarness();
     const events: InboundEvent[] = [];
@@ -255,17 +299,20 @@ describe("createPhotonIMessage", () => {
     await h.photon.stop();
   });
 
-  it("ignores DMs, errors, and retracted rows, and supports direct setup DMs", async () => {
+  it("ignores errors and retracted rows, takes a DM as a DM, and supports direct setup DMs", async () => {
     const h = makeHarness();
     const events: InboundEvent[] = [];
     await h.photon.start(async (event) => {
       events.push(event);
     });
 
-    await h.emitGroup(fakeMessage({ id: "DM-1", chatKind: "dm" }));
     await h.emitGroup(fakeMessage({ id: "ERR-1", hasError: true }));
     await h.emitGroup(fakeMessage({ id: "RET-1", retractedAt: new Date() }));
     expect(events).toHaveLength(0);
+    // A 1:1 chat is never a group: it's the member's DM, under its private scope.
+    await h.emitGroup(fakeMessage({ id: "DM-1", chatKind: "dm", chatId: "iMessage;-;+15551234567" }));
+    expect(events).toEqual([expect.objectContaining({ groupId: "dm:imessage:+15551234567", chatKind: "dm", directed: true })]);
+    events.length = 0;
 
     await h.photon.transport.direct?.("+15559998888", "https://example.com/setup?t=abc");
     expect(h.sent.at(-1)).toEqual({ to: "+15559998888", text: "https://example.com/setup?t=abc" });

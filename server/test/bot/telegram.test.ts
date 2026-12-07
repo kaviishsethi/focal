@@ -279,7 +279,8 @@ describe("group reading", () => {
   });
 
   it("ignores private messages, edits, bots, its own ID, and service updates, and accepts captions", async () => {
-    await testBot.message("private", { chat: { id: sam.id, first_name: sam.first_name, type: "private" } });
+    // A user's own private chat is their DM (see "a private chat is a DM"); someone else's words in it never are.
+    await testBot.message("private", { chat: { id: sam.id, first_name: sam.first_name, type: "private" }, from: maya });
     await testBot.message("edited", {}, true);
     await testBot.message("from another bot", { from: { ...maya, is_bot: true } });
     await testBot.message("from Bluff", { from: { ...me, is_bot: false } });
@@ -725,5 +726,57 @@ describe("calls in the chat", () => {
     expect(testBot.identities.describe(token!, Date.now())).toEqual({ app: "telegram", handle: String(maya.id) });
     await openLink(maya, mayaStart);
     expect(privateToken(maya)).toBe(token);
+  });
+});
+
+describe("a private chat is a DM", () => {
+  const privateChat = { id: sam.id, type: "private", first_name: sam.first_name } as const;
+  const say = (text: string, overrides: Partial<Message> = {}) => testBot.message(text, { chat: privateChat, from: sam, ...overrides });
+
+  it("hands a user's own private text to the loop as their DM, said to Bluff, and keeps /start <token> its own event", async () => {
+    await testBot.close();
+    const seen: InboundEvent[] = [];
+    testBot = await harness((event) => { seen.push(event); });
+    await say("sol rips this week");
+    await say("/start abc_123");
+    // Someone else's words in the chat, or a forward, are never the user's DM.
+    await say("not mine", { from: maya });
+    await say("forwarded", { forward_origin: { type: "user", date: Math.floor(start / 1_000), sender_user: maya } });
+    expect(seen).toEqual([
+      expect.objectContaining({
+        kind: "message", groupId: "dm:telegram:7", chatKind: "dm", handle: "7", text: "sol rips this week",
+        directed: true, directedText: "sol rips this week", original: true,
+      }),
+      expect.objectContaining({ kind: "start", handle: "7", token: "abc_123" }),
+    ]);
+  });
+
+  it("answers in the user's own chat at once: the card and a private setup link, and a 👍 sends them to setup", async () => {
+    testBot.readBeliefs.mockImplementation(async (window) => window.messages.some((message) => message.text === demoQuote)
+      ? [belief(window, "NVIDIA", window.messages.findIndex((message) => message.text === demoQuote))] : []);
+    await say(demoQuote);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const sent = () => testBot.sends() as { chat_id: string; text: string; parse_mode?: string; reply_parameters?: { message_id: number } }[];
+    const [card, nudge, link] = sent();
+    expect(sent()).toHaveLength(3);
+    expect(card).toMatchObject({ chat_id: "7", parse_mode: "HTML", reply_parameters: { message_id: 1 } });
+    expect(card!.text).toMatch(/<b>invest 20 · drop event<\/b>/);
+    // sam has no wallet yet: their tokened setup link goes right into their own chat, never a deep link.
+    expect(nudge).toMatchObject({ chat_id: "7", text: "one link and you're set. then say invest 20." });
+    expect(link).toMatchObject({ chat_id: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) });
+
+    await testBot.bot.handleUpdate({
+      update_id: 90_001,
+      message_reaction: {
+        chat: privateChat, message_id: 200, user: sam, date: Math.floor(Date.now() / 1_000),
+        old_reaction: [], new_reaction: [{ type: "emoji", emoji: "👍" }],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sent().slice(3)).toEqual([
+      expect.objectContaining({ chat_id: "7", text: "one link, once. then it's all in here.\npaper mode. no real money moves." }),
+      expect.objectContaining({ chat_id: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=/) }),
+    ]);
+    expect(testBot.db.prepare("SELECT COUNT(*) AS n FROM money_confirmations").get()).toEqual({ n: 0 });
   });
 });

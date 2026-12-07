@@ -19,6 +19,16 @@
 // A bare amount ("200", "$7.50") is a call only in reply to a card or to Bluff's "how much?" line on
 // it; loose right after a card it gets a hint, and it never buys. A take's author who isn't set up is sent to setup
 // right after their card, once a day per group, so their first call goes through.
+//
+// A member's 1:1 chat with Bluff (a DM, chatKind "dm", under its private scope dm:<app>:<target>) is their own
+// investing line (dmMessage). Everything said there is said to Bluff, at once: no lull, no reader window, no group
+// pacing. A take gets its card from the PortfolioBuilder (dm.ts); "invest 50", "50" or a 👍 backs it through the very
+// same call path as a group's (takeCall: the claim, the confirmation, the amount guard, setup, the executor), and
+// "portfolio", "balance", "fold", "dashboard", "setup", "access" and "help" are about their own account. A group's
+// boards, fades and tabs are refused in a line. Nothing of a DM reaches a group: its takes are never logged for the
+// social game (no all talk, roast, rivalry or frozen call), the cadence never reads it, and Bluff never starts a
+// message there itself (update, announce and deliver refuse it, and the tracker skips it). Its receipts are stamped and
+// its positions are on the member's own dashboard.
 import { randomUUID } from "node:crypto";
 import {
   config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket,
@@ -45,9 +55,11 @@ import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
 import {
   commandText, isCommand, isExplicitPriceTrigger, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption,
-  parseFade, parseFold, parseLookup, parseSocialCommand, parseTrigger,
+  parseDmCommand, parseFade, parseFold, parseInvest, parseLookup, parseSocialCommand, parseTrigger,
 } from "./commands.ts";
-import type { Call, LookupQuery, SocialCommand } from "./commands.ts";
+import type { Call, DmCommand, LookupQuery, SocialCommand } from "./commands.ts";
+import { beliefPortfolio, cappedHistory } from "./dm.ts";
+import type { PortfolioBuilder } from "./dm.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
@@ -58,7 +70,7 @@ import { Pacing } from "./pacing.ts";
 import type { Line } from "./pacing.ts";
 import { isFadeOffer, isVariant, parentOffer, variantId } from "./storage.ts";
 import type { Ask, BotStorage, Card, GroupMessage } from "./storage.ts";
-import { ChatSendError } from "./transport.ts";
+import { ChatSendError, isDmGroup } from "./transport.ts";
 import type { ChatTransport, InboundEvent, InboundMessage, InboundReaction, InboundStart, SendOptions } from "./transport.ts";
 import type {
   ExecutePaymentResult, PairBalance, PaymentService, SettlementPurpose, SplitSpec, TabApp, TabExpense, TabScope, TabSettlement,
@@ -71,8 +83,8 @@ import type { BalanceLine, RecentTrade, ShareLine } from "./tab-voice.ts";
 import { handleFallback } from "./transport.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import {
-  belowMinimumLine, boughtLine, boughtSpend, dareLine, foldLine, hintLine, howMuchLine, lines, noLegLine, noOfferLine,
-  nudgeLines, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
+  balanceLine, belowMinimumLine, boughtLine, boughtSpend, dareLine, dmCard, dmLines, foldLine, hintLine, howMuchLine, lines,
+  noLegLine, noOfferLine, nudgeLines, offerCard, outcomeLine, receiptsLine, stockLine, textCard,
 } from "./voice.ts";
 import type { SetupLines } from "./voice.ts";
 
@@ -150,12 +162,19 @@ export interface LoopDeps {
   instant?: boolean;
   /** The group's tab (TabLoopDeps). */
   tabs?: TabLoopDeps;
+  /**
+   * Prices a DM's take: its beliefs and the portfolio (basket) a card offers. The group's pipeline (readBeliefs,
+   * prepareOffers, decideTakes) when absent.
+   */
+  portfolioBuilder?: PortfolioBuilder;
+  /** A wallet's USDC, for a DM's "balance". Null when it can't be read; without it, "balance" points at the dashboard. */
+  balance?: (walletId: string) => Promise<bigint | null>;
 }
 
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, forecastScope, execution, publicUrl, shareToken,
-  lookupCatalyst, instant = false, tabs,
+  lookupCatalyst, instant = false, tabs, portfolioBuilder, balance,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
@@ -285,9 +304,13 @@ export function createChatLoop({
     }
   }
 
+  // A group's cap counts only groups' offers; a DM's, only its own (dm.ts).
   const offerDeps: OfferDeps = {
-    catalog, readMarkets, history: (memberId) => storage.history(memberId), warn: (text, context) => logger.warn(text, context),
+    catalog, readMarkets, history: (memberId) => cappedHistory(storage.scopedHistory(memberId), false, Date.now()),
+    warn: (text, context) => logger.warn(text, context),
   };
+  const dmHistory = (memberId: string) => cappedHistory(storage.scopedHistory(memberId), true, Date.now());
+  const buildPortfolio = portfolioBuilder ?? beliefPortfolio({ catalog, readMarkets, readBeliefs, warn: offerDeps.warn });
   /** A card in this chat app's format, with its cue (fade only where there's a social game), or undefined when too long. */
   const cardOf = (text: OfferText) =>
     (transport.cardFormat === "html" ? offerCard : textCard)(text, labels, social !== undefined);
@@ -362,6 +385,8 @@ export function createChatLoop({
     groupId: string, source: GroupMessage & { memberName: string }, offer: TakeOffer, card: string, saidBefore: boolean,
     prompt: boolean,
   ): void {
+    // A DM's card is all there is: no dare or chat line before it, and its setup nudge is the DM's.
+    const dm = isDmGroup(groupId);
     // The reply quotes the take's words when they're only part of its message; a plain reply already shows a whole one.
     const { quote } = offer.basket.belief;
     const quoted = quote !== source.text && source.text.includes(quote) ? { quote } : {};
@@ -372,7 +397,7 @@ export function createChatLoop({
     const { topicId } = source;
     let cardAttempted = false;
     void pacing.enqueue(groupId, topicId, [
-      ...[dareLine(source.messageId, saidBefore), ...offer.text.chatLines].map((line) => send(groupId, line, { topicId })),
+      ...(dm ? [] : [dareLine(source.messageId, saidBefore), ...offer.text.chatLines]).map((line) => send(groupId, line, { topicId })),
       async (signal) => {
         cardAttempted = true;
         let posted: string;
@@ -604,6 +629,8 @@ export function createChatLoop({
     const line = [say.setup, { replyTo, topicId }] as const;
     if (!setupUrl) return [line];
     if (ChatIdentities.isMember(app, handle)) return [line, [setupUrl, { link: true, topicId }]];
+    // A DM is the member's own private chat: its tokened link goes right there.
+    if (isDmGroup(groupId)) return [line, [`${setupUrl}?t=${identities.issue(app, handle, Date.now(), "web")}`, { link: true }]];
     if (transport.startLink) {
       return [line, [transport.startLink(identities.issue(app, handle, Date.now(), "start")), { link: true, topicId }]];
     }
@@ -645,7 +672,8 @@ export function createChatLoop({
     try {
       if (!setupUrl || activeWallet(author.memberId) || !storage.claimNudge(groupId, author.memberId, Date.now())) return;
       // The read already resolved the name (members.names).
-      const texts = await setupTexts(groupId, topicId, cardId, author.memberId, nudgeLines(author.memberName));
+      const say = isDmGroup(groupId) ? { setup: dmLines.nudge, sentLink: lines.sentLink, textFirst: lines.textFirst } : nudgeLines(author.memberName);
+      const texts = await setupTexts(groupId, topicId, cardId, author.memberId, say);
       if (texts.length) void answer(groupId, topicId, texts).catch(() => {
         if (!pacing.stopped) logger.warn("setup nudge failed", { groupId });
       });
@@ -717,7 +745,7 @@ export function createChatLoop({
     if (!stale) return false;
     if (stale === "gone" && !named) return true;
     members.refuseCall(event.eventId, card.offerId, event.handle, "expired", now);
-    say(stale === "gone" ? lines.gone : lines.noCard);
+    say(stale === "gone" ? lines.gone : isDmGroup(event.groupId) ? dmLines.noCard : lines.noCard);
     return true;
   }
 
@@ -790,7 +818,9 @@ export function createChatLoop({
     if (call.kind === "plain") return askHowMuch(event, { card, verb: "call", keep }, caller, now, minimumOf(basket));
     const { amountMicros } = call;
     const sized = sizeBasket(basket, amountMicros);
-    if (sized.kind === "below_minimum") return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros));
+    if (sized.kind === "below_minimum") {
+      return refuse("below_minimum", belowMinimumLine(amountMicros, sized.minimumMicros, isDmGroup(groupId) ? "invest" : "call"));
+    }
 
     const offerId = basket === offered ? card.offerId : variantId("leg", randomUUID());
     if (offerId !== card.offerId) storage.reserveVariant(offerId, card, member, basket);
@@ -885,7 +915,7 @@ export function createChatLoop({
     const { groupId, eventId, messageId } = event;
     const topicId = event.kind === "message" ? event.topicId : undefined;
     members.refuseCall(eventId, ask.card.offerId, caller, "no_amount", now);
-    const line = callText(howMuchLine(ask.verb, minimumMicros, ask.keep));
+    const line = callText(howMuchLine(isDmGroup(groupId) ? "invest" : ask.verb, minimumMicros, ask.keep));
     void answer(groupId, topicId, [[line, { replyTo: messageId, topicId }]])
       .then((posted) => storage.recordAsk(groupId, posted, ask, Date.now()))
       .catch(() => {
@@ -1216,11 +1246,164 @@ export function createChatLoop({
     await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
   }
 
+  // ── A member's 1:1 chat with Bluff ─────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * A DM message, all of it said to Bluff and answered at once. In order: "call me sam"; a call on the DM's card
+   * ("invest 50", "buy", "call 20 perp", "drop event", or a bare "50"), through takeCall like any group's; "fold";
+   * the DM's own words (dmAnswer); a lookup or a stock line; and anything else is a take, priced now (dmPrice). Only the
+   * member's own typed words are any of these; the rest is kept and never answered.
+   */
+  async function dmMessage(event: InboundMessage): Promise<void> {
+    const { groupId, handle, replyTo } = event;
+    const now = Date.now();
+    const words = event.original ? commandText(event.text) : "";
+    const callMe = parseCallMe(words);
+    const invest = callMe ? undefined : parseInvest(words);
+    const callOption = callMe || invest ? undefined : parseCallOption(words);
+    const amount = callMe || invest || callOption ? undefined : parseAmount(words);
+    const folding = executor.closeBasket ? parseFold(words) : undefined;
+    // A fade or a tab line ("split 84 with sam", "pay maya") is a group's. Reply-only tab words ("got it") are chat here.
+    const command = parseDmCommand(words) ?? (parseFade(words) || parseTabCommand(words) ? "group_only" : undefined);
+    const recent = event.at >= now - botConfig.read.windowMs;
+    // Kept like a group's messages (a take's source, a reply's parent). Its read record names the DM's app, which is
+    // how its positions are found (holdings, the dashboard), but the cadence never reads a DM, restart included.
+    const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
+      messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: event.text, at: event.at,
+      replyTo, original: event.original,
+    }, app);
+    const live = fresh && recent;
+    const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId }]]);
+
+    if (callMe) {
+      members.setName(app, handle, callMe, now);
+      if (fresh) await transport.react(groupId, event.messageId, "👍").catch(() => {});
+      return;
+    }
+    const call = invest ?? callOption?.call ?? amount;
+    if (call) {
+      // A reply to a card (or to its take, or its "how much?" line) is on that card; anything else is on the DM's newest.
+      const asked = replyTo === undefined ? undefined : storage.ask(groupId, replyTo);
+      const named = replyTo === undefined ? undefined : storage.cardForReply(app, groupId, replyTo, event) ?? asked?.card;
+      const card = named ?? storage.newestCard(app, groupId, event);
+      if (!card) {
+        // A redelivered call was answered the first time.
+        if (live && !members.seenCall(event.eventId)) reply(dmLines.noCardYet);
+        return;
+      }
+      return takeCall(event, call, () => card, named !== undefined, callOption?.keep ?? asked?.keep);
+    }
+    if (folding) return fold(event, folding.symbol);
+    if (!live || !event.original) return;
+    if (command) return dmAnswer(event, command);
+    const lookup = parseLookup(words);
+    if (lookup) return lookupNow(event, lookup);
+    const line = stockLine(words);
+    if (line !== undefined) return reply(line);
+    await dmPrice(event, words);
+  }
+
+  /**
+   * A DM's take, priced now: the PortfolioBuilder reads it (with up to four of the DM's messages before it), its
+   * beliefs are stamped as receipts, and its offer is decided on the DM's capped history and reserved with no await
+   * between, then posted as the DM's card (postOffer). Always answered: the card, or one line saying why not. Only a
+   * belief from this message, in this DM, by this member counts, and only an offer on those.
+   */
+  async function dmPrice(event: InboundMessage, take: string): Promise<void> {
+    const { groupId, handle } = event;
+    const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId }]]);
+    const now = Date.now();
+    const nameOf = members.names(app, groupId);
+    const before = storage.window(groupId, now).messages.filter((message) =>
+      message.messageId !== event.messageId && message.memberId === handle && !isCommand(message.text)
+      && !parseInvest(message.text) && !parseAmount(message.text) && !parseDmCommand(message.text));
+    const self = { messageId: event.messageId, memberId: handle, memberName: nameOf(handle), text: take, at: event.at, replyTo: event.replyTo };
+    const window: ChatWindow = {
+      groupId, messages: [...before.slice(-triggerContext).map((message) => ({ ...message, memberName: nameOf(message.memberId) })), self],
+    };
+    let plan: Awaited<ReturnType<PortfolioBuilder>>;
+    try {
+      plan = await buildPortfolio({ window, messageId: event.messageId, memberId: handle, now, history: dmHistory });
+    } catch {
+      logger.warn("portfolio build failed", { groupId });
+      return reply(lines.readFailed);
+    }
+    if (pacing.stopped) return;
+    const beliefs = plan.beliefs.filter((belief) =>
+      belief.groupId === groupId && belief.memberId === handle && belief.messageIds[0] === event.messageId);
+    if (!beliefs.length) return reply(dmLines.noTake);
+    // A DM's beliefs are receipts only: never logged for the social game, so no board, roast or frozen call has them.
+    stampBeliefs(beliefs.filter((belief) => storage.addBelief(belief, now)));
+    // No awaits from here to the reservation (postOffer).
+    let decided: ReturnType<typeof plan.decide>;
+    try {
+      decided = plan.decide(catalog.prepareBelief ? Date.now() : now);
+    } catch {
+      logger.warn("portfolio build failed", { groupId });
+      return reply(lines.readFailed);
+    }
+    const { offer, reason } = decided;
+    const ours = new Set(beliefs.map((belief) => belief.id));
+    if (!offer) return reply(noOfferLine(reason ?? "no_market"));
+    if (!offer.beliefs.every((belief) => ours.has(belief.id)) || !ours.has(offer.basket.belief.id)) {
+      logger.warn("portfolio offer outside its take", { groupId });
+      return reply(lines.noMarket);
+    }
+    const card = dmCard(offer.text, labels, transport.cardFormat === "html");
+    if (card === undefined) return reply(lines.noMarket);
+    postOffer(groupId, self, offer, card, false, true);
+  }
+
+  /** A DM's own words: the member's account, or a line saying a group's boards, fades and tabs are for a group. */
+  async function dmAnswer(event: InboundMessage, command: DmCommand): Promise<void> {
+    const { groupId } = event;
+    const say = (...texts: string[]) => post(groupId, texts.map((text, index) =>
+      [text, index === 0 ? { replyTo: event.messageId } : { link: true }] as const));
+    const dashboard = publicUrl ? `${publicUrl}/dashboard` : undefined;
+    switch (command) {
+      case "help": return say(dmLines.help);
+      case "group_only": return say(dmLines.groupOnly);
+      case "dashboard": return answerCommand(event, "dashboard");
+      case "receipts": return answerCommand(event, "receipts");
+      case "access": return publicUrl ? say(dmLines.access, `${publicUrl}/access`) : say(lines.noDashboard);
+      case "portfolio": {
+        const now = Date.now();
+        const state = readGroupState({
+          db: storage.db, groupId, members, catalog: catalog.forTime(now), now, execution, social, receipts, identities,
+        });
+        const member = identities.member(app, event.handle) ?? event.handle;
+        const mine = state.trades.filter((trade) => trade.handle === member);
+        const text = callText(formatPortfolio("you", mine.filter((trade) => !trade.closed), mine.filter((trade) => trade.closed)));
+        return dashboard ? say(text, dashboard) : say(text);
+      }
+      case "setup": {
+        if (activeWallet(event.handle)) return dashboard ? say(dmLines.setUp, dashboard) : say(dmLines.setUp);
+        return sendSetup(groupId, undefined, event.messageId, event.handle);
+      }
+      case "balance": {
+        const wallet = activeWallet(event.handle);
+        if (!wallet) return sendSetup(groupId, undefined, event.messageId, event.handle);
+        const micros = balance ? await balance(wallet.walletId).catch(() => null) : null;
+        if (pacing.stopped) return;
+        if (micros === null) return dashboard ? say(dmLines.balanceUnknown, dashboard) : say(dmLines.balanceUnknown);
+        if (micros > 0n || !setupUrl) return say(balanceLine(micros));
+        return say(`${balanceLine(micros)} ${dmLines.addFunds}`, setupUrl);
+      }
+    }
+  }
+
+  /** A 👍 in a DM: a plain call on the card it's on, asked how much. A DM has no tab to confirm. */
+  async function dmReaction(event: InboundReaction): Promise<void> {
+    if (!event.added || !isThumbsUp(event.emoji)) return;
+    await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
+  }
+
   if (!catalog.prepareBelief) logger.info(botConfig.recordedPricesLog);
   const sweep = () => storage.sweep(Date.now());
   sweep();
   // Reads the process stopped before: their messages are stored, so no take is lost.
   for (const groupId of storage.unreadGroups(app, Date.now())) {
+    if (isDmGroup(groupId)) continue;
     // An unthreaded call waits on this read only for a message it could find a take in, never a command.
     const { messages, typed } = storage.window(groupId, Date.now());
     const takes = messages.filter((stored) => !(typed.has(stored.messageId) && isTypedCommand(groupId, stored)));
@@ -1251,9 +1434,15 @@ export function createChatLoop({
         else members.leave(event.groupId, event.handle);
         return;
       }
+      // A DM is only ever under its private scope, so nothing of it can land in a group's records.
+      const dm = event.chatKind === "dm";
+      if (dm !== isDmGroup(event.groupId)) {
+        logger.warn("chat kind and scope disagree", { eventId: event.eventId });
+        return;
+      }
       members.see(event.groupId, event.handle, event.fallbackName, Date.now(), event.kind === "message" ? event.username : undefined);
-      if (event.kind === "message") await message(event);
-      else await reaction(event);
+      if (event.kind === "message") await (dm ? dmMessage(event) : message(event));
+      else await (dm ? dmReaction(event) : reaction(event));
     },
 
     /**
@@ -1261,6 +1450,8 @@ export function createChatLoop({
      * Resolves to whether it was posted. A failed or ambiguous send is never retried.
      */
     async update(groupId: string, replyTo: string, text: string): Promise<boolean> {
+      // Bluff never starts a message in a DM: there it only answers.
+      if (isDmGroup(groupId)) return false;
       let posted = false;
       await pacing.enqueue(groupId, undefined, [async (signal) => {
         await transport.send(groupId, text, { replyTo }, signal);
@@ -1274,6 +1465,7 @@ export function createChatLoop({
      * failure throws its typed ChatSendError, so the outbox can retry only a send proved not to post.
      */
     async deliver(groupId: string, text: string, options: { replyTo?: string; topicId?: number } = {}): Promise<string> {
+      if (isDmGroup(groupId)) throw new ChatSendError(false);
       let posted: string | undefined;
       let failure: unknown;
       await pacing.enqueue(groupId, options.topicId, [async (signal) => {
@@ -1289,6 +1481,7 @@ export function createChatLoop({
      * `replyTo` when given. Resolves to the posted message's ID, or undefined when it wasn't posted.
      */
     async announce(groupId: string, text: string, replyTo?: string): Promise<string | undefined> {
+      if (isDmGroup(groupId)) return undefined;
       let posted: string | undefined;
       await pacing.enqueue(groupId, undefined, [async (signal) => {
         posted = await transport.send(groupId, text, replyTo === undefined ? {} : { replyTo }, signal);

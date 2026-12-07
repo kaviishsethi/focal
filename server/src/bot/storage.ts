@@ -365,15 +365,21 @@ export class BotStorage {
     return rows.some((row) => topicKeys(JSON.parse(row.topics) as string[]).some((topic) => topics.has(topic)));
   }
 
+  /** The member's offers across every chat, for decideOffer. */
   history(memberId: string): PastOffer[] {
+    return this.scopedHistory(memberId).map(({ groupId: _groupId, ...offer }) => offer);
+  }
+
+  /** history, each offer with the group it was offered in (a DM's is its private scope), for the DM's cap. */
+  scopedHistory(memberId: string): (PastOffer & { groupId: string })[] {
     const rows = this.db.prepare(`
-      SELECT offers.id, offeredAt, status, kind, key, side FROM offers JOIN offer_keys ON offer_keys.offerId = offers.id
+      SELECT offers.id, offers.groupId, offeredAt, status, kind, key, side FROM offers JOIN offer_keys ON offer_keys.offerId = offers.id
       WHERE memberId = ? ORDER BY offers.id, offer_keys.rowid
     `).all(memberId) as unknown as
-      { id: string; offeredAt: number; status: PastOffer["status"]; kind: string; key: string; side: string }[];
-    const offers = new Map<string, PastOffer & { keys: OfferKey[] }>();
-    for (const { id, offeredAt, status, kind, key, side } of rows) {
-      const offer = offers.get(id) ?? { keys: [], offeredAt, status };
+      { id: string; groupId: string; offeredAt: number; status: PastOffer["status"]; kind: string; key: string; side: string }[];
+    const offers = new Map<string, PastOffer & { keys: OfferKey[]; groupId: string }>();
+    for (const { id, groupId, offeredAt, status, kind, key, side } of rows) {
+      const offer = offers.get(id) ?? { keys: [], offeredAt, status, groupId: String(groupId) };
       offers.set(id, offer);
       offer.keys.push(kind === "price"
         ? { kind, symbol: key, direction: side === "down" ? "down" : "up" }

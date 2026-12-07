@@ -280,7 +280,7 @@ describe("iMessage through messages.dev", () => {
     expect(requests.map(({ body }) => body)).toEqual([{ from: line, to: chatId, message_id: "msg_x", type: "love" }]);
   });
 
-  it("maps tapbacks and removals, skips 1:1 chats with one lookup, and only takes typed text as a command", async () => {
+  it("maps tapbacks and removals, looks a 1:1 chat up once as a DM, and only takes typed text as a command", async () => {
     const h = harness();
     const reaction = (data: object) => h.inbound("reaction.added", { message_id: "msg_card", ...data });
     expect(await reaction({ id: "rxn_a", type: "like" })).toMatchObject({ kind: "reaction", emoji: "👍", added: true, fallbackName: "…6543" });
@@ -298,8 +298,10 @@ describe("iMessage through messages.dev", () => {
     // One lookup per chat, kept: the group's above, the 1:1 chat's here.
     const lookups = () => requests.filter(({ path }) => path.startsWith("/chats")).length;
     expect(lookups()).toBe(1);
-    expect(await h.inbound("message.received", { id: "msg_dm", chat_id: directChat })).toBeUndefined();
-    expect(await h.inbound("message.received", { id: "msg_dm2", chat_id: directChat })).toBeUndefined();
+    // A 1:1 chat is the member's DM, under its private scope, never a group.
+    const dm = { groupId: `dm:imessage:${directChat}`, chatKind: "dm", directed: true };
+    expect(await h.inbound("message.received", { id: "msg_dm", chat_id: directChat })).toMatchObject(dm);
+    expect(await h.inbound("message.received", { id: "msg_dm2", chat_id: directChat })).toMatchObject(dm);
     expect(lookups()).toBe(2);
 
     const message = (id: string, data: object) => h.inbound("message.received", { id, text: "call", ...data });
@@ -310,6 +312,34 @@ describe("iMessage through messages.dev", () => {
     expect(await message("msg_4", { text: null, is_audio_message: true, attachments: [{ filename: "a.caf", mime_type: "audio/x-caf", size: 1, url: null }] }))
       .toMatchObject({ text: "", original: false, media: [] });
     expect(await message("msg_5", { text: "bluff what do you think" })).toMatchObject({ directed: true });
+  });
+
+  it("runs a 1:1 chat as the member's DM: its card goes to that chat, and a 👍 then an amount back it", async () => {
+    const h = harness();
+    await h.say("msg_dm_take", sam, quote, { chat_id: directChat });
+    await vi.advanceTimersByTimeAsync(5_000);
+    // Answered at once, in the 1:1 chat, as a reply to the take: the card alone.
+    const [sent] = messageSends();
+    expect(messageSends()).toHaveLength(1);
+    expect(sent!.body).toMatchObject({ to: directChat, reply_to: "msg_dm_take" });
+    expect(String(sent!.body!.text)).toMatch(/\ninvest 20 · drop event$/);
+    const scope = `dm:imessage:${directChat}`;
+    const card = h.storage.newestCard("imessage", scope, { messageId: "msg_later", at: Date.now() + 1 })!;
+    expect(card).toBeDefined();
+    expect(h.storage.newestCard("imessage", chatId, { messageId: "msg_later", at: Date.now() + 1 })).toBeUndefined();
+
+    const tapback = await h.inbound("reaction.added", { id: "rxn_dm", chat_id: directChat, sender: sam, message_id: card.messageId, type: "like" });
+    expect(tapback).toMatchObject({ kind: "reaction", groupId: scope, chatKind: "dm", emoji: "👍", messageId: card.messageId });
+    await h.loop.receive(tapback!);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(String(messageSends().at(-1)!.body!.text)).toMatch(/^how much\? say invest 20\. min \$5\.16\./);
+
+    await h.say("msg_dm_call", sam, "20", { chat_id: directChat });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(db.prepare("SELECT handle, ref, amount_micros FROM money_confirmations").all())
+      .toEqual([{ handle: sam, ref: card.offerId, amount_micros: 20_000_000 }]);
+    expect(String(messageSends().at(-1)!.body!.text)).toMatch(/^in\. /);
+    expect(messageSends().every(({ body }) => body!.to === directChat)).toBe(true);
   });
 
   it("throws ChatSendError for a refused group send, and the loop gets no message ID", async () => {

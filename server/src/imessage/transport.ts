@@ -1,8 +1,9 @@
 // iMessage through messages.dev: the chat loop's transport, and the mapping from stored webhook
 // events to the loop's inbound events. A message's canonical ID is its msg_ ID; a reply names its
 // parent by GUID, which storage maps back. messages.dev gives no display names, so the fallback
-// name is "…1234".
-import { ChatSendError, handleFallback } from "../bot/transport.ts";
+// name is "…1234". A chat messages.dev says is a 1:1 is a DM, under its private scope dm:imessage:<chat> (dmGroupId):
+// everything said in it is said to Bluff.
+import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
 import { MessagesDevError, tapbackTypes } from "./client.ts";
 import type { MessagesDevClient, Tapback } from "./client.ts";
@@ -83,17 +84,17 @@ export function createIMessageTransport(
     // its typing indicator shows for a few seconds.
     limits: { messages: 60, windowMs: 60_000, typingRefreshMs: 5_000 },
     // A bare link goes as plain text: iMessage previews it either way.
-    send: async (groupId, text, { replyTo }, signal) => (await sendTo(groupId, text, replyTo, signal)).messageId,
+    send: async (groupId, text, { replyTo }, signal) => (await sendTo(chatTarget(groupId), text, replyTo, signal)).messageId,
     async react(groupId, messageId, emoji) {
       const type = tapbackFor(emoji);
       try {
-        await client.sendReaction(groupId, messageId, type);
+        await client.sendReaction(chatTarget(groupId), messageId, type);
       } catch {
         // Best effort.
       }
     },
     async typing(groupId) {
-      await client.typing(groupId);
+      await client.typing(chatTarget(groupId));
     },
     // A 1:1 message from Bluff's line to this handle: what reaches an Apple ID privately. It must have
     // messaged the line first (contactFirst otherwise).
@@ -131,19 +132,21 @@ export function createIMessageTransport(
     return answered;
   }
 
-  /** The loop's view of a stored event. Group chats only. */
+  /** The loop's view of a stored event: a group's, or a 1:1 chat's under its private scope. */
   async function inbound(event: ChatEvent, eventId: string): Promise<InboundEvent | undefined> {
-    if (!(await isGroup(event.chatId))) return;
+    const dm = !(await isGroup(event.chatId));
+    const groupId = dm ? dmGroupId("imessage", event.chatId) : event.chatId;
+    const chatKind = dm ? { chatKind: "dm" as const } : {};
     switch (event.type) {
       case "message.received": {
         const parent = event.replyToGuid === undefined ? undefined : storage.lineMessage(event.replyToGuid);
         // A parent the line never saw keeps its GUID: it matches no card.
         const replyTo = parent?.messageId ?? event.replyToGuid;
         return {
-          kind: "message", eventId, groupId: event.chatId, messageId: event.messageId, handle: event.senderHandle,
+          kind: "message", eventId, groupId, messageId: event.messageId, handle: event.senderHandle,
           fallbackName: handleFallback(event.senderHandle), text: event.text, media: event.media,
           original: event.textOnly, at: event.sentAt, replyTo,
-          directed: /\bbluff\b/i.test(event.text) || parent?.fromMe === true, directedText: event.text,
+          directed: dm || /\bbluff\b/i.test(event.text) || parent?.fromMe === true, directedText: event.text, ...chatKind,
         };
       }
       case "reaction.added":
@@ -151,10 +154,10 @@ export function createIMessageTransport(
         if (!Object.hasOwn(tapbacks, event.reactionType)) return;
         const emoji = tapbacks[event.reactionType as Tapback];
         return {
-          kind: "reaction", eventId, groupId: event.chatId,
+          kind: "reaction", eventId, groupId,
           messageId: storage.lineMessage(event.messageId)?.messageId ?? event.messageId,
           handle: event.senderHandle, fallbackName: handleFallback(event.senderHandle), emoji, added: event.added,
-          at: event.sentAt,
+          at: event.sentAt, ...chatKind,
         };
       }
     }

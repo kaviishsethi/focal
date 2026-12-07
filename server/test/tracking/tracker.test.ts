@@ -228,6 +228,27 @@ describe("triggers", () => {
     expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `sam. nvda's up 10% since you called it. you're up $0.50\n${paper}` }]);
   });
 
+  it("never posts in a member's DM with Bluff, beside a group's update on the same tick", async () => {
+    const h = harness();
+    const { cardId } = await h.card("price", [[sam, 5]]);
+    // The same kind of basket, held from sam's DM.
+    const dm = "dm:imessage:+14155550001";
+    const offered = basket("price", Date.now() + 1);
+    const inDm = { ...offered, belief: { ...offered.belief, groupId: dm, id: "belief-dm" } };
+    h.storage.recordRead(dm, "imessage", 0);
+    h.storage.addBelief(inDm.belief, Date.now());
+    h.storage.reserveOffer("offer-dm", inDm);
+    h.storage.recordCard("offer-dm", "card-dm", Date.now());
+    const confirmationId = h.wallets.recordConfirmation({
+      handle: sam, kind: "basket", ref: "offer-dm", amountMicros: usd(5), eventId: "offer-dm:sam", at: Date.now(),
+    }).id;
+    await new PaperExecutor(h.db).callBasket({ groupId: dm, offerId: "offer-dm", handle: sam, amountMicros: usd(5), confirmationId, resumed: false });
+    const tracker = h.boot();
+    h.setMark(120);
+    await tracker.tick();
+    expect(h.posts.map((post) => [post.groupId, post.replyTo])).toEqual([[groupId, cardId]]);
+  });
+
   it("posts once a day per basket, and measures from the last update", async () => {
     const h = harness();
     await h.card("price", [[sam, 5]]);

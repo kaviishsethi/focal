@@ -1,14 +1,15 @@
 // iMessage through Photon (@photon-ai/imessage-kit): reads Messages.app's local chat.db on macOS
 // (requiring Full Disk Access) and sends through AppleScript. Plugs into the same ChatLoop as
 // messages.dev (transport.ts) with real group messages, reply threading, 👍 tapback reactions,
-// attachment handling (including the WAL attachment-join race), and 1:1 setup link DMs.
+// attachment handling (including the WAL attachment-join race), and 1:1 setup link DMs. A member's own 1:1 chat with
+// Bluff's line is a DM (chatKind "dm"): every text in it is said to Bluff, under its private scope dm:imessage:<handle>.
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ChatId, IMessageSDK } from "@photon-ai/imessage-kit";
 import type { Attachment, Chat, DispatchEvents, Message, MessageQuery, Reaction, SendRequest } from "@photon-ai/imessage-kit";
-import { ChatSendError, handleFallback } from "../bot/transport.ts";
+import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent, InboundMedia } from "../bot/transport.ts";
 import type { Tapback } from "./client.ts";
 import { handle } from "./handle.ts";
@@ -58,6 +59,18 @@ export function normalizeGuid(raw: string): string {
  */
 export function groupIdOf(chatId: string): string {
   return ChatId.fromUserInput(chatId).coreIdentifier;
+}
+
+/**
+ * The group ID a Photon chat is under: a group's groupIdOf, or a 1:1 chat's private scope keyed by the member's handle
+ * (dm:imessage:+15551234567). Undefined for a 1:1 chat whose handle can't be read.
+ */
+export function scopeOf(message: Pick<Message, "chatId" | "chatKind" | "participant">): string | undefined {
+  if (!message.chatId) return undefined;
+  if (message.chatKind === "group") return groupIdOf(message.chatId);
+  if (message.chatKind !== "dm") return undefined;
+  const member = parseParticipant(message.participant) ?? parseParticipant(groupIdOf(message.chatId));
+  return member === undefined ? undefined : dmGroupId("imessage", member);
 }
 
 /** Strips Apple's inline attachment placeholder (\uFFFC) and outer whitespace. */
@@ -133,8 +146,8 @@ export function createPhotonIMessage(options: PhotonOptions) {
   }
 
   function recordFromMe(message: Message): void {
-    if (!message.chatId) return;
-    const groupId = groupIdOf(message.chatId);
+    const groupId = scopeOf(message);
+    if (groupId === undefined) return;
     const id = normalizeGuid(message.id);
     const sentAt = message.createdAt.getTime();
     storage.acceptEvent({
@@ -162,14 +175,17 @@ export function createPhotonIMessage(options: PhotonOptions) {
   }
 
   async function toInbound(raw: Message): Promise<InboundEvent | undefined> {
-    if (raw.isFromMe || raw.chatKind !== "group" || !raw.chatId || raw.hasError || raw.retractedAt !== null) return;
-    const groupId = groupIdOf(raw.chatId);
+    if (raw.isFromMe || !raw.chatId || raw.hasError || raw.retractedAt !== null) return;
+    const groupId = scopeOf(raw);
+    if (groupId === undefined) return;
+    const dm = raw.chatKind === "dm";
+    const chatKind = dm ? { chatKind: "dm" as const } : {};
     groupTargets.set(groupId, raw.chatId);
-    storage.setGroup(groupId, true, true);
+    storage.setGroup(groupId, !dm, true);
 
     const sentAt = raw.createdAt.getTime();
 
-    if (raw.kind === "memberAdded" || raw.kind === "memberRemoved") {
+    if (!dm && (raw.kind === "memberAdded" || raw.kind === "memberRemoved")) {
       const member = parseParticipant(raw.affectedParticipant);
       if (!member) return;
       const eventId = `photon:member:${normalizeGuid(raw.id)}`;
@@ -206,6 +222,7 @@ export function createPhotonIMessage(options: PhotonOptions) {
         emoji,
         added,
         at: sentAt,
+        ...chatKind,
       };
     }
 
@@ -243,8 +260,10 @@ export function createPhotonIMessage(options: PhotonOptions) {
       original,
       at: sentAt,
       replyTo,
-      directed: /\bbluff\b/i.test(text) || parent?.fromMe === true,
+      // Everything in a 1:1 chat is said to Bluff.
+      directed: dm || /\bbluff\b/i.test(text) || parent?.fromMe === true,
       directedText: text,
+      ...chatKind,
     };
   }
 
@@ -255,7 +274,8 @@ export function createPhotonIMessage(options: PhotonOptions) {
     async send(groupId, text, _options, signal) {
       await space();
       if (signal.aborted || stopped) throw new ChatSendError(false);
-      const target = groupTargets.get(groupId) ?? groupId;
+      // A DM scope sends to its handle when this process hasn't seen the chat yet.
+      const target = groupTargets.get(groupId) ?? chatTarget(groupId);
       const trimmed = cleanMessageText(text);
 
       let settle!: (messageId: string | undefined) => void;
@@ -335,6 +355,10 @@ export function createPhotonIMessage(options: PhotonOptions) {
   async function start(receive: (event: InboundEvent) => Promise<void>): Promise<void> {
     await sdk.startWatching({
       onGroupMessage: async (message) => {
+        const event = await toInbound(message);
+        if (event) await receive(event);
+      },
+      onDirectMessage: async (message) => {
         const event = await toInbound(message);
         if (event) await receive(event);
       },

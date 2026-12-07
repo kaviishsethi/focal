@@ -103,6 +103,55 @@ export const lines = {
   noDashboard: "dashboard's not set up here yet.",
 } as const;
 
+/**
+ * A DM's cue: "invest 20", and "drop event" on a card with both kinds of leg. There's no fade in a DM: nobody's on
+ * the other side.
+ */
+export function dmCueLine(card: OfferText["card"]): string {
+  return [`invest ${card.amountMicros / MICRO_PER_USD}`, ...card.drop ? [`drop ${card.drop}`] : []].join(" · ");
+}
+
+/**
+ * A DM's card: the basket builder's lines (the view, each leg at its price, the minimum and the payoff preview), any
+ * labels, and the DM cue last. On Telegram it's HTML and leaves out the quote its reply already shows, as offerCard.
+ */
+export function dmCard(text: OfferText, labels: readonly string[], html: boolean): string | undefined {
+  if (!html) {
+    const card = [...text.card.lines, ...labels, dmCueLine(text.card)].join("\n");
+    return card.length > botConfig.send.maxTextLength ? undefined : card;
+  }
+  const [, ...lines] = text.card.lines;
+  const bold = [dmCueLine(text.card), ...labels];
+  if ([...lines, "", ...bold].join("\n").length > botConfig.send.maxTextLength) return undefined;
+  return [...lines.map(escapeHtml), "", ...bold.map((line) => `<b>${escapeHtml(line)}</b>`)].join("\n");
+}
+
+/** What Bluff says in a member's 1:1 chat where a group's line wouldn't fit. Everything else is `lines`. */
+export const dmLines = {
+  help: [
+    "text me what you think happens: \"sol rips this week.\"",
+    "i build the basket. say invest 20, or any amount, to back it.",
+    "portfolio · balance · fold · dashboard",
+  ].join("\n"),
+  /** A group's boards, fades and tabs, asked for in a DM. */
+  groupOnly: "add me to a group chat for boards and splits. here it's just your portfolio.",
+  noTake: "no take in that. tell me what you think happens: \"sol rips this week.\"",
+  /** "invest 50" or a bare amount with no card in the DM yet. */
+  noCardYet: "nothing to invest in yet. tell me what you think happens.",
+  noCard: "no card for that one. reply to a card with an amount.",
+  /** Right after a card, to a member with no wallet: the link follows. */
+  nudge: "one link and you're set. then say invest 20.",
+  setUp: "you're set up.",
+  balanceUnknown: "couldn't read your balance. it's on your dashboard.",
+  addFunds: "add funds here:",
+  access: "pause me or turn me back on here:",
+} as const;
+
+/** "$42.10 in your wallet." */
+export function balanceLine(balanceMicros: bigint): string {
+  return `${formatMoney(balanceMicros)} in your wallet.`;
+}
+
 /** Why an asked-for take got no card, in a line. */
 export function noOfferLine(reason: NoOfferReason): string {
   switch (reason) {
@@ -164,7 +213,7 @@ export function receiptsLine(
  * A plain call, fade or 👍 on a card: "how much? say call 20. min $12.12." The example is $20, or the minimum in whole
  * dollars when that's more; `keep` names the one leg called ("call 20 perp").
  */
-export function howMuchLine(verb: "call" | "fade", minimumMicros: bigint, keep?: "perp" | "event"): string {
+export function howMuchLine(verb: "call" | "fade" | "invest", minimumMicros: bigint, keep?: "perp" | "event"): string {
   const dollars = (minimumMicros + MICRO_PER_USD - 1n) / MICRO_PER_USD;
   const example = dollars > 20n ? dollars : 20n;
   return `how much? say ${verb} ${example}${keep ? ` ${keep}` : ""}. min ${formatMoney(minimumMicros)}.`;
@@ -181,9 +230,9 @@ export function hintLine(amountMicros: bigint): string {
 }
 
 /** "$3 is under the minimum for this one. call 5 or more." The minimum is rounded up to whole dollars. */
-export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint): string {
+export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint, verb: "call" | "invest" = "call"): string {
   const dollars = (minimumMicros + MICRO_PER_USD - 1n) / MICRO_PER_USD;
-  return `${formatMoney(amountMicros)} is under the minimum for this one. call ${dollars} or more.`;
+  return `${formatMoney(amountMicros)} is under the minimum for this one. ${verb} ${dollars} or more.`;
 }
 
 /** What Bluff says when a call or payment didn't plainly go through. "done" is a 👀 reaction and boughtLine instead. */

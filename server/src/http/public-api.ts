@@ -8,7 +8,8 @@
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
 // BLUFF_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
-// The demo group's board needs no key.
+// The demo group's board needs no key. A member's 1:1 chat with Bluff (isDmGroup) has no board at all, and its
+// receipts never name its scope, which can carry their phone number.
 //
 // Every figure comes from the same code the chat answers from (readGroupState), so a number on a
 // page is the number Bluff says in the group. The shapes are web/src/public-api.ts, verbatim.
@@ -23,7 +24,7 @@ import { groupApp, knownResolutions, readGroupState } from "../bot/group-state.t
 import type { GroupState, OpenPosition } from "../bot/group-state.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer, readBasket } from "../bot/storage.ts";
-import { isHandleFallback } from "../bot/transport.ts";
+import { isDmGroup, isHandleFallback } from "../bot/transport.ts";
 import { renderBoardCardPng, renderReceiptCardPng, renderRivalryCardPng, renderTakeCardPng } from "../cards/index.ts";
 import type { BoardCardData, ReceiptCardData, RivalryCardData } from "../cards/index.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
@@ -435,8 +436,9 @@ function stateOf(source: GroupSource, groupId: string, now = nowOf(source)): Gro
   });
 }
 
-/** A group Bluff has read, or one with receipts or frozen forecasts. Anything else is a 404. */
+/** A group Bluff has read, or one with receipts or frozen forecasts. Anything else, and every DM, is a 404. */
 function knownGroup(source: GroupSource, groupId: string): boolean {
+  if (isDmGroup(groupId)) return false;
   try {
     return groupApp(source.db, groupId) !== undefined
       || source.receipts.byGroup(groupId, 1).length > 0
@@ -609,7 +611,7 @@ export async function buildReceipt(source: GroupSource, idOrHash: string): Promi
   const telegramUrl = receiptTelegramUrl(source, state, receipt);
   return {
     beliefId: receipt.beliefId,
-    groupId: receipt.groupId,
+    groupId: isDmGroup(receipt.groupId) ? "dm" : receipt.groupId,
     memberId: people.memberId(receipt.memberId),
     memberName: people.name(receipt.memberId),
     quote: receipt.quote,

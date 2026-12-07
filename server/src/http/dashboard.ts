@@ -10,6 +10,7 @@ import type { GroupState, StateSources } from "../bot/group-state.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer, readBasket } from "../bot/storage.ts";
 import type { BotStorage } from "../bot/storage.ts";
+import { isDmGroup } from "../bot/transport.ts";
 import { legWhat } from "../bot/voice.ts";
 import { evaluateBeliefOutcome } from "../social/index.ts";
 import { centsRounded, signedMoney } from "../social/voice.ts";
@@ -197,7 +198,8 @@ export function cardLeg(leg: Leg): CardLeg {
 export function sourceOf(db: StateSources["db"], groupId: string): SourceKind {
   const app = groupApp(db, groupId);
   if (app) return app;
-  const prefix = groupId.split(":", 1)[0];
+  // A DM's scope names its app: dm:<app>:<target>.
+  const prefix = isDmGroup(groupId) ? groupId.split(":", 3)[1] : groupId.split(":", 1)[0];
   return prefix === "web" || prefix === "x" || prefix === "telegram" || prefix === "imessage" ? prefix : "web";
 }
 
@@ -250,7 +252,7 @@ export function buildDashboard(
   const resolvedStates = new Map<string, MarketState>([...resolved].map(([id, result]) => [id, { kind: "resolved", result }]));
   const perps = new Map(catalog.perps.map((market) => [market.symbol, market]));
   const label = (state: GroupState) => source.groupLabel?.(state.groupId)
-    ?? (state.app ? `${state.app} group` : "the arena");
+    ?? (isDmGroup(state.groupId) ? "1:1 with bluff" : state.app ? `${state.app} group` : "the arena");
   const receiptOf = (beliefId: string | undefined) => {
     const receipt = beliefId === undefined ? undefined : source.receipts.get(beliefId);
     return receipt ? { receiptId: shortHash(receipt), explorerUrl: receipt.explorerUrl } : { receiptId: null, explorerUrl: null };

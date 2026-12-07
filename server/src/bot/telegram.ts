@@ -1,6 +1,7 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
-// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. The only
-// private message Bluff reads is "/start <token>" from its setup deep link. In a group, "/tab" and "/tab@BluffBot" are
+// replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. In a private chat,
+// "/start <token>" from the setup deep link is that link's own event; anything else a user types there is a DM
+// (chatKind "dm", under the private scope dm:telegram:<chat>), all of it said to Bluff. In a group, "/tab" and "/tab@BluffBot" are
 // the tab's command, said to Bluff; a command for another bot is chat. A member's Telegram first
 // name is what the transport calls them (fallbackName) until Bluff's record has a name.
 import { autoRetry } from "@grammyjs/auto-retry";
@@ -8,7 +9,7 @@ import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
 import { displayName } from "../wallets/api.ts";
 import { botConfig } from "./config.ts";
-import { ChatSendError, handleFallback } from "./transport.ts";
+import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "./transport.ts";
 import type { ChatTransport, InboundEvent } from "./transport.ts";
 
 type TelegramSignal = NonNullable<Parameters<Api["sendChatAction"]>[3]>;
@@ -47,7 +48,7 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     cardFormat: "html",
     limits: { messages: 19, windowMs: 60_000, typingRefreshMs: 4_000 },
     async send(groupId, text, { replyTo, requireReply, topicId, html, quote }, signal) {
-      const post = async (quoted: string | undefined) => (await bot.api.sendMessage(groupId, text, {
+      const post = async (quoted: string | undefined) => (await bot.api.sendMessage(chatTarget(groupId), text, {
         message_thread_id: topicId,
         // A card shows no preview; a bare link shows its own.
         ...html && { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
@@ -69,13 +70,13 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     },
     async react(groupId, messageId, emoji) {
       try {
-        await bot.api.setMessageReaction(groupId, Number(messageId), [{ type: "emoji", emoji: emoji as "👀" }]);
+        await bot.api.setMessageReaction(chatTarget(groupId), Number(messageId), [{ type: "emoji", emoji: emoji as "👀" }]);
       } catch {
         // Some groups disable reactions.
       }
     },
     async typing(groupId, topicId, signal) {
-      await bot.api.sendChatAction(groupId, "typing", { message_thread_id: topicId }, telegramSignal(signal));
+      await bot.api.sendChatAction(chatTarget(groupId), "typing", { message_thread_id: topicId }, telegramSignal(signal));
     },
     // A private chat's ID is its user's ID, and the bot can only write there once the user has started it.
     async direct(handle, text) {
@@ -93,12 +94,22 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
     bot.on("message", (ctx) => {
       const { chat, from, message } = ctx;
       if (chat.type === "private") {
-        // Only the deep link's own "/start <token>", typed by its user. Anything else in private is ignored.
+        // Only the user's own words: never a bot, a forward or someone else in the chat.
+        if (!from || from.is_bot || from.id !== chat.id || message.forward_origin !== undefined) return;
+        const eventId = `telegram:private:${chat.id}:${message.message_id}`;
+        // The deep link's own "/start <token>", typed by its user.
         const start = /^\/start ([A-Za-z0-9_-]{1,64})$/.exec(message.text ?? "");
-        if (!start || !from || from.is_bot || from.id !== chat.id || message.forward_origin !== undefined) return;
+        if (start) return receive({ kind: "start", eventId, handle: String(from.id), token: start[1]!, at: message.date * 1_000 });
+        const text = message.text ?? message.caption;
+        if (text === undefined) return;
+        const photo = message.photo?.at(-1);
         return receive({
-          kind: "start", eventId: `telegram:private:${chat.id}:${message.message_id}`, handle: String(from.id),
-          token: start[1]!, at: message.date * 1_000,
+          kind: "message", eventId, groupId: dmGroupId("telegram", String(chat.id)), messageId: String(message.message_id),
+          handle: String(from.id), fallbackName: fallbackName(from), text,
+          media: photo ? [{ url: photo.file_id, mimeType: "image/jpeg" }] : [],
+          original: message.text !== undefined, at: message.date * 1_000,
+          replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : undefined,
+          directed: true, directedText: text, username: from.username?.toLowerCase() ?? null, chatKind: "dm",
         });
       }
       if ((chat.type !== "group" && chat.type !== "supergroup") || !from || from.is_bot
@@ -140,13 +151,14 @@ export function createTelegram(token: string, logger: Pick<Console, "warn">) {
 
     bot.on("message_reaction", (ctx) => {
       const { chat, user, message_id: messageId, date, old_reaction: before, new_reaction: after } = ctx.messageReaction;
-      if ((chat.type !== "group" && chat.type !== "supergroup") || !user || user.is_bot) return;
+      const dm = chat.type === "private";
+      if ((!dm && chat.type !== "group" && chat.type !== "supergroup") || !user || user.is_bot || (dm && user.id !== chat.id)) return;
       const emojis = (list: typeof after) => list.flatMap((reaction) => reaction.type === "emoji" ? [reaction.emoji as string] : []);
       const had = new Set(emojis(before));
       const added = emojis(after).filter((emoji) => !had.has(emoji));
       const base = {
-        kind: "reaction" as const, groupId: String(chat.id), messageId: String(messageId), handle: String(user.id),
-        fallbackName: fallbackName(user), added: true, at: date * 1_000,
+        kind: "reaction" as const, groupId: dm ? dmGroupId("telegram", String(chat.id)) : String(chat.id), messageId: String(messageId),
+        handle: String(user.id), fallbackName: fallbackName(user), added: true, at: date * 1_000, ...dm && { chatKind: "dm" as const },
       };
       return added.reduce((done, emoji, index) => done.then(() => receive({
         ...base, emoji, eventId: `telegram:${chat.id}:reaction:${ctx.update.update_id}:${index}`,

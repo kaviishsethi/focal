@@ -145,6 +145,44 @@ export function commandText(text: string): string {
   return rest.trim() === "" ? text : rest;
 }
 
+// ── A member's 1:1 chat with Bluff ───────────────────────────────────────────────────────────────────────────────────
+// Everything in a DM is said to Bluff, so these words are commands there and only there: in a group "buy" or "back"
+// alone is chat.
+
+/**
+ * A DM's way of backing its newest card: "invest 50", "buy $50", "put 50", "back 7.50", "call 20", or the verb alone
+ * ("invest", "buy"), which is asked how much. The amount reads as parseCall's, with the same typo guard.
+ */
+export function parseInvest(text: string): Call | undefined {
+  if (lineBreak.test(text)) return;
+  const match = new RegExp(`^(?:invest|buy|put|back|call)(?:${space}${amount})?$`, "iu").exec(text.trim());
+  return match ? amountCall(match[1], match[2]) : undefined;
+}
+
+/** What a member can ask for about their own account in a DM, or "group_only" for a group's boards, fades and tabs. */
+export type DmCommand = "portfolio" | "balance" | "dashboard" | "setup" | "access" | "help" | "receipts" | "group_only";
+
+const dmWords: Record<string, DmCommand> = {
+  portfolio: "portfolio", bags: "portfolio", positions: "portfolio", "my bets": "portfolio", bets: "portfolio",
+  holdings: "portfolio", "my portfolio": "portfolio",
+  balance: "balance", bal: "balance", "my balance": "balance", wallet: "balance",
+  dashboard: "dashboard", web: "dashboard", "my baskets": "dashboard",
+  setup: "setup", "set up": "setup",
+  access: "access",
+  help: "help", start: "help", commands: "help", menu: "help", "?": "help",
+  receipts: "receipts",
+  board: "group_only", leaderboard: "group_only", score: "group_only", scores: "group_only", "all talk": "group_only",
+  alltalk: "group_only", rivalries: "group_only", rivalry: "group_only", fades: "group_only", recap: "group_only",
+  digest: "group_only", tab: "group_only", tabs: "group_only", split: "group_only",
+};
+
+/** One of the DM's own words, said alone on one line; a leading "/" (Telegram's "/help", "/start") is the same word. */
+export function parseDmCommand(text: string): DmCommand | undefined {
+  if (lineBreak.test(text)) return;
+  const said = text.trim().toLowerCase().replace(/^\//, "").replace(/[\p{Zs}\t]+/gu, " ");
+  return Object.hasOwn(dmWords, said) ? dmWords[said] : undefined;
+}
+
 export type LookupKind = "catalyst" | "quote";
 export type LookupMove = "down" | "up";
 
