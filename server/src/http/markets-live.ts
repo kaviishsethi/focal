@@ -1,11 +1,12 @@
-// GET /api/markets/live: what Bluff can put a call into right now. It lists the Phoenix perps and Jupiter markets the
-// Take Studio prices with, and the signing policy's own facts. That catalog is the live venues while their marks are
+// GET /api/markets/live: what Bluff can put a call into right now. It lists the Phoenix perps, Jupiter markets and
+// curated Solana spot tokens the Take Studio prices with (and /dashboard buys by hand), and the signing policy's own facts. That catalog is the live venues while their marks are
 // fresh, else the demo's seeded venues, and `source` says which. Every policy figure is read from buildPolicy() and
 // the basket config, never typed in here, so the page can't drift from the code.
 import { config as basketConfig } from "../basket/index.ts";
 import type { Catalog } from "../basket/index.ts";
 import { isOpenEvent } from "../basket/event.ts";
 import { isEligiblePerp } from "../basket/perp.ts";
+import { isPricedSpot } from "../basket/spot.ts";
 import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 import {
   ASSOCIATED_TOKEN_PROGRAM, buildPolicy, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM,
@@ -31,8 +32,12 @@ export interface LiveMarketsResponse {
   perpCount: number;
   /** Jupiter markets open now. */
   eventCount: number;
+  /** Curated Solana spot tokens with a fresh price. */
+  spotCount: number;
   featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
+  /** Every priced spot token, in the registry's order. */
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number }[];
   policySummary: PolicySummary;
 }
 
@@ -72,8 +77,11 @@ export function policySummary(): PolicySummary {
 }
 
 /** Recognizable markets first, in this order, when the venue lists them with a mark. */
-const featuredOrder = ["NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU", "GOLD", "AAPL", "MSFT", "META", "SPY"];
-const featuredPerpCount = 10;
+const featuredOrder = [
+  "NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU", "GOLD", "AAPL", "MSFT", "META", "AMZN", "GOOGL", "SPY", "QQQ",
+  "JUP", "kBONK", "WIF", "PYTH", "RAY", "HNT", "XAG", "EUR", "GBP", "JPY",
+];
+const featuredPerpCount = 24;
 const featuredEventCount = 6;
 
 const dollars = (micros: bigint) => Number(micros) / 1e6;
@@ -106,8 +114,11 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
       marketId: market.marketId, eventTitle: market.eventTitle, title: market.title,
       yesCents: centsOf(market.buyYesPriceUsd!), noCents: centsOf(market.buyNoPriceUsd!), volumeUsd: market.volume, closesAt: market.closesAt,
     }));
+  const featuredSpots = (catalog.spots ?? []).filter((spot) => spot.mint !== "" && isPricedSpot(spot)).map((spot) => ({
+    symbol: spot.symbol, name: spot.name, mint: spot.mint, markUsd: dollars(spot.priceMicros!),
+  }));
   return {
-    asOf: catalog.asOf, source, perpCount: tradable.length, eventCount: open.length, featuredPerps, featuredEvents,
-    policySummary: policySummary(),
+    asOf: catalog.asOf, source, perpCount: tradable.length, eventCount: open.length, spotCount: featuredSpots.length,
+    featuredPerps, featuredEvents, featuredSpots, policySummary: policySummary(),
   };
 }

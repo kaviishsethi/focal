@@ -3,6 +3,9 @@
 //   GET  /api/dashboard/summary         signed in (Privy access token, as /api/setup/): every group they're in
 //   POST /api/dashboard/action          {"offerId", "side": "call" | "fade", "amountUsd", "dropLeg"?: "perp" | "event"}
 //   POST /api/dashboard/fold            {"positionId", "confirm": true}
+//   POST /api/dashboard/buy             {"kind": "spot" | "perp" | "event", "symbol", "side": "buy" | "long" | "short" | "yes" | "no",
+//                                        "amountUsd"}: one asset by hand (an event's symbol is its marketId), answered
+//                                        as an action is (DashboardActionResponse)
 //
 // A signed-in action goes through web-trade.ts, the chat loop's own guards.
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -36,6 +39,10 @@ export interface DashboardFoldResponse {
 const actionBody = z.object({
   offerId: z.string().min(1).max(128), side: z.enum(["call", "fade"]), amountUsd: z.number(),
   dropLeg: z.enum(["perp", "event"]).optional(),
+}).strict();
+const buyBody = z.object({
+  kind: z.enum(["spot", "perp", "event"]), symbol: z.string().min(1).max(128), side: z.enum(["buy", "long", "short", "yes", "no"]),
+  amountUsd: z.number().positive(),
 }).strict();
 const foldBody = z.object({ positionId: z.string().regex(/^\d{1,15}$/), confirm: z.literal(true) }).strict();
 
@@ -106,6 +113,14 @@ export function createDashboardApi({
       });
       return json(response, 200, { positionId: done.positionId, message: done.message, summary: await summary(handle) } satisfies DashboardActionResponse);
     }
+    if (route === "POST buy") {
+      const input = buyBody.safeParse(body);
+      const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
+      if (!input.success || amount === undefined) return fail(response, 400, "say what to buy and an amount, like 20.");
+      const { kind, symbol, side } = input.data;
+      const done = await trade.buy(handle, { kind, symbol, side, amountMicros: amount });
+      return json(response, 200, { positionId: done.positionId, message: done.message, summary: await summary(handle) } satisfies DashboardActionResponse);
+    }
     const input = foldBody.safeParse(body);
     if (!input.success) return fail(response, 400, "confirm the fold.");
     const folded = await trade.fold(handle, input.data.positionId);
@@ -115,7 +130,7 @@ export function createDashboardApi({
     } satisfies DashboardFoldResponse);
   }
 
-  const routes = new Set(["GET summary", "POST action", "POST fold"]);
+  const routes = new Set(["GET summary", "POST action", "POST fold", "POST buy"]);
 
   return async (request, response, path) => {
     const rest = path.slice(dashboardApiPrefix.length).replace(/\/+$/, "");

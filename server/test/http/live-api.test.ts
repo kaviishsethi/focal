@@ -3,11 +3,13 @@
 // (never naming the RPC's key), and a guard preview of a call on a take.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import type { SpotMarket } from "../../src/basket/index.ts";
 import { DemoCatalog, demoReader } from "../fixtures/catalog.ts";
 import { createPublicApi } from "../../src/http/public-api.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { postText } from "../../src/http/x-post.ts";
 import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
+import { SPOT_TOKENS } from "../../src/venues/spot.ts";
 import { PHOENIX_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
 import { serve, stack } from "./harness.ts";
 
@@ -40,8 +42,8 @@ const oembed = {
 };
 
 async function open({
-  postFetch, rpcFetch = fakeRpc(0, []), seeded = false, marketsAvailable = true,
-}: { postFetch?: typeof fetch; rpcFetch?: typeof fetch; seeded?: boolean; marketsAvailable?: boolean } = {}) {
+  postFetch, rpcFetch = fakeRpc(0, []), seeded = false, marketsAvailable = true, spots,
+}: { postFetch?: typeof fetch; rpcFetch?: typeof fetch; seeded?: boolean; marketsAvailable?: boolean; spots?: SpotMarket[] } = {}) {
   const world = stack();
   const db = new DatabaseSync(":memory:");
   cleanups.push(async () => db.close());
@@ -54,7 +56,7 @@ async function open({
   const server = await serve({
     publicApi: createPublicApi({
       ...world.source, takes, shareSecret: "s", rpcUrl, rpcFetch,
-      liveMarkets: () => marketsAvailable ? { catalog: catalog.forTime(Date.now()), source: "live" } : undefined,
+      liveMarkets: () => marketsAvailable ? { catalog: { ...catalog.forTime(Date.now()), ...spots ? { spots } : {} }, source: "live" } : undefined,
     }),
   });
   cleanups.push(server.close);
@@ -68,7 +70,7 @@ describe("GET /api/markets/live", () => {
     expect(reply.status).toBe(200);
     expect(reply.headers.get("access-control-allow-origin")).toBe("*");
     const markets = reply.body;
-    expect(markets).toMatchObject({ source: "live", perpCount: 6, eventCount: 8, asOf: expect.any(Number) });
+    expect(markets).toMatchObject({ source: "live", perpCount: 6, eventCount: 8, spotCount: 0, featuredSpots: [], asOf: expect.any(Number) });
     expect(markets.featuredPerps.map(({ symbol }: { symbol: string }) => symbol)).toEqual(["NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU"]);
     expect(markets.featuredPerps[0]).toEqual({ symbol: "NVDA", name: "NVIDIA", assetClass: "equity", markUsd: 142, tickSize: 10, isolatedOnly: true });
     expect(markets.featuredEvents).toHaveLength(6);
@@ -90,6 +92,17 @@ describe("GET /api/markets/live", () => {
     expect(allowedIds).not.toContain(TOKEN_2022_PROGRAM);
     expect((await client("GET", "/api/markets/nope")).status).toBe(404);
   });
+});
+
+it("lists every priced Solana spot token with its mint, leaving unpriced ones out", async () => {
+  const spots = SPOT_TOKENS.map((token) => ({ ...token, priceMicros: token.symbol === "BONK" ? null : token.symbol === "SOL" ? 218_500_000n : 1_000_000n }));
+  const markets = (await (await open({ spots }))("GET", "/api/markets/live")).body;
+  expect(markets.spotCount).toBe(SPOT_TOKENS.length - 1);
+  expect(markets.featuredSpots.map(({ symbol }: { symbol: string }) => symbol)).not.toContain("BONK");
+  expect(markets.featuredSpots[0]).toEqual({ symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112", markUsd: 218.5 });
+  expect(markets.featuredSpots.map(({ symbol }: { symbol: string }) => symbol)).toEqual(expect.arrayContaining(["JUP", "JITOSOL", "WBTC", "WETH", "WIF"]));
+  // Everything the page already read is still there.
+  expect(markets).toMatchObject({ perpCount: 6, eventCount: 8, featuredEvents: expect.any(Array), policySummary: expect.any(Object) });
 });
 
 it("reports unavailable prices without substituting quotes", async () => {
