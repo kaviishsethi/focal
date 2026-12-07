@@ -574,8 +574,8 @@ describe("/dashboard", () => {
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Build", "Positions 0", "Waiting 1", "Friends 0", "Settled 1"]);
     expect(screen.getByRole("tab", { name: "Build" }).getAttribute("aria-selected")).toBe("true");
     const ideas = within(panelOf(/^Build/)).getByRole("list", { name: "ideas" });
-    await user.click(within(ideas).getByRole("button", { name: "fed cuts rates in december" }));
-    expect((screen.getByLabelText("your belief") as HTMLTextAreaElement).value).toBe("fed cuts rates in december");
+    await user.click(within(ideas).getByRole("button", { name: "fed cuts rates before the end of the year" }));
+    expect((screen.getByLabelText("your belief") as HTMLTextAreaElement).value).toBe("fed cuts rates before the end of the year");
 
     await openTab(user, "Positions");
     const next = within(positionsOf()).getByRole("list", { name: "next steps" });

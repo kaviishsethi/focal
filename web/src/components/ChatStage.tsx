@@ -40,7 +40,7 @@ export const SCENES: readonly Scene[] = [
     thread: DM,
     stamp: "Today 9:02 AM",
     steps: [
-      { wait: 300, kind: "text", from: "you", text: "AI infra + Solana DeFi, no TSLA" },
+      { wait: 300, kind: "text", from: "you", text: "rate cuts send money back into ai and crypto this year, no memes" },
       { wait: 1400, kind: "card", from: "focal", card: "portfolio" },
       { wait: 1900, kind: "text", from: "you", text: "invest 100" },
       { wait: 1400, kind: "filled", from: "focal", text: "filled. $99.82 deployed on solana.", dots: 3, note: "3 legs filled" },
@@ -347,7 +347,7 @@ function ChatCard({ card }: { card: Card }) {
   if (card === "portfolio") {
     return (
       <span className="ccard">
-        <span className="ccard-title">AI infra + Solana DeFi</span>
+        <span className="ccard-title">Rate-cut AI &amp; crypto</span>
         <span className="ccard-rows">
           {[
             ["SOL · Jupiter Spot", "33.3%"],
@@ -370,7 +370,7 @@ function ChatCard({ card }: { card: Card }) {
           label="equal weights: two spot holdings and one 1x perp"
         />
         <span className="ccard-out">
-          <s>TSLA</s> you asked to leave it out.
+          <s>BONK, WIF</s> skipped memecoins.
         </span>
         <span className="ccard-foot num">min $15 · invest 100</span>
       </span>
@@ -379,7 +379,7 @@ function ChatCard({ card }: { card: Card }) {
   if (card === "holding") {
     return (
       <span className="ccard">
-        <span className="ccard-title">AI infra + Solana DeFi</span>
+        <span className="ccard-title">Rate-cut AI &amp; crypto</span>
         <span className="ccard-figure">
           <span className="num">$103.81</span>
           <span className="num tone-gain">▲ +$3.99</span>

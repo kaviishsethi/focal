@@ -35,8 +35,8 @@ const take: PublicTakeResponse = {
 
 const portfolio: PortfolioBuildResponse = {
   id: "pf-1",
-  name: "AI infra + Solana DeFi",
-  thesis: "AI infrastructure and Solana DeFi rip this year, no TSLA",
+  name: "Rate-cut AI & crypto",
+  thesis: "rate cuts send money back into ai and crypto this year, no memes",
   summary: "Compute and the Solana rails it settles on.",
   holdings: [
     { symbol: "SOL", name: "Solana", venueKind: "spot", side: "long", targetBps: 3400, rationale: "Base Solana L1 asset held spot in wallet." },
@@ -131,11 +131,11 @@ describe("landing page", () => {
     const thread = screen.getByRole("log", { name: "Build: an iMessage thread with focal" });
     // Every thread opens on Messages' centred service-and-time line.
     expect(thread.querySelector(".msg-time")!.textContent).toBe("iMessage · Today 9:02 AM");
-    expect(within(thread).getByText("AI infra + Solana DeFi, no TSLA")).toBeTruthy();
+    expect(within(thread).getByText("rate cuts send money back into ai and crypto this year, no memes")).toBeTruthy();
     expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
     expect(within(thread).getByText("NVDA · Phoenix 1x")).toBeTruthy();
     expect(within(thread).getByRole("img", { name: "equal weights: two spot holdings and one 1x perp" })).toBeTruthy();
-    expect(within(thread).getByText("you asked to leave it out.")).toBeTruthy();
+    expect(within(thread).getByText("skipped memecoins.")).toBeTruthy();
     // Typing the amount is the confirmation: no tapback on a trade.
     expect(within(thread).getByText("invest 100")).toBeTruthy();
     expect(within(thread).queryByRole("img", { name: "thumbs up" })).toBeNull();

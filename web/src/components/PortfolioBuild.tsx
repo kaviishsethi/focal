@@ -11,7 +11,11 @@ import { Segmented } from "./Segmented.tsx";
 import "./portfolio.css";
 
 const AMOUNTS = [20, 50, 100] as const;
-const EXAMPLES = ["AI infrastructure and Solana DeFi rip this year, no TSLA", "fed cuts rates in december", "btc rips to 110k by new year"];
+const EXAMPLES = [
+  "rate cuts send money back into ai and crypto this year, no memes",
+  "on-chain trading keeps taking volume from central exchanges",
+  "fed cuts rates before the end of the year",
+];
 
 /** Each holding as a share of the strip, toned by where it's held. */
 const mixOf = (holdings: readonly PortfolioHolding[]): MixPart[] => holdings.map((h) => ({ venue: h.venueKind, weight: h.targetBps }));
@@ -142,7 +146,7 @@ export function PortfolioStudio({ className }: { className?: string }) {
           rows={2}
           maxLength={280}
           value={belief}
-          placeholder="AI infra + Solana DeFi, no TSLA"
+          placeholder="rate cuts send money back into ai and crypto this year, no memes"
           onChange={(e) => setBelief(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;

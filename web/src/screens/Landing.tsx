@@ -61,7 +61,7 @@ function Hero() {
 // --- The ribbon: what focal works with, drifting -----------------------------------------------------------------
 
 /** Venues, a split and the two guarantees, by the names the app uses. No prices: nothing here is live. */
-const FEED = ["SOL · Spot", "JUP · Spot", "NVDA · 1x Perp", "Fed cuts · Event", "Split $84 · USDC", "Receipts · SPL Memo", "Privy · Confirm-only"];
+const FEED = ["SOL · Spot", "JUP · Spot", "NVDA · 1x Perp", "Fed cuts · Event", "Split $84 · USDC", "Receipts · On-chain", "Wallet · Confirm-only"];
 
 /** Two copies of the list, so the drift loops seamlessly; the second is for the eye only. */
 function Ribbon() {
@@ -357,7 +357,7 @@ function Guard() {
                 </span>
               </span>
               <h3 className="lp-h3">Your wallet signs exactly that</h3>
-              <p>A scoped Privy signer, capped at what you typed.</p>
+              <p>A scoped signer on your wallet, revocable in one tap.</p>
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
