@@ -4,8 +4,9 @@
 // attachment handling (including the WAL attachment-join race), and 1:1 setup link DMs. A member's own 1:1 chat with
 // Bluff's line is a DM (chatKind "dm"): every text in it is said to Bluff, under its private scope dm:imessage:<handle>.
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { unlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ChatId, IMessageSDK } from "@photon-ai/imessage-kit";
 import type { Attachment, Chat, DispatchEvents, Message, MessageQuery, Reaction, SendRequest } from "@photon-ai/imessage-kit";
@@ -271,7 +272,7 @@ export function createPhotonIMessage(options: PhotonOptions) {
     app: "imessage",
     cardFormat: "text",
     limits: { messages: 60, windowMs: 60_000, typingRefreshMs: 5_000 },
-    async send(groupId, text, _options, signal) {
+    async send(groupId, text, options, signal) {
       await space();
       if (signal.aborted || stopped) throw new ChatSendError(false);
       // A DM scope sends to its handle when this process hasn't seen the chat yet.
@@ -285,12 +286,21 @@ export function createPhotonIMessage(options: PhotonOptions) {
       });
       pendingSends.push(pending);
 
+      let tempAttachment: string | undefined;
       try {
-        await sdk.send({ to: target, text });
+        if (options?.imagePng && options.imagePng.byteLength > 0) {
+          tempAttachment = join(tmpdir(), `focal-card-${randomUUID()}.png`);
+          await writeFile(tempAttachment, options.imagePng, { mode: 0o600 });
+          await sdk.send({ to: target, text, attachments: [tempAttachment] });
+        } else {
+          await sdk.send({ to: target, text });
+        }
       } catch {
         const index = pendingSends.indexOf(pending);
         if (index !== -1) pendingSends.splice(index, 1);
         throw new ChatSendError(false);
+      } finally {
+        if (tempAttachment) void unlink(tempAttachment).catch(() => {});
       }
 
       const timer = setTimeout(() => {

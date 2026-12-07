@@ -115,6 +115,8 @@ export interface SendOptions {
   html?: boolean;
   /** A bare link, sent on its own so the app shows a rich preview. */
   link?: boolean;
+  /** Optional dynamically generated PNG card to attach inline in chat (e.g. Photon iMessage). */
+  imagePng?: Uint8Array;
 }
 
 export interface ChatTransport {

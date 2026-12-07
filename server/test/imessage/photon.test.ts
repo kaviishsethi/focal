@@ -323,4 +323,22 @@ describe("createPhotonIMessage", () => {
 
     await h.photon.stop();
   });
+
+  it("writes a temporary PNG attachment when SendOptions.imagePng is provided and cleans it up after send", async () => {
+    const { existsSync } = await import("node:fs");
+    const h = makeHarness();
+    await h.photon.start(async () => {});
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await h.photon.transport.send("dm:imessage:+15559998888", "priced that", { imagePng: fakePng }, new AbortController().signal);
+    const req = h.sent.at(-1);
+    expect(req?.to).toBe("+15559998888");
+    expect(req?.text).toBe("priced that");
+    expect(req?.attachments).toHaveLength(1);
+    const filePath = req!.attachments![0]!;
+    expect(filePath).toMatch(/focal-card-.*\.png$/);
+    // Temp file is cleaned up immediately after sdk.send resolves.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(existsSync(filePath)).toBe(false);
+    await h.photon.stop();
+  });
 });
