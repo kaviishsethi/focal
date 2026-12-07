@@ -1170,6 +1170,7 @@
 @media (max-width: 1080px) {
   .vi-grid { grid-template-columns: minmax(0, 1fr); max-width: 620px; margin-inline: auto; }
   .lp-pillars { grid-template-columns: minmax(0, 1fr); max-width: 720px; }
+  .lp-pillar { padding: 24px 0; }
   .lp-pillar + .lp-pillar { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
   .lp-vault-grid { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
   /* Stacked on phones: collapse the unprinted receipt slot so there is no blank void above "What focal can't do". */
@@ -1196,7 +1197,7 @@
   /* The gutter can't hold half a label: the end labels align to the chart's edges instead. */
   .day-axis span:first-child { transform: none; }
   .day-axis span:last-child { transform: translateX(-100%); }
-  .lp-pillar { padding: 22px; }
+  .lp-pillar { padding: 22px 0; }
   .vi-card { padding: 20px 18px 10px; }
   .vi-odds-body { gap: 16px; }
   .cant li { gap: 14px; padding: 16px 0; }
