@@ -20,15 +20,13 @@
 // it; loose right after a card it gets a hint, and it never buys. A take's author who isn't set up is sent to setup
 // right after their card, once a day per group, so their first call goes through.
 //
-// A member's 1:1 chat with Bluff (a DM, chatKind "dm", under its private scope dm:<app>:<target>) is their own
-// investing line (dmMessage). Everything said there is said to Bluff, at once: no lull, no reader window, no group
-// pacing. A take gets its card from the PortfolioBuilder (dm.ts); "invest 50", "50" or a 👍 backs it through the very
-// same call path as a group's (takeCall: the claim, the confirmation, the amount guard, setup, the executor), and
-// "portfolio", "balance", "fold", "dashboard", "setup", "access" and "help" are about their own account. A group's
-// boards, fades and tabs are refused in a line. Nothing of a DM reaches a group: its takes are never logged for the
-// social game (no all talk, roast, rivalry or frozen call), the cadence never reads it, and Bluff never starts a
-// message there itself (update, announce and deliver refuse it, and the tracker skips it). Its receipts are stamped and
-// its positions are on the member's own dashboard.
+// A member's 1:1 chat with focal (a DM, chatKind "dm", under its private scope dm:<app>:<target>) is their private line
+// to the same proactive investing assistant (dmMessage). Everything said there is answered at once: no lull, no group
+// reader window, no group pacing. A take gets its card from the PortfolioBuilder (dm.ts); "invest 50", "50" or a 👍 backs
+// it through the very same call path as a group's (takeCall: the claim, the confirmation, the amount guard, setup, the
+// executor), and "portfolio", "balance", "fold", "dashboard", "setup", "access" and "help" are about their own account.
+// Open DM positions receive proactive move/settlement check-ins in that private DM thread (`update`), while group boards,
+// fades, tabs, roasts and verdicts (`announce`, `deliver`) stay strictly out of DMs and nothing of a DM reaches a group.
 import { randomUUID } from "node:crypto";
 import {
   config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf,
@@ -1443,12 +1441,11 @@ export function createChatLoop({
     },
 
     /**
-     * Posts a line Bluff starts itself (a tracking update) as a reply to `replyTo`, paced like a card.
+     * Posts a line focal starts itself (a tracking update on an open position) as a reply to `replyTo`,
+     * paced like a card. Runs for both group positions and 1:1 DM positions (strictly inside their own scope).
      * Resolves to whether it was posted. A failed or ambiguous send is never retried.
      */
     async update(groupId: string, replyTo: string, text: string): Promise<boolean> {
-      // Bluff never starts a message in a DM: there it only answers.
-      if (isDmGroup(groupId)) return false;
       let posted = false;
       await pacing.enqueue(groupId, undefined, [async (signal) => {
         await transport.send(groupId, text, { replyTo }, signal);

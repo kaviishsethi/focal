@@ -1,13 +1,19 @@
-# focal pivot & new vision — Solana investing agent in iMessage
+# focal — your proactive investing assistant in your phone and group chats
 
 **Date:** 6 December 2026  
-**Status:** Shipped on `main` (verified: 0 typecheck errors, 1,535/1,535 tests passing, clean production build)
+**Status:** Shipped on `main`
 
 **Rename complete (6 Dec 2026):** Bluff → **focal**, with the Night Graphite palette and golden-angle phyllotaxis
 iris. The canonical mark, palette, type, dot language and chat footprint are in
 [brand/BRAND_KIT.md](brand/BRAND_KIT.md); the name selection is recorded in
 [brand/REBRAND_EXPLORATION.md](brand/REBRAND_EXPLORATION.md) §3.04. The product is focal in every user-facing place.
 Internal environment variables (`BLUFF_*`) and `data/bluff.sqlite` keep their legacy names for compatibility.
+
+**Positioning:** focal is **not** narrowly a "belief-to-investment" widget — it is **your proactive investing assistant
+in your phone and group chats**. DMs are simply your private channel to the same proactive assistant: it builds
+researched Solana portfolios on demand, answers market lookups, checks back in proactively when your open positions
+move or settle, and in group chats listens on a lull to stamp calls, surface priced cards, track outcomes, and settle
+tabs — while remaining strictly confirm-only whenever money moves.
 
 ---
 

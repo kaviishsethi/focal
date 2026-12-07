@@ -26,8 +26,8 @@
 // holds an open event leg beside its perp gets the move and the basket so far, never a verdict. Roasts
 // wait out quiet hours like everything else.
 //
-// A member's 1:1 chat with Bluff (isDmGroup) never gets an update: Bluff only answers there. Its baskets are valued
-// like any other, and its takes are never logged for the game, so nothing there is roasted or graded either.
+// A member's 1:1 DM with focal (isDmGroup) receives proactive position move/settlement check-ins in its own private
+// thread, just like a group position — while staying completely isolated from group boards, roasts and verdicts.
 import type { DatabaseSync } from "node:sqlite";
 import type { Catalog, EventLeg, PerpMarket, SpotMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
@@ -37,7 +37,6 @@ import type { FrozenForecast, SocialStorage } from "../social/index.ts";
 import { paperLabel, paperTable } from "../bot/executor.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { isFadeOffer, parentOffer } from "../bot/storage.ts";
-import { isDmGroup } from "../bot/transport.ts";
 import { atomically, ExecutionStorage } from "../execution/storage.ts";
 import type { EventVenue } from "../venues/event-venue.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -472,7 +471,6 @@ export function createTracker({
     const updated: Updated = { beliefs: new Set(), subjects: new Set() };
     for (const card of cards.values()) {
       const { groupId, cardId, offerId, app } = card[0]!.holding;
-      if (isDmGroup(groupId)) continue;
       const poster = posters(app);
       const due = message(card, at, perps, spots);
       if (!due || !poster || poster.stopped || stopped) continue;

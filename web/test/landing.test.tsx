@@ -85,7 +85,7 @@ describe("landing page", () => {
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     expect(within(hero).getByRole("link", { name: "Try demo" }).getAttribute("href")).toBe("/demo");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Text a belief. Get a portfolio.", "Nothing moves until you confirm.", "Same contact. Whole group chat.",
+      "Text focal directly. Own the portfolio.", "Nothing moves until you confirm.", "Proactive in your group chats too.",
     ]);
     // The DM, drawn: equal weights, as the code splits them.
     const thread = screen.getByRole("figure", { name: "an iMessage thread with focal" });
@@ -139,7 +139,7 @@ describe("landing page", () => {
         receipts: [receipt],
       }),
     });
-    const group = screen.getByRole("region", { name: "Same contact. Whole group chat." });
+    const group = screen.getByRole("region", { name: "Proactive in your group chats too." });
     expect((await within(group).findByRole("link", { name: /btc rips to 110k/ })).getAttribute("href")).toBe("/t/btc-take");
     expect(within(group).getByText("@satsstacker · X · just now")).toBeTruthy();
     expect(within(group).getByRole("heading", { name: "harbor crew" })).toBeTruthy();

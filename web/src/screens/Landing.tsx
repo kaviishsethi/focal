@@ -44,7 +44,7 @@ export function Landing() {
           <h1 id="lp-title" className="lp-title">
             <span>Where conviction</span> <span>comes into focus.</span>
           </h1>
-          <p className="lp-sub">Text what you believe. Own tokens, 1x stock perps, and prediction markets on Solana.</p>
+          <p className="lp-sub">Your proactive investing assistant in iMessage and group chats, settled on Solana.</p>
           <div className="lp-cta">
             <a className="calm-btn calm-btn-ink" href="/setup">Text focal</a>
             <a className="calm-btn" href="/demo">Try demo</a>
@@ -53,7 +53,7 @@ export function Landing() {
         <div className="lp-frame lp-row">
           <PortfolioStudio />
         </div>
-        <Section id="lp-dm" title="Text a belief. Get a portfolio." line="Spot, perps, and events built deterministically. Confirm with a dollar amount.">
+        <Section id="lp-dm" title="Text focal directly. Own the portfolio." line="Spot tokens, 1x perps, and event markets priced on demand, with proactive position check-ins.">
           <Thread />
         </Section>
         <Section id="lp-safety" title="Nothing moves until you confirm." line="Non-custodial Privy wallet. Every trade capped to the dollar you type.">
@@ -68,7 +68,7 @@ export function Landing() {
             ))}
           </ul>
         </Section>
-        <Section id="lp-group" title="Same contact. Whole group chat." line="On-chain receipts, call-vs-fade rivalries, and USDC tab splits.">
+        <Section id="lp-group" title="Proactive in your group chats too." line="Stamps calls on Solana, drops priced cards on a lull, and settles USDC tabs.">
           <Proof takes={takes} board={board} />
         </Section>
       </main>

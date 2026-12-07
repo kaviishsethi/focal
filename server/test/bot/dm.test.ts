@@ -387,12 +387,14 @@ describe("a DM's privacy", () => {
     expect(h.confirmations()).toEqual([]);
   });
 
-  it("never starts a message in a DM", async () => {
+  it("allows proactive position updates in a DM while blocking group roasts and verdicts", async () => {
     h = harness();
-    expect(await h.loop.update(samDm, "1", "nvda's up 10%")).toBe(false);
+    const updated = h.loop.update(samDm, "1", "nvda's up 10%");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await updated).toBe(true);
     expect(await h.loop.announce(samDm, "roast")).toBeUndefined();
     await expect(h.loop.deliver(samDm, "verdict")).rejects.toEqual(new ChatSendError(false));
-    expect(h.posted).toEqual([]);
+    expect(h.fresh()).toEqual([[samDm, "nvda's up 10%"]]);
   });
 
   it("drops an event whose kind and scope disagree", async () => {

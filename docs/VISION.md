@@ -46,17 +46,18 @@ This is the source of truth for what focal is and where it is going. Decisions a
 
 ## 1. What focal is
 
-**focal is a Solana investing and money agent in your messages.**
+**focal is your proactive investing assistant in your phone and group chats.**
 
-It works in two modes, from one non-custodial Privy wallet per member:
+DMs and group chats aren't two different products — they're two channels to the same calm, sharp investing assistant,
+backed by one non-custodial Privy Solana wallet per member:
 
-**1-on-1 DM investing.** Text focal a belief — "AI infrastructure + Solana DeFi, no TSLA", "Solana ecosystem recovery,
-no memecoins", "hedge a hawkish Fed with gold and rates". It reads the words, and deterministic code builds a researched
-Solana portfolio: **Jupiter spot** tokens, **Phoenix 1x perps**, and a **Jupiter prediction** hedge when one fits. Every
-holding carries a plain-English reason and an equal-weight allocation; anything that can't be held, or that the member
-ruled out, is listed with the reason. The card shows the minimum and waits. `invest 100` (or `buy 100`, `call 100`, 👍)
-splits the amount by code and fills it from the member's own wallet. `portfolio`, `balance`, `fold` and `dashboard`
-manage it. Private DM positions never appear on a group board.
+**1-on-1 DM (your private channel).** Text focal an investing idea — "AI infrastructure + Solana DeFi, no TSLA",
+"Solana ecosystem recovery, no memecoins", "hedge a hawkish Fed with gold and rates" — or ask why an asset is moving.
+Deterministic code builds a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps**, and **Jupiter
+predictions**, showing every holding's reason, equal weights, minimum, and anything left out. Confirm with `invest 100`
+(or `buy 100`, `call 100`, 👍), manage with `portfolio`, `balance`, `fold`, and `dashboard`, and receive proactive
+check-ins directly in the DM when your open positions hit a meaningful move or settle. Private DM positions never
+appear on any group board.
 
 **Group chat (proactive agent).** Add focal to a group, iMessage first. It listens to normal conversation as the group's
 proactive investing and money agent: stamping convictions on Solana as verifiable receipts, proactively pricing

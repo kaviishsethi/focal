@@ -1,16 +1,17 @@
 # focal
 
-**focal is a Solana investing and money agent in iMessage.** Text focal a belief — "AI infrastructure + Solana DeFi,
-no TSLA" — and it builds a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps** and **Jupiter
-prediction markets**: a plain-English reason for every leg, an equal-weight allocation for each, and exactly what it
-left out and why. Reply `invest 100` (or `buy 100`, `call 100`, 👍) and it fills from your own non-custodial Privy
-wallet. Manage it in the same thread: `portfolio`, `balance`, `fold`, `dashboard`.
+**focal is your proactive investing assistant in your phone and group chats.** One contact in iMessage (and Telegram)
+backed by a single non-custodial Solana wallet — no app to switch to, no terminal to learn.
 
-focal is also a **proactive investing and money agent in your group chats**. Add it to a group and it listens quietly,
-stamps stated convictions on Solana with SPL Memo v2 receipts, proactively surfaces priced Solana positions when clear
-views appear, answers live catalyst/quote lookups, tracks outcomes objectively on the group board, and runs the
-group's tab (splits and P2P USDC sends) from that same Privy wallet. Group boards, matchups and tabs never see a
-private DM position.
+- **In a 1-on-1 DM:** your private channel to the assistant. Text an investing idea ("AI infrastructure + Solana DeFi,
+  no TSLA"), ask why an asset is moving, get a researched Solana portfolio across **Jupiter spot**, **Phoenix 1x perps**
+  and **Jupiter prediction markets** (with equal weights, plain-English reasons, and anything left out), confirm with
+  `invest 100` (or `buy 100`, `call 100`, 👍), and receive proactive check-ins when your open positions move or settle.
+  Manage anytime with `portfolio`, `balance`, `fold`, `dashboard`.
+- **In a group chat:** focal listens quietly on a lull, stamps stated convictions on Solana (SPL Memo v2), proactively
+  drops priced Solana cards when real views appear so friends can join or fade, answers live catalyst/quote lookups,
+  tracks outcomes objectively on the group board, and splits tabs or sends USDC from that same wallet. Private DM
+  positions never leak onto any group board.
 
 focal is the entry for the Solana Foundation's
 [Perps and Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets) hackathon, in the
@@ -33,7 +34,7 @@ Planning lives in Notion under **focal HQ**.
 
 | Mode | What happens | Where |
 | --- | --- | --- |
-| **1-on-1 DM** | A belief becomes a researched Solana portfolio: Jupiter spot tokens, Phoenix 1x perps, and a Jupiter prediction hedge when one fits. Code decides the holdings, equal weights, exclusions and minimum; the card says what it left out. `invest 100` fills it, `portfolio` tracks it, `fold` closes it. Private: never on a group board. | `server/src/bot/`, `server/src/portfolio/`, `server/src/basket/` |
+| **1-on-1 DM** | Your private channel to the assistant: turn an idea into a researched Solana portfolio across Jupiter spot, Phoenix 1x perps and Jupiter predictions (with equal weights, exclusions and minimum), fill on `invest 100`, manage via `portfolio`/`balance`/`fold`, and get proactive check-ins when open positions move or settle. Private: never on a group board. | `server/src/bot/`, `server/src/portfolio/`, `server/src/basket/`, `server/src/tracking/` |
 | **Group chat (proactive agent)** | Listens quietly to normal conversation: stamps on-chain belief receipts, proactively surfaces priced Solana positions when conviction appears, answers market lookups, keeps objective scoreboards and matchups, and handles group tabs with P2P USDC. | `server/src/bot/`, `server/src/social/`, `server/src/ledger/` |
 
 Both modes share **one Privy wallet per member**: the same dollars back a DM portfolio, a group call, a tab payment or

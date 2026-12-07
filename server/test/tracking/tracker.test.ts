@@ -228,7 +228,7 @@ describe("triggers", () => {
     expect(h.posts).toEqual([{ groupId, replyTo: cardId, text: `sam — nvda is up 10% since entry (+$0.50).\n${paper}` }]);
   });
 
-  it("never posts in a member's DM with Bluff, beside a group's update on the same tick", async () => {
+  it("posts proactive position updates privately in a member's DM beside a group's update on the same tick", async () => {
     const h = harness();
     const { cardId } = await h.card("price", [[sam, 5]]);
     // The same kind of basket, held from sam's DM.
@@ -246,7 +246,10 @@ describe("triggers", () => {
     const tracker = h.boot();
     h.setMark(120);
     await tracker.tick();
-    expect(h.posts.map((post) => [post.groupId, post.replyTo])).toEqual([[groupId, cardId]]);
+    expect(h.posts.map((post) => [post.groupId, post.replyTo])).toEqual([
+      [groupId, cardId],
+      [dm, "card-dm"],
+    ]);
   });
 
   it("posts once a day per basket, and measures from the last update", async () => {
