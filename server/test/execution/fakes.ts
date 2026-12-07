@@ -21,12 +21,15 @@ import type { Basket, EventBelief, EventLeg, PriceBelief } from "../../src/baske
 import type { Chain, SignatureStatus } from "../../src/execution/chain.ts";
 import { compile } from "../../src/execution/chain.ts";
 import type { SwapApi, SwapBuild } from "../../src/execution/gas.ts";
+import type { SpotSwapApi, SpotSwapBuild } from "../../src/execution/spot.ts";
+import { spotToken } from "../../src/venues/spot.ts";
+import { associatedTokenAccount } from "../../src/wallets/sign.ts";
 import { JUPITER_COSIGNER } from "../../src/execution/jupiter.ts";
 import { traderAccount } from "../../src/execution/phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "../../src/execution/phoenix.ts";
 import type { Quotes } from "../../src/execution/run.ts";
 import type { SendResult } from "../../src/venues/http.ts";
-import { JUPITER_PREDICTION_PROGRAM } from "../../src/wallets/policy.ts";
+import { JUPITER_PREDICTION_PROGRAM, USDC_MINT as USDC } from "../../src/wallets/policy.ts";
 import { loadCatalog, now } from "../fixtures/load.ts";
 import { ix } from "../wallets/helpers.ts";
 
@@ -123,6 +126,41 @@ export const fakeSwap: SwapApi = vi.fn(async (usdcMicros: bigint, taker: string)
   return {
     ...swapFixture, inAmount: String(usdcMicros), outAmount: String(lamports),
     swapInstruction: { ...swapFixture.swapInstruction, data: data.toString("base64") },
+  };
+});
+
+/** What the spot swap fake fills at: micro-USD per whole token by mint, and how far under that price it fills. */
+export const spotFill = { prices: new Map<string, bigint>(), slipBps: 0n };
+
+/**
+ * Jupiter's spot swap build for the recorded taker: the recorded USDC→SOL build with route_v2's source and
+ * destination accounts and mints, its setup's created account and its amounts swapped for the request's, and no cleanup
+ * (wrapAndUnwrapSol=false). It fills at spotFill's price for the token, less spotFill.slipBps.
+ */
+export const fakeSpotSwap = vi.fn<SpotSwapApi>(async ({ inputMint, outputMint, amount, taker }): Promise<SpotSwapBuild> => {
+  if (taker !== TAKER) throw new Error("The recorded build is for its own taker");
+  const buying = inputMint === USDC;
+  const token = spotToken(buying ? outputMint : inputMint);
+  const price = token && spotFill.prices.get(token.mint);
+  if (!token || !price) throw new Error("No fill price for the token");
+  const scale = 10n ** BigInt(token.decimals);
+  const fair = buying ? amount * scale / price : amount * price / scale;
+  const out = fair * (10_000n - spotFill.slipBps) / 10_000n;
+  const [source, destination] = await Promise.all([associatedTokenAccount(taker, inputMint), associatedTokenAccount(taker, outputMint)]);
+  const data = Buffer.from(swapFixture.swapInstruction.data, "base64");
+  data.writeBigUInt64LE(amount, 8);
+  data.writeBigUInt64LE(out, 16);
+  const accounts = swapFixture.swapInstruction.accounts.map((account, index) => {
+    const replaced = [undefined, source, destination, inputMint, outputMint][index];
+    return replaced ? { ...account, pubkey: replaced } : account;
+  });
+  const [setup] = swapFixture.setupInstructions;
+  return {
+    ...swapFixture, inputMint, outputMint, inAmount: String(amount), outAmount: String(out),
+    setupInstructions: [{ ...setup!, accounts: setup!.accounts.map((account, index) => (
+      index === 1 ? { ...account, pubkey: destination } : index === 3 ? { ...account, pubkey: outputMint } : account)) }],
+    swapInstruction: { ...swapFixture.swapInstruction, accounts, data: data.toString("base64") },
+    cleanupInstruction: null,
   };
 });
 

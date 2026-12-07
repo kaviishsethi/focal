@@ -1,5 +1,5 @@
 import { assets } from "./config.ts";
-import type { Instrument, PriceBelief } from "./types.ts";
+import type { Instrument, PriceBelief, SpotMarket } from "./types.ts";
 
 function normalize(text: string): string {
   return text.replace(/^[\p{P}\s$]+|[\p{P}\s$]+$/gu, "").toLowerCase();
@@ -48,4 +48,25 @@ export function resolveInstrument(belief: PriceBelief, instruments: readonly Ins
     instrument = fromTicker;
   }
   return instrument?.assetClass === belief.assetClass ? instrument : undefined;
+}
+
+/**
+ * The curated spot token a crypto price belief names, the same way an instrument resolves: its ticker and its subject
+ * each match a token's symbol, name or alias on the whole string, each to at most one token, and both agree; a ticker
+ * alone must still be named in the subject. Anything else resolves to nothing.
+ */
+export function resolveSpot(belief: PriceBelief, spots: readonly SpotMarket[]): SpotMarket | undefined {
+  if (belief.assetClass !== "crypto") return undefined;
+  const names = (spot: SpotMarket) => [spot.symbol.toLowerCase(), spot.name.toLowerCase(), ...spot.aliases];
+  const ticker = belief.ticker === null ? "" : normalize(belief.ticker);
+  const subject = normalize(belief.subject);
+  const byTicker = ticker === "" ? [] : spots.filter((spot) => names(spot).includes(ticker));
+  const bySubject = subject === "" ? [] : spots.filter((spot) => names(spot).includes(subject));
+  if (byTicker.length > 1 || bySubject.length > 1) return undefined;
+  const [fromTicker] = byTicker;
+  const [fromSubject] = bySubject;
+  if (fromTicker && fromSubject) return fromTicker === fromSubject ? fromTicker : undefined;
+  if (fromSubject) return fromSubject;
+  if (fromTicker && names(fromTicker).some((word) => wholeWord(belief.subject, word))) return fromTicker;
+  return undefined;
 }

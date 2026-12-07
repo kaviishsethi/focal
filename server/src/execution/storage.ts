@@ -6,9 +6,13 @@
 // (execution_close_attempts), written with its reservation before signing and carrying the close it
 // records once it lands, so reconciling after a stop can record it without signing again.
 // No transaction body, key or secret is ever stored.
+//
+// A spot holding is a position at venue "jupiter_spot", side "buy", its market the token's mint and its
+// size the token's base units. A database made before spot existed has its CHECK constraints rebuilt
+// to allow these, once, rows kept as they are (migrateChecks).
 import type { DatabaseSync } from "node:sqlite";
 
-export type StepKind = "gas" | "phoenix_onboard" | "phoenix_open" | "jupiter_order";
+export type StepKind = "gas" | "phoenix_onboard" | "phoenix_open" | "jupiter_order" | "jupiter_spot_buy";
 /** pending: not yet known; landed / not_landed: proven; unknown: watched, no proof either way. */
 export type Landing = "pending" | "landed" | "not_landed" | "unknown";
 
@@ -56,13 +60,13 @@ export interface BasketPosition {
   id: number;
   confirmationId: number;
   handle: string;
-  venue: "phoenix" | "jupiter";
-  /** A Phoenix symbol or a Jupiter market ID. */
+  venue: "phoenix" | "jupiter" | "jupiter_spot";
+  /** A Phoenix symbol, a Jupiter market ID, or a spot token's mint. */
   market: string;
-  side: "long" | "short" | "yes" | "no";
+  side: "long" | "short" | "yes" | "no" | "buy";
   /** Phoenix's isolated subaccount. */
   childIndex: number | null;
-  /** Base lots (Phoenix) or estimated micro-contracts (Jupiter), for this basket only. */
+  /** Base lots (Phoenix), estimated micro-contracts (Jupiter) or the token's base units Jupiter quoted (spot), for this basket only. */
   size: bigint;
   /** The collateral or deposit this basket put in. */
   spentMicros: bigint;
@@ -86,7 +90,7 @@ export interface ClosedPosition {
   proceedsMicros: bigint;
   /** proceedsMicros - spentMicros. */
   realizedPnlMicros: bigint;
-  /** The mark (perp) or price per contract (event) it closed at. */
+  /** The mark (perp), price per contract (event) or price per whole token (spot) it closed at. */
   exitPriceMicros: bigint;
   /** The close's signature, or "" when nothing needed signing (a losing side). */
   signature: string;
@@ -94,7 +98,7 @@ export interface ClosedPosition {
 }
 
 /** The step a close attempt signs. */
-export type CloseStep = "phoenix_close" | "jupiter_sell" | "jupiter_claim";
+export type CloseStep = "phoenix_close" | "jupiter_sell" | "jupiter_claim" | "jupiter_spot_sell";
 
 /** Non-secret IDs a close attempt needs for reconciling. */
 export interface CloseAttemptDetail {
@@ -215,11 +219,12 @@ export class ExecutionStorage {
 
   constructor(db: DatabaseSync) {
     this.db = db;
+    migrateChecks(db);
     db.exec(`
       CREATE TABLE IF NOT EXISTS execution_steps (
         reservation_id INTEGER PRIMARY KEY,
         confirmation_id INTEGER NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order')),
+        kind TEXT NOT NULL CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'jupiter_spot_buy')),
         leg_index INTEGER,
         signature TEXT,
         landing TEXT NOT NULL CHECK (landing IN ('pending', 'landed', 'not_landed', 'unknown')),
@@ -232,9 +237,9 @@ export class ExecutionStorage {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         confirmation_id INTEGER NOT NULL,
         handle TEXT NOT NULL,
-        venue TEXT NOT NULL CHECK (venue IN ('phoenix', 'jupiter')),
+        venue TEXT NOT NULL CHECK (venue IN ('phoenix', 'jupiter', 'jupiter_spot')),
         market TEXT NOT NULL,
-        side TEXT NOT NULL CHECK (side IN ('long', 'short', 'yes', 'no')),
+        side TEXT NOT NULL CHECK (side IN ('long', 'short', 'yes', 'no', 'buy')),
         child_index INTEGER,
         size TEXT NOT NULL,
         spent_micros INTEGER NOT NULL,
@@ -274,9 +279,9 @@ export class ExecutionStorage {
         close_confirmation_id INTEGER NOT NULL,
         position_id INTEGER NOT NULL,
         handle TEXT NOT NULL,
-        venue TEXT NOT NULL CHECK (venue IN ('phoenix', 'jupiter')),
+        venue TEXT NOT NULL CHECK (venue IN ('phoenix', 'jupiter', 'jupiter_spot')),
         market TEXT NOT NULL,
-        side TEXT NOT NULL CHECK (side IN ('long', 'short', 'yes', 'no')),
+        side TEXT NOT NULL CHECK (side IN ('long', 'short', 'yes', 'no', 'buy')),
         spent_micros INTEGER NOT NULL,
         proceeds_micros INTEGER NOT NULL,
         realized_pnl_micros INTEGER NOT NULL,
@@ -341,7 +346,7 @@ export class ExecutionStorage {
   landedWithoutPosition(): ExecutionStep[] {
     return this.db.prepare(`
       SELECT s.* FROM execution_steps s LEFT JOIN execution_positions p ON p.signature = s.signature
-      WHERE s.landing = 'landed' AND s.kind IN ('phoenix_open', 'jupiter_order') AND s.signature IS NOT NULL AND p.id IS NULL
+      WHERE s.landing = 'landed' AND s.kind IN ('phoenix_open', 'jupiter_order', 'jupiter_spot_buy') AND s.signature IS NOT NULL AND p.id IS NULL
       ORDER BY s.reservation_id
     `).all().map(step);
   }
@@ -491,6 +496,50 @@ export class ExecutionStorage {
       : this.db.prepare("SELECT * FROM execution_closes WHERE handle = ? ORDER BY closed_at, position_id");
     select.setReadBigInts(true);
     return (handle === undefined ? select.all() : select.all(handle)).map(closed);
+  }
+}
+
+/** Each pre-spot CHECK and what replaces it. A table whose SQL still has the old one is rebuilt. */
+const spotChecks: Record<string, [string, string][]> = {
+  execution_steps: [[
+    "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order'))",
+    "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'jupiter_spot_buy'))",
+  ]],
+  execution_positions: [
+    ["CHECK (venue IN ('phoenix', 'jupiter'))", "CHECK (venue IN ('phoenix', 'jupiter', 'jupiter_spot'))"],
+    ["CHECK (side IN ('long', 'short', 'yes', 'no'))", "CHECK (side IN ('long', 'short', 'yes', 'no', 'buy'))"],
+  ],
+  execution_close_attempts: [
+    ["CHECK (venue IN ('phoenix', 'jupiter'))", "CHECK (venue IN ('phoenix', 'jupiter', 'jupiter_spot'))"],
+    ["CHECK (side IN ('long', 'short', 'yes', 'no'))", "CHECK (side IN ('long', 'short', 'yes', 'no', 'buy'))"],
+  ],
+};
+
+/**
+ * Rebuilds a table made before spot positions existed with the CHECKs that allow them: the same columns in the same
+ * order, every row copied, in one savepoint (so it nests inside a caller's transaction). Its indexes are dropped with
+ * the old table and made again by the constructor's CREATE INDEX IF NOT EXISTS.
+ */
+function migrateChecks(db: DatabaseSync): void {
+  for (const [table, checks] of Object.entries(spotChecks)) {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+    const sql = row === undefined ? undefined : String(row.sql);
+    if (sql === undefined || !checks.some(([old]) => sql.includes(old))) continue;
+    const rebuilt = checks.reduce((text, [old, replacement]) => text.replace(old, replacement), sql)
+      // SQLite quotes a table's name in its stored SQL once the table has been renamed.
+      .replace(new RegExp(`^CREATE TABLE "?${table}"?(?=[\\s(])`), `CREATE TABLE ${table}_spot`);
+    db.exec("SAVEPOINT spot_checks");
+    try {
+      db.exec(rebuilt);
+      db.exec(`INSERT INTO ${table}_spot SELECT * FROM ${table}`);
+      db.exec(`DROP TABLE ${table}`);
+      db.exec(`ALTER TABLE ${table}_spot RENAME TO ${table}`);
+      db.exec("RELEASE spot_checks");
+    } catch (error) {
+      db.exec("ROLLBACK TO spot_checks");
+      db.exec("RELEASE spot_checks");
+      throw error;
+    }
   }
 }
 

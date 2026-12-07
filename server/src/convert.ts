@@ -1,6 +1,6 @@
 // Turns chat text into beliefs, instruments and the offer Bluff would post, against the recorded catalog.
 // Usage: npm run convert -w server -- "<text>"   (several messages: one "name: text" per line)
-import { decideOffer, formatMoney, minimumOf, renderDate, resolveInstrument, retrieveMarkets } from "./basket/index.ts";
+import { decideOffer, formatMoney, formatPrice, minimumOf, renderDate, resolveInstrument, retrieveMarkets } from "./basket/index.ts";
 import type { Catalog, EventBelief, Leg, MarketRelation, PriceBelief } from "./basket/index.ts";
 import { claimWindow } from "./basket/claims.ts";
 import { config } from "./basket/config.ts";
@@ -52,6 +52,10 @@ function describeLeg(leg: Leg): string {
   if (leg.kind === "perp") {
     return `${leg.side} ${leg.symbol} perp: mark ${formatMoney(leg.mark)}, limit ${formatMoney(leg.priceLimit)}, `
       + `${leg.numBaseLots} lots, collateral ${formatMoney(leg.collateral)}`;
+  }
+  if (leg.kind === "spot") {
+    return `buy ${leg.symbol} spot (${leg.mint}): price ${formatPrice(leg.entryPriceMicros)}, ${formatMoney(leg.usdcMicros)} in, `
+      + `about ${leg.estimatedTokensAtomic} base units; ${leg.reason}`;
   }
   return `${leg.outcome} on ${leg.marketId} "${leg.description}": average fill ${formatMoney(leg.averagePrice)}, `
     + `closes ${renderDate(leg.closesAt)}; passed window, band, spread and fill; ${leg.reason}`;

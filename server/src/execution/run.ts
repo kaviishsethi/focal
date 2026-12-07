@@ -9,9 +9,10 @@
 // signs or starts a step.
 //
 // A basket runs in this order: requote, plan, the gas swap if the member's SOL is short, Phoenix
-// onboarding if the member has no Phoenix account, each perp leg (atomic: all or nothing), then
-// each event leg (a Jupiter keeper fills it after it lands). Each trade is requoted again right
-// before it's built, inside its reservation.
+// onboarding if the member has no Phoenix account, each perp leg (atomic: all or nothing), each spot
+// leg (one Jupiter swap, all or nothing, its tokens quoted against the requoted price), then each
+// event leg (a Jupiter keeper fills it after it lands). Each trade is requoted again right before
+// it's built, inside its reservation.
 //
 // Phoenix: one plan per wallet at a time, from reading the children through its last open's landing.
 // A child whose open is unresolved is never chosen, and one this member's records say holds a position
@@ -24,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { requote, sizeBasket } from "../basket/index.ts";
-import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg } from "../basket/index.ts";
+import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg, SpotLeg } from "../basket/index.ts";
 import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { basketLines, legName, legWhat } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
@@ -43,6 +44,8 @@ import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { checkRegister, childFacts, openInstructions, traderAccounts } from "./phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
 import { lamportsNeeded, plan } from "./plan.ts";
+import { buildSpotBuy, buyQuoteHolds } from "./spot.ts";
+import type { SpotSwapApi } from "./spot.ts";
 import type { ChainFacts, ChildFact, Plan, Step } from "./plan.ts";
 import { landedEffects, settleSteps } from "./reconcile.ts";
 import type { ReconcileDeps } from "./reconcile.ts";
@@ -67,6 +70,8 @@ export interface LiveDeps extends Pick<ReconcileDeps, "findSent" | "actionReceip
   phoenix: PhoenixApi;
   jupiter: JupiterTrading;
   swap: SwapApi;
+  /** Jupiter's swap build for spot legs; without it a spot leg never goes in. */
+  spotSwap?: SpotSwapApi;
   quotes: Quotes;
   /** Who runs a confirmation, in execution_runs: this process, unless a test says otherwise. */
   runOwner?: string;
@@ -116,9 +121,10 @@ export class LiveExecutor implements Executor {
   }
 
   closeBasket(close: BasketClose): Promise<CloseOutcome> {
-    const { db, wallets, execution, signer, chain, phoenix, jupiter, quotes } = this.deps;
+    const { db, wallets, execution, signer, chain, phoenix, jupiter, quotes, spotSwap } = this.deps;
     const deps = {
-      db, wallets, execution, signer, chain, phoenix, jupiter, perps: (now: number) => quotes.forTime(now).perps,
+      db, wallets, execution, signer, chain, phoenix, jupiter, spotSwap, perps: (now: number) => quotes.forTime(now).perps,
+      spots: (now: number) => quotes.forTime(now).spots ?? [],
       lockWallet: (wallet: string) => this.lockWallet(wallet), now: this.now, sleep: this.sleep, logger: this.logger,
     };
     return this.once<CloseOutcome>(close.confirmationId, () => closeLiveBasket(deps, close).catch((): CloseOutcome => {
@@ -220,11 +226,11 @@ export class LiveExecutor implements Executor {
     const resultOf = (step: ExecutionStep | undefined): LegResult => {
       if (!step || step.landing === "not_landed") return "not_in";
       if (step.landing !== "landed") return "unsure";
-      if (step.kind === "phoenix_open") return "in";
+      if (step.kind === "phoenix_open" || step.kind === "jupiter_spot_buy") return "in";
       return step.detail.fill === "filled" ? "in" : step.detail.fill === "failed" ? "unfilled" : "waiting";
     };
     const legs = planned.legs.map((leg: Leg, index: number) => {
-      const step = steps.find((s) => s.legIndex === index && (s.kind === "phoenix_open" || s.kind === "jupiter_order"));
+      const step = steps.find((s) => s.legIndex === index && (s.kind === "phoenix_open" || s.kind === "jupiter_order" || s.kind === "jupiter_spot_buy"));
       const spent = step?.detail.position && BigInt(step.detail.position.spentMicros);
       return { leg, spent, result: resultOf(step) };
     });
@@ -284,6 +290,9 @@ export class LiveExecutor implements Executor {
     if (repriced.kind === "perp") {
       return repriced.side === (leg as PerpLeg).side && repriced.collateral <= reservedMicros ? repriced as T : null;
     }
+    if (repriced.kind === "spot") {
+      return repriced.mint === (leg as SpotLeg).mint && repriced.usdcMicros <= reservedMicros ? repriced as T : null;
+    }
     return repriced.outcome === (leg as EventLeg).outcome && repriced.deposit === reservedMicros ? repriced as T : null;
   }
 
@@ -291,13 +300,17 @@ export class LiveExecutor implements Executor {
     const { chain, jupiter, phoenix, swap } = this.deps;
     const owner = member.address;
     const perp = basket.legs.some((leg) => leg.kind === "perp");
-    const [lamports, usdc, accounts, phusd, positions, markets] = await Promise.all([
+    const spotMints = [...new Set(basket.legs.flatMap((leg) => (leg.kind === "spot" ? [leg.mint] : [])))];
+    const [lamports, usdc, accounts, phusd, positions, markets, spotAccounts] = await Promise.all([
       chain.lamports(owner),
       associatedTokenAccount(owner, USDC_MINT).then((account) => chain.tokenBalance(account)),
       perp ? traderAccounts(owner).then((all) => chain.accounts([all.cross, ...all.children])) : Promise.resolve(null),
       perp ? associatedTokenAccount(owner, PHUSD_MINT).then((account) => chain.accounts([account])) : Promise.resolve([null]),
       basket.legs.some((leg) => leg.kind === "event") ? heldPositions(jupiter, owner) : Promise.resolve(new Set<string>()),
       perp ? phoenix.markets() : Promise.resolve([]),
+      spotMints.length
+        ? Promise.all(spotMints.map((mint) => associatedTokenAccount(owner, mint))).then((all) => chain.accounts(all))
+        : Promise.resolve([]),
     ]);
     venue.markets = markets;
     const assetIds = new Map(markets.map((market) => [market.symbol, market.assetId]));
@@ -310,6 +323,7 @@ export class LiveExecutor implements Executor {
       eventPositions: positions ?? new Set(),
       solQuote: { usdcMicros: 0n, lamports: 0n },
       assetIds,
+      spotAccounts: new Set(spotMints.filter((_, index) => spotAccounts[index] !== null && spotAccounts[index] !== undefined)),
     };
     // Price SOL only when the plan will need to buy some.
     if (facts.lamports < lamportsNeeded(basket, facts)) facts.solQuote = await solQuote(swap, owner);
@@ -409,7 +423,10 @@ export class LiveExecutor implements Executor {
       : step.kind === "jupiter_order"
         ? { handle: call.handle, venue: "jupiter", market: step.leg.marketId, side: step.leg.outcome, childIndex: null,
           size: String(step.leg.estimatedContractsMicro), spentMicros: String(step.leg.deposit) }
-        : undefined;
+        : step.kind === "jupiter_spot_buy"
+          ? { handle: call.handle, venue: "jupiter_spot", market: step.leg.mint, side: "buy", childIndex: null,
+            size: String(step.leg.estimatedTokensAtomic), spentMicros: String(step.leg.usdcMicros) }
+          : undefined;
     const reserved = this.reserve(call.confirmationId, step.kind, step.usdcMicros, legIndex, position ? { position } : {});
     if (!reserved.ok) {
       this.logger.warn("live step not reserved", { confirmationId: call.confirmationId, step: step.kind, reason: reserved.reason });
@@ -422,6 +439,7 @@ export class LiveExecutor implements Executor {
         case "phoenix_onboard": return await this.onboard(id, member);
         case "phoenix_open": return await this.open(id, member, basket, step, venue);
         case "jupiter_order": return await this.order(id, call, member, basket, step);
+        case "jupiter_spot_buy": return await this.spotBuy(id, call, member, basket, step);
       }
     } catch (error) {
       if (!(error instanceof StepFailed)) this.logger.warn("live step failed", { confirmationId: call.confirmationId, step: step.kind });
@@ -507,6 +525,29 @@ export class LiveExecutor implements Executor {
     const sent = await this.signed(id, () => signer.signAndSend(id, withUnits(units), { sponsor: true, step: { kind: "phoenix_open" } }));
     if (sent !== "sent") return sent;
     // Fill or kill: landed means every lot filled, and the position is recorded with the landing.
+    return this.land(id, this.deps.wallets.reservation(id)!.signature!, undefined);
+  }
+
+  /**
+   * A spot leg: requoted inside its reservation, then one swap of exactly what's reserved, sponsored. Jupiter's quote
+   * must buy close to what the requoted price does, or nothing is signed. Landed means the swap filled.
+   */
+  private async spotBuy(id: number, call: BasketCall, member: MemberWallet, basket: Basket, step: Extract<Step, { kind: "jupiter_spot_buy" }>): Promise<StepEnd> {
+    const { chain, signer, execution, spotSwap } = this.deps;
+    if (!spotSwap) throw new StepFailed();
+    const leg = await this.refreshLeg(basket, step.leg, step.usdcMicros);
+    if (!leg) throw new StepFailed();
+    const built = await buildSpotBuy({ api: spotSwap, chain, member: member.address, mint: leg.mint, usdcMicros: step.usdcMicros });
+    if (!buyQuoteHolds({ ...leg, usdcMicros: step.usdcMicros }, built.outAmount)) {
+      this.logger.warn("spot buy refused before signing", { confirmationId: call.confirmationId, reason: "quote" });
+      throw new StepFailed();
+    }
+    const position = execution.step(id)!.detail.position!;
+    execution.updateStep(id, { detail: { position: { ...position, size: String(built.outAmount), spentMicros: String(step.usdcMicros) } } }, this.now());
+    const sent = await this.signed(id, () => signer.signAndSend(id, built.transaction, {
+      sponsor: true, step: { kind: "jupiter_spot_buy", mint: leg.mint },
+    }));
+    if (sent !== "sent") return sent;
     return this.land(id, this.deps.wallets.reservation(id)!.signature!, undefined);
   }
 

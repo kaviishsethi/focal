@@ -26,7 +26,7 @@ const btc = card("btc", { subject: "Bitcoin", ticker: null, assetClass: "crypto"
 const gold = card("gold", { subject: "Gold", ticker: "GOLD", assetClass: "commodity" });
 const tsla = card("tsla", { subject: "Tesla", ticker: "TSLA" });
 const nvdaBear = card("nvda-bear", { direction: "down" });
-const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
+const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.kind === "spot" ? leg.usdcMicros : leg.deposit);
 const symbolsOf = (basket: Basket) => basket.legs.flatMap((leg) => (leg.kind === "perp" ? [`${leg.symbol} ${leg.side}`] : []));
 const thesis = combineThesis([nvda, btc, gold])!;
 

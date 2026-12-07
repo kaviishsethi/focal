@@ -39,6 +39,7 @@ import { readMarkets } from "./reader/markets.ts";
 import { readBeliefs } from "./reader/reader.ts";
 import { createTracker, liveQuotes } from "./tracking/tracker.ts";
 import { LiveCatalogProvider } from "./venues/catalog.ts";
+import { SpotPriceClient } from "./venues/spot.ts";
 import { JupiterClient } from "./venues/jupiter.ts";
 import { PhoenixClient } from "./venues/phoenix.ts";
 import { createSetupApi } from "./wallets/api.ts";
@@ -76,7 +77,7 @@ async function run(): Promise<void> {
     const members = new ChatMembers(db, wallets, identities);
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
-    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), events: jupiter });
+    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), events: jupiter, spot: new SpotPriceClient() });
     const execution = new ExecutionStorage(db);
     const social = new SocialStorage(db);
     // Receipts commit locally at once and stamp on Solana when BLUFF_LIVE or BLUFF_RECEIPTS_LIVE is 1.
@@ -103,7 +104,7 @@ async function run(): Promise<void> {
       console.info("Live execution is on");
     } else {
       if (choice.missing) off("Live execution", choice.missing);
-      executor = new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps });
+      executor = new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps, spots: (now) => catalog.forTime(now).spots ?? [] });
     }
     const publicUrl = env.BLUFF_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "BLUFF_PUBLIC_URL");

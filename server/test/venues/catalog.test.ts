@@ -9,6 +9,7 @@ import { matchEvent } from "../../src/basket/event.ts";
 import { LiveCatalogProvider } from "../../src/venues/catalog.ts";
 import { JupiterClient, jupiterCategories, jupiterCrawlIntervalMs } from "../../src/venues/jupiter.ts";
 import { PhoenixClient } from "../../src/venues/phoenix.ts";
+import { SpotPriceClient } from "../../src/venues/spot.ts";
 import { loadCatalog, now, readFixture } from "../fixtures/load.ts";
 
 interface FixtureEvent {
@@ -453,4 +454,37 @@ it("includes every Jupiter category in crawl requests", async () => {
   } });
   await jupiter.crawl();
   expect(categories).toEqual([...jupiterCategories]);
+});
+
+it("carries the curated spot tokens' fresh prices into the catalog and the offer", async () => {
+  const db = new DatabaseSync(":memory:");
+  const clock = makeClock();
+  const wif = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+  const options = { ...clock, fetch: async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "api.jup.ag") return phoenixBody(url.pathname, clock.now());
+    if (url.pathname === "/price/v2") return Response.json({ data: { [wif]: { price: "1.2345" } } });
+    return jupiterBody(url);
+  } };
+  const provider = new LiveCatalogProvider(db, options, {
+    phoenix: new PhoenixClient(options), events: new JupiterClient(db, options), spot: new SpotPriceClient(options),
+  });
+  try {
+    provider.start();
+    await vi.waitFor(() => expect(provider.forTime(clock.now()).spots?.find(({ mint }) => mint === wif)?.priceMicros).toBe(1_234_500n));
+    const belief: Belief = {
+      ...base, messageIds: ["1"], kind: "price", subject: "dogwifhat", ticker: "WIF", assetClass: "crypto", direction: "up",
+    };
+    const decide = await provider.prepareBelief(belief, async () => []);
+    expect(decide([], clock.now())).toMatchObject({
+      kind: "offer", basket: { legs: [{ kind: "spot", symbol: "WIF", mint: wif, entryPriceMicros: 1_234_500n, usdcMicros: 1_000_000n }] },
+    });
+  } finally {
+    await provider.stop();
+    db.close();
+  }
+  // A provider wired without the spot venue offers no spot tokens at all.
+  const bare = new LiveCatalogProvider(undefined, options, { phoenix: new PhoenixClient(options), events: new JupiterClient(undefined, options) });
+  expect(bare.forTime(clock.now())).not.toHaveProperty("spots");
+  await bare.stop();
 });

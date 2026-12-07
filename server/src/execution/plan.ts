@@ -7,12 +7,15 @@
 // Jupiter order under $5 is refused, so an event leg whose share is under $5 makes the call too
 // small; so does a perp leg under one lot.
 //
+// A spot leg is one Jupiter swap of its USDC into the token, landing in the member's own account for
+// it; when that account doesn't exist yet the swap creates it, and the member's SOL pays its rent.
+//
 // Phoenix holds one position per isolated child, and a thesis basket can hold a perp on each of up
 // to three assets, so each perp leg gets its own child. A leg in the same direction as a position the
 // member already holds on that asset adds to that child; the opposite direction always gets a fresh
 // child, so it never nets against the first.
-import { sizeBasket } from "../basket/index.ts";
-import type { Basket, EventLeg, Leg, PerpLeg } from "../basket/index.ts";
+import { sizeBasket, spendOf } from "../basket/index.ts";
+import type { Basket, EventLeg, Leg, PerpLeg, SpotLeg } from "../basket/index.ts";
 import { BPS, MICRO_PER_CENT, MICRO_PER_USD } from "../basket/config.ts";
 import { divideUp } from "../basket/money.ts";
 import { executionConfig } from "./config.ts";
@@ -39,6 +42,8 @@ export interface ChainFacts {
   solQuote: { usdcMicros: bigint; lamports: bigint };
   /** Phoenix asset IDs by symbol. */
   assetIds: ReadonlyMap<string, number>;
+  /** The spot mints the member already has a token account for; absent means none. */
+  spotAccounts?: ReadonlySet<string>;
 }
 
 export interface ChildChoice {
@@ -53,7 +58,8 @@ export type Step =
   | { kind: "gas"; usdcMicros: bigint; needLamports: bigint }
   | { kind: "phoenix_onboard"; usdcMicros: 0n }
   | { kind: "phoenix_open"; usdcMicros: bigint; legIndex: number; leg: PerpLeg; assetId: number; child: ChildChoice }
-  | { kind: "jupiter_order"; usdcMicros: bigint; legIndex: number; leg: EventLeg; newPosition: boolean };
+  | { kind: "jupiter_order"; usdcMicros: bigint; legIndex: number; leg: EventLeg; newPosition: boolean }
+  | { kind: "jupiter_spot_buy"; usdcMicros: bigint; legIndex: number; leg: SpotLeg; newAccount: boolean };
 
 export type Plan =
   | { kind: "plan"; steps: Step[]; legs: Leg[]; gasMicros: bigint; needLamports: bigint }
@@ -65,7 +71,6 @@ export type Plan =
 
 const floorCents = (micros: bigint) => micros / MICRO_PER_CENT * MICRO_PER_CENT;
 const ceilCents = (micros: bigint) => divideUp(micros, MICRO_PER_CENT) * MICRO_PER_CENT;
-const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
 export const eventKey = (leg: Pick<EventLeg, "marketId" | "outcome">) => `${leg.marketId}:${leg.outcome}`;
 /** How far above the called amount the minimum search looks. */
 const minimumSearchUsd = 200n;
@@ -129,6 +134,9 @@ function need(basket: Basket, facts: Omit<ChainFacts, "solQuote">, children: rea
   for (const leg of basket.legs) {
     if (leg.kind === "event") need += facts.eventPositions.has(eventKey(leg)) ? lamports.eventExistingPosition : lamports.eventNewPosition;
   }
+  // Each spot token's account, once: two legs on one mint share it.
+  const newSpotAccounts = new Set(basket.legs.flatMap((leg) => (leg.kind === "spot" && !facts.spotAccounts?.has(leg.mint) ? [leg.mint] : [])));
+  need += lamports.tokenAccount * BigInt(newSpotAccounts.size);
   // Onboarding and the PHUSD account are once a member; a child is registered once per new slot.
   if (!basket.legs.some((leg) => leg.kind === "perp")) return need;
   if (!facts.phoenixCross) need += lamports.phoenixOnboarding;
@@ -179,6 +187,12 @@ export function plan(basket: Basket, amountMicros: bigint, facts: ChainFacts): P
   legs.forEach((leg, legIndex) => {
     const open = chosen.get(legIndex);
     if (leg.kind === "perp" && open) steps.push({ kind: "phoenix_open", usdcMicros: leg.collateral, legIndex, leg, ...open });
+  });
+  const created = new Set(facts.spotAccounts);
+  legs.forEach((leg, legIndex) => {
+    if (leg.kind !== "spot") return;
+    steps.push({ kind: "jupiter_spot_buy", usdcMicros: leg.usdcMicros, legIndex, leg, newAccount: !created.has(leg.mint) });
+    created.add(leg.mint);
   });
   legs.forEach((leg, legIndex) => {
     if (leg.kind === "event") {

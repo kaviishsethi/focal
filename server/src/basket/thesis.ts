@@ -33,11 +33,11 @@ export function legsByPart(basket: Basket): Leg[][] {
   return [...groups.values()];
 }
 
-/** What a part trades on: its perp symbols and its event markets. */
+/** What a part trades on: its perp and spot symbols and its event markets. */
 function footprint(basket: Basket): Set<string> {
   const keys = new Set<string>();
   if (basket.instrument) keys.add(`symbol:${basket.instrument.symbol}`);
-  for (const leg of basket.legs) keys.add(leg.kind === "perp" ? `symbol:${leg.symbol}` : `event:${leg.eventId}`);
+  for (const leg of basket.legs) keys.add(leg.kind === "event" ? `event:${leg.eventId}` : `symbol:${leg.symbol}`);
   return keys;
 }
 
@@ -65,12 +65,13 @@ export function combineThesis(offers: readonly Basket[]): Basket | undefined {
 }
 
 /**
- * The basket with only its legs of one kind ("call 20 perp", "drop event"). A part left with no legs leaves the
- * basket; when that's the primary, the first part that still has legs becomes the primary. Undefined when no leg of
- * that kind is on it.
+ * The basket with only its legs of one kind ("call 20 perp", "drop event"). "perp" keeps every position leg, a spot buy
+ * as well as a Phoenix perp, since a card's kicker is always its event. A part left with no legs leaves the basket;
+ * when that's the primary, the first part that still has legs becomes the primary. Undefined when no leg of that kind
+ * is on it.
  */
 export function keepOnly(basket: Basket, kind: Leg["kind"]): Basket | undefined {
-  const legs = basket.legs.filter((leg) => leg.kind === kind);
+  const legs = basket.legs.filter((leg) => leg.kind === kind || (kind === "perp" && leg.kind === "spot"));
   if (!legs.length) return undefined;
   if (legs.length === basket.legs.length) return basket;
   const held = new Set(legs.map((leg) => partOf(basket, leg).belief.id));

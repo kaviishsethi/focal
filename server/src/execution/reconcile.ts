@@ -40,7 +40,9 @@ export interface ReconcileDeps {
 }
 
 /** Steps Privy broadcasts (signAndSendTransaction), whose blockhash Privy may replace. */
-const sponsored = new Set(["gas", "phoenix_open"]);
+const sponsored = new Set(["gas", "phoenix_open", "jupiter_spot_buy"]);
+/** Close steps Privy broadcasts: only a finalized failure proves one can't land. */
+const sponsoredCloses = new Set(["phoenix_close", "jupiter_spot_sell"]);
 /** Steps signed with signTransaction, which broadcast nothing themselves. */
 const signedOnly = new Set(["phoenix_onboard", "jupiter_order"]);
 
@@ -125,13 +127,13 @@ export async function settleCloseAttempts(deps: ReconcileDeps, attempts: readonl
 /** A close's own blockhash expiry: a Jupiter sale's or claim's, which nobody else could have replaced. */
 function closeExpiry(found: CloseAttempt): bigint | undefined {
   const { step, blockhash, lastValidBlockHeight } = found.detail;
-  return step !== "phoenix_close" && blockhash && lastValidBlockHeight !== undefined ? BigInt(lastValidBlockHeight) : undefined;
+  return !sponsoredCloses.has(step) && blockhash && lastValidBlockHeight !== undefined ? BigInt(lastValidBlockHeight) : undefined;
 }
 
 /** A close reservation left signing or ambiguous. */
 async function proveCloseReservation(deps: ReconcileDeps, reservation: Reservation, found: CloseAttempt): Promise<Proof> {
   const { chain } = deps;
-  if (found.detail.step !== "phoenix_close") {
+  if (!sponsoredCloses.has(found.detail.step)) {
     // signTransaction broadcasts nothing, and Bluff submits it itself; a copy signed while this
     // process stopped reached no one, and can never land once its blockhash is past its height.
     const expiry = closeExpiry(found);
@@ -203,14 +205,14 @@ async function record(deps: ReconcileDeps, step: ExecutionStep, reservation: Res
 /** What a landing means, written inside the caller's transaction. */
 export function landedEffects(deps: Pick<ReconcileDeps, "execution" | "now">, step: ExecutionStep, signature: string, fill: "open" | "pending_fill" | "not_filled"): void {
   const { execution, now = Date.now } = deps;
-  if (step.kind === "phoenix_open") execution.openPosition(step.reservationId, signature, "open", now());
+  if (step.kind === "phoenix_open" || step.kind === "jupiter_spot_buy") execution.openPosition(step.reservationId, signature, "open", now());
   if (step.kind === "jupiter_order") execution.openPosition(step.reservationId, signature, fill, now());
 }
 
 /** A landed order's fill, from Jupiter's status for the verified order account, with its position. */
 async function effects(deps: ReconcileDeps, step: ExecutionStep, signature: string): Promise<void> {
   const { execution, jupiter, now = Date.now } = deps;
-  if (step.kind === "phoenix_open") {
+  if (step.kind === "phoenix_open" || step.kind === "jupiter_spot_buy") {
     atomically(execution.db, () => landedEffects(deps, step, signature, "open"));
     return;
   }

@@ -1,6 +1,7 @@
 // What each member holds from a card: the basket's legs with their entry, size and amount in, tied to
 // the card (offer), the member and the group. Paper holdings are what PaperExecutor recorded at the
-// card's prices; live ones are execution's open positions, with each perp's entry from the run's plan.
+// card's prices; live ones are execution's open positions, with each perp's entry from the run's plan
+// and each spot holding's from its planned leg's price.
 import type { DatabaseSync } from "node:sqlite";
 import type { Basket, Leg } from "../basket/index.ts";
 import { paperClosedIds } from "../bot/executor.ts";
@@ -27,7 +28,20 @@ export interface HeldEvent {
   deposit: bigint;
 }
 
-export type HeldLeg = HeldPerp | HeldEvent;
+export interface HeldSpot {
+  kind: "spot";
+  symbol: string;
+  /** The allowlisted SPL mint (venues/spot.ts). */
+  mint: string;
+  decimals: number;
+  /** Base units held. */
+  tokensAtomic: bigint;
+  /** The price it entered at, micro-USD per whole token. */
+  entry: bigint;
+  usdcMicros: bigint;
+}
+
+export type HeldLeg = HeldPerp | HeldEvent | HeldSpot;
 
 export interface Holding {
   confirmationId: number;
@@ -54,24 +68,34 @@ export function groupBy<T, K>(items: Iterable<T>, key: (item: T) => K): Map<K, T
   return groups;
 }
 
-export const spendOf = (leg: HeldLeg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
+export const spendOf = (leg: HeldLeg) => (leg.kind === "perp" ? leg.collateral : leg.kind === "spot" ? leg.usdcMicros : leg.deposit);
 
 export const legSpend = (leg: HeldLeg): LegSpend => (leg.kind === "perp"
   ? { market: leg.symbol, side: leg.side, spentMicros: leg.collateral }
-  : { market: leg.marketId, side: leg.outcome, spentMicros: leg.deposit });
+  : leg.kind === "spot" ? { market: leg.symbol, side: "buy", spentMicros: leg.usdcMicros }
+    : { market: leg.marketId, side: leg.outcome, spentMicros: leg.deposit });
 
-/** The sized basket's legs as paper holds them: perps at the card's mark, events at its quoted ask. */
+/** The sized basket's legs as paper holds them: perps at the card's mark, spot at its quoted price, events at its ask. */
 export function paperLegs(legs: readonly Leg[]): HeldLeg[] {
-  return legs.map((leg) => leg.kind === "perp"
-    ? { kind: "perp", symbol: leg.symbol, side: leg.side, numBaseLots: leg.numBaseLots, entry: leg.mark, collateral: leg.collateral }
-    : { kind: "event", marketId: leg.marketId, outcome: leg.outcome, contractsMicro: leg.estimatedContractsMicro, deposit: leg.deposit });
+  return legs.map((leg): HeldLeg => {
+    if (leg.kind === "perp") {
+      return { kind: "perp", symbol: leg.symbol, side: leg.side, numBaseLots: leg.numBaseLots, entry: leg.mark, collateral: leg.collateral };
+    }
+    if (leg.kind === "spot") {
+      return {
+        kind: "spot", symbol: leg.symbol, mint: leg.mint, decimals: leg.decimals, tokensAtomic: leg.estimatedTokensAtomic,
+        entry: leg.entryPriceMicros, usdcMicros: leg.usdcMicros,
+      };
+    }
+    return { kind: "event", marketId: leg.marketId, outcome: leg.outcome, contractsMicro: leg.estimatedContractsMicro, deposit: leg.deposit };
+  });
 }
 
-const bigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit"]);
+export const heldBigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit", "tokensAtomic", "usdcMicros"]);
 export const encodeLegs = (legs: readonly HeldLeg[]) =>
   JSON.stringify(legs, (_key, value) => (typeof value === "bigint" ? String(value) : value));
 export const decodeLegs = (text: string): HeldLeg[] =>
-  JSON.parse(text, (key, value) => (bigints.has(key) ? BigInt(value) : value));
+  JSON.parse(text, (key, value) => (heldBigints.has(key) ? BigInt(value) : value));
 
 type Row = Record<string, unknown>;
 const card = (row: Row) => ({
@@ -117,9 +141,17 @@ export function openHoldings(db: DatabaseSync, execution: Pick<ExecutionStorage,
         legs.push({ kind: "event", marketId: position.market, outcome: position.side, contractsMicro: position.size, deposit: position.spentMicros });
         continue;
       }
-      // A perp's entry is the mark its plan sized it at.
+      // A perp's entry is the mark its plan sized it at; a spot holding's, the price its leg was quoted at.
       const legIndex = steps.find((step) => step.signature === position.signature)?.legIndex;
       const planned = legIndex === null || legIndex === undefined ? undefined : plan?.legs?.[legIndex];
+      if (position.side === "buy") {
+        if (planned?.kind !== "spot" || planned.mint !== position.market) continue;
+        legs.push({
+          kind: "spot", symbol: planned.symbol, mint: planned.mint, decimals: planned.decimals, tokensAtomic: position.size,
+          entry: planned.entryPriceMicros, usdcMicros: position.spentMicros,
+        });
+        continue;
+      }
       if (planned?.kind !== "perp") continue;
       legs.push({
         kind: "perp", symbol: position.market, side: position.side, numBaseLots: position.size, entry: planned.mark,

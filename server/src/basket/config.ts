@@ -9,6 +9,8 @@ export const config = {
   // How sure the take sounds. The card shows it; it never sizes anything.
   confidences: ["high", "medium", "low"],
   perp: { limitBps: 100n, feeReserveMultiplier: 2n, leverage: 1 },
+  // A spot leg is quoted at its minimum, and no call puts less on one.
+  spot: { minimumMicros: MICRO_PER_USD },
   event: {
     // Jupiter's minimum prediction order (prediction_open-positions.md): an event leg is quoted at it, and no call
     // puts less on one.

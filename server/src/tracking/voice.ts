@@ -85,8 +85,8 @@ export function basketSubject(basket: Basket): Subject {
   if (event?.kind === "event" && basket.legs.every((leg) => leg.kind === "event")) {
     return { bet: cut(tidy(event.condition === null ? claimBet(event) : event.description)) };
   }
-  const perp = basket.legs.find((leg) => leg.kind === "perp");
-  return { ticker: tidy(basket.instrument?.symbol ?? perp?.symbol ?? "") };
+  const position = basket.legs.find((leg) => leg.kind !== "event");
+  return { ticker: tidy(basket.instrument?.symbol ?? position?.symbol ?? "") };
 }
 
 /** "nvda's", or "your "25 bps decrease" bet is" (bets are, for several members). */

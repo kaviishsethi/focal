@@ -3,31 +3,44 @@ import { abs, divideUp, formatMoney, formatPrice } from "./money.ts";
 import { payoff, previewAmount } from "./payoff.ts";
 import { minimumOf, sizeBasket } from "./size.ts";
 import { partOf, partsOf } from "./thesis.ts";
-import type { Basket, EventKind, Leg, OfferText, Outcome, ThesisPart } from "./types.ts";
+import type { Basket, EventKind, Leg, OfferText, Outcome, SpotLeg, ThesisPart } from "./types.ts";
 
 export function cleanChatText(value: string): string {
   return value.toLowerCase().replace(/[!\p{Extended_Pictographic}\p{Regional_Indicator}️‍⃣]/gu, "").trim();
 }
 
-/** A leg's side and instrument with its live price: "long NVDA perp · $182.40", "yes 42¢ · NVDA hits $176 by dec 31". */
-function legLine(leg: Leg): string {
-  return leg.kind === "perp"
-    ? `${leg.side} ${leg.symbol} perp · ${formatPrice(leg.mark)}`
-    : `${leg.outcome} ${(leg.averagePrice + MICRO_PER_CENT / 2n) / MICRO_PER_CENT}¢ · ${leg.description}`;
+/** A spot leg as the card names it: "buy JITOSOL spot (Jupiter)". */
+export function spotLegDescription(leg: Pick<SpotLeg, "symbol">): string {
+  return `buy ${leg.symbol} spot (Jupiter)`;
 }
 
-/** A part's words in the chat line: "long nvda and a yes", "no on btc above $100,000 on dec 31", "yes on this one". */
+/**
+ * A leg's side and instrument with its live price: "long NVDA perp · $182.40", "buy JITOSOL spot (Jupiter) · $231.06",
+ * "yes 42¢ · NVDA hits $176 by dec 31".
+ */
+function legLine(leg: Leg): string {
+  if (leg.kind === "perp") return `${leg.side} ${leg.symbol} perp · ${formatPrice(leg.mark)}`;
+  if (leg.kind === "spot") return `${spotLegDescription(leg)} · ${formatPrice(leg.entryPriceMicros)}`;
+  return `${leg.outcome} ${(leg.averagePrice + MICRO_PER_CENT / 2n) / MICRO_PER_CENT}¢ · ${leg.description}`;
+}
+
+/**
+ * A part's words in the chat line: "long nvda and a yes", "buy jitosol spot", "no on btc above $100,000 on dec 31",
+ * "yes on this one".
+ */
 function partLine({ belief, instrument }: ThesisPart, legs: readonly Leg[], single: boolean): string {
   const perp = legs.find((leg) => leg.kind === "perp");
+  const spot = legs.find((leg) => leg.kind === "spot");
   const event = legs.find((leg) => leg.kind === "event");
   if (belief.kind === "event") {
-    if (!event || perp) throw new RangeError("An event belief's offer has one event leg");
+    if (!event || perp || spot) throw new RangeError("An event belief's offer has one event leg");
     const claim = event.condition === null ? claimStatement(event.eventTitle, event.title) : null;
     return `${event.outcome} on ${claim ?? (single ? "this one" : cleanChatText(event.description))}`;
   }
   if (!instrument) throw new RangeError("A price belief's offer needs its instrument");
   const ticker = instrument.symbol.toLowerCase();
   if (perp) return `${perp.side} ${ticker}${event ? ` and a ${event.outcome}` : ""}`;
+  if (spot) return `buy ${spot.symbol.toLowerCase()} spot${event ? ` and a ${event.outcome}` : ""}`;
   if (!event) throw new RangeError("An offer needs a leg");
   // "yes on btc" reads bullish, so a downside bet, or any no, says what it pays on.
   return belief.direction === "down" || event.outcome === "no"

@@ -10,13 +10,13 @@ import { compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
 
-const instruction = z.object({
+export const instruction = z.object({
   programId: z.string(),
   accounts: z.array(z.object({ pubkey: z.string(), isSigner: z.boolean(), isWritable: z.boolean() })),
   data: z.string(),
 });
 
-const swapBuild = z.object({
+export const swapBuild = z.object({
   inputMint: z.literal(USDC_MINT),
   outputMint: z.literal(WSOL_MINT),
   inAmount: z.string().regex(/^\d+$/),

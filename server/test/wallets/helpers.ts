@@ -158,11 +158,13 @@ export const ix = {
     };
   },
   /** Jupiter route_v2: transfer authority, source, destination, source mint, destination mint, then the route's own accounts. */
-  routeV2(inAmount: bigint, destination: string, { owner = MEMBER as string, sourceMint = USDC_MINT, destinationMint = WSOL_MINT } = {}): Instruction {
+  routeV2(inAmount: bigint, destination: string, {
+    owner = MEMBER as string, sourceMint = USDC_MINT, destinationMint = WSOL_MINT, source = SOURCE as string,
+  } = {}): Instruction {
     return {
       programAddress: address(JUPITER_SWAP_PROGRAM),
       accounts: [
-        { address: address(owner), role: AccountRole.READONLY_SIGNER }, writable(SOURCE), writable(destination), readonly(sourceMint),
+        { address: address(owner), role: AccountRole.READONLY_SIGNER }, writable(source), writable(destination), readonly(sourceMint),
         readonly(destinationMint), readonly(TOKEN_PROGRAM), readonly(TOKEN_PROGRAM), readonly(JUPITER_SWAP_PROGRAM),
       ],
       data: concat(ROUTE_V2, u64le(inAmount), u64le(6_878_922n), [100, 0, 0, 0, 0, 1, 0, 0, 0, 0x9c, 0x10, 0x27, 0, 1]),

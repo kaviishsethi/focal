@@ -34,8 +34,14 @@ function reserve(kind: ConfirmationKind, confirmed: bigint, amount = confirmed, 
 }
 
 const signer = () => createSigner({ storage, privy: privy.sdk, authorizationKey: KEY, logger, now: () => at + 7 });
-const as = (kind: SignStep["kind"]) => ({ sponsor: true, step: { kind } });
-const stepKinds: SignStep["kind"][] = ["gas", "phoenix_onboard", "phoenix_open", "phoenix_close", "jupiter_order", "jupiter_sell", "jupiter_claim"];
+/** JitoSOL: an allowlisted spot mint (venues/spot.ts). */
+const SPOT_MINT = "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn";
+const stepOf = (kind: SignStep["kind"], mint = SPOT_MINT): SignStep =>
+  (kind === "jupiter_spot_buy" || kind === "jupiter_spot_sell" ? { kind, mint } : { kind });
+const as = (kind: SignStep["kind"], mint?: string) => ({ sponsor: true, step: stepOf(kind, mint) });
+const stepKinds: SignStep["kind"][] = [
+  "gas", "phoenix_onboard", "phoenix_open", "phoenix_close", "jupiter_order", "jupiter_sell", "jupiter_claim", "jupiter_spot_buy", "jupiter_spot_sell",
+];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const perp = paired.legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
 const ONBOARDER = address("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
@@ -218,11 +224,11 @@ describe("signAndSend", () => {
       "refuses %s carrying a %s, without calling Privy",
       async (kind, _name, build) => {
         // Onboarding and closes run on a zero reservation; every other step on the amount.
-        const zero = ["phoenix_onboard", "phoenix_close", "jupiter_sell", "jupiter_claim"].includes(kind);
+        const zero = ["phoenix_onboard", "phoenix_close", "jupiter_sell", "jupiter_claim", "jupiter_spot_sell"].includes(kind);
         const held = () => reserve("basket", 5_000_000n, zero ? 0n : 5_000_000n, `${zero ? "close:" : ""}${Math.random()}`);
         expect(await code(signer().signAndSend(held(), tx([ix.computeBudget(), build()]), as(kind)))).toBe("policy_denied");
         expect(lastReason()).toBe("token_instruction");
-        expect(await code(signer().signOnly(held(), tx([build()]), { kind }))).toBe("policy_denied");
+        expect(await code(signer().signOnly(held(), tx([build()]), stepOf(kind)))).toBe("policy_denied");
         expect(lastReason()).toBe("token_instruction");
         expect(privy.signAndSendTransaction).not.toHaveBeenCalled();
         expect(privy.signTransaction).not.toHaveBeenCalled();

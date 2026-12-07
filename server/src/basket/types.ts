@@ -93,11 +93,25 @@ export interface EventMarket {
   noAsks: readonly Ask[];
 }
 
+/** A curated Solana SPL token Bluff buys spot through Jupiter: canonical mainnet mint, with its live USD price. */
+export interface SpotMarket {
+  symbol: string;
+  name: string;
+  mint: string;
+  decimals: number;
+  /** Micro-USD per whole token, rounded down; null when no fresh price is known. */
+  priceMicros: bigint | null;
+  /** Lowercase words that name it ("jito", "jitosol"), its symbol included. */
+  aliases: readonly string[];
+}
+
 export interface Catalog {
   asOf: number;
   instruments: readonly Instrument[];
   perps: readonly PerpMarket[];
   events: readonly EventMarket[];
+  /** Spot tokens with their prices; absent where no spot venue is wired (every spot leg is then left out). */
+  spots?: readonly SpotMarket[];
 }
 
 export interface PerpLeg {
@@ -139,7 +153,26 @@ export interface EventLeg {
   beliefId?: string;
 }
 
-export type Leg = PerpLeg | EventLeg;
+/** A spot buy of a curated SPL token through Jupiter, USDC in: a 1x long that can lose at most what went in. */
+export interface SpotLeg {
+  kind: "spot";
+  symbol: string;
+  name: string;
+  mint: string;
+  decimals: number;
+  side: "buy";
+  /** The USDC it spends. */
+  usdcMicros: bigint;
+  /** The token's price it was quoted at, micro-USD per whole token. */
+  entryPriceMicros: bigint;
+  /** The tokens (base units) usdcMicros buys at entryPriceMicros, rounded down; the swap's quote decides the fill. */
+  estimatedTokensAtomic: bigint;
+  reason: string;
+  // The id of the belief this leg backs in a thesis basket; absent means the basket's primary belief.
+  beliefId?: string;
+}
+
+export type Leg = PerpLeg | EventLeg | SpotLeg;
 
 // One belief inside a basket, with its resolved Phoenix instrument (null for an event belief, and on a fade).
 export interface ThesisPart {

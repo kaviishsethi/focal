@@ -8,24 +8,33 @@ import type { EventVenue } from "./event-venue.ts";
 import type { VenueOptions } from "./http.ts";
 import { JupiterClient } from "./jupiter.ts";
 import { PhoenixClient, phoenixMarketIntervalMs, phoenixMarkIntervalMs } from "./phoenix.ts";
+import { SpotPriceClient, spotPriceIntervalMs } from "./spot.ts";
 
 const maxMarketRefreshes = 4;
 const maxPriceTemplates = 3;
 
-/** Phoenix perps and one event venue's markets (Jupiter by default), kept fresh for the chat's offers. */
+/**
+ * Phoenix perps, one event venue's markets (Jupiter by default) and, when wired, the curated spot tokens' Jupiter prices,
+ * kept fresh for the chat's offers. A spot price that goes stale reads as unpriced (venues/spot.ts), so it never holds
+ * back a perp or an event offer.
+ */
 export class LiveCatalogProvider implements CatalogProvider {
   private readonly phoenix: PhoenixClient;
   private readonly events: EventVenue;
+  private readonly spot: SpotPriceClient | undefined;
   private readonly now: () => number;
   private readonly warn: NonNullable<VenueOptions["warn"]>;
   private readonly timers: ReturnType<typeof setInterval>[] = [];
   private readonly pending = new Set<Promise<void>>();
 
   constructor(db: DatabaseSync | undefined, options: VenueOptions = {},
-    clients: { phoenix: PhoenixClient; events: EventVenue } = { phoenix: new PhoenixClient(options), events: new JupiterClient(db, options) },
+    clients: { phoenix: PhoenixClient; events: EventVenue; spot?: SpotPriceClient } = {
+      phoenix: new PhoenixClient(options), events: new JupiterClient(db, options), spot: new SpotPriceClient(options),
+    },
   ) {
     this.phoenix = clients.phoenix;
     this.events = clients.events;
+    this.spot = clients.spot;
     this.now = options.now ?? Date.now;
     this.warn = options.warn ?? console.warn;
   }
@@ -43,6 +52,8 @@ export class LiveCatalogProvider implements CatalogProvider {
     });
     // The client checks each category's own last successful crawl time.
     this.schedule(60_000, () => this.events.crawl());
+    const spot = this.spot;
+    if (spot) this.schedule(spotPriceIntervalMs, () => spot.refresh());
   }
 
   private schedule(interval: number, run: () => Promise<void>): void {
@@ -65,11 +76,12 @@ export class LiveCatalogProvider implements CatalogProvider {
     for (const timer of this.timers.splice(0)) clearInterval(timer);
     this.phoenix.stop();
     this.events.stop();
+    this.spot?.stop();
     await Promise.all(this.pending);
   }
 
   forTime(now: number): Catalog {
-    return { ...this.phoenix.forTime(now), events: this.events.events() };
+    return { ...this.phoenix.forTime(now), events: this.events.events(), ...this.spot ? { spots: this.spot.forTime(now) } : {} };
   }
 
   refreshMarkets(marketIds: readonly string[], candidates?: readonly EventMarket[]) {
@@ -101,7 +113,8 @@ export class LiveCatalogProvider implements CatalogProvider {
         asOf = Math.min(asOf, quote.asOf);
         return quote.market;
       });
-      return decideOffer(belief, history, { ...phoenix, asOf, events: quoted }, at, relations);
+      const spots = this.spot ? { spots: this.spot.forTime(at) } : {};
+      return decideOffer(belief, history, { ...phoenix, asOf, events: quoted, ...spots }, at, relations);
     };
   }
 }

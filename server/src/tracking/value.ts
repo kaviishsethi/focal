@@ -1,11 +1,12 @@
 // What a held basket is worth now, in integer micro-USD, always rounded down. A 1x perp is its
 // collateral plus its gain or loss at the mark, never below zero. An open event leg is its contracts
 // at the mid of the held side's best bid and best ask, so the spread paid to get in isn't shown as a
-// loss; once its market resolves, $1 a contract if that side won and nothing if it lost.
+// loss; once its market resolves, $1 a contract if that side won and nothing if it lost. A spot holding
+// is its tokens at the token's price now.
 import { config } from "../basket/config.ts";
-import type { PerpMarket } from "../basket/index.ts";
+import type { PerpMarket, SpotMarket } from "../basket/index.ts";
 import { record } from "../venues/http.ts";
-import type { HeldEvent, HeldPerp } from "./holdings.ts";
+import type { HeldEvent, HeldPerp, HeldSpot } from "./holdings.ts";
 
 /** One side's best bid and best ask, micro-USD a contract. */
 export interface Quote {
@@ -34,6 +35,14 @@ export function perpValue(leg: HeldPerp, market: Pick<PerpMarket, "mark" | "base
   const pnl = floorDivide(sign * leg.numBaseLots * (market.mark - leg.entry), 10n ** BigInt(market.baseLotsDecimals));
   const value = leg.collateral + pnl;
   return value > 0n ? value : 0n;
+}
+
+/** A spot holding at its token's price, or undefined without a fresh price for that same mint. */
+export function spotValue(leg: HeldSpot, market: Pick<SpotMarket, "mint" | "decimals" | "priceMicros"> | undefined): bigint | undefined {
+  if (!market || market.mint !== leg.mint || market.decimals !== leg.decimals || market.priceMicros === null || market.priceMicros <= 0n) {
+    return undefined;
+  }
+  return leg.tokensAtomic * market.priceMicros / 10n ** BigInt(leg.decimals);
 }
 
 /** An event leg at its market's state, or undefined when the market can't value it now. */

@@ -7,7 +7,7 @@ import { fadeBasket, formatMoney, keepOnly, marksOf, minimumOf, payoff, sizeBask
 import type { Basket, Catalog, Leg } from "../basket/index.ts";
 import { legWhat } from "../bot/voice.ts";
 import {
-  buildPolicy, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, PHOENIX_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT,
+  ASSOCIATED_TOKEN_PROGRAM, buildPolicy, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM, PHOENIX_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT,
 } from "../wallets/policy.ts";
 import { usd } from "./dashboard.ts";
 import { policySummary } from "./markets-live.ts";
@@ -21,6 +21,10 @@ export type GuardLeg =
   | {
     kind: "event"; venue: "jupiter"; label: string; marketId: string; outcome: "yes" | "no";
     depositUsd: number; averagePriceCents: number; estimatedContracts: number; maxPayoutUsd: number;
+  }
+  | {
+    kind: "spot"; venue: "jupiter_spot"; label: string; symbol: string; mint: string;
+    spendUsd: number; priceUsd: number; estimatedTokens: number;
   };
 
 export interface GuardCheck {
@@ -70,6 +74,12 @@ function guardLeg(leg: Leg): GuardLeg {
       leverage: leg.leverage,
     };
   }
+  if (leg.kind === "spot") {
+    return {
+      kind: "spot", venue: "jupiter_spot", label: legWhat(leg), symbol: leg.symbol, mint: leg.mint, spendUsd: usd(leg.usdcMicros),
+      priceUsd: Number(leg.entryPriceMicros) / 1e6, estimatedTokens: Number(leg.estimatedTokensAtomic) / 10 ** leg.decimals,
+    };
+  }
   return {
     kind: "event", venue: "jupiter", label: legWhat(leg), marketId: leg.marketId, outcome: leg.outcome, depositUsd: usd(leg.deposit),
     averagePriceCents: Number((leg.averagePrice + 5_000n) / 10_000n), estimatedContracts: Number(leg.estimatedContractsMicro) / 1e6,
@@ -77,7 +87,8 @@ function guardLeg(leg: Leg): GuardLeg {
   };
 }
 
-const programsFor = (leg: Leg) => (leg.kind === "perp" ? [PHOENIX_PROGRAM, EMBER_PROGRAM] : [JUPITER_PREDICTION_PROGRAM]);
+const programsFor = (leg: Leg) => (leg.kind === "perp" ? [PHOENIX_PROGRAM, EMBER_PROGRAM]
+  : leg.kind === "spot" ? [JUPITER_SWAP_PROGRAM, ASSOCIATED_TOKEN_PROGRAM] : [JUPITER_PREDICTION_PROGRAM]);
 
 type PolicyCondition = { field_source: string; field: string; operator: string; value: unknown };
 

@@ -29,7 +29,7 @@
 // A member's 1:1 chat with Bluff (isDmGroup) never gets an update: Bluff only answers there. Its baskets are valued
 // like any other, and its takes are never logged for the game, so nothing there is roasted or graded either.
 import type { DatabaseSync } from "node:sqlite";
-import type { Catalog, EventLeg, PerpMarket } from "../basket/index.ts";
+import type { Catalog, EventLeg, PerpMarket, SpotMarket } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { groupApp, groupForecastRecord, knownResolutions, readTrades } from "../bot/group-state.ts";
 import { findDueRoasts } from "../social/index.ts";
@@ -42,13 +42,13 @@ import { atomically, ExecutionStorage } from "../execution/storage.ts";
 import type { EventVenue } from "../venues/event-venue.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import { groupBy, openHoldings, spendOf } from "./holdings.ts";
-import type { HeldEvent, HeldPerp, Holding } from "./holdings.ts";
+import type { HeldEvent, HeldPerp, HeldSpot, Holding } from "./holdings.ts";
 import {
   deliverDueDigests, deliverDueVerdicts, ForecastDelivery, formatStandingsBoard,
   oneStoredLoss, utcDayStart, utcPeriod, verdictText,
 } from "./standings.ts";
 import type { DeliveryPoster } from "./standings.ts";
-import { eventValue, perpValue } from "./value.ts";
+import { eventValue, perpValue, spotValue } from "./value.ts";
 import type { MarketState } from "./value.ts";
 import { basketSubject, moveLine, resolutionLine, resolutionPhrase } from "./voice.ts";
 import type { Move, Subject } from "./voice.ts";
@@ -77,16 +77,22 @@ export interface Poster {
 export interface TrackerQuotes {
   /** Phoenix perps with a fresh mark. */
   perps(now: number): readonly PerpMarket[];
+  /** Spot tokens with their prices (unpriced when stale); absent where no spot venue is wired. */
+  spots?(now: number): readonly SpotMarket[];
   market(marketId: string): Promise<MarketState>;
 }
 
-/** The live catalog's Phoenix marks (refreshed every 15 s) and the event venue's market reads, through its rate limit. */
+/**
+ * The live catalog's Phoenix marks (refreshed every 15 s), its spot prices, and the event venue's market reads, through
+ * its rate limit.
+ */
 export function liveQuotes(
-  catalog: { forTime(now: number): Pick<Catalog, "perps"> },
+  catalog: { forTime(now: number): Pick<Catalog, "perps" | "spots"> },
   events: Pick<EventVenue, "marketState">,
 ): TrackerQuotes {
   return {
     perps: (now) => catalog.forTime(now).perps,
+    spots: (now) => catalog.forTime(now).spots ?? [],
     market: (marketId) => events.marketState(marketId, Date.now()),
   };
 }
@@ -207,8 +213,8 @@ export function createTracker({
   }
 
   /** A basket's worth now, or undefined when any leg can't be valued. */
-  function value(holding: Holding, perps: ReadonlyMap<string, PerpMarket>, markets: ReadonlyMap<string, MarketState>,
-    already: ReadonlyMap<string, boolean> | undefined): Valued | undefined {
+  function value(holding: Holding, perps: ReadonlyMap<string, PerpMarket>, spots: ReadonlyMap<string, SpotMarket>,
+    markets: ReadonlyMap<string, MarketState>, already: ReadonlyMap<string, boolean> | undefined): Valued | undefined {
     let total = 0n;
     let eventGap = 0n;
     let resolved: Valued["resolved"];
@@ -216,6 +222,8 @@ export function createTracker({
       let worth: bigint | undefined;
       if (leg.kind === "perp") {
         worth = perpValue(leg, perps.get(leg.symbol));
+      } else if (leg.kind === "spot") {
+        worth = spotValue(leg, spots.get(leg.mint));
       } else {
         const won = already?.get(leg.marketId);
         const state: MarketState = won === undefined
@@ -247,12 +255,13 @@ export function createTracker({
    * member's own for one member) to now. A bet held on both sides: the card side's value, since
    * callers and faders together would cancel. Undefined: the baskets' value together.
    */
-  function moveOf(subject: Subject, valued: readonly Valued[], perps: ReadonlyMap<string, PerpMarket>): Move | undefined {
+  function moveOf(subject: Subject, valued: readonly Valued[], perps: ReadonlyMap<string, PerpMarket>,
+    spots: ReadonlyMap<string, SpotMarket>): Move | undefined {
     const side = valued.filter(({ holding }) => !isFadeOffer(holding.offerId));
     if ("ticker" in subject) {
       for (const { holding } of [...side, ...valued]) {
-        const leg = holding.legs.find((held): held is HeldPerp => held.kind === "perp");
-        const mark = leg && perps.get(leg.symbol)?.mark;
+        const leg = holding.legs.find((held): held is HeldPerp | HeldSpot => held.kind !== "event");
+        const mark = leg?.kind === "perp" ? perps.get(leg.symbol)?.mark : leg && spots.get(leg.mint)?.priceMicros;
         if (leg && leg.entry > 0n && mark !== undefined && mark !== null && mark > 0n) return { entry: leg.entry, current: mark };
       }
       return undefined;
@@ -265,7 +274,8 @@ export function createTracker({
   }
 
   /** The card's message: its resolution if one is due, else its moves. Undefined when nothing is due. */
-  function message(card: readonly Valued[], at: number, perps: ReadonlyMap<string, PerpMarket>): { text: string; valued: Valued[] } | undefined {
+  function message(card: readonly Valued[], at: number, perps: ReadonlyMap<string, PerpMarket>,
+    spots: ReadonlyMap<string, SpotMarket>): { text: string; valued: Valued[] } | undefined {
     // The card's own side names it: a fade's basket is the card's other side.
     const first = (card.find(({ holding }) => !isFadeOffer(holding.offerId)) ?? card[0]!).holding;
     const nameOf = members.names(first.app, first.groupId);
@@ -287,7 +297,7 @@ export function createTracker({
       const subject = basketSubject(first.basket);
       text = moveLine(subject, valued.map(({ holding, value }) => ({
         name: name(holding), inMicros: holding.amountMicros, valueMicros: value,
-      })), moveOf(subject, valued, perps));
+      })), moveOf(subject, valued, perps, spots));
     }
     return { text: first.mode === "paper" ? `${text}\n${paperLabel}` : text, valued };
   }
@@ -454,7 +464,8 @@ export function createTracker({
     if (quiet(at)) return;
     const perpList = quotes.perps(at);
     const perps = new Map(perpList.map((market) => [market.symbol, market]));
-    const valued = holdings.flatMap((holding) => value(holding, perps, markets, resolutions.get(holding.confirmationId)) ?? []);
+    const spots = new Map((quotes.spots?.(at) ?? []).map((market) => [market.mint, market]));
+    const valued = holdings.flatMap((holding) => value(holding, perps, spots, markets, resolutions.get(holding.confirmationId)) ?? []);
     for (const basket of valued) seed(basket);
     // A fade and a one-leg call are variants of their card: one message for the whole card.
     const cards = groupBy(valued, ({ holding }) => `${holding.mode}:${parentOffer(db, holding.offerId) ?? holding.offerId}`);
@@ -463,13 +474,13 @@ export function createTracker({
       const { groupId, cardId, offerId, app } = card[0]!.holding;
       if (isDmGroup(groupId)) continue;
       const poster = posters(app);
-      const due = message(card, at, perps);
+      const due = message(card, at, perps, spots);
       if (!due || !poster || poster.stopped || stopped) continue;
       record(due.valued, at);
       for (const { holding } of due.valued) {
         updated.beliefs.add(holding.basket.belief.id);
         for (const leg of holding.legs) {
-          if (leg.kind === "perp") updated.subjects.add(subjectKey(groupId, holding.handle, leg.symbol));
+          if (leg.kind !== "event") updated.subjects.add(subjectKey(groupId, holding.handle, leg.symbol));
         }
       }
       void poster.update(groupId, cardId, due.text).then((sent) => {

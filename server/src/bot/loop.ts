@@ -31,7 +31,7 @@
 // its positions are on the member's own dashboard.
 import { randomUUID } from "node:crypto";
 import {
-  config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket,
+  config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf,
 } from "../basket/index.ts";
 import type { Basket, Belief, EventLeg, OfferDecision, OfferText } from "../basket/index.ts";
 import { closeRef } from "../execution/close.ts";
@@ -1099,7 +1099,7 @@ export function createChatLoop({
     }
     running.add(eventId);
     const outcome = await executor.closeBasket({
-      groupId, offerId, confirmationId, openConfirmationId, handle, markPrices, eventPrices,
+      groupId, offerId, confirmationId, openConfirmationId, handle, markPrices, eventPrices, spotPrices: spotPricesOf(at),
     }).catch((): CloseOutcome => ({ kind: "ambiguous" })).finally(() => running.delete(eventId));
     members.finishCall(eventId, outcome.kind === "nothing_open" ? "failed" : outcome.kind);
     const said = outcome.lines ?? [];

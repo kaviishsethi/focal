@@ -28,7 +28,7 @@ function sized(basket: Basket, amount = usd(20)) {
   return result;
 }
 
-const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
+const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.kind === "spot" ? leg.usdcMicros : leg.deposit);
 const byKind = (result: Payoff) => Object.fromEntries(result.scenarios.map((scenario) => [scenario.kind, scenario]));
 const point = (result: Payoff, movePct: number) => {
   if (result.curve.kind !== "moves") throw new Error("expected a moves curve");

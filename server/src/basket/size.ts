@@ -1,7 +1,8 @@
 import { BPS, config, MICRO_PER_CENT } from "./config.ts";
 import { divideUp, formatMoney } from "./money.ts";
 import { legsByPart } from "./thesis.ts";
-import type { Basket, EventLeg, Leg, PerpLeg } from "./types.ts";
+import { tokensFor } from "./spot.ts";
+import type { Basket, EventLeg, Leg, PerpLeg, SpotLeg } from "./types.ts";
 
 export const sizeConfig = {
   /** A perp-and-event part's event, the kicker, takes this share of the part, or its own minimum when that's more. */
@@ -14,7 +15,7 @@ export type SizedBasket =
 
 const floorCents = (micros: bigint) => micros / MICRO_PER_CENT * MICRO_PER_CENT;
 const ceilCents = (micros: bigint) => divideUp(micros, MICRO_PER_CENT) * MICRO_PER_CENT;
-const spendOf = (leg: Leg) => leg.kind === "perp" ? leg.collateral : leg.deposit;
+export const spendOf = (leg: Leg) => leg.kind === "perp" ? leg.collateral : leg.kind === "spot" ? leg.usdcMicros : leg.deposit;
 
 // The quoted collateral per lot is an upper bound on the true per-lot cost, so scaled collateral, rounded up, always
 // covers the lots; the lots are as many as the share covers at that cost, so it never passes the share.
@@ -43,21 +44,33 @@ function scaleEvent(leg: EventLeg, share: bigint): EventLeg {
   };
 }
 
-// The least whole-cent share a leg takes: one perp lot, or an event's minimum order (and one contract increment).
+// The whole share is spent on the token; the tokens it buys at the quoted price are rounded down.
+function scaleSpot(leg: SpotLeg, share: bigint): SpotLeg {
+  return { ...leg, usdcMicros: share, estimatedTokensAtomic: tokensFor(share, leg.entryPriceMicros, leg.decimals) };
+}
+
+function scaleLeg(leg: Leg, share: bigint): Leg {
+  return leg.kind === "perp" ? scalePerp(leg, share) : leg.kind === "spot" ? scaleSpot(leg, share) : scaleEvent(leg, share);
+}
+
+// The least whole-cent share a leg takes: one perp lot, a spot leg's minimum, or an event's minimum order (and one
+// contract increment).
 function legMinimum(leg: Leg): bigint {
   if (leg.kind === "perp") return ceilCents(divideUp(leg.collateral, leg.numBaseLots));
+  if (leg.kind === "spot") return config.spot.minimumMicros;
   const { contractIncrementMicro: increment, minimumDeposit } = config.event;
   const increments = ceilCents(divideUp(leg.deposit * increment, leg.estimatedContractsMicro));
   return increments > minimumDeposit ? increments : minimumDeposit;
 }
 
-/** A part's legs are one perp and one event: the event is the kicker. */
+/** A part's legs are one perp or spot leg and one event: the event is the kicker. */
 const isPaired = (legs: readonly Leg[]) =>
-  legs.length === 2 && legs.some((leg) => leg.kind === "perp") && legs.some((leg) => leg.kind === "event");
+  legs.length === 2 && legs.some((leg) => leg.kind !== "event") && legs.some((leg) => leg.kind === "event");
 
 /**
  * Each leg's whole-cent share of one part's amount, in leg order, or undefined when a leg would fall under its own
- * minimum. A perp and an event: the event gets a quarter, or its minimum when that's more, and the perp the rest.
+ * minimum. A perp (or spot leg) and an event: the event gets a quarter, or its minimum when that's more, and the perp
+ * (or spot leg) the rest.
  * Anything else: equal shares, the leftover cents unspent.
  */
 function partShares(legs: readonly Leg[], amount: bigint): bigint[] | undefined {
@@ -77,7 +90,7 @@ function partShares(legs: readonly Leg[], amount: bigint): bigint[] | undefined 
 function partMinimum(legs: readonly Leg[]): bigint {
   if (!isPaired(legs)) return BigInt(legs.length) * legs.reduce((high, leg) => (legMinimum(leg) > high ? legMinimum(leg) : high), 0n);
   const event = legMinimum(legs.find((leg) => leg.kind === "event")!);
-  const perp = legMinimum(legs.find((leg) => leg.kind === "perp")!);
+  const perp = legMinimum(legs.find((leg) => leg.kind !== "event")!);
   // The perp's share is the rest after the kicker, at most three quarters of the part: both bounds hold here, and
   // the cent rounding of the quarter settles within a few cents.
   let amount = event + perp;
@@ -96,9 +109,10 @@ export function minimumOf(basket: Basket): bigint {
 
 /**
  * Sizes a basket for a called amount. Each thesis part (one per belief, legsByPart) gets an equal whole-cent share;
- * inside a part, a perp and an event split it a quarter to the event (its minimum when that's more) and the rest to
- * the perp, and anything else splits it equally. A perp is floored to whole lots and an event to Jupiter's contract
- * increment, so the legs never spend more than the amount: cents left over stay unspent. Under the minimum
+ * inside a part, a perp (or spot leg) and an event split it a quarter to the event (its minimum when that's more) and
+ * the rest to the perp, and anything else splits it equally. A perp is floored to whole lots, an event to Jupiter's
+ * contract increment and a spot leg spends exactly its share, so the legs never spend more than the amount: cents
+ * left over stay unspent. Under the minimum
  * (minimumOf) nothing is sized: the result says the minimum.
  */
 export function sizeBasket(basket: Basket, amountMicros: bigint): SizedBasket {
@@ -112,7 +126,7 @@ export function sizeBasket(basket: Basket, amountMicros: bigint): SizedBasket {
     if (!split) throw new Error("A basket at its minimum has a leg under its own");
     legs.forEach((leg, index) => shares.set(leg, split[index]!));
   }
-  const legs = basket.legs.map((leg) => (leg.kind === "perp" ? scalePerp(leg, shares.get(leg)!) : scaleEvent(leg, shares.get(leg)!)));
+  const legs = basket.legs.map((leg) => scaleLeg(leg, shares.get(leg)!));
   const spentMicros = legs.reduce((total, leg) => total + spendOf(leg), 0n);
   if (spentMicros > amountMicros) throw new Error("A sized basket spent past its amount");
   return { kind: "sized", basket: { ...basket, legs }, spentMicros };

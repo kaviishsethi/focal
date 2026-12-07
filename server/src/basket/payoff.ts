@@ -6,6 +6,7 @@
 //   - A 1x perp gains or loses its exposure times the move, and is never worth less than nothing: its loss is
 //     capped at its collateral (tracking values a held perp the same way, tracking/value.ts). Its exposure is
 //     its notional with the 1% limit buffer taken back out, the size at the mark it was quoted at.
+//   - A spot buy is exactly linear: the USDC it spent times the token's move, never below losing all of it.
 //   - A price template's event leg settles on its condition at the moved price ("above $100,000": strictly
 //     above; "hits": at or past), its held side paying $1 a contract.
 //   - A claim's event leg (no price behind it) pays when the take is right (a move above zero), loses when it's
@@ -23,7 +24,8 @@
 import { BPS, config, MICRO_PER_USD } from "./config.ts";
 import { abs, decimalToMicro, divideUp } from "./money.ts";
 import { partOf } from "./thesis.ts";
-import type { Basket, Direction, EventLeg, Leg, PerpLeg } from "./types.ts";
+import { spendOf } from "./size.ts";
+import type { Basket, Direction, EventLeg, PerpLeg, SpotLeg } from "./types.ts";
 
 export const payoffConfig = {
   /** How far a scenario moves an underlying, in basis points: 10%, the same move that makes Bluff post an update. */
@@ -45,20 +47,19 @@ export interface Scenario {
 }
 
 export type PayoffCurve =
-  /** A basket with a perp: P&L at each move along the take's axis. */
+  /** A basket with a perp or a spot leg: P&L at each move along the take's axis. */
   | { kind: "moves"; points: { movePct: number; pnlMicros: bigint }[] }
   /** Event legs only: P&L when the take is right and when it's wrong. */
   | { kind: "binary"; right: bigint; wrong: bigint };
 
 export interface Payoff {
   totalCostMicros: bigint;
-  /** Every leg is a 1x perp or an event deposit, so the most it can lose is what went in. */
+  /** Every leg is a 1x perp, a spot buy or an event deposit, so the most it can lose is what went in. */
   maxLossMicros: bigint;
   scenarios: [Scenario, Scenario, Scenario];
   curve: PayoffCurve;
 }
 
-const spendOf = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
 const sideOf = (direction: Direction) => (direction === "up" ? 1n : -1n);
 
 /** Exposure at the quoted mark: the notional was taken at the 1% buffered limit (perp.ts). */
@@ -68,6 +69,12 @@ const exposureOf = (leg: PerpLeg) => leg.notional * BPS / (BPS + config.perp.lim
 function perpPnl(leg: PerpLeg, bps: bigint): bigint {
   const pnl = exposureOf(leg) * bps / BPS;
   return pnl < -leg.collateral ? -leg.collateral : pnl;
+}
+
+/** A spot buy's P&L for a move of `bps` up in its token: linear, never below losing what it spent. */
+function spotPnl(leg: SpotLeg, bps: bigint): bigint {
+  const pnl = leg.usdcMicros * bps / BPS;
+  return pnl < -leg.usdcMicros ? -leg.usdcMicros : pnl;
 }
 
 /** How the take did: right, wrong, or nothing happened. */
@@ -103,11 +110,13 @@ function symbolOf(basket: Basket, leg: EventLeg): string | undefined {
   return partOf(basket, leg).instrument?.symbol ?? /^(\S+) /.exec(leg.description)?.[1];
 }
 
-/** Each underlying in the basket: a perp's own mark and side, else the template's belief and `marks`. */
+/** Each underlying in the basket: a perp's own mark and side, a spot leg's entry (bought, so up), else the template's
+ * belief and `marks`. */
 function underlyings(basket: Basket, marks: ReadonlyMap<string, bigint>): Map<string, Underlying> {
   const found = new Map<string, Underlying>();
   for (const leg of basket.legs) {
     if (leg.kind === "perp") found.set(leg.symbol, { mark: leg.mark, direction: leg.side === "long" ? "up" : "down" });
+    if (leg.kind === "spot" && !found.has(leg.symbol)) found.set(leg.symbol, { mark: leg.entryPriceMicros, direction: "up" });
   }
   for (const leg of basket.legs) {
     const { belief } = partOf(basket, leg);
@@ -182,6 +191,10 @@ export function payoff(basket: Basket, marks: ReadonlyMap<string, bigint> = new 
         pnl += perpPnl(leg, bps(leg.symbol));
         continue;
       }
+      if (leg.kind === "spot") {
+        pnl += spotPnl(leg, bps(leg.symbol));
+        continue;
+      }
       const symbol = symbolOf(basket, leg);
       const asset = symbol === undefined ? undefined : assets.get(symbol);
       const pays = eventPays(leg, asset && movedPrice(asset, bps(symbol!)), result);
@@ -204,7 +217,7 @@ export function payoff(basket: Basket, marks: ReadonlyMap<string, bigint> = new 
     scenario("flat", () => 0n, "flat"),
     scenario("thesis_hits", (symbol) => thesis.get(symbol) ?? move, "right"),
   ];
-  const curve: PayoffCurve = basket.legs.some((leg) => leg.kind === "perp")
+  const curve: PayoffCurve = basket.legs.some((leg) => leg.kind !== "event")
     ? {
       kind: "moves",
       points: payoffConfig.curvePct.map((movePct) => ({

@@ -3,7 +3,7 @@
 // same code from the same readers the chat and the boards use (readGroupState), so a number on /dashboard is the
 // number Bluff says in the group and shows on /g/:groupId. Money is integer micro-USD until the last step, where it's
 // rounded to cents exactly the way the boards round it (centsRounded), then sent as a plain number of dollars.
-import { config, formatMoney, marksOf, minimumOf, payoff, previewAmount, sizeBasket } from "../basket/index.ts";
+import { config, formatMoney, formatPrice, marksOf, minimumOf, payoff, previewAmount, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, EventLeg, Leg, Payoff } from "../basket/index.ts";
 import { groupApp, knownResolutions, readGroupState, readTrades, valueLegs } from "../bot/group-state.ts";
 import type { GroupState, StateSources } from "../bot/group-state.ts";
@@ -35,12 +35,12 @@ export interface PayoffView {
 
 /** One leg of a card, before anyone's in. */
 export interface CardLeg {
-  kind: "perp" | "event";
-  /** "long nvda", "yes on nvda closes above $150 on dec 31" */
+  kind: "perp" | "event" | "spot";
+  /** "long nvda", "buy jitosol", "yes on nvda closes above $150 on dec 31" */
   label: string;
-  /** The perp's Phoenix symbol, or the event's Jupiter market ID. */
+  /** The perp's Phoenix symbol, the spot token's symbol, or the event's Jupiter market ID. */
   symbol: string;
-  side: "long" | "short" | "yes" | "no";
+  side: "long" | "short" | "yes" | "no" | "buy";
   /** What the leg does for the take. */
   reason: string;
 }
@@ -187,6 +187,12 @@ export function cardLeg(leg: Leg): CardLeg {
       reason: `gains as ${leg.symbol.toLowerCase()} ${leg.side === "long" ? "rises" : "falls"}. 1x, so the most it loses is what's in.`,
     };
   }
+  if (leg.kind === "spot") {
+    return {
+      kind: "spot", label: legWhat(leg), symbol: leg.symbol, side: "buy",
+      reason: `gains as ${leg.symbol.toLowerCase()} rises. bought spot, so the most it loses is what's in.`,
+    };
+  }
   const what = leg.description.toLowerCase();
   return {
     kind: "event", label: legWhat(leg), symbol: leg.marketId, side: leg.outcome,
@@ -269,6 +275,15 @@ export function buildDashboard(
         ...(offered ? cardLeg(offered) : { kind: "perp", label: `${leg.side} ${leg.symbol.toLowerCase()}`, symbol: leg.symbol, side: leg.side, reason: "" }),
         spendUsd: usd(leg.collateral), entryLabel: formatMoney(leg.entry), markLabel: mark && mark > 0n ? formatMoney(mark) : "—",
         pnlUsd: usd((worth ?? leg.collateral) - leg.collateral),
+      };
+    }
+    if (leg.kind === "spot") {
+      const offered = basket.legs.find((candidate) => candidate.kind === "spot" && candidate.mint === leg.mint);
+      const price = catalog.spots?.find((market) => market.mint === leg.mint)?.priceMicros ?? null;
+      return {
+        ...(offered ? cardLeg(offered) : { kind: "spot", label: `buy ${leg.symbol.toLowerCase()}`, symbol: leg.symbol, side: "buy", reason: "" }),
+        spendUsd: usd(leg.usdcMicros), entryLabel: formatPrice(leg.entry), markLabel: price && price > 0n ? formatPrice(price) : "—",
+        pnlUsd: usd((worth ?? leg.usdcMicros) - leg.usdcMicros),
       };
     }
     const offered = basket.legs.find((candidate): candidate is EventLeg => candidate.kind === "event" && candidate.marketId === leg.marketId);

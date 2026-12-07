@@ -93,6 +93,26 @@ describe("reconcile", () => {
     expect(execution.positions(HANDLE)).toMatchObject([{ market: "NVDA", size: 31n, spentMicros: 4_920_000n, state: "open", signature: "landed-sig" }]);
   });
 
+  it("settles an ambiguous spot buy as sent on Privy's record and the chain's status, and records the holding", async () => {
+    const wif = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+    const buy = left("jupiter_spot_buy", "ambiguous", {
+      detail: { position: { handle: HANDLE, venue: "jupiter_spot", market: wif, side: "buy", childIndex: null, size: "4050000", spentMicros: "5000000" } },
+    });
+    records.set(wallets.reservation(buy)!.idempotencyKey, { hash: "spot-sig", status: "confirmed" });
+    chain.state.statuses.set("spot-sig", LANDED);
+    expect(await reconcile(deps)).toMatchObject({ settled: 1, left: 0 });
+    expect(execution.step(buy)).toMatchObject({ landing: "landed", signature: "spot-sig" });
+    expect(execution.positions(HANDLE)).toMatchObject([{ venue: "jupiter_spot", market: wif, side: "buy", size: 4_050_000n, spentMicros: 5_000_000n, state: "open" }]);
+  });
+
+  it("never gives back a spot buy Privy broadcast on its own blockhash's expiry: only a finalized failure", async () => {
+    const buy = left("jupiter_spot_buy", "signing", { detail: ownBlockhash });
+    chain.state.height = 151n;
+    chain.state.finalized = 151n;
+    await reconcile(deps);
+    expect(wallets.reservation(buy)?.state).toBe("signing");
+  });
+
   it("gives back an ambiguous send only when it failed at finalized, never on Privy's word or a confirmed failure", async () => {
     const gas = left("gas", "ambiguous");
     records.set(wallets.reservation(gas)!.idempotencyKey, { hash: "failed-sig", status: "execution_reverted" });
