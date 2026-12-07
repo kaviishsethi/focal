@@ -3,12 +3,12 @@
 .iris { display: block; overflow: visible; }
 /* stroke: none because styles.css strokes every bare svg circle for the older pages' icons. */
 .iris circle { stroke: none; }
-.iris-dot { fill: var(--ink); animation: iris-resolve 640ms var(--ease) var(--delay) both; }
-.iris-pupil { fill: var(--action); animation: iris-resolve 640ms var(--ease) 560ms both; }
+.iris-dot { fill: var(--ink); animation: iris-resolve 520ms var(--ease) var(--delay) both; }
+.iris-pupil { fill: var(--action); animation: iris-resolve 420ms var(--ease) 0ms both; }
 .iris-band { transition: transform 900ms var(--ease); }
 
 @keyframes iris-resolve {
-  from { opacity: 0; }
+  from { opacity: 0.28; }
 }
 
 @media (prefers-reduced-motion: reduce) {
