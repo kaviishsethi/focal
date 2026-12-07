@@ -80,16 +80,16 @@ export function SignIn({ title }: { title: string }) {
     setError(null);
     setBusy(true);
     try {
-      if (!(await session.signIn())) setError("sign in didn't finish. try again.");
+      if (!(await session.signIn())) setError("Sign in didn’t finish. Try again.");
     } catch {
-      setError("sign in didn't finish. try again.");
+      setError("Sign in didn’t finish. Try again.");
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Hero title={title} sub="sign in with the number you text focal from.">
-      <ActionBar label="sign in with your number" busy={busy} onPress={signIn} error={error} />
+    <Hero title={title} sub="Sign in with the number you text focal from.">
+      <ActionBar label="Sign in with your number" busy={busy} onPress={signIn} error={error} />
     </Hero>
   );
 }
@@ -109,9 +109,9 @@ export function Hero(props: { title: string; sub?: string; children?: ReactNode 
 /** Short copy for anything that went wrong talking to focal. */
 export function problem(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 401) return "sign in didn't stick. try again.";
-    if (e.status === 403) return "focal needs the number you text it from. sign in with that one.";
-    if (e.status === 409) return "that didn't take. try again.";
+    if (e.status === 401) return "Sign in didn’t stick. Try again.";
+    if (e.status === 403) return "focal needs the number you text it from. Sign in with that one.";
+    if (e.status === 409) return "That didn’t take. Try again.";
   }
-  return "couldn't reach focal. try again.";
+  return "Couldn’t reach focal. Try again.";
 }

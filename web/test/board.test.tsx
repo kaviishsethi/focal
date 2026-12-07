@@ -181,12 +181,12 @@ describe("a receipt", () => {
     render(<App path="/r/aaa111" />);
     const word = await screen.findByRole("heading", { level: 1, name: "right" });
     expect(screen.getByText("sam said yes on “fed cuts in december”. resolved yes.")).toBeTruthy();
-    const market = screen.getByRole("region", { name: "the market" });
+    const market = screen.getByRole("region", { name: "The market" });
     expect(within(market).getByText("fed cuts in december")).toBeTruthy();
     expect(within(market).getByText("jup-fed-dec")).toBeTruthy();
     expect(within(market).getByText(/^yes · graded /)).toBeTruthy();
-    const position = screen.getByRole("region", { name: "the position" });
-    expect(within(position).getByText("paper · no real money")).toBeTruthy();
+    const position = screen.getByRole("region", { name: "The position" });
+    expect(within(position).getByText("Paper · no real money")).toBeTruthy();
     // The verdict comes before the quote in reading order.
     const quote = screen.getByText("“fed cuts in december”");
     expect(word.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -197,11 +197,11 @@ describe("a receipt", () => {
     render(<App path="/r/aaa111" />);
     expect(await screen.findByRole("heading", { level: 1, name: "pending" })).toBeTruthy();
     expect(screen.getByText(/grades after/)).toBeTruthy();
-    expect(screen.getByText("not yet")).toBeTruthy();
-    expect(screen.getAllByText("not stamped yet").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/verified on solana/)).toBeNull();
+    expect(screen.getByText("Not yet")).toBeTruthy();
+    expect(screen.getAllByText("Not stamped yet").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/verified on solana/i)).toBeNull();
     expect(screen.queryByText(/own wallet/)).toBeNull();
-    expect(screen.queryByText("paper · no real money")).toBeNull();
+    expect(screen.queryByText("Paper · no real money")).toBeNull();
   });
 
   it("keeps an older receipt's quote-first page, its download and copy link", async () => {
@@ -212,12 +212,12 @@ describe("a receipt", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<App path="/r/aaa111" />);
     expect(await screen.findByText("“fed cuts in december”")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "the market" })).toBeNull();
-    expect(screen.getByRole("link", { name: "download the card" }).getAttribute("href")).toBe("/api/receipts/aaa111/card.png");
-    await user.click(screen.getByRole("button", { name: "copy link" }));
+    expect(screen.queryByRole("region", { name: "The market" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Download card" }).getAttribute("href")).toBe("/api/receipts/aaa111/card.png");
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
     expect(writeText).toHaveBeenCalled();
-    expect(await screen.findByRole("button", { name: "link copied" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "solana verification" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Solana verification" })).toBeTruthy();
   });
 
   it("offers Telegram from the receipt only with a link", async () => {

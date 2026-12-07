@@ -1,8 +1,9 @@
 // A full-bleed horizon of dot columns for `values`, redrawn when its box changes width. The crest takes the element's
 // `color` (sage, or clay on a loss); the columns take --ink. `focus` (0..1 along the series) lifts one column, for a
-// hover readout or a callout. The words for it are the caller's (`label`): the canvas is one image to a screen reader.
+// hover readout or a callout. A `--pitch` custom property on the element sets the column spacing (7px by default).
+// The words for it are the caller's (`label`): the canvas is one image to a screen reader.
 import { useLayoutEffect, useRef } from "react";
-import { context2d, drawHorizon } from "../lib/dots.ts";
+import { context2d, drawHorizon, HORIZON_PITCH } from "../lib/dots.ts";
 import "./dots.css";
 
 export function HorizonChart({ values, label, className, focus = null }: { values: readonly number[]; label: string; className?: string; focus?: number | null }) {
@@ -18,7 +19,8 @@ export function HorizonChart({ values, label, className, focus = null }: { value
       const ctx = context2d(el, width, height);
       if (!ctx) return;
       const style = getComputedStyle(el);
-      drawHorizon(ctx, width, height, values, style.getPropertyValue("--ink").trim() || "#ECE9E1", style.color || "#8DC6A0", focus);
+      const pitch = parseFloat(style.getPropertyValue("--pitch")) || HORIZON_PITCH;
+      drawHorizon(ctx, width, height, values, style.getPropertyValue("--ink").trim() || "#ECE9E1", style.color || "#8DC6A0", focus, pitch);
     };
     draw();
     if (typeof ResizeObserver === "undefined") return;

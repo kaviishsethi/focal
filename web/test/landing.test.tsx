@@ -92,17 +92,22 @@ describe("landing page", () => {
     ]);
     const hero = screen.getByRole("region", { name: "Investing that texts you first." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
-    expect(within(hero).getByRole("link", { name: "Open dashboard →" }).getAttribute("href")).toBe("/dashboard");
+    // The dashboard is already in the nav and the footer; the hero's second action explains instead.
+    expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "It texts you first. Only when it matters.",
       "Three Solana venues. One thread.",
-      "Nothing moves without your word. Every dollar is read back first.",
+      "Nothing moves without your word. Not a cent past what you type.",
       "Where conviction comes into focus.",
-      "Product", "Venues", "Safety",
     ]);
-    const footer = screen.getByRole("navigation", { name: "site" });
-    expect(within(footer).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/dashboard", "/setup", "/access"]);
-    expect(screen.getByText("focal is software, not a broker or investment adviser. Illustrative figures on this page.")).toBeTruthy();
+    // The footer: the lockup, the three routes, the one disclaimer, and nothing repeated from the page.
+    const footer = screen.getByRole("contentinfo");
+    expect(within(screen.getByRole("navigation", { name: "site" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Dashboard", "/dashboard"], ["Setup", "/setup"], ["Access", "/access"],
+    ]);
+    expect(within(footer).getByText("focal is software, not a broker or investment adviser. Illustrative figures on this page.")).toBeTruthy();
+    expect(within(footer).getByText("© 2026 focal")).toBeTruthy();
+    expect(within(footer).queryByText(/Venues|Safety|Jupiter|proactive/)).toBeNull();
     // No retired routes or names, no loading or empty stubs, and nothing fetched.
     expect(document.querySelectorAll('a[href^="/demo"]')).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/harbor|demo|Loading|Public takes/i);
@@ -114,7 +119,7 @@ describe("landing page", () => {
     openLanding();
     expect(words(screen.getByRole("heading", { level: 1 }))).toBeLessThanOrEqual(6);
     expect(words(document.querySelector(".lp-lead")!)).toBeLessThanOrEqual(22);
-    for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(11);
+    for (const h of screen.getAllByRole("heading", { level: 2 })) expect(words(h)).toBeLessThanOrEqual(12);
   });
 
   it("opens the stage on a whole Build scene, in focal's own words", () => {
@@ -124,14 +129,21 @@ describe("landing page", () => {
       ["Build", "true"], ["Check-in", "false"], ["Group call", "false"], ["Split", "false"],
     ]);
     const thread = screen.getByRole("log", { name: "Build: an iMessage thread with focal" });
+    // Every thread opens on Messages' centred service-and-time line.
+    expect(thread.querySelector(".msg-time")!.textContent).toBe("iMessage · Today 9:02 AM");
     expect(within(thread).getByText("AI infra + Solana DeFi, no TSLA")).toBeTruthy();
     expect(within(thread).getAllByText("33.3%")).toHaveLength(3);
     expect(within(thread).getByText("NVDA · Phoenix 1x")).toBeTruthy();
     expect(within(thread).getByRole("img", { name: "equal weights: two spot holdings and one 1x perp" })).toBeTruthy();
     expect(within(thread).getByText("you asked to leave it out.")).toBeTruthy();
+    // Typing the amount is the confirmation: no tapback on a trade.
     expect(within(thread).getByText("invest 100")).toBeTruthy();
-    expect(within(thread).getByRole("img", { name: "thumbs up" })).toBeTruthy();
-    expect(within(thread).getByText("filled. $99.82 deployed on solana.")).toBeTruthy();
+    expect(within(thread).queryByRole("img", { name: "thumbs up" })).toBeNull();
+    // The fill's dots sit under its bubble, where Messages says "Delivered", never inside a grey bubble.
+    const filled = within(thread).getByText("filled. $99.82 deployed on solana.");
+    expect(filled.querySelector(".dots")).toBeNull();
+    expect(filled.closest("li")!.querySelector(".msg-receipt")!.textContent).toBe("3 legs filled");
+    expect(document.body.textContent).not.toContain("👍 on the readback");
   });
 
   it("switches scenes from the tabs and the arrow keys", async () => {
@@ -149,6 +161,7 @@ describe("landing page", () => {
     expect(within(group).getByText("priced that on solana if anyone wants in.")).toBeTruthy();
     expect(within(group).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
     expect(within(group).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
+    expect(within(group).queryByRole("img", { name: "thumbs up" })).toBeNull();
 
     await user.keyboard("{ArrowLeft}");
     const checkin = screen.getByRole("log", { name: "Check-in: an iMessage thread with focal" });
@@ -159,27 +172,48 @@ describe("landing page", () => {
   it("marks the day's two check-ins on the horizon and reads each one back", async () => {
     const { user } = openLanding();
     const day = screen.getByRole("figure", { name: "An example day with focal" });
-    expect(within(day).getByText("sam — nvda is up 14% since entry (+$4.72).")).toBeTruthy();
+    // The chart and the check-in agree: NVDA, 12% since entry, the same line the Check-in scene sends.
+    expect(within(day).getByText("NVDA since entry")).toBeTruthy();
+    expect(within(day).getByText("sam — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
+    expect(within(day).getByRole("button", { name: "+12% move check-in 2:18 PM" })).toBeTruthy();
     expect(within(day).getByText("Quiet hours")).toBeTruthy();
+    expect(within(day).getByText("11 PM – 9 AM")).toBeTruthy();
     await user.click(within(day).getByRole("button", { name: "Event settled 6:04 PM" }));
     expect(within(day).getByRole("button", { name: "Event settled 6:04 PM" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(day).getByText("25 bps decrease resolved yes. sam called it (+$5.00).")).toBeTruthy();
   });
 
-  it("shows what focal can't do beside the pause switch, which links to the real one", async () => {
-    const { user } = openLanding();
-    const guard = screen.getByRole("region", { name: "Nothing moves without your word. Every dollar is read back first." });
+  it("shows what focal can't do beside a still picture of the Access switch, which links to the real one", () => {
+    openLanding();
+    const guard = screen.getByRole("region", { name: "Nothing moves without your word. Not a cent past what you type." });
     expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
-      "focal prices it", "You type the amount", "Your wallet signs that", "Solana settles it",
+      "focal prices it", "You type the amount", "Your wallet signs exactly that.", "Solana settles it",
     ]);
     const cant = within(guard).getByText("Fill a trade you didn’t confirm.").closest("ul")!;
-    expect(within(cant).getAllByRole("listitem")).toHaveLength(4);
-    const toggle = within(guard).getByRole("switch", { name: "focal can sign" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    await user.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(within(guard).getByText("Paused. Nothing moves until you turn it back on.")).toBeTruthy();
-    expect(within(guard).getByRole("link", { name: "Pause or revoke in Access →" }).getAttribute("href")).toBe("/access");
+    expect(within(cant).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Fill a trade you didn’t confirm.",
+      "Spend more than the amount you typed.",
+      "Send money to an address someone types.",
+      "Pay a friend without your thumbs-up on the readback.",
+    ]);
+    // The payment claim is made once, and no emoji draws it.
+    expect(guard.textContent!.match(/Pay a friend|Paying a friend/g)).toHaveLength(1);
+    expect(guard.textContent).not.toContain("👍");
+    // The preview pauses nothing: no switch to press, just the real control behind the link.
+    expect(within(guard).queryByRole("switch")).toBeNull();
+    expect(within(guard).getByText("focal can sign")).toBeTruthy();
+    expect(within(guard).getByRole("link", { name: "Manage in Access →" }).getAttribute("href")).toBe("/access");
+  });
+
+  it("draws the three venues in the same dot language", () => {
+    openLanding();
+    const venues = screen.getByRole("region", { name: "Three Solana venues. One thread." });
+    const art = venues.querySelectorAll("svg.venue-dots");
+    expect(art).toHaveLength(3);
+    // One dot size everywhere.
+    expect(new Set([...venues.querySelectorAll("svg.venue-dots circle")].map((c) => c.getAttribute("r")))).toEqual(new Set(["3"]));
+    expect(within(venues).getByRole("img", { name: "Example: 63 in 100 odds" }).querySelectorAll("circle.dot-on")).toHaveLength(63);
+    expect([...venues.querySelectorAll(".venue-fact .num")].map((n) => n.textContent)).toEqual(["10 tokens", "1x", "$1 or $0"]);
   });
 });
 

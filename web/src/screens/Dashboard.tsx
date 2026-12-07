@@ -2,7 +2,7 @@
 // full-bleed horizon of net P&L (hover for each point), then five underline tabs — positions (each with its venue mix
 // as dots; expand into legs and payoff; fold only after the dollar figure is read back), the Build studio (first when
 // nothing is open), cards waiting on the member, rivalries, and settled history. The wallets close the page.
-import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { describeMix, DotMix, DotRow, type MixPart } from "../components/Dots.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
@@ -14,6 +14,7 @@ import { Segmented } from "../components/Segmented.tsx";
 import { SiteNav } from "../components/SiteNav.tsx";
 import { WalletConnect } from "../components/WalletConnect.tsx";
 import { ago, legName, SOURCE_NAME } from "../lib/cards.ts";
+import { horizonColumn } from "../lib/dots.ts";
 import { signedUsd, usd } from "../lib/payoff.ts";
 import { shortAddress, useSolanaWallet, type WalletState } from "../lib/solana-wallet.ts";
 import {
@@ -205,12 +206,32 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
   const [at, setAt] = useState<number | null>(null);
   const point = at ?? path.length - 1;
   const read = signedUsd(path[point]!);
+  const last = Math.max(1, path.length - 1);
+
+  // The readout pill rides above the column it reads, clamped inside the chart; the guide marks that column.
+  const plot = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLParagraphElement>(null);
+  const [place, setPlace] = useState<{ guide: number; pill: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = plot.current;
+    if (!box) return;
+    const measure = () => {
+      const width = box.getBoundingClientRect().width;
+      if (width <= 0) return;
+      const guide = horizonColumn(width, point / last).x;
+      const half = (pill.current?.offsetWidth ?? 0) / 2;
+      setPlace({ guide, pill: Math.min(Math.max(guide, half + 8), width - half - 8) });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [point, last, read.text]);
 
   function onMove(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     if (box.width <= 0) return;
     const nx = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
-    setAt(Math.round(nx * (path.length - 1)));
+    setAt(Math.round(nx * last));
   }
 
   return (
@@ -235,14 +256,18 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
           </p>
         </div>
       </div>
-      <div className="db-plot" onPointerMove={onMove} onPointerLeave={() => setAt(null)}>
-        <p className="db-readout db-wrap num" aria-hidden="true">
-          <span>{labels[point]}</span> <span className={`tone-${read.tone}`}>{read.text}</span> <span>net</span>
+      <div className="db-wrap">
+        <p className="db-label db-chart-label">Net P&amp;L</p>
+      </div>
+      <div ref={plot} className="db-plot" onPointerMove={onMove} onPointerLeave={() => setAt(null)}>
+        {at !== null && place && <span className="db-guide" style={{ left: place.guide }} aria-hidden="true" />}
+        <p ref={pill} className="db-readout num" style={place ? { left: place.pill } : undefined} aria-hidden="true">
+          <span>{labels[point]}</span> <span className={`tone-${read.tone}`}>{read.text}</span>
         </p>
         <HorizonChart
           className={`db-chart tone-${net.tone}`}
           values={path}
-          focus={at === null ? null : at / Math.max(1, path.length - 1)}
+          focus={at === null ? null : at / last}
           label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`}
         />
       </div>
@@ -407,6 +432,9 @@ function rivalryCue(pos: DashboardPosition, rivalries: readonly Rivalry[], membe
 
 const SIDE = { call: "Call", fade: "Fade" } as const;
 
+/** A leg as one holding for a run of them: "NVDA 1x Long", so " · " is free to separate the holdings. */
+const holding = (leg: Parameters<typeof legName>[0]) => legName(leg).replace(" · ", " ");
+
 function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; token: Token; landed: Landed }) {
   const { pos } = props;
   const panel = useId();
@@ -437,12 +465,10 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
           <span className="db-quote">
             <span className={`db-side db-side-${pos.side}`}>{SIDE[pos.side]}</span> “{pos.quote}”
           </span>
-          <span className="db-tags">
-            {pos.legs.map((leg) => (
-              <span key={`${leg.kind}-${leg.symbol}-${leg.side}`} className="db-tag">{legName(leg)}</span>
-            ))}
+          <span className="db-legline">
+            <DotMix className="db-mix" parts={legMix(pos)} count={20} label={describeMix(legMix(pos))} />
+            <span className="db-legnames">{pos.legs.map(holding).join(" · ")}</span>
           </span>
-          <DotMix className="db-mix" parts={legMix(pos)} count={20} label={describeMix(legMix(pos))} />
           <span className="db-meta">
             {SOURCE_NAME[pos.source]} · {pos.groupLabel}
             {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}

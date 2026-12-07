@@ -6,36 +6,39 @@
 .lp-h3 { margin: 0; font: var(--t-h3); letter-spacing: -0.015em; }
 .lp-quiet { color: var(--ink-2); }
 .lp-lead { max-width: 30em; margin: 0; color: var(--ink-2); font: var(--t-lead); letter-spacing: -0.01em; text-wrap: pretty; }
-.lp-head { max-width: 18em; margin-bottom: clamp(40px, 5vw, 64px); }
+.lp-head { max-width: 18em; margin-bottom: clamp(36px, 4vw, 52px); }
 /* Two-tone heads: the statement, then its qualifier on its own line. */
 .lp-head .lp-quiet { display: block; }
 .lp p { text-wrap: pretty; }
 
-.lp-band { padding-block: clamp(96px, 11vw, 160px); }
+.lp-band { padding-block: clamp(76px, 7.5vw, 120px); }
 .lp-band-surface { border-block: 1px solid var(--line); background: var(--surface); }
 
 /* --- Band 1: split hero --------------------------------------------------------------------------------------- */
 
+/* Copy in columns 1–6, the stage in 7–12. The copy's top lines up with the stage's first line (its timestamp, under
+   the 80px thread header), so neither floats in empty space. */
 .lp-hero {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-items: center;
+  align-items: start;
   column-gap: 24px;
   row-gap: 48px;
-  min-height: min(calc(100svh - 68px), 880px);
-  padding-top: clamp(24px, 4vw, 56px);
-  padding-bottom: clamp(64px, 8vw, 112px);
+  padding-top: clamp(24px, 3vw, 40px);
+  padding-bottom: clamp(56px, 5vw, 76px);
 }
-.lp-hero-copy { display: grid; gap: 28px; grid-column: 1 / span 7; padding-right: clamp(0px, 3vw, 48px); }
+.lp-hero-copy { display: grid; gap: 28px; grid-column: 1 / span 6; padding-top: 118px; padding-right: clamp(0px, 2vw, 32px); }
 .lp-display span { display: block; }
 .lp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 8px; }
-.lp-stage { grid-column: 8 / -1; }
+.lp-stage { grid-column: 7 / -1; }
 
 /* --- Band 2: the day ------------------------------------------------------------------------------------------ */
 
-.day { --h: 240px; --lab: 96px; margin: 0; }
+.day { --h: 220px; --lab: 88px; margin: 0; }
+.lp .day-label { margin: 0 0 4px; color: var(--ink-2); font: 500 0.875rem/1.4 var(--font-ui); }
 .day-plot { position: relative; padding-top: var(--lab); }
 .day-chart { height: var(--h); }
+/* Quiet hours: the label sits at the zone's foot, clear of the callouts above the chart. */
 .day-quiet {
   position: absolute;
   top: var(--lab);
@@ -43,14 +46,16 @@
   bottom: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 0 0 14px;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 0 12px 14px;
   border-left: 1px solid var(--line-strong);
   background: rgba(26, 29, 27, 0.66);
   color: var(--ink-2);
   font: 500 0.8125rem/1.3 var(--font-ui);
 }
 .day-quiet span:first-child { color: var(--ink); }
+.day-quiet .num { font-size: 0.8125rem; }
 
 .day-mark { --at: 0px; position: absolute; top: 0; bottom: 0; width: 0; }
 .day-mark-1 { --at: 44px; }
@@ -72,7 +77,7 @@
   transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
 .day-callout:hover, .day-callout[aria-pressed="true"] { border-color: var(--action); color: var(--ink); }
-.day-callout .num { font-size: 0.75rem; }
+.day-callout .num { font-size: 0.8125rem; }
 /* From under its callout down to the crest it marks. */
 .day-stem {
   position: absolute;
@@ -83,14 +88,16 @@
   background: var(--line-strong);
 }
 
-.day-axis { display: flex; justify-content: space-between; margin-top: 12px; color: var(--ink-2); font-size: 0.75rem; }
-.day-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 32px; }
+/* Each label centred under its tick: 0, 6, 12, 18 and 24 hours along the chart. */
+.day-axis { position: relative; height: 1.3em; margin-top: 12px; color: var(--ink-2); font-size: 0.8125rem; }
+.day-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.day-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 24px; }
 .day-from { color: var(--ink-2); font: 500 0.875rem/1.3 var(--font-ui); }
 .day-bubble {
   padding: 9px 14px;
   border-radius: 19px;
   border-bottom-left-radius: 6px;
-  background: #2a2b2d;
+  background: #262628;
   color: #f2f2f2;
   font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui);
 }
@@ -99,8 +106,8 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
-  margin: clamp(56px, 7vw, 88px) 0 0;
-  padding: 28px 0 0;
+  margin: clamp(44px, 4.5vw, 64px) 0 0;
+  padding: 24px 0 0;
   border-top: 1px solid var(--line);
   list-style: none;
 }
@@ -110,24 +117,25 @@
 /* --- Band 3: venues ------------------------------------------------------------------------------------------- */
 
 .venues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; border-block: 1px solid var(--line); list-style: none; }
-.venues li { display: grid; align-content: start; gap: 10px; padding: 40px clamp(20px, 3vw, 40px) 44px; }
+.venues li { display: grid; align-content: start; gap: 10px; padding: 32px clamp(20px, 3vw, 40px) 36px; }
 .venues li:first-child { padding-left: 0; }
 .venues li:last-child { padding-right: 0; }
 .venues li + li { border-left: 1px solid var(--line); }
-.venue-art { display: flex; align-items: flex-end; height: 120px; margin-bottom: 28px; }
-.venue-chart { height: 120px; }
-.venue-perp { width: 112px; }
-.venue-odds { width: 120px; }
-.lp .venue-fact { margin-top: 8px; color: var(--ink); font: var(--t-small); }
+/* All three venues draw into the same full-width, 120px box (Dots.tsx). */
+.venue-art { margin-bottom: 20px; }
+.lp .venue-fact { margin-top: 8px; color: var(--ink-2); font: var(--t-small); }
 .venue-fact .num { color: var(--ink); }
 
 /* --- Band 4: confirm-only ------------------------------------------------------------------------------------- */
 
 .flow { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
 /* The rail through the four steps, and the three dots that travel it once. */
+/* The rail runs through the middle of the 72px art row, so every step's visual is centred on it. */
 .flow::before { content: ""; position: absolute; top: 36px; left: 0; right: 0; height: 1px; background: var(--line-strong); }
 .flow-wrap { position: relative; }
-.flow-travel { position: absolute; top: 33px; left: 0; z-index: 1; opacity: 0; }
+/* The travelling dots move on the compositor: a full-width track slides right by its own width less the dots'. */
+.flow-rail { position: absolute; top: 33px; left: 0; right: 0; z-index: 1; height: 6px; overflow: hidden; pointer-events: none; }
+.flow-travel { display: block; width: 100%; opacity: 0; }
 .flow-run .flow-travel { animation: flow-travel 1100ms var(--ease) 200ms both; }
 .flow li { position: relative; display: grid; align-content: start; gap: 8px; }
 .flow-art { display: flex; align-items: center; height: 72px; margin-bottom: 20px; }
@@ -139,102 +147,92 @@
 .lp .flow-bubble { padding: 8px 14px; border-radius: 19px; border-bottom-right-radius: 6px; background: #0a6fdb; color: #fff; font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui); }
 .flow-art > .flow-bubble { margin-left: 14px; }
 .flow-sign { color: var(--ink); font-size: 0.875rem; }
-.flow-fill { display: grid; gap: 8px; color: var(--ink); font-size: 0.875rem; }
-.flow-note { margin: 40px 0 0; color: var(--ink-2); font: var(--t-small); }
+.flow-fill { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 0.875rem; }
 
+/* What focal can't do (7) beside the Access preview (5), the preview's top on the list's first rule. */
 .guard-split {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px clamp(32px, 5vw, 80px);
-  margin-top: clamp(56px, 7vw, 88px);
-  padding-top: 40px;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-areas: "title ." "list preview";
+  gap: 18px clamp(32px, 5vw, 80px);
+  margin-top: clamp(44px, 4.5vw, 64px);
+  padding-top: 32px;
   border-top: 1px solid var(--line);
 }
-.cant { margin: 18px 0 0; padding: 0; list-style: none; }
-.cant li { display: flex; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); font: var(--t-body); }
+.guard-title { grid-area: title; }
+.cant { grid-area: list; margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.cant li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); font: var(--t-body); }
 .cant li::before { content: "×"; flex: none; width: 1ch; color: var(--ink-2); font-family: var(--font-num); }
+.cant-thumb { display: inline-block; vertical-align: -0.12em; }
 
+/* A still picture of /access's switch row: a bordered surface, no shadow, never a floating card. */
 .pause {
+  grid-area: preview;
   display: grid;
   align-self: start;
-  align-content: start;
-  gap: 14px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+  justify-self: end;
+  padding: 18px 20px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
   background: var(--stage);
-  box-shadow: var(--stage-edge), var(--lift);
 }
 .pause-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .pause-what { display: grid; gap: 4px; }
 .pause-label { font: 600 1rem/1.3 var(--font-ui); }
 .pause-state { color: var(--ink-2); font: var(--t-small); }
-.switch {
-  position: relative;
-  flex: none;
-  width: 52px;
-  height: 32px;
-  border-radius: 999px;
-  background: var(--line-strong);
-  transition: background-color var(--slow) var(--ease);
-}
-.switch[aria-checked="true"] { background: var(--action); }
-.switch-knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--ink);
-  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.4);
-  transition: transform var(--slow) var(--ease), background-color var(--slow) var(--ease);
-}
-.switch[aria-checked="true"] .switch-knob { transform: translateX(20px); background: var(--on-action); }
+.pause-link { justify-self: start; font-size: 0.9375rem; }
 
 /* --- Band 5: the close ---------------------------------------------------------------------------------------- */
 
-.lp-close { display: grid; justify-items: center; gap: 32px; padding-block: clamp(112px, 14vw, 200px); text-align: center; }
-.lp-iris { width: clamp(148px, 14vw, 176px); height: auto; aspect-ratio: 1; margin-bottom: 8px; }
+.lp-close { display: grid; justify-items: center; gap: 32px; padding-block: clamp(96px, 9.5vw, 152px); text-align: center; }
+.lp-iris { width: clamp(220px, 22vw, 320px); height: auto; aspect-ratio: 1; margin-bottom: 8px; }
 .lp-close-title { max-width: 12em; margin: 0; font: 500 clamp(2.5rem, 5.4vw, 4.75rem) / 1 var(--font-display); letter-spacing: -0.035em; text-wrap: balance; }
 
 @keyframes flow-travel {
-  0% { opacity: 0; left: 0; }
+  0% { opacity: 0; transform: translateX(0); }
   12% { opacity: 1; }
   88% { opacity: 1; }
-  100% { opacity: 0; left: calc(100% - 26px); }
+  100% { opacity: 0; transform: translateX(calc(100% - 26px)); }
 }
 
 /* --- Narrower ------------------------------------------------------------------------------------------------- */
 
 @media (max-width: 1080px) {
-  .lp-hero-copy { grid-column: 1 / span 6; padding-right: 0; }
-  .lp-stage { grid-column: 7 / -1; }
+  .lp-hero-copy { padding-right: 0; }
 }
 
 @media (max-width: 860px) {
-  .lp-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 24px; row-gap: 40px; }
+  .lp-hero { grid-template-columns: minmax(0, 1fr); padding-top: 24px; row-gap: 40px; }
   .lp-hero-copy, .lp-stage { grid-column: 1 / -1; }
-  .lp-hero-copy { gap: 22px; }
+  .lp-hero-copy { gap: 22px; padding-top: 0; }
   .lp-stage { max-width: 520px; width: 100%; justify-self: center; }
-  .lp-rules, .guard-split { grid-template-columns: minmax(0, 1fr); }
+  .lp-rules { grid-template-columns: minmax(0, 1fr); }
+  .guard-split { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "list" "preview"; }
+  .pause { justify-self: start; margin-top: 22px; }
   .lp-rules li { padding-right: 0; }
   .venues { grid-template-columns: minmax(0, 1fr); }
   .venues li, .venues li:first-child, .venues li:last-child { padding: 32px 0 36px; }
   .venues li + li { border-left: 0; border-top: 1px solid var(--line); }
   .flow { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-left: 28px; }
   .flow::before { top: 8px; bottom: 8px; left: 5px; right: auto; width: 1px; height: auto; }
-  .flow-travel { display: none; }
-  .flow li::before { content: ""; position: absolute; top: 6px; left: -27px; width: 9px; height: 9px; border-radius: 50%; background: var(--action); }
+  .flow-rail { display: none; }
+  .flow li::before { content: ""; position: absolute; top: 6px; left: -27px; width: 9px; height: 9px; border-radius: 50%; background: var(--gain); }
   .flow-art { height: auto; margin-bottom: 8px; }
   .flow-art > span, .flow li:first-child .flow-art > span { padding: 0; }
   .flow-art > .flow-bubble { margin-left: 0; padding: 8px 14px; }
 }
 
 @media (max-width: 640px) {
+  /* A phone gets fewer, larger columns (about 44 across 358px) rather than a crush of hairlines. */
   .day { --h: 160px; }
-  .day-quiet { padding: 8px 0 0 8px; font-size: 0.75rem; }
-  .day-quiet span:last-child { display: none; }
+  .day-chart { --pitch: 8; }
+  .day-quiet { padding: 0 0 8px 8px; }
+  /* The 16px gutter can't hold half a label: the end labels align to the chart's edges instead. */
+  .day-axis span:first-child { transform: none; }
+  .day-axis span:last-child { transform: translateX(-100%); }
   .lp-actions .btn-primary { width: 100%; }
   .lp-actions { gap: 4px; }
 }

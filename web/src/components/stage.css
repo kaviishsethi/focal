@@ -6,7 +6,7 @@
 .stage-surface {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: 600px;
+  height: 540px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 28px;
@@ -14,36 +14,36 @@
   box-shadow: var(--stage-edge), var(--lift);
 }
 
+/* Messages' header: the avatar centred over the thread's name. */
 .thread-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 22px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 14px 22px 10px;
   border-bottom: 1px solid var(--line);
 }
-.thread-head img { display: block; flex: none; border-radius: 50%; }
-.thread-who { display: grid; gap: 2px; min-width: 0; }
-.thread-title { color: var(--ink); font: 600 0.9375rem/1.2 var(--font-ui); }
-.thread-meta { color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
-.thread-faces { display: flex; flex: none; }
+.thread-head img { display: block; border-radius: 50%; }
+.thread-title { color: var(--ink); font: 400 0.8125rem/1.2 var(--font-ui); }
+.thread-faces { display: flex; height: 40px; align-items: center; }
 .thread-faces span {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border: 2px solid var(--stage);
   border-radius: 50%;
   background: #3a3d3b;
   color: var(--ink);
-  font: 600 0.75rem/1 var(--font-ui);
+  font: 600 0.8125rem/1 var(--font-ui);
 }
-.thread-faces span + span { margin-left: -9px; }
+.thread-faces span + span { margin-left: -10px; }
 
-/* The thread: bottom-anchored, as Messages is. Older lines leave from the top. */
+/* The thread reads down from its timestamp; once it fills the stage (.thread-full) it anchors to the newest line and
+   older lines leave from the top, as Messages does. */
 .thread {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   min-height: 0;
   margin: 0;
@@ -53,6 +53,8 @@
   font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui);
 }
 
+.thread-full { justify-content: flex-end; }
+
 .msg { display: grid; max-width: 80%; }
 /* Only lines that arrive while a scene plays animate in; the first paint is already whole. */
 .stage-live .msg { animation: msg-in 280ms var(--ease) both; }
@@ -60,8 +62,8 @@
 .msg-in { justify-self: start; align-self: flex-start; justify-items: start; }
 .msg-out { align-self: flex-end; justify-items: end; }
 .msg-wide { width: min(80%, 320px); }
-.msg + .msg-out, .msg-out + .msg-in, .msg-time + .msg { margin-top: 6px; }
-.msg-name { margin: 6px 0 3px 12px; color: var(--ink-2); font: 400 0.75rem/1.2 var(--font-ui); }
+.msg + .msg-out, .msg-out + .msg-in { margin-top: 6px; }
+.msg-name { margin: 6px 0 3px 12px; color: var(--ink-2); font: 400 0.8125rem/1.2 var(--font-ui); }
 
 .bubble {
   position: relative;
@@ -70,31 +72,47 @@
   border-radius: 19px;
   overflow-wrap: anywhere;
 }
-.msg-in .bubble { border-bottom-left-radius: 6px; background: #2a2b2d; color: #f2f2f2; }
+.msg-in .bubble { border-bottom-left-radius: 6px; background: #262628; color: #f2f2f2; }
 .msg-out .bubble { border-bottom-right-radius: 6px; background: #0a6fdb; color: #ffffff; }
 .msg-wide .bubble { width: 100%; padding: 14px 15px; border-radius: 18px; border-bottom-left-radius: 6px; }
 
-.msg-time { align-self: center; margin: 4px 0 6px; color: var(--ink-2); font-size: 0.75rem; }
+/* The thread's first line, as Messages opens one: "iMessage · Today 2:14 PM", centred. Bottom-anchored threads let
+   it ride above the newest lines instead of leaving the top of the stage empty. */
+.msg-time { align-self: center; margin: 0 0 10px; color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-ui); }
 
-/* A tapback sits on the bubble's top corner, the far side from the sender. */
+/* A tapback sits on the bubble's top corner, the far side from the sender: an ink glyph on Messages' grey badge. */
 .tapback {
   position: absolute;
   top: -14px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 24px;
+  width: 30px;
+  height: 26px;
   border: 2px solid var(--stage);
   border-radius: 999px;
   background: #3a3b3e;
-  font-size: 0.75rem;
+  color: var(--ink);
+  font-size: 0.8125rem;
   line-height: 1;
 }
+.thumb { display: block; }
+/* styles.css strokes every bare svg path for the older pages' icons; the glyph is a fill. */
+.thumb path { fill: currentColor; stroke: none; }
 .msg-in .tapback { right: -12px; }
 .msg-out .tapback { left: -12px; }
 .msg:has(.tapback) { margin-top: 14px; }
 
-.msg-dots { margin-top: 9px; }
+/* Under a fill, where Messages says "Delivered": the sage dots, then what they count. */
+.msg-receipt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0 12px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+.msg-receipt .num { font-size: inherit; }
 
 /* Typing: three dots, the same small dots as everything else. */
 .msg-typing .bubble { display: flex; gap: 5px; padding: 13px 14px; }

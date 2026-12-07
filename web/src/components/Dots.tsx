@@ -1,9 +1,11 @@
 // focal's dot language as small SVG pieces (docs/brand/BRAND_KIT.md §5). Every dot here carries data:
-//   DotMix     an allocation strip: one dot per share, grouped by holding, toned by venue
-//   OddsGrid   n of 100 filled, for an event's odds
-//   PerpPair   mirrored columns: long rises above the midline, short falls below it
-//   DotRow     the confirmation row: one pale-sage dot per leg that filled
-// The words for each are the caller's `label`; the dots are one image to a screen reader.
+//   DotMix      an allocation strip: one dot per share, grouped by holding, toned by venue
+//   OddsGrid    n of 100 filled, for an event's odds
+//   DotRow      the confirmation row: one sage dot per leg that filled
+//   VenueSpot · VenuePerp · VenueOdds   the landing's three venues, each a full-width 120px box of the same dots
+// Every dot is r 3 on a 10 pitch, accent dots in sage (--gain). The words for each are the caller's `label`; the
+// dots are one image to a screen reader.
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./dots.css";
 
 export type Venue = "spot" | "perp" | "event";
@@ -57,28 +59,8 @@ export function OddsGrid({ filled, label, className }: { filled: number; label: 
   return (
     <svg className={`dots odds-grid${className ? ` ${className}` : ""}`} viewBox="0 0 100 100" role="img" aria-label={label}>
       {Array.from({ length: 100 }, (_, i) => (
-        <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={5 + (i % 10) * 10} cy={5 + Math.floor(i / 10) * 10} r={3.1} />
+        <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={5 + (i % 10) * 10} cy={5 + Math.floor(i / 10) * 10} r={R} />
       ))}
-    </svg>
-  );
-}
-
-/** Mirrored columns for a 1x perp: long climbs above the midline in sage, short drops below it in ink. */
-export function PerpPair({ label, className }: { label: string; className?: string }) {
-  const long = [2, 3, 3, 4, 5, 4, 6, 7];
-  const short = [1, 2, 2, 3, 2, 4, 3, 5];
-  const cols = long.length;
-  const mid = 60;
-  const step = 8;
-  return (
-    <svg className={`dots perp-pair${className ? ` ${className}` : ""}`} viewBox={`0 0 ${cols * 14} 120`} role="img" aria-label={label}>
-      <line className="perp-mid" x1="0" x2={cols * 14} y1={mid} y2={mid} />
-      {long.map((h, c) =>
-        Array.from({ length: h }, (_, k) => <circle key={`l${c}-${k}`} className="dot-perp" cx={7 + c * 14} cy={mid - 7 - k * step} r={2.6} style={{ opacity: 0.35 + (0.65 * (k + 1)) / h }} />),
-      )}
-      {short.map((h, c) =>
-        Array.from({ length: h }, (_, k) => <circle key={`s${c}-${k}`} className="dot-spot" cx={7 + c * 14} cy={mid + 7 + k * step} r={2.6} style={{ opacity: 0.2 + (0.5 * (k + 1)) / h }} />),
-      )}
     </svg>
   );
 }
@@ -93,6 +75,119 @@ export function DotRow({ count, className }: { count: number; className?: string
         <circle key={i} cx={R + i * PITCH} cy={R} r={R} />
       ))}
     </svg>
+  );
+}
+
+// --- The venues: one 120px-tall, full-width box each, redrawn to its width -------------------------------------
+
+const VENUE_H = 120;
+
+/** The box's width in CSS pixels, kept current. Before layout (and in jsdom) a typical column's 360. */
+function useBoxWidth() {
+  const ref = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(360);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth(w);
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+function VenueBox({ label, className, draw }: { label: string; className?: string; draw: (width: number) => ReactNode }) {
+  const { ref, width } = useBoxWidth();
+  return (
+    <svg ref={ref} className={`dots venue-dots${className ? ` ${className}` : ""}`} viewBox={`0 0 ${width} ${VENUE_H}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={label}>
+      {draw(width)}
+    </svg>
+  );
+}
+
+/** Columns on the 10 pitch across `width`, centred: each one's x. */
+function columns(width: number): number[] {
+  const n = Math.max(2, Math.floor((width - 2 * R) / PITCH) + 1);
+  const left = (width - ((n - 1) * PITCH + 2 * R)) / 2 + R;
+  return Array.from({ length: n }, (_, c) => left + c * PITCH);
+}
+
+/** `path` read straight between evenly spaced points at t (0..1), normalised to 0..1. */
+function along(path: readonly number[], t: number): number {
+  const lo = Math.min(...path);
+  const hi = Math.max(...path);
+  const at = t * (path.length - 1);
+  const i = Math.min(path.length - 2, Math.floor(at));
+  const v = path[i]! + (path[i + 1]! - path[i]!) * (at - i);
+  return hi > lo ? (v - lo) / (hi - lo) : 0.5;
+}
+
+/** Spot: a rising horizon. Each column climbs to the price at its x; its crest dot is sage, the rest ink, fading down. */
+export function VenueSpot({ path, label, className }: { path: readonly number[]; label: string; className?: string }) {
+  return (
+    <VenueBox
+      label={label}
+      className={className}
+      draw={(width) => {
+        const xs = columns(width);
+        return xs.flatMap((x, c) => {
+          const rows = 3 + Math.round(along(path, c / (xs.length - 1)) * 8);
+          return Array.from({ length: rows }, (_, k) => {
+            const crest = k === rows - 1;
+            return <circle key={`${c}-${k}`} className={crest ? "dot-perp" : "dot-spot"} cx={x} cy={VENUE_H - R - 1 - k * PITCH} r={R} style={crest ? undefined : { opacity: 0.12 + (0.4 * (k + 1)) / rows }} />;
+          });
+        });
+      }}
+    />
+  );
+}
+
+const LONG = (c: number, n: number) => Math.max(1, Math.min(5, Math.round(2.4 + 1.4 * Math.sin(c * 0.55) + (1.6 * c) / n)));
+const SHORT = (c: number) => Math.max(1, Math.min(5, Math.round(2.2 + 1.5 * Math.sin(c * 0.8 + 2.1))));
+
+/** A 1x perp: mirrored columns across a baseline, long rising above it in sage, short falling below it in ink. */
+export function VenuePerp({ label, className }: { label: string; className?: string }) {
+  const mid = VENUE_H / 2;
+  return (
+    <VenueBox
+      label={label}
+      className={className}
+      draw={(width) => {
+        const xs = columns(width);
+        return [
+          <line key="mid" className="perp-mid" x1={0} x2={width} y1={mid} y2={mid} />,
+          ...xs.flatMap((x, c) => [
+            ...Array.from({ length: LONG(c, xs.length) }, (_, k) => <circle key={`l${c}-${k}`} className="dot-perp" cx={x} cy={mid - 7 - k * PITCH} r={R} />),
+            ...Array.from({ length: SHORT(c) }, (_, k) => <circle key={`s${c}-${k}`} className="dot-spot" cx={x} cy={mid + 7 + k * PITCH} r={R} style={{ opacity: 0.45 }} />),
+          ]),
+        ];
+      }}
+    />
+  );
+}
+
+/** An event's odds: 100 dots in a 25 by 4 strip across the box, `filled` of them in sage from the left. */
+export function VenueOdds({ filled, label, className }: { filled: number; label: string; className?: string }) {
+  const n = Math.max(0, Math.min(100, Math.round(filled)));
+  return (
+    <VenueBox
+      label={label}
+      className={className}
+      draw={(width) => {
+        const step = (width - 2 * R) / 24;
+        const top = VENUE_H / 2 - 1.5 * PITCH;
+        return Array.from({ length: 100 }, (_, i) => {
+          const col = Math.floor(i / 4);
+          return <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={R + col * step} cy={top + (i % 4) * PITCH} r={R} />;
+        });
+      }}
+    />
   );
 }
 

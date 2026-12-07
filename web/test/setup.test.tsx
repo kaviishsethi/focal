@@ -16,24 +16,24 @@ describe("/setup", () => {
     const onApplePay = vi.fn();
     const { user, backend, requests } = renderApp("/setup", "new", { onAddSigners, onApplePay });
 
-    await heading("set up focal");
-    await user.click(screen.getByRole("button", { name: "sign in with your number" }));
+    await heading("Set up focal");
+    await user.click(screen.getByRole("button", { name: "Sign in with your number" }));
 
-    await heading("what should focal call you?");
-    const field = screen.getByRole("textbox", { name: "what should focal call you?" });
+    await heading("What should focal call you?");
+    const field = screen.getByRole("textbox", { name: "What should focal call you?" });
     expect(document.activeElement).toBe(field);
     expect(field.getAttribute("placeholder")).toBe("sam");
-    expect(screen.getByRole("button", { name: "continue" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
     await user.type(field, "  Sam ");
-    await user.click(screen.getByRole("button", { name: "continue" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(requests.find((r) => r.path === "/api/setup/name")).toMatchObject({ method: "POST", body: { name: "sam" } });
 
     await heading("focal moves money only when you say so");
-    for (const row of ["only on your “call” or “fade” in the chat", "never more than the amount you say", "pause or remove focal anytime"]) {
+    for (const row of ["Only on your “call” or “fade” in the chat", "Never more than the amount you say", "Pause or remove focal anytime"]) {
       expect(screen.getByText(row)).toBeTruthy();
     }
     expect(screen.queryByText(/limit/i)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "let focal act on my calls" }));
+    await user.click(screen.getByRole("button", { name: "Let focal act on my calls" }));
 
     // Verbatim: the server's signers, with its one policy.
     expect(onAddSigners).toHaveBeenCalledTimes(1);
@@ -46,8 +46,8 @@ describe("/setup", () => {
     expect(onApplePay).toHaveBeenCalledWith("50");
     expect(backend.wallet.balanceUsd).toBe("50.00");
 
-    await heading("you're set.");
-    expect(screen.getByText("back to the chat.")).toBeTruthy();
+    await heading("You’re set.");
+    expect(screen.getByText("Back to the chat.")).toBeTruthy();
     // A first visit ends on the chat: no link in the page (the shared nav sits above it).
     expect(within(document.getElementById("main")!).queryByRole("link")).toBeNull();
   });
@@ -56,32 +56,32 @@ describe("/setup", () => {
     const token = "AAAAAAAAAAAAAAAAAAAAAA";
     window.history.replaceState(null, "", `/setup?t=${token}`);
     const { user, requests } = renderApp(`/setup?t=${token}`);
-    await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
-    await heading("link telegram");
+    await user.click(await screen.findByRole("button", { name: "Sign in with your number" }));
+    await heading("Link Telegram");
     expect(screen.getByText("Connect …1234 to this wallet. You’ll confirm call and fade amounts in your Telegram group.")).toBeTruthy();
     // Asked, not linked.
     expect(requests.filter((r) => r.path.startsWith("/api/setup/link"))).toEqual([
       { method: "POST", path: "/api/setup/link/preview", authorization: "Bearer mock-access-token", body: { token } },
     ]);
 
-    await user.click(screen.getByRole("button", { name: "link telegram" }));
+    await user.click(screen.getByRole("button", { name: "Link Telegram" }));
     expect(requests.filter((r) => r.path === "/api/setup/link")).toEqual([
       { method: "POST", path: "/api/setup/link", authorization: "Bearer mock-access-token", body: { token } },
     ]);
-    const done = await screen.findByRole("alertdialog", { name: "telegram linked" });
+    const done = await screen.findByRole("alertdialog", { name: "Telegram linked" });
     expect(done.textContent).toContain("…1234 can call and fade from this wallet now.");
     expect(window.location.search).toBe("");
-    await user.click(screen.getByRole("button", { name: "ok" }));
+    await user.click(screen.getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    await heading("what should focal call you?");
+    await heading("What should focal call you?");
   });
 
   it("lets someone the link wasn't meant for back out without linking anything", async () => {
     const token = "BBBBBBBBBBBBBBBBBBBBBB";
     window.history.replaceState(null, "", `/setup?t=${token}`);
     const { user, requests } = renderApp(`/setup?t=${token}`, "named");
-    await heading("link telegram");
-    await user.click(screen.getByRole("button", { name: "not me" }));
+    await heading("Link Telegram");
+    await user.click(screen.getByRole("button", { name: "Not me" }));
     await heading("focal moves money only when you say so");
     expect(requests.some((r) => r.path === "/api/setup/link")).toBe(false);
     expect(window.location.search).toBe("");
@@ -89,33 +89,33 @@ describe("/setup", () => {
 
   it("says a spent or expired setup link has expired", async () => {
     renderApp("/setup?t=expiredAAAAAAAAAAAAAAA", "signed-in");
-    await heading("that link's expired");
-    expect(screen.getByText("say call in the chat for a new one.")).toBeTruthy();
+    await heading("That link’s expired");
+    expect(screen.getByText("Say call in the chat for a new one.")).toBeTruthy();
   });
 
   it("offers a retry when the link can't reach focal", async () => {
     let fail = true;
     const { user } = renderApp("/setup?t=AAAAAAAAAAAAAAAAAAAAAA", "named", {}, (r) => (r.path.startsWith("/api/setup/link") && fail ? 502 : undefined));
-    await heading("couldn't link your chat");
+    await heading("Couldn’t link your chat");
     fail = false;
-    await user.click(screen.getByRole("button", { name: "try again" }));
-    await user.click(await screen.findByRole("button", { name: "link telegram" }));
-    await user.click(await screen.findByRole("button", { name: "ok" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(await screen.findByRole("button", { name: "Link Telegram" }));
+    await user.click(await screen.findByRole("button", { name: "OK" }));
     await heading("focal moves money only when you say so");
   });
 
   it("lets a member skip adding money", async () => {
     const { user } = renderApp("/setup", "named");
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
     await user.click(await screen.findByRole("button", { name: "skip for now" }));
-    await heading("you're set.");
+    await heading("You’re set.");
   });
 
   it("refuses locally to add a signer with no policy", async () => {
     const onAddSigners = vi.fn();
     const { user, requests } = renderApp("/setup", "no-policy", { onAddSigners });
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("focal's setup isn't right yet. try again later.");
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("focal’s setup isn’t right yet. Try again later.");
     expect(onAddSigners).not.toHaveBeenCalled();
     expect(requests.some((r) => r.path === "/api/setup/signer")).toBe(false);
   });
@@ -123,7 +123,7 @@ describe("/setup", () => {
   it("replaces a signer under the wrong policy instead of adding a second one", async () => {
     const onRemoveSigners = vi.fn();
     const { user, backend } = renderApp("/setup", "mismatch", { onRemoveSigners });
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
     await screen.findByRole("dialog", { name: "add money" });
     expect(onRemoveSigners).toHaveBeenCalledTimes(1);
     expect(backend.wallet.signers).toEqual(GRANTS);
@@ -131,8 +131,8 @@ describe("/setup", () => {
 
   it("says so when the server can't confirm the signer", async () => {
     const { user } = renderApp("/setup", "named", {}, (r) => (r.path === "/api/setup/signer" ? 502 : undefined));
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("couldn't reach focal. try again.");
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t reach focal. Try again.");
     expect(screen.getByRole("heading", { name: "focal moves money only when you say so" })).toBeTruthy();
   });
 
@@ -143,9 +143,9 @@ describe("/setup", () => {
     const { user, backend } = renderApp("/setup", "named", { onAddSigners }, (r) =>
       r.path === "/api/setup/signer" && ++signerCalls === 2 ? 502 : undefined,
     );
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("couldn't reach focal. try again.");
-    await user.click(screen.getByRole("button", { name: "let focal act on my calls" }));
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t reach focal. Try again.");
+    await user.click(screen.getByRole("button", { name: "Let focal act on my calls" }));
     await screen.findByRole("dialog", { name: "add money" });
     expect(onAddSigners).toHaveBeenCalledTimes(1);
     expect(backend.wallet.signers).toEqual(GRANTS);
@@ -160,8 +160,8 @@ describe("/setup", () => {
 
   it("keeps continue off until the field holds a name", async () => {
     const { user } = renderApp("/setup", "signed-in");
-    const field = await screen.findByRole("textbox", { name: "what should focal call you?" });
-    const go = () => screen.getByRole("button", { name: "continue" }) as HTMLButtonElement;
+    const field = await screen.findByRole("textbox", { name: "What should focal call you?" });
+    const go = () => screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
     for (const typed of ["   ", "-", "sam2", "sam!"]) {
       await user.clear(field);
       await user.type(field, typed);
@@ -187,17 +187,17 @@ describe("/setup", () => {
         <Name state={state} onDone={onDone} />
       </MockWalletProvider>,
     );
-    const field = screen.getByRole("textbox", { name: "what should focal call you?" }) as HTMLInputElement;
+    const field = screen.getByRole("textbox", { name: "What should focal call you?" }) as HTMLInputElement;
     expect(field.value).toBe("sam");
     await user.type(field, "my");
-    await user.click(screen.getByRole("button", { name: "continue" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ displayName: "sammy" })));
   });
 
   it("stays on sign in when the member backs out", async () => {
     const { user } = renderApp("/setup", "new", { onSignIn: () => false });
-    await user.click(await screen.findByRole("button", { name: "sign in with your number" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("sign in didn't finish. try again.");
+    await user.click(await screen.findByRole("button", { name: "Sign in with your number" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Sign in didn’t finish. Try again.");
   });
 
   it("lands a member with focal on but no money on add money", async () => {
@@ -207,19 +207,19 @@ describe("/setup", () => {
 
   it("shows a fully set-up member done, with a link to access", async () => {
     renderApp("/setup", "returning");
-    await heading("you're set.");
-    expect(screen.getByRole("link", { name: "pause or remove focal" }).getAttribute("href")).toBe("/access");
+    await heading("You’re set.");
+    expect(screen.getByRole("link", { name: "Pause or remove focal" }).getAttribute("href")).toBe("/access");
   });
 
   it("skips add money for a member who already has some", async () => {
     const { user } = renderApp("/setup", "funded");
-    await user.click(await screen.findByRole("button", { name: "let focal act on my calls" }));
-    await heading("you're set.");
+    await user.click(await screen.findByRole("button", { name: "Let focal act on my calls" }));
+    await heading("You’re set.");
   });
 
   it("says focal isn't set up yet before the server has its signer", async () => {
     renderApp("/setup", "not-ready");
-    await heading("focal isn't set up yet");
+    await heading("focal isn’t set up yet");
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

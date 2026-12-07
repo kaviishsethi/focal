@@ -194,6 +194,8 @@ describe("/dashboard", () => {
     // The skyline is net P&L over time, toned by its direction.
     const chart = screen.getByRole("img", { name: "net p&l over time, 1 settled: now ▲ +$14.20" });
     expect(chart.classList.contains("tone-gain")).toBe(true);
+    // Labelled as what it plots, so it never reads as equity history.
+    expect(screen.getByText("Net P&L")).toBeTruthy();
     // Top bar: who, the balance, add money, and the signer's state.
     expect(screen.getByText("sam")).toBeTruthy();
     expect(screen.getByText("$412.00 USDC")).toBeTruthy();
@@ -205,7 +207,9 @@ describe("/dashboard", () => {
     expect(seen[0]!.auth).toBe("Bearer token-1");
     // Both open positions, with their holdings, value and signed P&L.
     const positions = positionsOf();
-    expect(within(positions).getAllByText(/ · /, { selector: ".db-tag" }).map((t) => t.textContent)).toEqual(["NVDA · 1x Long", "NVDA · Yes", "FED · No"]);
+    // One line per position: the dot strip, then its holdings in plain words.
+    expect(within(positions).getAllByText(/./, { selector: ".db-legnames" }).map((t) => t.textContent)).toEqual(["NVDA 1x Long · NVDA Yes", "FED No"]);
+    expect(positions.querySelector(".db-tag")).toBeNull();
     expect(within(positions).getByText("$24.20")).toBeTruthy();
     expect(within(positions).getByText("▲ +$4.20 · +21%")).toBeTruthy();
     expect(within(positions).getByText("▼ −$1.10 · −11%").classList.contains("tone-loss")).toBe(true);
@@ -358,7 +362,7 @@ describe("/dashboard", () => {
     const user = open("/dashboard");
     await screen.findByText("$124");
     const row = screen.getByRole("button", { name: /^Call “ai infra/ });
-    expect(within(row).getAllByText(/ · /, { selector: ".db-tag" }).map((t) => t.textContent)).toEqual(["SOL · Spot", "NVDA · 1x Long"]);
+    expect(within(row).getByText("SOL Spot · NVDA 1x Long")).toBeTruthy();
     await user.click(row);
     const detail = document.getElementById(row.getAttribute("aria-controls")!)!;
     expect(within(detail).getByText("SOL · Spot")).toBeTruthy();

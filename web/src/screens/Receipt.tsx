@@ -21,7 +21,7 @@ export function Receipt({ id }: { id: string }) {
       },
       (e: unknown) => {
         if (!live) return;
-        setError(e instanceof ApiError && e.status === 404 ? "that receipt doesn't exist. links are forever, typos aren't." : "couldn't load the receipt. try again.");
+        setError(e instanceof ApiError && e.status === 404 ? "That receipt doesn’t exist. Links are forever, typos aren’t." : "Couldn’t load the receipt. Try again.");
       },
     );
     return () => {
@@ -30,9 +30,9 @@ export function Receipt({ id }: { id: string }) {
   }, [id, loads]);
 
   return (
-    <NightPage label="receipt">
+    <NightPage label="Receipt">
       {!receipt && !error && <Loading what="the receipt" />}
-      {error && !receipt && <Problem title="no receipt here" line={error} onRetry={() => setLoads((n) => n + 1)} />}
+      {error && !receipt && <Problem title="No receipt here" line={error} onRetry={() => setLoads((n) => n + 1)} />}
       {receipt && <ReceiptBody receipt={receipt} />}
     </NightPage>
   );
@@ -51,11 +51,11 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
   const stamp =
     receipt.status === "stamped"
       ? receipt.hashValid && receipt.onChainVerified
-        ? "✓ verified on solana"
-        : "stamped on solana"
+        ? "✓ Verified on Solana"
+        : "Stamped on Solana"
       : receipt.status === "failed"
-        ? "the stamp didn't land"
-        : "not stamped yet";
+        ? "The stamp didn’t land"
+        : "Not stamped yet";
   const [sigCopied, setSigCopied] = useState(false);
   async function copyLink() {
     try {
@@ -92,9 +92,9 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
         <section className="rc-section rc-position" aria-labelledby="position-title">
           <div className="rc-section-head">
             <h2 className="rc-h2" id="position-title">
-              the position
+              The position
             </h2>
-            {trade.paper && trade.status !== "all_talk" && <span className="rc-pill rc-pill-paper">paper · no real money</span>}
+            {trade.paper && trade.status !== "all_talk" && <span className="rc-pill rc-pill-paper">Paper · no real money</span>}
           </div>
           <div className="rc-position-head">
             <span className="rc-meta">{tradeLabel(trade.status)}</span>
@@ -110,22 +110,22 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
               ))}
             </ul>
           ) : (
-            <p className="rc-empty">no basket. no money down.</p>
+            <p className="rc-empty">No basket. No money down.</p>
           )}
         </section>
       )}
 
       <figure className="rc-card-frame">
         <img src={receipt.cardPngUrl} alt={`the focal card quoting ${receipt.memberName}: “${receipt.quote}”`} />
-        <figcaption className="rc-meta">this card is the receipt. the quote is verbatim from the chat.</figcaption>
+        <figcaption className="rc-meta">This card is the receipt. The quote is verbatim from the chat.</figcaption>
       </figure>
 
       <div className="rc-actions">
         <a className="btn btn-ink" href={receipt.cardPngUrl} download={`focal-${receipt.beliefId.slice(0, 8) || "receipt"}.png`}>
-          download the card
+          Download card
         </a>
         <button className="btn btn-fade" type="button" onClick={copyLink}>
-          {copied ? "link copied" : "copy link"}
+          {copied ? "Link copied" : "Copy link"}
         </button>
       </div>
 
@@ -135,30 +135,30 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
           <div className="ticket-body">
             <div className="verify-head">
               <h2 className="panel-title" id="verify-title">
-                solana verification
+                Solana verification
               </h2>
             </div>
 
             <dl className="verify-rows">
               <div className="verify-row">
-                <dt className="verify-label">sha-256 commitment</dt>
+                <dt className="verify-label">SHA-256 commitment</dt>
                 <dd className="verify-value mono hash">{receipt.commitmentHash}</dd>
               </div>
               <div className="verify-row">
-                <dt className="verify-label">memo</dt>
+                <dt className="verify-label">Memo</dt>
                 <dd className="verify-value mono hash">{receipt.memoText}</dd>
               </div>
               <div className="verify-row">
-                <dt className="verify-label">hash check</dt>
+                <dt className="verify-label">Hash check</dt>
                 <dd className="verify-value">
                   <span className={`badge badge-${receipt.hashValid ? "ink" : "chip"}`}>
-                    {receipt.hashValid ? "hash matches" : "hash doesn't match"}
+                    {receipt.hashValid ? "Hash matches" : "Hash doesn’t match"}
                   </span>
                 </dd>
               </div>
               {local !== "none" && (
                 <div className="verify-row">
-                  <dt className="verify-label">browser sha-256</dt>
+                  <dt className="verify-label">Browser SHA-256</dt>
                   <dd className="verify-value">
                     <span className={`badge badge-${local === "verified" ? "emerald" : local === "mismatch" ? "chip" : "outline"}`}>
                       {localLabel(local)}
@@ -167,14 +167,14 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
                 </div>
               )}
               <div className="verify-row">
-                <dt className="verify-label">on-chain</dt>
+                <dt className="verify-label">On-chain</dt>
                 <dd className="verify-value">
-                  {receipt.status === "stamped" ? onChainLabel(receipt.onChainVerified) : receipt.status === "failed" ? "didn't land" : "not stamped yet"}
+                  {receipt.status === "stamped" ? onChainLabel(receipt.onChainVerified) : receipt.status === "failed" ? "Didn’t land" : "Not stamped yet"}
                 </dd>
               </div>
               {receipt.signerAddress && (
                 <div className="verify-row">
-                  <dt className="verify-label">signed by</dt>
+                  <dt className="verify-label">Signed by</dt>
                   <dd className="verify-value mono" title={receipt.signerAddress}>
                     {short(receipt.signerAddress)}
                   </dd>
@@ -182,22 +182,22 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
               )}
               {receipt.stampedAt && (
                 <div className="verify-row">
-                  <dt className="verify-label">stamped</dt>
+                  <dt className="verify-label">Stamped</dt>
                   <dd className="verify-value">{whenFull(receipt.stampedAt)}</dd>
                 </div>
               )}
             </dl>
 
             <p className="verify-note">
-              the hash is sha-256 of the belief's canonical payload. the memo carries it on solana. anyone can check both, forever.
+              The hash is SHA-256 of the belief’s canonical payload. The memo carries it on Solana. Anyone can check both, forever.
             </p>
 
             {receipt.canonicalPayloadJson !== null && (
               <details className="payload-details">
-                <summary>inspect canonical payload</summary>
+                <summary>Inspect canonical payload</summary>
                 <pre className="payload-json mono">{receipt.canonicalPayloadJson}</pre>
                 <p className="verify-note">
-                  these exact bytes, utf-8, are what's hashed. this page hashed them in your browser. the group and member are
+                  These exact bytes, UTF-8, are what’s hashed. This page hashed them in your browser. The group and member are
                   salted hashes: no phone number is in here.
                 </p>
               </details>
@@ -215,18 +215,18 @@ function ReceiptBody({ receipt }: { receipt: PublicReceiptResponse }) {
                   void navigator.clipboard?.writeText(receipt.signature!).then(() => setSigCopied(true), () => undefined);
                 }}
               >
-                {sigCopied ? "signature copied" : middle(receipt.signature)}
+                {sigCopied ? "Signature copied" : middle(receipt.signature)}
               </button>
             )}
             {receipt.status === "stamped" && receipt.explorerUrl ? (
               <a className="b-link receipt-stamp-link" href={receipt.explorerUrl} target="_blank" rel="noreferrer">
-                view on solana explorer ↗
+                View on Solana Explorer ↗
               </a>
             ) : (
               <p className="receipt-stamp-note">
                 {receipt.status === "failed"
-                  ? "the stamp didn't go through. nothing moved, the hash still works."
-                  : "waiting for solana. the hash works now."}
+                  ? "The stamp didn’t go through. Nothing moved, the hash still works."
+                  : "Waiting for Solana. The hash works now."}
               </p>
             )}
           </div>
@@ -257,31 +257,31 @@ function Evidence({ grading }: { grading: Grading }) {
     <section className="rc-section" aria-labelledby="evidence-title">
       <div className="rc-section-head">
         <h2 className="rc-h2" id="evidence-title">
-          the market
+          The market
         </h2>
-        <span className="rc-count">rule v{grading.ruleVersion}</span>
+        <span className="rc-count">Rule v{grading.ruleVersion}</span>
       </div>
       <dl className="rc-evidence">
         <div>
-          <dt>question</dt>
+          <dt>Question</dt>
           <dd>{grading.title}</dd>
         </div>
         <div>
-          <dt>their side</dt>
+          <dt>Their side</dt>
           <dd>{grading.side}</dd>
         </div>
         <div>
-          <dt>cutoff</dt>
+          <dt>Cutoff</dt>
           <dd className="num">{whenFull(grading.cutoffAt)}</dd>
         </div>
         <div>
-          <dt>resolved</dt>
+          <dt>Resolved</dt>
           <dd className="num">
-            {grading.result ? `${grading.result}${grading.gradedAt ? ` · graded ${whenFull(grading.gradedAt)}` : ""}` : "not yet"}
+            {grading.result ? `${grading.result}${grading.gradedAt ? ` · graded ${whenFull(grading.gradedAt)}` : ""}` : "Not yet"}
           </dd>
         </div>
         <div>
-          <dt>market id</dt>
+          <dt>Market ID</dt>
           <dd className="mono addr">{grading.marketId}</dd>
         </div>
       </dl>
@@ -328,10 +328,10 @@ function useLocalCheck(receipt: PublicReceiptResponse): LocalCheck {
 }
 
 function localLabel(check: LocalCheck): string {
-  if (check === "verified") return "verified locally";
-  if (check === "mismatch") return "doesn't match";
-  if (check === "unavailable") return "can't hash here";
-  return "checking…";
+  if (check === "verified") return "Verified locally";
+  if (check === "mismatch") return "Doesn’t match";
+  if (check === "unavailable") return "Can’t hash here";
+  return "Checking…";
 }
 
 function beliefLine(receipt: PublicReceiptResponse): string {
@@ -349,14 +349,14 @@ function toneOf(direction: "up" | "down" | "flat"): "gain" | "loss" | "flat" {
 }
 
 function tradeLabel(status: NonNullable<PublicReceiptResponse["trade"]>["status"]): string {
-  if (status === "all_talk") return "all talk · $0 down";
-  return `basket ${status}`;
+  if (status === "all_talk") return "All talk · $0 down";
+  return `Basket ${status}`;
 }
 
 function onChainLabel(verified: boolean | null): string {
-  if (verified === true) return "checked · memo found";
-  if (verified === false) return "not found on chain";
-  return "not checked yet";
+  if (verified === true) return "Checked · memo found";
+  if (verified === false) return "Not found on chain";
+  return "Not checked yet";
 }
 
 /** A signature's ends, so it fits one line: "5xKq9…r3fP2". */

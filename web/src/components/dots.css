@@ -23,9 +23,11 @@
 .dots circle { stroke: none; }
 .dots .dot-spot { fill: var(--ink); }
 .dots .dot-perp { fill: var(--gain); }
-.dots .dot-event { fill: none; stroke: var(--action); stroke-width: 1.2; }
-.dots .dot-on { fill: var(--action); }
+/* Sage (--gain) is the one accent for every filled dot: perps, odds, event rings and confirmations. */
+.dots .dot-event { fill: none; stroke: var(--gain); stroke-width: 1.2; }
+.dots .dot-on { fill: var(--gain); }
 .dots .dot-off { fill: var(--line-strong); }
-.dot-confirm circle { fill: var(--action); }
-.perp-pair .perp-mid { stroke: var(--line-strong); stroke-width: 1; }
-.odds-grid, .perp-pair { width: 100%; height: auto; }
+.dot-confirm circle { fill: var(--gain); }
+.dots .perp-mid { stroke: var(--line-strong); stroke-width: 1; }
+.odds-grid { width: 100%; height: auto; }
+.venue-dots { width: 100%; height: 120px; }

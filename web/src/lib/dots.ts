@@ -65,14 +65,15 @@ export function ridge(values: readonly number[], nx: number): number {
   return 0.14 + ((v - lo) / (hi - lo)) * 0.56;
 }
 
-const PITCH = 7;
+/** The horizon's default column pitch, in CSS pixels. A narrow chart can ask for wider columns (`--pitch`). */
+export const HORIZON_PITCH = 7;
 
 /** The column nearest `nx` (0..1) along a horizon `width` wide: its index, its count and its x. */
-export function horizonColumn(width: number, nx: number): { index: number; cols: number; x: number } {
+export function horizonColumn(width: number, nx: number, pitch = HORIZON_PITCH): { index: number; cols: number; x: number } {
   const last = width - 6;
-  const cols = Math.max(2, Math.floor((last - 2) / PITCH) + 1);
+  const cols = Math.max(2, Math.floor((last - 2) / pitch) + 1);
   const index = Math.round(Math.min(1, Math.max(0, nx)) * (cols - 1));
-  return { index, cols, x: last - (cols - 1 - index) * PITCH };
+  return { index, cols, x: last - (cols - 1 - index) * pitch };
 }
 
 /**
@@ -80,27 +81,38 @@ export function horizonColumn(width: number, nx: number): { index: number; cols:
  * toward the baseline in `ink`, its crest dot in `crest`, and a quiet ring around the latest point. A `focus` (0..1)
  * lifts the column there to full strength and rings its crest instead.
  */
-export function drawHorizon(ctx: CanvasRenderingContext2D, width: number, height: number, values: readonly number[], ink: string, crest: string, focus: number | null = null) {
-  const { cols } = horizonColumn(width, 0);
+export function drawHorizon(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  values: readonly number[],
+  ink: string,
+  crest: string,
+  focus: number | null = null,
+  pitch = HORIZON_PITCH,
+) {
+  const { cols } = horizonColumn(width, 0, pitch);
   const last = width - 6;
-  const lit = focus === null ? -1 : horizonColumn(width, focus).index;
+  // Wider columns get proportionally larger dots, so a compressed phone chart stays legible.
+  const scale = pitch / HORIZON_PITCH;
+  const lit = focus === null ? -1 : horizonColumn(width, focus, pitch).index;
   const ringed = lit >= 0 ? lit : cols - 1;
   for (let c = 0; c < cols; c++) {
-    const x = last - (cols - 1 - c) * PITCH;
+    const x = last - (cols - 1 - c) * pitch;
     const top = height - ridge(values, c / (cols - 1)) * height;
     const on = c === lit;
     ctx.fillStyle = on ? crest : ink;
-    for (let y = top + PITCH; y < height - 1; y += PITCH) {
+    for (let y = top + pitch; y < height - 1; y += pitch) {
       const fade = (1 - (y - top) / (height - top)) ** 1.4;
       ctx.globalAlpha = on ? 0.3 + 0.7 * fade : (lit >= 0 ? 0.04 : 0.06) + (lit >= 0 ? 0.36 : 0.5) * fade;
       ctx.beginPath();
-      ctx.arc(x, y, 1.15, 0, Math.PI * 2);
+      ctx.arc(x, y, 1.15 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
     ctx.fillStyle = crest;
     ctx.beginPath();
-    ctx.arc(x, top, on ? 2.2 : 1.6, 0, Math.PI * 2);
+    ctx.arc(x, top, (on ? 2.2 : 1.6) * scale, 0, Math.PI * 2);
     ctx.fill();
     if (c === ringed) {
       ctx.strokeStyle = crest;
