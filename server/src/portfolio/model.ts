@@ -7,7 +7,7 @@ import type { ResponseUsage } from "openai/resources/responses/responses";
 import { z } from "zod";
 import { renderDate } from "../basket/render.ts";
 import type { EventMarket } from "../basket/types.ts";
-import { readerConfig } from "../reader/config.ts";
+import { openAiServiceTier, readerConfig } from "../reader/config.ts";
 import { newYorkDate } from "../reader/prompt.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import { questionOf } from "./builder.ts";
@@ -91,6 +91,7 @@ export interface PortfolioModelDeps {
  * deterministic engine.
  */
 export async function proposePortfolio(input: PortfolioModelInput, deps: PortfolioModelDeps): Promise<ModelProposal> {
+  const serviceTier = openAiServiceTier();
   const response = await deps.client.responses.create({
     model: deps.model ?? portfolioModelConfig.model,
     instructions: portfolioInstructions,
@@ -99,6 +100,7 @@ export async function proposePortfolio(input: PortfolioModelInput, deps: Portfol
     text: { format: zodTextFormat(portfolioOutput, "portfolio") },
     max_output_tokens: portfolioModelConfig.maxOutputTokens,
     prompt_cache_key: portfolioModelConfig.promptCacheKey,
+    ...(serviceTier ? { service_tier: serviceTier } : {}),
     store: false,
   }, { timeout: deps.timeoutMs ?? portfolioModelConfig.timeoutMs });
 

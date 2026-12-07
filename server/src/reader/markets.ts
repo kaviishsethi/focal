@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isCompleteReading } from "../basket/claims.ts";
 import { renderDate } from "../basket/render.ts";
 import type { EventBelief, EventMarket, MarketRelation } from "../basket/types.ts";
-import { readerConfig } from "./config.ts";
+import { openAiServiceTier, readerConfig } from "./config.ts";
 import { newYorkDate } from "./prompt.ts";
 import type { BeliefClient, ReaderDeps } from "./reader.ts";
 
@@ -55,6 +55,7 @@ export async function readMarkets(
 ): Promise<MarketReading> {
   if (candidates.length === 0) return { relations: [], usage: null };
   const client: BeliefClient = deps.client ?? (defaultClient ??= new OpenAI());
+  const serviceTier = openAiServiceTier();
   const response = await client.responses.create({
     model: deps.model ?? readerConfig.model,
     instructions: marketInstructions,
@@ -63,6 +64,7 @@ export async function readMarkets(
     text: { format: zodTextFormat(marketOutput, "relations") },
     max_output_tokens: readerConfig.maxOutputTokens,
     prompt_cache_key: readerConfig.marketPromptCacheKey,
+    ...(serviceTier ? { service_tier: serviceTier } : {}),
     store: false,
   }, { timeout: readerConfig.timeoutMs });
 

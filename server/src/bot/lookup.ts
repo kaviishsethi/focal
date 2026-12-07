@@ -9,7 +9,7 @@ import { findAsset } from "../basket/instruments.ts";
 import { formatMoney } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import type { Catalog, EventMarket, PerpMarket } from "../basket/types.ts";
-import { readerConfig } from "../reader/config.ts";
+import { openAiServiceTier, readerConfig } from "../reader/config.ts";
 import { newYorkDate } from "../reader/prompt.ts";
 import type { LookupQuery } from "./commands.ts";
 
@@ -217,6 +217,7 @@ export function createCatalystSearcher({ client, model = readerConfig.model }: C
     const input = isResearch
       ? `Today is ${date} (America/New_York). User question: "${query.question}" (subject: ${query.subject}).`
       : `Today is ${date} (America/New_York). Group chat question: "${query.question}" (subject: ${query.subject}).`;
+    const serviceTier = openAiServiceTier();
     const response = await client.responses.create({
       model,
       instructions: isResearch ? researchInstructions : catalystInstructions,
@@ -225,6 +226,7 @@ export function createCatalystSearcher({ client, model = readerConfig.model }: C
       reasoning: { effort: "low" },
       text: { format: zodTextFormat(catalystSchema, "catalyst") },
       max_output_tokens: 1_500,
+      ...(serviceTier ? { service_tier: serviceTier } : {}),
       store: false,
     }, { timeout: catalystTimeoutMs });
     if (response.status !== "completed") return null;

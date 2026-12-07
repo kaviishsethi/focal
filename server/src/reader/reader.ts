@@ -5,7 +5,7 @@ import type { ResponseUsage } from "openai/resources/responses/responses";
 import { z } from "zod";
 import { findAsset } from "../basket/instruments.ts";
 import type { Belief } from "../basket/types.ts";
-import { readerConfig } from "./config.ts";
+import { openAiServiceTier, readerConfig } from "./config.ts";
 import { instructions, newYorkDate, renderInput, toPromptMessages } from "./prompt.ts";
 import { modelBelief, modelOutput } from "./types.ts";
 import type { ChatWindow, Drop, DropReason } from "./types.ts";
@@ -100,6 +100,7 @@ export function toBeliefs(output: unknown, window: ChatWindow): { beliefs: Belie
 export async function readWindow(window: ChatWindow, now: number, deps: ReaderDeps = {}): Promise<Reading> {
   if (window.messages.length === 0) return { beliefs: [], drops: [], usage: null };
   const client = deps.client ?? (defaultClient ??= new OpenAI());
+  const serviceTier = openAiServiceTier();
   const response = await client.responses.create({
     model: deps.model ?? readerConfig.model,
     instructions,
@@ -108,6 +109,7 @@ export async function readWindow(window: ChatWindow, now: number, deps: ReaderDe
     text: { format: zodTextFormat(modelOutput, "beliefs") },
     max_output_tokens: readerConfig.maxOutputTokens,
     prompt_cache_key: readerConfig.promptCacheKey,
+    ...(serviceTier ? { service_tier: serviceTier } : {}),
     store: false,
   }, { timeout: readerConfig.timeoutMs });
 
