@@ -20,7 +20,7 @@ import {
 import type { Basket, EventBelief, Horizon, Instrument, Leg, PriceBelief } from "../basket/index.ts";
 import { claimWindow } from "../basket/claims.ts";
 import { inWindow, isOpenEvent, quoteClaim } from "../basket/event.ts";
-import { isEligiblePerp, quotePerp } from "../basket/perp.ts";
+import { isEligiblePerp, marketMaxLeverage, quotePerp } from "../basket/perp.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import type { CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { groupApp, knownResolutions, readOpenPositions } from "../bot/group-state.ts";
@@ -67,12 +67,14 @@ export interface WebAction {
   dropLeg?: "perp" | "event";
 }
 
-/** One asset bought by hand from /dashboard: a spot token, a perp side, or a side of an event market (its marketId). */
+/** One asset bought by hand from /dashboard: a spot token, a perp side (1x or higher isolated leverage), or a side of an event market (its marketId). */
 export interface WebBuy {
   kind: "spot" | "perp" | "event";
   symbol: string;
   side: "buy" | "long" | "short" | "yes" | "no";
   amountMicros: bigint;
+  /** Optional isolated perp leverage (whole number, default 1, capped by the market's maxLeverage). */
+  leverage?: number;
 }
 
 /** The horizons an event belief can carry, shortest first: a manual event buy takes the first whose window holds it. */
@@ -203,7 +205,10 @@ export function createWebTrade(deps: WebTradeDeps) {
   }
 
   /** The one-leg basket a manual buy names, priced from the catalog now, under the member's private scope. */
-  function manualBasket(member: string, { kind, symbol, side }: Omit<WebBuy, "amountMicros">, at: number): Basket {
+  function manualBasket(member: string, { kind, symbol, side, leverage }: Omit<WebBuy, "amountMicros">, at: number): Basket {
+    if (kind !== "perp" && leverage !== undefined && leverage !== 1) {
+      throw new TradeRefusal(400, "leverage only applies to perps.");
+    }
     const market = catalog.forTime(at);
     if (at - market.asOf > config.maxCatalogAgeMs) throw new TradeRefusal(409, "prices are stale right now. try again in a minute.");
     const groupId = dmGroupId("imessage", member);
@@ -231,14 +236,19 @@ export function createWebTrade(deps: WebTradeDeps) {
       if (holdsLike(member, at, (leg) => leg.kind === "perp" && leg.symbol === perp.symbol)) {
         throw new TradeRefusal(409, `you already hold ${ticker}. fold it first.`);
       }
+      const lev = leverage ?? config.perp.leverage;
+      const maxLev = marketMaxLeverage(perp);
+      if (!Number.isInteger(lev) || lev < 1 || lev > maxLev) {
+        throw new TradeRefusal(400, `${ticker} supports up to ${maxLev}x leverage.`);
+      }
       const direction = side === "long" ? "up" : "down";
-      const leg = quotePerp(perp, direction);
+      const leg = quotePerp(perp, direction, lev);
       if (!leg) throw new TradeRefusal(409, `${ticker} isn't trading right now.`);
       const instrument = market.instruments.find((candidate) => candidate.symbol === perp.symbol)
         ?? { symbol: perp.symbol, name: null, assetClass: "crypto" as const };
       return priced([leg], {
-        ...base, kind: "price", quote: `${side} ${ticker}`, horizon: "unspecified", subject: instrument.name?.toLowerCase() ?? ticker,
-        ticker: perp.symbol, assetClass: instrument.assetClass, direction,
+        ...base, kind: "price", quote: lev > 1 ? `${side} ${ticker} ${lev}x` : `${side} ${ticker}`, horizon: "unspecified",
+        subject: instrument.name?.toLowerCase() ?? ticker, ticker: perp.symbol, assetClass: instrument.assetClass, direction,
       }, instrument);
     }
 

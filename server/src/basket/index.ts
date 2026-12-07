@@ -8,6 +8,7 @@ export { resolveInstrument, resolveSpot } from "./instruments.ts";
 export { formatMoney, formatPrice } from "./money.ts";
 export { payoff, payoffConfig, previewAmount } from "./payoff.ts";
 export type { Payoff, PayoffCurve, Scenario, ScenarioKind } from "./payoff.ts";
+export { isEligiblePerp, marketMaxLeverage, quotePerp } from "./perp.ts";
 export { previewLine, renderDate, renderOffer, renderUpdate, spotLegDescription } from "./render.ts";
 export { minimumOf, sizeBasket, spendOf } from "./size.ts";
 export { isPricedSpot, quoteSpot, spotPerpSymbol, tokensFor } from "./spot.ts";

@@ -218,8 +218,10 @@ export function previewGuards(card: Basket, input: GuardInput, fresh: Catalog, n
         detail: `the most this can lose is ${formatMoney(maxLoss)}.`,
       },
       {
-        label: `${policy.maxLeverage}x perps only`, passed: perps.every((leg) => leg.leverage <= policy.maxLeverage),
-        detail: perps.length ? `${perps.length} perp ${perps.length === 1 ? "leg" : "legs"} at ${policy.maxLeverage}x, isolated.` : "no perp legs.",
+        label: `isolated perps up to ${policy.maxLeverage}x`, passed: perps.every((leg) => leg.leverage <= policy.maxLeverage),
+        detail: perps.length
+          ? `${perps.length} perp ${perps.length === 1 ? "leg" : "legs"} (${perps.map((leg) => `${leg.leverage}x`).join(", ")}), isolated.`
+          : "no perp legs.",
       },
       {
         label: "only allowed programs", passed: outside.length === 0,

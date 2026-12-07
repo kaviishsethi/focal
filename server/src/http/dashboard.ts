@@ -41,6 +41,8 @@ export interface CardLeg {
   /** The perp's Phoenix symbol, the spot token's symbol, or the event's Jupiter market ID. */
   symbol: string;
   side: "long" | "short" | "yes" | "no" | "buy";
+  /** Perp leverage (1x by default; > 1x when explicitly chosen on isolated perps). */
+  leverage?: number;
   /** What the leg does for the take. */
   reason: string;
 }
@@ -182,9 +184,12 @@ const cents = (micros: bigint) => `${(micros + 5_000n) / 10_000n}¢`;
 /** A card leg as the dashboard and the arena show it. */
 export function cardLeg(leg: Leg): CardLeg {
   if (leg.kind === "perp") {
+    const lev = leg.leverage ?? 1;
     return {
-      kind: "perp", label: legWhat(leg), symbol: leg.symbol, side: leg.side,
-      reason: `gains as ${leg.symbol.toLowerCase()} ${leg.side === "long" ? "rises" : "falls"}. 1x, so the most it loses is what's in.`,
+      kind: "perp", label: legWhat(leg), symbol: leg.symbol, side: leg.side, leverage: lev,
+      reason: lev > 1
+        ? `gains as ${leg.symbol.toLowerCase()} ${leg.side === "long" ? "rises" : "falls"}. ${lev}x isolated, so the most it loses is what's in.`
+        : `gains as ${leg.symbol.toLowerCase()} ${leg.side === "long" ? "rises" : "falls"}. 1x, so the most it loses is what's in.`,
     };
   }
   if (leg.kind === "spot") {

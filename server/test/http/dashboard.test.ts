@@ -190,7 +190,30 @@ describe("a manual buy from the dashboard", () => {
     expect(folded.status).toBe(200);
     const shorted = await buy(visitor, { kind: "perp", symbol: "NVDA", side: "short", amountUsd: 20 });
     expect(shorted.status).toBe(200);
-    expect(shorted.body.summary.positions).toMatchObject([{ quote: "short nvda", legs: [{ kind: "perp", symbol: "NVDA", side: "short" }] }]);
+    expect(shorted.body.summary.positions).toMatchObject([{ quote: "short nvda", legs: [{ kind: "perp", symbol: "NVDA", side: "short", leverage: 1 }] }]);
+  });
+
+  it("supports higher isolated leverage on long and short perps up to the market cap, and refuses leverage on spot or events", async () => {
+    const { world, catalog, visitor } = await member();
+    // Short NVDA at 5x isolated leverage: collateral stays capped at $20 while exposure scales ~5x.
+    const short5x = await buy(visitor, { kind: "perp", symbol: "NVDA", side: "short", amountUsd: 20, leverage: 5 });
+    expect(short5x.status).toBe(200);
+    expect(confirmed(world, short5x.body.positionId)).toMatchObject({ kind: "basket", amount_micros: 20_000_000 });
+    const [pos] = short5x.body.summary.positions;
+    expect(pos).toMatchObject({ quote: "short nvda 5x", legs: [{ kind: "perp", symbol: "NVDA", side: "short", leverage: 5 }] });
+    expect(pos.amountUsd).toBeLessThanOrEqual(20);
+    // Payoff reflects ~5x sensitivity while max loss stays bounded by isolated collateral.
+    expect(pos.payoff.maxLossUsd).toBeCloseTo(pos.amountUsd, 2);
+    const up10 = pos.payoff.curve.points.find((p: { movePct: number }) => p.movePct === 10);
+    const down30 = pos.payoff.curve.points.find((p: { movePct: number }) => p.movePct === -30);
+    expect(up10.pnlUsd).toBeGreaterThan(8); // ~5x on $20 for a +10% move is ~$10
+    expect(down30.pnlUsd).toBeCloseTo(-pos.amountUsd, 1); // isolated floor at -collateral
+
+    // Leverage on spot or event is refused with 400.
+    expect((await buy(visitor, { kind: "spot", symbol: "SOL", side: "buy", amountUsd: 20, leverage: 3 })).status).toBe(400);
+    expect((await buy(visitor, { kind: "event", symbol: tradableEvent(catalog), side: "yes", amountUsd: 10, leverage: 2 })).status).toBe(400);
+    // Leverage above global cap (20) is refused with 400.
+    expect((await buy(visitor, { kind: "perp", symbol: "BTC", side: "long", amountUsd: 20, leverage: 25 })).status).toBe(400);
   });
 
   it("buys yes or no on an event market by its ID", async () => {

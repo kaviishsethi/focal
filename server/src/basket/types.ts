@@ -63,6 +63,8 @@ export interface PerpMarket {
   tickSize: number;
   takerFee: bigint; // Parts per million.
   isolatedOnly: boolean;
+  /** Phoenix's tier-0 max leverage when reported by the venue; falls back to config.perp.maxLeverage. */
+  maxLeverage?: number;
   mark: bigint | null;
 }
 
@@ -124,7 +126,7 @@ export interface PerpLeg {
   notional: bigint;
   feeReserve: bigint;
   collateral: bigint;
-  leverage: 1;
+  leverage: number;
   reason: string;
   // The id of the belief this leg backs in a thesis basket; absent means the basket's primary belief.
   beliefId?: string;

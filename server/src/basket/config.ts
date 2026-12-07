@@ -8,7 +8,7 @@ export const BPS = 10_000n;
 export const config = {
   // How sure the take sounds. The card shows it; it never sizes anything.
   confidences: ["high", "medium", "low"],
-  perp: { limitBps: 100n, feeReserveMultiplier: 2n, leverage: 1 },
+  perp: { limitBps: 100n, feeReserveMultiplier: 2n, leverage: 1, maxLeverage: 20 },
   // A spot leg is quoted at its minimum, and no call puts less on one.
   spot: { minimumMicros: MICRO_PER_USD },
   event: {

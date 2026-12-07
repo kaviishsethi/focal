@@ -161,7 +161,7 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       if (!market || !isEligiblePerp(market) || belief.kind !== "price") {
         return { kind: "none", reason: "market_closed" };
       }
-      const repriced = quotePerp(market, belief.direction);
+      const repriced = quotePerp(market, belief.direction, leg.leverage);
       if (!repriced) return { kind: "none", reason: "market_closed" };
       legs.push(leg.beliefId === undefined ? repriced : { ...repriced, beliefId: leg.beliefId });
     } else if (leg.kind === "spot") {

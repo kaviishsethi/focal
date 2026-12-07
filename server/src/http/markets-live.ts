@@ -5,7 +5,7 @@
 import { config as basketConfig } from "../basket/index.ts";
 import type { Catalog } from "../basket/index.ts";
 import { isOpenEvent } from "../basket/event.ts";
-import { isEligiblePerp } from "../basket/perp.ts";
+import { isEligiblePerp, marketMaxLeverage } from "../basket/perp.ts";
 import { isPricedSpot } from "../basket/spot.ts";
 import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 import {
@@ -34,7 +34,7 @@ export interface LiveMarketsResponse {
   eventCount: number;
   /** Curated Solana spot tokens with a fresh price. */
   spotCount: number;
-  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean }[];
+  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean; maxLeverage: number }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
   /** Every priced spot token, in the registry's order. */
   featuredSpots: { symbol: string; name: string; mint: string; markUsd: number }[];
@@ -72,7 +72,7 @@ export function policySummary(): PolicySummary {
     allowedPrograms: [...programs].map((programId) => ({ name: programNames.get(programId) ?? "program", programId })),
     transferRulesCount,
     systemTransferAllowed: programs.has(SYSTEM_PROGRAM),
-    maxLeverage: basketConfig.perp.leverage,
+    maxLeverage: basketConfig.perp.maxLeverage,
   };
 }
 
@@ -99,7 +99,7 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
     .slice(0, featuredPerpCount)
     .map((perp) => ({
       symbol: perp.symbol, name: names.get(perp.symbol)?.name ?? perp.symbol, assetClass: names.get(perp.symbol)?.assetClass ?? "other",
-      markUsd: dollars(perp.mark), tickSize: perp.tickSize, isolatedOnly: perp.isolatedOnly,
+      markUsd: dollars(perp.mark), tickSize: perp.tickSize, isolatedOnly: perp.isolatedOnly, maxLeverage: marketMaxLeverage(perp),
     }));
   const open = catalog.events.filter((market) => isOpenEvent(market, now));
   const priced = open.filter((market) => market.buyYesPriceUsd !== null && market.buyNoPriceUsd !== null);

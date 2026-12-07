@@ -10,6 +10,7 @@
 // A signed-in action goes through web-trade.ts, the chat loop's own guards.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { config as basketConfig } from "../basket/index.ts";
 import type { ChatIdentities } from "../wallets/identities.ts";
 import { identify, usdcBalance } from "../wallets/privy.ts";
 import type { Identity, PrivySdk } from "../wallets/privy.ts";
@@ -43,6 +44,7 @@ const actionBody = z.object({
 const buyBody = z.object({
   kind: z.enum(["spot", "perp", "event"]), symbol: z.string().min(1).max(128), side: z.enum(["buy", "long", "short", "yes", "no"]),
   amountUsd: z.number().positive(),
+  leverage: z.number().int().min(1).max(basketConfig.perp.maxLeverage).optional(),
 }).strict();
 const foldBody = z.object({ positionId: z.string().regex(/^\d{1,15}$/), confirm: z.literal(true) }).strict();
 
@@ -117,8 +119,8 @@ export function createDashboardApi({
       const input = buyBody.safeParse(body);
       const amount = input.success ? amountMicros(input.data.amountUsd) : undefined;
       if (!input.success || amount === undefined) return fail(response, 400, "say what to buy and an amount, like 20.");
-      const { kind, symbol, side } = input.data;
-      const done = await trade.buy(handle, { kind, symbol, side, amountMicros: amount });
+      const { kind, symbol, side, leverage } = input.data;
+      const done = await trade.buy(handle, { kind, symbol, side, amountMicros: amount, leverage });
       return json(response, 200, { positionId: done.positionId, message: done.message, summary: await summary(handle) } satisfies DashboardActionResponse);
     }
     const input = foldBody.safeParse(body);

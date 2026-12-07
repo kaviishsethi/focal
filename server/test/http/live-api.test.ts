@@ -72,14 +72,14 @@ describe("GET /api/markets/live", () => {
     const markets = reply.body;
     expect(markets).toMatchObject({ source: "live", perpCount: 6, eventCount: 8, spotCount: 0, featuredSpots: [], asOf: expect.any(Number) });
     expect(markets.featuredPerps.map(({ symbol }: { symbol: string }) => symbol)).toEqual(["NVDA", "BTC", "SOL", "ETH", "TSLA", "XAU"]);
-    expect(markets.featuredPerps[0]).toEqual({ symbol: "NVDA", name: "NVIDIA", assetClass: "equity", markUsd: 142, tickSize: 10, isolatedOnly: true });
+    expect(markets.featuredPerps[0]).toEqual({ symbol: "NVDA", name: "NVIDIA", assetClass: "equity", markUsd: 142, tickSize: 10, isolatedOnly: true, maxLeverage: 20 });
     expect(markets.featuredEvents).toHaveLength(6);
     for (const event of markets.featuredEvents) {
       expect(event.yesCents + event.noCents).toBeGreaterThanOrEqual(100);
       expect(event.closesAt).toBeGreaterThan(Date.now());
     }
-    // Unified Privy policy: no SOL transfers, 1x max leverage, and narrow legacy SPL USDC TransferChecked for confirmed payments.
-    expect(markets.policySummary).toMatchObject({ systemTransferAllowed: false, maxLeverage: 1 });
+    // Unified Privy policy: no SOL transfers, isolated perps up to 20x, and narrow legacy SPL USDC TransferChecked for confirmed payments.
+    expect(markets.policySummary).toMatchObject({ systemTransferAllowed: false, maxLeverage: 20 });
     expect(markets.policySummary.transferRulesCount).toBeGreaterThan(0);
     const allowedIds = markets.policySummary.allowedPrograms.map(({ programId }: { programId: string }) => programId);
     expect(markets.policySummary.allowedPrograms).toContainEqual({ name: "phoenix", programId: PHOENIX_PROGRAM });

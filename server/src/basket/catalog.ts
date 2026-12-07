@@ -21,6 +21,7 @@ const phoenixMarket = z.object({
   tickSize: z.int().positive(),
   takerFee: z.number().nonnegative(),
   isolatedOnly: z.boolean(),
+  leverageTiers: z.array(z.object({ maxLeverage: z.number().int().positive() })).optional(),
 });
 
 const phoenixMarks = z.array(z.object({
@@ -46,8 +47,11 @@ export function parsePhoenixMarkets(
 
     const market = phoenixMarket.safeParse(row);
     if (!market.success) continue;
+    const { leverageTiers, ...rest } = market.data;
+    const maxLeverage = leverageTiers?.[0]?.maxLeverage;
     perps.push({
-      ...market.data,
+      ...rest,
+      ...(maxLeverage !== undefined ? { maxLeverage } : {}),
       takerFee: decimalToMicro(market.data.takerFee),
       mark: markBySymbol.get(symbol) ?? null,
     });
