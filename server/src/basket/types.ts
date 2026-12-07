@@ -100,7 +100,7 @@ export interface EventMarket {
   noAsks: readonly Ask[];
 }
 
-/** A curated Solana SPL token Bluff buys spot through Jupiter: canonical mainnet mint, with its live USD price. */
+/** A curated or verified Solana SPL / Token-2022 token focal buys spot through Jupiter, with its live USD price. */
 export interface SpotMarket {
   symbol: string;
   name: string;
@@ -110,6 +110,12 @@ export interface SpotMarket {
   priceMicros: bigint | null;
   /** Lowercase words that name it ("jito", "jitosol"), its symbol included. */
   aliases: readonly string[];
+  /** Asset class ("crypto", "equity", "commodity", "fx"); defaults to "crypto" when omitted. */
+  assetClass?: AssetClass;
+  /** SPL Token or Token-2022 program ID; defaults to classic SPL Token when omitted. */
+  tokenProgram?: string;
+  /** Optional icon URL from Jupiter's verified registry. */
+  logoUri?: string;
 }
 
 export interface Catalog {

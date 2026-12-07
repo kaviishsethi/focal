@@ -121,7 +121,7 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
     if (where.status === "spot") {
       const spotMarket = catalog.spots?.find((candidate) => candidate.symbol === where.spot!.symbol && isPricedSpot(candidate));
       const leg = spotMarket && isPricedSpot(spotMarket) ? quoteSpot(spotMarket) : null;
-      const spotInstrument = leg ? { symbol: spotMarket!.symbol, name: spotMarket!.name, assetClass: "crypto" as const } : null;
+      const spotInstrument = leg ? { symbol: spotMarket!.symbol, name: spotMarket!.name, assetClass: spotMarket!.assetClass ?? "crypto" as const } : null;
       drafts.push({
         symbol: where.spot!.symbol, name: where.spot!.name, venueKind: "spot", side: "long", rationale,
         leg, instrument: spotInstrument, market: null,

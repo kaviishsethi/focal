@@ -74,7 +74,7 @@ export async function buildGasSwap(options: { api: SwapApi; chain: Chain; member
   const microLamports = price > walletConfig.maxComputeUnitPriceMicroLamports ? walletConfig.maxComputeUnitPriceMicroLamports : price;
   const body = [...build.setupInstructions, build.swapInstruction, ...build.cleanupInstruction ? [build.cleanupInstruction] : []].map(toInstruction);
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
-  const keepStatic = [USDC_MINT, WSOL_MINT, await associatedTokenAccount(member, WSOL_MINT), await associatedTokenAccount(member, USDC_MINT)];
+  const keepStatic = [USDC_MINT, WSOL_MINT, TOKEN_PROGRAM, await associatedTokenAccount(member, WSOL_MINT), await associatedTokenAccount(member, USDC_MINT)];
   const lookupTables = build.addressesByLookupTableAddress ?? {};
   const withUnits = (units: number) => compile({
     feePayer: member, instructions: [...computeBudget(units, microLamports), ...body], blockhash, lastValidBlockHeight, lookupTables, keepStatic,

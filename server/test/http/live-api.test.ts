@@ -99,7 +99,7 @@ it("lists every priced Solana spot token with its mint, leaving unpriced ones ou
   const markets = (await (await open({ spots }))("GET", "/api/markets/live")).body;
   expect(markets.spotCount).toBe(SPOT_TOKENS.length - 1);
   expect(markets.featuredSpots.map(({ symbol }: { symbol: string }) => symbol)).not.toContain("BONK");
-  expect(markets.featuredSpots[0]).toEqual({ symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112", markUsd: 218.5 });
+  expect(markets.featuredSpots[0]).toEqual({ symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112", markUsd: 218.5, assetClass: "crypto" });
   expect(markets.featuredSpots.map(({ symbol }: { symbol: string }) => symbol)).toEqual(expect.arrayContaining(["JUP", "JITOSOL", "WBTC", "WETH", "WIF"]));
   // Everything the page already read is still there.
   expect(markets).toMatchObject({ perpCount: 6, eventCount: 8, featuredEvents: expect.any(Array), policySummary: expect.any(Object) });

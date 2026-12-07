@@ -82,7 +82,9 @@ async function run(): Promise<void> {
     const members = new ChatMembers(db, wallets, identities);
     // Orders go through the catalog's own Jupiter client, so they share its rate limit.
     const jupiter = new JupiterClient(db);
-    const catalog = new LiveCatalogProvider(db, {}, { phoenix: new PhoenixClient(), events: jupiter, spot: new SpotPriceClient() });
+    const catalog = new LiveCatalogProvider(db, {}, {
+      phoenix: new PhoenixClient(), events: jupiter, spot: new SpotPriceClient({ includeVerifiedRwas: true }),
+    });
     const execution = new ExecutionStorage(db);
     const social = new SocialStorage(db);
     // Members' agents: kept from their DMs and the dashboard, checked by the agent runner, which only ever texts them.

@@ -50,7 +50,7 @@ export interface LiveMarketsResponse {
   }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
   /** Every priced spot token, in the registry's order. */
-  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; logoUri?: string }[];
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; assetClass?: string; logoUri?: string }[];
   policySummary: PolicySummary;
 }
 
@@ -141,12 +141,13 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
       yesCents: centsOf(market.buyYesPriceUsd!), noCents: centsOf(market.buyNoPriceUsd!), volumeUsd: market.volume, closesAt: market.closesAt,
     }));
   const featuredSpots = (catalog.spots ?? []).filter((spot) => spot.mint !== "" && isPricedSpot(spot)).map((spot) => {
-    const logoUri = names.get(spot.symbol)?.logoUri ?? names.get(`k${spot.symbol}`)?.logoUri;
+    const logoUri = spot.logoUri ?? names.get(spot.symbol)?.logoUri ?? names.get(`k${spot.symbol}`)?.logoUri;
     return {
       symbol: spot.symbol,
       name: spot.name,
       mint: spot.mint,
       markUsd: dollars(spot.priceMicros!),
+      ...(spot.assetClass ? { assetClass: spot.assetClass } : {}),
       ...(logoUri ? { logoUri } : {}),
     };
   });

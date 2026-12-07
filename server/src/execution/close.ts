@@ -388,7 +388,7 @@ async function closeSpot(run: Context, position: BasketPosition, reserve: Reserv
   const token = spotToken(position.market);
   if (!token || !spotSwap || position.side !== "buy") return "not_closed";
   const member = run.member.address;
-  const balance = await chain.tokenBalance(await associatedTokenAccount(member, token.mint));
+  const balance = await chain.tokenBalance(await associatedTokenAccount(member, token.mint, token.tokenProgram));
   if (balance === null || balance <= 0n) return "missing";
   const selling = balance < position.size ? balance : position.size;
   const given = run.close.spotPrices?.get(token.mint);

@@ -525,7 +525,15 @@ export function availability(
 ): { status: CandidateStatus; catalogSymbol: string | null; reason?: string; spot?: SpotToken } {
   const short = options.side === "short";
   const excludePerps = options.excludePerps === true;
-  const token = spot.find((candidate) => canonicalSymbol(candidate.symbol) === symbol);
+  const token = spot.find((candidate) => {
+    const canon = canonicalSymbol(candidate.symbol);
+    if (canon === symbol) return true;
+    // Match tokenized xStock/RWA spot symbols (e.g. XOMx -> XOM, GLDx -> GOLD, SPYx -> SPY).
+    if (/x$/i.test(candidate.symbol) && candidate.symbol.length >= 2) {
+      return canonicalSymbol(candidate.symbol.slice(0, -1)) === symbol;
+    }
+    return false;
+  });
   if (!short && token?.tradable && (preferSpot || excludePerps)) {
     return { status: "spot", catalogSymbol: token.symbol, spot: token };
   }

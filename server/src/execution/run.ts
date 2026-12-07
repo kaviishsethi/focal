@@ -29,7 +29,8 @@ import type { Basket, Catalog, EventLeg, EventMarket, Leg, PerpLeg, SpotLeg } fr
 import type { BasketCall, BasketClose, CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { basketLines, legName, legWhat } from "../bot/voice.ts";
 import type { LegResult } from "../bot/voice.ts";
-import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
+import { spotToken } from "../venues/spot.ts";
+import { PHUSD_MINT, TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount, SignError } from "../wallets/sign.ts";
 import type { Signer } from "../wallets/sign.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
@@ -309,7 +310,7 @@ export class LiveExecutor implements Executor {
       basket.legs.some((leg) => leg.kind === "event") ? heldPositions(jupiter, owner) : Promise.resolve(new Set<string>()),
       perp ? phoenix.markets() : Promise.resolve([]),
       spotMints.length
-        ? Promise.all(spotMints.map((mint) => associatedTokenAccount(owner, mint))).then((all) => chain.accounts(all))
+        ? Promise.all(spotMints.map((mint) => associatedTokenAccount(owner, mint, spotToken(mint)?.tokenProgram))).then((all) => chain.accounts(all))
         : Promise.resolve([]),
     ]);
     venue.markets = markets;
@@ -515,7 +516,7 @@ export class LiveExecutor implements Executor {
     const table = executionConfig.phoenix.lookupTable;
     const lookupTables = { [table]: await chain.lookupTable(table) };
     const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
-    const keepStatic = [USDC_MINT, PHUSD_MINT];
+    const keepStatic = [USDC_MINT, PHUSD_MINT, TOKEN_PROGRAM];
     const withUnits = (units: number) => compile({
       feePayer: member.address, blockhash, lastValidBlockHeight, lookupTables, keepStatic,
       instructions: [...computeBudget(units, executionConfig.phoenix.computeUnitPriceMicroLamports), ...instructions],

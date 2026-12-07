@@ -71,12 +71,13 @@ export function resolveInstrument(belief: PriceBelief, instruments: readonly Ins
  * alone must still be named in the subject. Anything else resolves to nothing.
  */
 export function resolveSpot(belief: PriceBelief, spots: readonly SpotMarket[]): SpotMarket | undefined {
-  if (belief.assetClass !== "crypto") return undefined;
+  if (belief.assetClass === "other") return undefined;
+  const classMatching = spots.filter((spot) => (spot.assetClass ?? "crypto") === belief.assetClass);
   const names = (spot: SpotMarket) => [spot.symbol.toLowerCase(), spot.name.toLowerCase(), ...spot.aliases];
   const ticker = belief.ticker === null ? "" : normalize(belief.ticker);
   const subject = normalize(belief.subject);
-  const byTicker = ticker === "" ? [] : spots.filter((spot) => names(spot).includes(ticker));
-  const bySubject = subject === "" ? [] : spots.filter((spot) => names(spot).includes(subject));
+  const byTicker = ticker === "" ? [] : classMatching.filter((spot) => names(spot).includes(ticker));
+  const bySubject = subject === "" ? [] : classMatching.filter((spot) => names(spot).includes(subject));
   if (byTicker.length > 1 || bySubject.length > 1) return undefined;
   const [fromTicker] = byTicker;
   const [fromSubject] = bySubject;

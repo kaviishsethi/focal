@@ -435,7 +435,7 @@ export interface LiveMarketsResponse {
   }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
   /** Every priced spot token, in the registry's order. */
-  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; logoUri?: string }[];
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number; assetClass?: string; logoUri?: string }[];
   policySummary: PolicySummary;
 }
 

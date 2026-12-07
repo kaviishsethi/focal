@@ -75,12 +75,12 @@ const ISOLATED_MAX_POSITIONS = 1n;
 const u64 = (data: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number }, offset: number) =>
   new DataView(data.buffer, data.byteOffset + offset, 8).getBigUint64(0, true);
 
-/** The associated token account of `owner` for `mint` (SPL Token). */
-export async function associatedTokenAccount(owner: string, mint: string): Promise<string> {
+/** The associated token account of `owner` for `mint` (SPL Token or Token-2022). */
+export async function associatedTokenAccount(owner: string, mint: string, tokenProgram: string = TOKEN_PROGRAM): Promise<string> {
   const encoder = getAddressEncoder();
   const [account] = await getProgramDerivedAddress({
     programAddress: address(ASSOCIATED_TOKEN_PROGRAM),
-    seeds: [encoder.encode(address(owner)), encoder.encode(address(TOKEN_PROGRAM)), encoder.encode(address(mint))],
+    seeds: [encoder.encode(address(owner)), encoder.encode(address(tokenProgram)), encoder.encode(address(mint))],
   });
   return account;
 }
@@ -118,7 +118,7 @@ export function memberAccounts(member: string): Promise<MemberAccounts> {
         associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(member, WSOL_MINT), associatedTokenAccount(member, PHUSD_MINT),
         ...Array.from({ length: MAX_SUBACCOUNTS + 1 }, (_, subaccountIndex) =>
           getPhoenixTraderSubaccountAddress({ authority: address(member) as never, traderPdaIndex: 0, subaccountIndex }) as Promise<string>),
-      ]), Promise.all(SPOT_TOKENS.map(async ({ mint }) => [mint, await associatedTokenAccount(member, mint)] as const))]);
+      ]), Promise.all(SPOT_TOKENS.map(async ({ mint, tokenProgram }) => [mint, await associatedTokenAccount(member, mint, tokenProgram)] as const))]);
       return { usdc: usdc!, wsol: wsol!, phusd: phusd!, traders, spots: Object.fromEntries(spotAccounts) };
     })();
     found.catch(() => derived.delete(member));
@@ -258,15 +258,21 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       if (data.length !== 1 || data[0] !== CREATE_IDEMPOTENT || indices.length !== 6) return "associated_token_instruction";
       const mint = at(3);
       if (mint === undefined) return "lookup_table_mint";
-      // Only ever the member's own account, owned by the member.
-      const expected = step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
-          : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member }
+      // Only ever the member's own account, owned by the member, under the mint's exact token program (SPL or Token-2022).
+      const spotProgram = spot ? spotToken(spot.mint)?.tokenProgram ?? TOKEN_PROGRAM : TOKEN_PROGRAM;
+      const expected = step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member, tokenProgram: TOKEN_PROGRAM }
+          : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member, tokenProgram: TOKEN_PROGRAM }
             : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell"
-              ? { mint: USDC_MINT, account: own.usdc, owner: member }
-              : step.kind === "jupiter_spot_buy" && spot ? { mint: spot.mint, account: spot.account, owner: member }
+              ? { mint: USDC_MINT, account: own.usdc, owner: member, tokenProgram: TOKEN_PROGRAM }
+              : step.kind === "jupiter_spot_buy" && spot ? { mint: spot.mint, account: spot.account, owner: member, tokenProgram: spotProgram }
                 : undefined;
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
+      const tokenProgram = at(5);
+      // Bluff-compiled steps keep the token program static; externally compiled Jupiter prediction steps always use SPL USDC
+      // (whose PDA `at(1) === own.usdc` already binds the token program on-chain) and may reference TOKEN_PROGRAM via a lookup table.
+      const allowLookupTokenProgram = step.kind === "jupiter_sell" || step.kind === "jupiter_claim";
       if (at(1) !== expected.account || at(2) !== expected.owner) return "token_account";
+      if (tokenProgram !== expected.tokenProgram && !(allowLookupTokenProgram && tokenProgram === undefined)) return "token_account";
       continue;
     }
     if (program === TOKEN_PROGRAM) {
@@ -445,7 +451,17 @@ export function createSigner(options: {
     const payment = canBroadcast && step.kind === "payment";
     const accountLookup = payer === undefined ? undefined : payment
       ? recipient ? Promise.all([associatedTokenAccount(payer, USDC_MINT), associatedTokenAccount(recipient, USDC_MINT)]) : undefined
-      : memberAccounts(payer);
+      : (async () => {
+        const base = await memberAccounts(payer);
+        if ("mint" in step && base.spots[step.mint] === undefined) {
+          const allowed = spotToken(step.mint);
+          if (allowed) {
+            const ata = await associatedTokenAccount(payer, allowed.mint, allowed.tokenProgram);
+            return { ...base, spots: { ...base.spots, [allowed.mint]: ata } };
+          }
+        }
+        return base;
+      })();
     const accounts = await accountLookup?.catch(() => undefined);
     const { reservation, confirmation, member } = claim(reservationId);
     if (confirmation.kind !== (payment ? "payment" : "basket") || (!payment && step.kind === "payment")) {

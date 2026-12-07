@@ -33,7 +33,12 @@ import {
   buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, parseConstraints,
 } from "../../src/portfolio/index.ts";
 import { JupiterClient } from "../../src/venues/jupiter.ts";
-import { parseJupiterPrices, SPOT_TOKENS } from "../../src/venues/spot.ts";
+import {
+  clearVerifiedSpots, parseJupiterPrices, parseVerifiedJupiterTokens, registerVerifiedSpots, SPOT_TOKENS, SpotPriceClient, spotToken,
+} from "../../src/venues/spot.ts";
+import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
+import { associatedTokenAccount, createSigner, SignError } from "../../src/wallets/sign.ts";
+import { fakePrivy, HANDLE, ix, MEMBER, OWN, tx, WALLET_ID } from "../wallets/helpers.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 import { liveCatalog } from "../portfolio/catalog.ts";
@@ -767,5 +772,138 @@ describe("3. Production iMessage (Photon) transport & lock hardening", () => {
       { message: new Set(["guid"]) },
     );
     expect(rewritten).toBe("SELECT message.ROWID as id, message.guid, NULL AS ck_chat_id, NULL AS is_kt_verified FROM message WHERE message.ROWID > ?");
+  });
+
+  it("syncs Jupiter-verified Solana RWAs (Token-2022 & SPL), batches /price/v3, resolves RWA spot portfolios, and enforces Token-2022 signing guard", async () => {
+    const NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+    const XOMX_MINT = "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W";
+    const CVXX_MINT = "XsNNmt7WTNAjjs7M9e12K4d2sK2oV6G373A5b8G4M7L";
+    const XAUT0_MINT = "AymATz4TCL9sWNEEV9Kvyz45CHVhDZ6kUgjTJPzLpU9P";
+    const UNVERIFIED_MINT = "De6AWUU6PDL5yr1QQ5YqEUMzJ9iJHpEgLbQg9jrCXPFU";
+
+    cleanups.push(() => clearVerifiedSpots());
+    const parsed = parseVerifiedJupiterTokens([
+      {
+        id: NVDAX_MINT, symbol: "NVDAx", name: "NVIDIA xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+        isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 2_250_000, usdPrice: 136.25,
+        icon: "https://static.datapi.jup.ag/nvdax.png",
+      },
+      {
+        id: XOMX_MINT, symbol: "XOMx", name: "Exxon Mobil xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+        isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 120_000, usdPrice: 118.4,
+      },
+      {
+        id: CVXX_MINT, symbol: "CVXx", name: "Chevron xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+        isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 95_000, usdPrice: 152.1,
+      },
+      {
+        id: XAUT0_MINT, symbol: "XAUt0", name: "Tether Gold", decimals: 6, tokenProgram: TOKEN_PROGRAM,
+        isVerified: true, tags: ["verified", "rwa", "commodities"], liquidity: 295_000, usdPrice: 3785.5,
+      },
+      // Unverified spoof MUST be rejected:
+      {
+        id: UNVERIFIED_MINT, symbol: "NVDAX", name: "Fake NVDA", decimals: 6, tokenProgram: TOKEN_2022_PROGRAM,
+        isVerified: false, tags: ["unknown", "token-2022"], liquidity: 500_000, usdPrice: 136,
+      },
+    ]);
+    expect(parsed.tokens.map((t) => `${t.symbol}:${t.assetClass}:${t.tokenProgram === TOKEN_2022_PROGRAM ? "T22" : "SPL"}`)).toEqual([
+      "NVDAx:equity:T22", "XAUt0:commodity:SPL", "XOMx:equity:T22", "CVXx:equity:T22",
+    ]);
+    expect(parsed.prices.get(NVDAX_MINT)).toBe(136_250_000n);
+
+    // SpotPriceClient with includeVerifiedRwas=true syncs verified tokens and fetches /price/v3 for all of them:
+    const fetchedPaths: string[] = [];
+    const client = new SpotPriceClient({
+      includeVerifiedRwas: true,
+      now: () => now,
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        fetchedPaths.push(url.pathname);
+        if (url.pathname === "/tokens/v2/tag") {
+          return Response.json([
+            {
+              id: NVDAX_MINT, symbol: "NVDAx", name: "NVIDIA xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+              isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 2_250_000, usdPrice: 136.25,
+            },
+            {
+              id: XOMX_MINT, symbol: "XOMx", name: "Exxon Mobil xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+              isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 120_000, usdPrice: 118.4,
+            },
+            {
+              id: CVXX_MINT, symbol: "CVXx", name: "Chevron xStock", decimals: 8, tokenProgram: TOKEN_2022_PROGRAM,
+              isVerified: true, tags: ["verified", "rwa", "stocks", "xstocks", "token-2022"], liquidity: 95_000, usdPrice: 152.1,
+            },
+          ]);
+        }
+        return Response.json({
+          [SOL_MINT]: { usdPrice: 63, decimals: 9 },
+          [NVDAX_MINT]: { usdPrice: 136.5, decimals: 8 },
+          [XOMX_MINT]: { usdPrice: 118.4, decimals: 8 },
+          [CVXX_MINT]: { usdPrice: 152.1, decimals: 8 },
+        });
+      },
+    });
+    await client.refresh();
+    expect(fetchedPaths).toEqual(["/tokens/v2/tag", "/price/v3"]);
+    expect(spotToken(NVDAX_MINT)?.tokenProgram).toBe(TOKEN_2022_PROGRAM);
+    const spots = client.forTime(now);
+    expect(spots.find((s) => s.symbol === "NVDAx")?.priceMicros).toBe(136_500_000n);
+
+    // Stocks Phoenix doesn't list (Exxon + Chevron) now build a REAL spot RWA portfolio via XOMx & CVXx:
+    const oilMajors = await buildPortfolioFromBelief({
+      text: "build me a portfolio of Exxon and Chevron",
+      catalog: { ...liveCatalog(), spots },
+      openai: null,
+      now,
+      preferSpot: true,
+    });
+    expect(oilMajors.basket).not.toBeNull();
+    expect(oilMajors.holdings.map((h) => `${h.venueKind}:${h.side}:${h.symbol}`)).toEqual(["spot:long:XOMx", "spot:long:CVXx"]);
+
+    // Token-2022 signing guard: signs a valid Token-2022 ATA + Jupiter route_v2 swap, and rejects wrong token program!
+    registerVerifiedSpots(parsed.tokens);
+    const db = new DatabaseSync(":memory:");
+    cleanups.push(() => db.close());
+    const wallets = new WalletStorage(db);
+    wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: WALLET_ID, address: MEMBER }, now);
+    wallets.setSigner(HANDLE, "active", now);
+    const privy = fakePrivy();
+    const warn = vi.fn();
+    const signer = createSigner({ storage: wallets, privy: privy.sdk, authorizationKey: "k", logger: { warn }, now: () => now + 5 });
+    const reserve = () => {
+      const conf = wallets.recordConfirmation({ handle: HANDLE, kind: "basket", ref: `rwa-${Math.random()}`, amountMicros: 5_000_000n, eventId: `e-${Math.random()}`, at: now });
+      const res = wallets.reserve(conf.id, 5_000_000n, now);
+      if (!res.ok) throw new Error(res.reason);
+      return res.reservation.id;
+    };
+
+    const t22Ata = await associatedTokenAccount(MEMBER, NVDAX_MINT, TOKEN_2022_PROGRAM);
+    const validT22Buy = tx([
+      ix.computeBudget(),
+      {
+        programAddress: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as never,
+        accounts: [
+          { address: MEMBER as never, role: 3 },
+          { address: t22Ata as never, role: 1 },
+          { address: MEMBER as never, role: 0 },
+          { address: NVDAX_MINT as never, role: 0 },
+          { address: "11111111111111111111111111111111" as never, role: 0 },
+          { address: TOKEN_2022_PROGRAM as never, role: 0 },
+        ],
+        data: new Uint8Array([1]),
+      },
+      ix.routeV2(5_000_000n, t22Ata, { sourceMint: USDC_MINT, destinationMint: NVDAX_MINT }),
+    ]);
+    await expect(signer.signAndSend(reserve(), validT22Buy, { sponsor: true, step: { kind: "jupiter_spot_buy", mint: NVDAX_MINT } }))
+      .resolves.toMatchObject({ state: "sent" });
+
+    // Classic SPL program on a Token-2022 mint's ATA creation MUST be rejected:
+    const wrongProgramBuy = tx([
+      ix.computeBudget(),
+      ix.createTokenAccount({ mint: NVDAX_MINT, account: t22Ata, owner: MEMBER }),
+      ix.routeV2(5_000_000n, t22Ata, { sourceMint: USDC_MINT, destinationMint: NVDAX_MINT }),
+    ]);
+    await expect(signer.signAndSend(reserve(), wrongProgramBuy, { sponsor: true, step: { kind: "jupiter_spot_buy", mint: NVDAX_MINT } }))
+      .rejects.toBeInstanceOf(SignError);
   });
 });

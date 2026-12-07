@@ -11,7 +11,7 @@ import { tokensFor } from "../basket/index.ts";
 import type { SpotLeg } from "../basket/index.ts";
 import { spotToken } from "../venues/spot.ts";
 import { walletConfig } from "../wallets/config.ts";
-import { ASSOCIATED_TOKEN_PROGRAM, JUPITER_SWAP_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, JUPITER_SWAP_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount } from "../wallets/sign.ts";
 import { compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
@@ -74,7 +74,12 @@ async function buildSwap(api: SpotSwapApi, chain: Chain, member: string, request
   const body = [...build.setupInstructions, build.swapInstruction].map(toInstruction);
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
   const mints = [request.inputMint, request.outputMint];
-  const keepStatic = [...mints, ...await Promise.all(mints.map((mint) => associatedTokenAccount(member, mint)))];
+  const tokenPrograms = [...new Set(mints.map((mint) => spotToken(mint)?.tokenProgram ?? TOKEN_PROGRAM))];
+  const keepStatic = [
+    ...mints,
+    ...tokenPrograms,
+    ...await Promise.all(mints.map((mint) => associatedTokenAccount(member, mint, spotToken(mint)?.tokenProgram))),
+  ];
   const lookupTables = build.addressesByLookupTableAddress ?? {};
   const withUnits = (units: number) => compile({
     feePayer: member, instructions: [...computeBudget(units, microLamports), ...body], blockhash, lastValidBlockHeight, lookupTables, keepStatic,
