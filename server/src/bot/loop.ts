@@ -1697,7 +1697,14 @@ export function createChatLoop({
         return post(groupId, dashboard ? [[text, firstOpts], [dashboard, { link: true }]] : [[text, firstOpts]]);
       }
       case "setup": {
-        if (activeWallet(event.handle)) return dashboard ? say(dmLines.setUp, dashboard) : say(dmLines.setUp);
+        const wallet = activeWallet(event.handle);
+        if (wallet) {
+          const micros = balance ? await balance(wallet.walletId).catch(() => null) : null;
+          if (pacing.stopped) return;
+          const topUp = fundUrl(setupUrl);
+          if (micros === 0n && topUp) return say(`${dmLines.setUp} ${balanceLine(0n)} ${dmLines.addFunds}`, topUp);
+          return dashboard ? say(dmLines.setUp, dashboard) : say(dmLines.setUp);
+        }
         return sendSetup(groupId, undefined, event.messageId, event.handle);
       }
       case "balance": {
