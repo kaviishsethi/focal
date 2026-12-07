@@ -679,11 +679,13 @@
 .nav-skip:focus-visible { transform: none; }
 
 @media (max-width: 920px) {
-  .nav-center { display: none; }
+  .nav-center { position: static; transform: none; margin-left: auto; }
+  .nav-center a[href^="/#"] { display: none; }
 }
 @media (max-width: 520px) {
-  .nav-row { height: 60px; }
-  .nav .nav-link { padding: 0 10px; }
+  .nav-row { height: 60px; gap: 8px; }
+  .nav .nav-link { padding: 0 10px; font-size: 0.875rem; }
+  .btn-nav { padding: 0 16px; font-size: 0.875rem; }
 }
 
 /* Footer: an architectural grid (brand · product · account · safeguards), the one line that says what focal is not,

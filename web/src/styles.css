@@ -237,6 +237,12 @@ button:disabled {
   text-align: center;
   padding-top: calc(env(safe-area-inset-top) + 72px);
 }
+/* Compact sign-in / status heroes (no checklist or setup steps): sit optically centered above the bottom action bar. */
+.hero:not(:has(.promises, .setup-steps)) {
+  justify-content: center;
+  padding-top: calc(env(safe-area-inset-top) + 12px);
+  padding-bottom: calc(var(--bar) + 56px);
+}
 
 .hero-chip {
   display: block;

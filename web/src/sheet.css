@@ -56,11 +56,12 @@ html .db .num-display { font-family: var(--font-ui); font-variant-numeric: tabul
   align-items: center;
   gap: 48px;
   padding-block: clamp(72px, 10vw, 152px);
+  overflow: clip;
   isolation: isolate;
 }
 .db-signin-aura {
   position: absolute;
-  inset: 0 -10%;
+  inset: 0;
   z-index: -1;
   background:
     radial-gradient(42% 60% at 78% 46%, rgba(174, 222, 160, 0.1), transparent 70%),
@@ -935,7 +936,8 @@ p.db-meta { margin: 0; }
 .db-legs td { font-family: var(--font-num); }
 .db-leg-name { color: var(--ink); font: 500 0.875rem/1.35 var(--font-ui); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .db-leg-name:hover { text-decoration-color: currentColor; }
-.db-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
+.db-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; }
+.db-links .calm-link { display: inline-flex; align-items: center; }
 .db-stamped { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Nothing open: three steps, each the whole row's action. */
@@ -1388,6 +1390,20 @@ p.db-meta { margin: 0; }
 .cmdk-field input { flex: 1; min-width: 0; height: 58px; border: 0; background: transparent; color: var(--ink); font: 400 1.0625rem/1 var(--font-ui); letter-spacing: -0.01em; outline: none; }
 .cmdk-field input::placeholder { color: var(--db-ink-3); }
 .cmdk kbd { padding: 3px 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 500 0.75rem/1 var(--font-num); }
+.cmdk-close {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-2);
+  font: 500 0.8125rem/1 var(--font-ui);
+}
+.cmdk-close:active { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
 .cmdk-list { flex: 1; min-height: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .cmdk-group + .cmdk-group { margin-top: 4px; }
 .cmdk-group-name { padding: 10px 10px 6px; color: var(--db-ink-3); font: 500 0.75rem/1 var(--font-ui); letter-spacing: 0.05em; text-transform: uppercase; }
@@ -1434,16 +1450,24 @@ p.db-meta { margin: 0; }
 @container col (max-width: 639px) {
   .db-thead { display: none; }
   .db-pos-grid {
-    grid-template-columns: auto auto auto minmax(0, 1fr);
-    grid-template-areas: "main main main main" "val ret wt act";
-    align-items: end;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "main main" "val ret" "wt act";
+    align-items: center;
     gap: 10px 14px;
+    padding-inline: 4px;
   }
-  .db-pos-main { grid-area: main; }
+  .db-pos-grid > .db-asset-cell { grid-area: main; }
   .db-pos-wt { grid-area: wt; justify-self: start; text-align: left; }
+  .db-pos-wt .db-wt-of { display: inline; }
   .db-pos-val { grid-area: val; justify-self: start; text-align: left; }
-  .db-pos-ret { grid-area: ret; justify-self: start; text-align: left; }
-  .db-pos-act { grid-area: act; gap: 10px; }
+  .db-pos-ret { grid-area: ret; justify-self: end; text-align: right; }
+  .db-pos-act { grid-area: act; justify-self: end; gap: 10px; }
+
+  .db-classes { width: 100%; justify-content: space-between; }
+  .db-classes .seg-option { padding: 0 8px; font-size: 0.78125rem; }
+
+  .db-make-row { grid-template-columns: minmax(0, 1fr); }
+  .db-make-row .calm-btn { width: 100%; }
 
   .db-hist-grid { grid-template-columns: 48px auto auto minmax(0, 1fr) auto; gap: 8px 12px; }
   .db-hist-what { grid-column: 2 / 5; grid-row: 1; }
@@ -1550,6 +1574,14 @@ p.db-meta { margin: 0; }
   .db-rival-sides { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .db-rival-side + .db-rival-side { padding: 12px 0 0; border-top: 1px solid var(--line); border-left: 0; }
   .cmdk-layer { padding-top: 12px; }
+  .cmdk-esc, .cmdk-keys { display: none; }
+  .cmdk-close { display: inline-flex; }
+  .cmdk-foot:not(:has(.cmdk-note)) { display: none; }
+  .cmdk-field { gap: 10px; padding: 0 12px 0 14px; }
+  .cmdk-field input { font-size: 1rem; }
+  .db-search input { font-size: 1rem; }
+  .db-custom input { font-size: 1rem; width: 64px; }
+  .db-tk-amount .db-custom input { width: 52px; }
   .db-notice-slot { top: calc(68px + env(safe-area-inset-top)); left: 0; }
 }
 
@@ -1558,12 +1590,14 @@ p.db-meta { margin: 0; }
   .db-signin-iris { order: -1; width: 148px; }
 }
 
-/* Touch: every control at least 44px tall. */
+/* Touch: every control at least 44px tall, and inputs at 16px so iOS Safari never auto-zooms. */
 @media (pointer: coarse) {
   .db .seg-option { min-height: 44px; }
-  .db .calm-btn-sm, .db .db-go, .db .db-back, .db .db-details, .db .calm-link { min-height: 44px; }
+  .db .calm-btn-sm, .db .db-go, .db .db-back, .db .db-details, .db .calm-link, .db .wc-btn { min-height: 44px; }
+  .db .wc-btn { display: inline-flex; align-items: center; }
   .db-tf-btn { min-height: 40px; }
   .db .db-agent-act-compact .calm-btn-sm { min-height: 44px; }
+  .db-search input, .db-custom input { font-size: 1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

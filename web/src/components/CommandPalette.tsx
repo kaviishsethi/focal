@@ -253,6 +253,9 @@ function Palette({ onClose, items, onBelief, note, moving }: { onClose: () => vo
           <kbd className="cmdk-esc" aria-hidden="true">
             esc
           </kbd>
+          <button type="button" className="cmdk-close" onClick={onClose}>
+            Close
+          </button>
         </div>
         <motion.div layoutScroll id={`${ids}-list`} className="cmdk-list" role="listbox" aria-label="Results">
           {groups.map((g) => (

@@ -794,6 +794,7 @@
 }
 .vault-checks li:last-child { border-bottom: 0; }
 .vault-checks li[data-state="wait"] .vault-what { color: var(--ink-2); }
+.vault-what { text-wrap: balance; }
 .vault-glyph {
   position: relative;
   display: grid;
@@ -1157,6 +1158,8 @@
   .lp-pillars { grid-template-columns: minmax(0, 1fr); max-width: 720px; }
   .lp-pillar + .lp-pillar { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
   .lp-vault-grid { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
+  /* Stacked on phones: collapse the unprinted receipt slot so there is no blank void above "What focal can't do". */
+  .vault-print:not([data-printed]) .vault-receipt { display: none; }
 }
 
 @media (max-width: 900px) {
@@ -1171,9 +1174,9 @@
   .lp-stage-wrap::before { top: 24px; }
   .day { --h: 170px; --lab: 108px; border-radius: 24px; }
   .day-chart { --pitch: 8; }
-  .day-quiet { padding: 0 8px 10px; }
-  .day-quiet-pill { flex-wrap: wrap; gap: 2px 6px; padding: 6px 10px; border-radius: 12px; white-space: normal; }
-  .day-quiet .num { flex-basis: 100%; }
+  .day-quiet { padding: 0 6px 8px; }
+  .day-quiet-pill { flex-wrap: wrap; gap: 2px 5px; padding: 5px 8px; border-radius: 10px; font-size: 0.75rem; white-space: normal; }
+  .day-quiet .num { flex-basis: 100%; font-size: 0.6875rem; white-space: nowrap; }
   .day-callout { padding: 0 11px; }
   .day-mark-1 { --at: 56px; }
   /* The gutter can't hold half a label: the end labels align to the chart's edges instead. */

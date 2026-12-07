@@ -117,6 +117,21 @@
   .pf-payoff { padding-top: 10px; }
 }
 
+@media (max-width: 767px) {
+  .pf-field { font-size: 1rem; }
+  .pf-idea {
+    min-height: 40px;
+    padding: 9px 14px;
+    border-radius: 14px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+}
+
+@media (pointer: coarse) {
+  .pf-field { font-size: 1rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-field, .pf-idea { transition: none; }
 }
