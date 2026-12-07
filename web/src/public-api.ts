@@ -370,6 +370,26 @@ export interface PublicTakeBelief {
   tell: string | null;
 }
 
+export interface PublicPortfolioHolding extends PortfolioHolding {
+  allocationPct: number;
+  /** Its leg on the take's basket; null for a spot holding not yet in the basket. */
+  leg: CardLeg | null;
+}
+
+export interface PublicPortfolio {
+  id: string;
+  name: string;
+  thesis: string;
+  summary: string;
+  engine: "model" | "deterministic";
+  holdings: PublicPortfolioHolding[];
+  leftOut: PortfolioLeftOut[];
+  coverage: string;
+  shortfall: string | null;
+  cardText: string;
+  asOf: number;
+}
+
 export interface PublicTakeResponse {
   id: string;
   source: SourceKind;
@@ -388,6 +408,10 @@ export interface PublicTakeResponse {
   createdAt: number;
   /** Why there's no basket (no take in the words, no market for it); absent with one. */
   noOfferReason?: string;
+  /** One of Bluff's curated opening takes. */
+  demo?: true;
+  /** Researched portfolio when the take reads as a broad belief or came from /api/portfolio/build. */
+  portfolio?: PublicPortfolio;
 }
 
 export interface PublicTakesResponse {
@@ -627,12 +651,37 @@ export const actOnDashboardCard = (offerId: string, input: CardActionInput, toke
 export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse>("POST", "/api/takes", input);
 
 /**
- * Reads a belief into a researched Solana portfolio. On a server without the portfolio route (404) the belief is
- * priced as one take instead, and that take's legs come back as the holdings.
+ * Reads a belief into a researched Solana portfolio. The live server returns a PublicTakeResponse with an attached
+ * `portfolio` payload (which we unwrap into PortfolioBuildResponse); test fixtures may return PortfolioBuildResponse
+ * directly. On a server without the portfolio route (404) the belief is priced as one take instead.
  */
 export async function buildPortfolio(belief: string, amountUsd?: number): Promise<PortfolioBuildResponse> {
   try {
-    return await request<PortfolioBuildResponse>("POST", "/api/portfolio/build", amountUsd === undefined ? { belief } : { belief, amountUsd });
+    const raw = await request<PortfolioBuildResponse | PublicTakeResponse>(
+      "POST",
+      "/api/portfolio/build",
+      amountUsd === undefined ? { belief } : { belief, amountUsd },
+    );
+    if ("holdings" in raw && Array.isArray(raw.holdings)) return raw;
+    const take = raw as PublicTakeResponse;
+    if (take.portfolio) {
+      const p = take.portfolio;
+      return {
+        id: p.id,
+        name: p.name,
+        thesis: p.thesis,
+        summary: p.summary,
+        holdings: p.holdings,
+        leftOut: p.leftOut,
+        coverage: p.coverage,
+        ...(p.shortfall ? { shortfall: p.shortfall } : {}),
+        minCallUsd: take.minCallUsd,
+        previewUsd: take.previewUsd,
+        take,
+        engine: p.engine,
+      };
+    }
+    return portfolioOfTake(take);
   } catch (e) {
     if (!(e instanceof PublicApiError && e.status === 404)) throw e;
   }
