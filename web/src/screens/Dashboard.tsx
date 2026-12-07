@@ -57,7 +57,6 @@ import {
   type DashboardSummaryResponse,
   type LiveMarketsResponse,
   type MarketChartResponse,
-  type SourceKind,
   type SparklineItem,
   type WalletBalanceResponse,
 } from "../public-api.ts";
@@ -67,7 +66,6 @@ import "../sheet.css";
 
 export type View = "home" | "explore" | "portfolio" | "agents" | "activity" | "ideas";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
-type Source = "all" | SourceKind;
 type Token = () => Promise<string>;
 type Landed = (next: DashboardSummaryResponse, message: string, then?: View) => void;
 /** The member's agents: never in the way of the dashboard, so a server without them just reads as offline. */
@@ -80,7 +78,6 @@ type Spot = { symbol: string; from: View };
 type Open = (symbol: string) => void;
 
 const VIEWS: readonly View[] = ["home", "explore", "portfolio", "agents", "activity", "ideas"];
-const SOURCES: readonly SourceKind[] = ["imessage", "telegram", "web", "x"];
 const PRESETS = [10, 20, 50, 100] as const;
 /** The server's ceiling for one trade (CardActionInput and the buy route). */
 const MAX_CALL_USD = 10_000;
@@ -304,6 +301,7 @@ function DashboardAccount({ session }: { session: Session }) {
   const [view, setView] = useState<View>(firstView);
   const [spot, setSpot] = useState<Spot | null>(firstSpot);
   const [funding, setFunding] = useState(false);
+  const [walletModal, setWalletModal] = useState(false);
   const [moving] = useState(canMove);
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
@@ -371,13 +369,18 @@ function DashboardAccount({ session }: { session: Session }) {
     return () => window.removeEventListener("focus", again);
   }, []);
 
-  // Escape closes the add-money sheet, like any dialog.
+  // Escape closes the add-money or wallet modal, like any dialog.
   useEffect(() => {
-    if (!funding) return;
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setFunding(false);
+    if (!funding && !walletModal) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFunding(false);
+        setWalletModal(false);
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [funding]);
+  }, [funding, walletModal]);
 
   // Ideas exists only while a group chat has one open or money on both sides of one; a solo investor never sees it.
   const group = data !== null && (data.openCards.length > 0 || data.rivalries.length > 0);
@@ -405,6 +408,7 @@ function DashboardAccount({ session }: { session: Session }) {
     if (then) go(then);
   };
   const fund = () => setFunding(true);
+  const openWalletModal = () => setWalletModal(true);
   // Home's banner, the empty account's last step and the command menu: Explore's builder, with the cursor in its
   // field; a belief from the command menu arrives in it and builds.
   const startBuild = (belief?: string) => {
@@ -420,7 +424,7 @@ function DashboardAccount({ session }: { session: Session }) {
   const build = () => startBuild();
   const onAgents = (list: DashboardAgent[]) => setAgents({ state: "ready", list });
   // Built each render (a few dozen entries), so every command closes over the page as it is now.
-  const commands = paletteItems({ data, markets, agents, group, go, openAsset, fund, build });
+  const commands = paletteItems({ data, markets, agents, group, go, openAsset, fund, openWallet: openWalletModal, build });
 
   return (
     <div className="db brand brand-calm ws">
@@ -434,6 +438,7 @@ function DashboardAccount({ session }: { session: Session }) {
         group={group}
         agents={agents}
         onFund={fund}
+        onWallet={openWalletModal}
         onSearch={() => setPalette(true)}
         go={(next) => {
           setNotice(null);
@@ -509,7 +514,7 @@ function DashboardAccount({ session }: { session: Session }) {
                       }}
                     />
                   )}
-                  {page === "activity" && <ActivityView data={data} />}
+                  {page === "activity" && <ActivityView data={data} go={go} />}
                   {page === "ideas" && <IdeasView data={data} token={token} landed={landed} />}
                 </>
               )}
@@ -529,6 +534,16 @@ function DashboardAccount({ session }: { session: Session }) {
             setFunding(false);
             setLoads((n) => n + 1);
           }}
+        />
+      )}
+      {walletModal && data && (
+        <WalletAccessModal
+          member={data.member}
+          onFund={() => {
+            setWalletModal(false);
+            setFunding(true);
+          }}
+          onClose={() => setWalletModal(false)}
         />
       )}
       <CommandPalette
@@ -594,6 +609,7 @@ function paletteItems(ctx: {
   go: (view: View) => void;
   openAsset: Open;
   fund: () => void;
+  openWallet: () => void;
   build: () => void;
 }): PaletteItem[] {
   const pages = VIEWS.filter((v) => v !== "ideas" || ctx.group).map((v) => ({
@@ -606,6 +622,7 @@ function paletteItems(ctx: {
   const actions: PaletteItem[] = ctx.data
     ? [
         { id: "act-fund", group: "Actions", label: "Add money", keywords: "deposit fund cash usdc apple pay card", run: ctx.fund },
+        { id: "act-wallet", group: "Actions", label: "Wallet & Access", keywords: "wallet address access signing pause solana", run: ctx.openWallet },
         { id: "act-build", group: "Actions", label: "Build a portfolio from a belief", keywords: "thesis studio idea", run: ctx.build },
       ]
     : [];
@@ -621,7 +638,7 @@ function paletteItems(ctx: {
           run: () => ctx.openAsset(a.symbol),
         }))
       : [];
-  const positions: PaletteItem[] = (ctx.data?.positions ?? []).map((pos) => {
+  const positions: PaletteItem[] = unifyPositions(ctx.data?.positions ?? []).map((pos) => {
     const symbol = primaryOf(pos);
     return {
       id: `pos-${pos.id}`,
@@ -686,6 +703,7 @@ function Sidebar(props: {
   group: boolean;
   agents: Agents;
   onFund: () => void;
+  onWallet: () => void;
   onSearch: () => void;
   go: (view: View) => void;
 }) {
@@ -697,7 +715,7 @@ function Sidebar(props: {
   const items: { key: View; count: number | null }[] = [
     { key: "home", count: null },
     { key: "explore", count: null },
-    { key: "portfolio", count: some(data?.positions.length ?? 0) },
+    { key: "portfolio", count: some(data ? unifyPositions(data.positions).length : 0) },
     { key: "agents", count: some(liveAgents) },
     { key: "activity", count: null },
     ...(props.group ? [{ key: "ideas" as const, count: some(data?.openCards.length ?? 0) }] : []),
@@ -736,39 +754,14 @@ function Sidebar(props: {
           ))}
         </ul>
       </nav>
-      {data && (
-        <div className="ws-group" aria-label="Money">
-          <p className="ws-group-head">Money</p>
-          <ul className="ws-subnav">
-            <li>
-              <button type="button" className="ws-link ws-link-btn" onClick={props.onFund}>
-                <svg className="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                  <line x1="2" y1="10" x2="22" y2="10" />
-                </svg>
-                <span className="ws-label">Cash &amp; Deposits</span>
-              </button>
-            </li>
-            <li>
-              <a className="ws-link" href="/access">
-                <svg className="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="11" width="18" height="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                <span className="ws-label">Wallet &amp; Access</span>
-              </a>
-            </li>
-          </ul>
-        </div>
-      )}
-      {data && <Account member={data.member} onFund={props.onFund} />}
+      {data && <Account member={data.member} onFund={props.onFund} onWallet={props.onWallet} />}
       </div>
     </header>
   );
 }
 
-/** The sidebar's foot: primary Add money button, then member profile, address copy, and Text focal link (zero green dots). */
-function Account({ member, onFund }: { member: DashboardSummaryResponse["member"]; onFund: () => void }) {
+/** The sidebar's foot: primary Add money button, clean member identity, wallet address, and modal trigger. */
+function Account({ member, onFund, onWallet }: { member: DashboardSummaryResponse["member"]; onFund: () => void; onWallet: () => void }) {
   const signer = signerOf(member);
   const address = member.walletAddress;
   const [copied, setCopied] = useState(false);
@@ -802,10 +795,20 @@ function Account({ member, onFund }: { member: DashboardSummaryResponse["member"
           {(member.displayName.trim().charAt(0) || "f").toUpperCase()}
         </span>
         <div className="ws-profile-meta">
-          <a className="db-status" href={signer.href} data-on={signer.on}>
-            <span className="db-status-dot" aria-hidden="true" />
-            <span className="db-status-name">{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
-          </a>
+          <div className="ws-member-row">
+            <span className="ws-member-name">{member.displayName}</span>
+            {!signer.on && (
+              <a className="calm-link ws-member-warn" href={signer.href}>
+                {signer.label}
+              </a>
+            )}
+            <button type="button" className="ws-wallet-btn" aria-label="Wallet and access" title="Wallet & Access" onClick={onWallet}>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+            </button>
+          </div>
           {address && (
             <p className="ws-addr">
               <span className="addr num" title={address}>
@@ -827,6 +830,83 @@ function Account({ member, onFund }: { member: DashboardSummaryResponse["member"
         <a className="calm-link ws-text" href="/setup">
           Text focal
         </a>
+      </div>
+    </div>
+  );
+}
+
+/** Compact glass modal for Wallet & Access (replaces the redundant sidebar Money section). */
+function WalletAccessModal({
+  member,
+  onFund,
+  onClose,
+}: {
+  member: DashboardSummaryResponse["member"];
+  onFund: () => void;
+  onClose: () => void;
+}) {
+  const signer = signerOf(member);
+  const address = member.walletAddress;
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  async function copy() {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <div className="db-modal-layer" onClick={onClose}>
+      <div className="db-modal-card" role="dialog" aria-modal="true" aria-label="Wallet and access" onClick={(e) => e.stopPropagation()}>
+        <header className="db-modal-head">
+          <h2>Wallet &amp; Access</h2>
+          <button type="button" className="db-modal-x" aria-label="Close" onClick={onClose}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </header>
+        <div className="db-modal-body">
+          <div className="db-modal-row">
+            <span className="db-modal-k">Buying power</span>
+            <span className="db-modal-v num">{member.balanceUsd === null ? "—" : `${usd(member.balanceUsd, true)} USDC`}</span>
+          </div>
+          {address && (
+            <div className="db-modal-row">
+              <span className="db-modal-k">Solana wallet</span>
+              <span className="db-modal-v-act">
+                <span className="addr num" title={address}>
+                  {shortAddress(address)}
+                </span>
+                <button type="button" className="calm-btn calm-btn-sm" onClick={() => void copy()}>
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </span>
+            </div>
+          )}
+          <div className="db-modal-row">
+            <span className="db-modal-k">Signing access</span>
+            <span className="db-modal-v">{signer.on ? "Confirm-only · Active" : signer.label}</span>
+          </div>
+        </div>
+        <div className="db-modal-foot">
+          <button type="button" className="btn-primary db-modal-primary" onClick={onFund}>
+            Add money
+          </button>
+          <a className="calm-btn db-modal-secondary" href={signer.href}>
+            Manage access →
+          </a>
+        </div>
       </div>
     </div>
   );
@@ -1210,9 +1290,10 @@ function HomeView(props: {
 /** How many holdings Home shows before View all. */
 const SNAPSHOT = 4;
 
-/** The biggest holdings by value, then cash: logo, name, sparkline, value, and return. Each opens its asset's page. */
+/** Unified holdings on Home: grouped cleanly by holding without chat-source or venue splits. */
 function Snapshot({ data, sparklines, openAsset }: { data: DashboardSummaryResponse; sparklines: SparkMap; openAsset: Open }) {
-  const top = [...data.positions].sort((a, b) => b.currentValueUsd - a.currentValueUsd).slice(0, SNAPSHOT);
+  const unified = unifyPositions(data.positions);
+  const top = [...unified].sort((a, b) => b.currentValueUsd - a.currentValueUsd).slice(0, SNAPSHOT);
   const cash = data.member.balanceUsd;
   return (
     <ul className="db-rows" aria-label="top holdings">
@@ -1229,7 +1310,7 @@ function Snapshot({ data, sparklines, openAsset }: { data: DashboardSummaryRespo
               <AssetLogo symbol={symbol ?? "F"} kind={isEvent ? "event" : "price"} size={34} />
               <span className="db-snap-main">
                 <span className="db-asset">{holdingName(pos.legs, pos.quote)}</span>
-                <span className="db-meta">{SOURCE_NAME[pos.source]}</span>
+                <span className="db-meta">{pos.legs.length > 1 ? `${pos.legs.length} legs` : isEvent ? "Event" : "Position"}</span>
                 <LegStrip legs={pos.legs} />
               </span>
             </span>
@@ -1845,28 +1926,46 @@ function Weight({ pct, value }: { pct: number; value: number }) {
   );
 }
 
+/**
+ * Consolidates positions holding the exact same unified holding name across venues or chat sources into one row,
+ * while preserving the underlying positions for Details, Receipts, and Close.
+ */
+interface UnifiedHolding extends DashboardPosition {
+  members: DashboardPosition[];
+}
+
+function unifyPositions(positions: readonly DashboardPosition[]): UnifiedHolding[] {
+  const byKey = new Map<string, UnifiedHolding>();
+  for (const pos of positions) {
+    const key = holdingName(pos.legs, pos.quote).toUpperCase();
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { ...pos, legs: [...pos.legs], members: [pos] });
+      continue;
+    }
+    const amountUsd = existing.amountUsd + pos.amountUsd;
+    const currentValueUsd = existing.currentValueUsd + pos.currentValueUsd;
+    const pnlUsd = existing.pnlUsd + pos.pnlUsd;
+    const pnlPct = amountUsd > 0 ? (pnlUsd / amountUsd) * 100 : 0;
+    existing.amountUsd = amountUsd;
+    existing.currentValueUsd = currentValueUsd;
+    existing.pnlUsd = pnlUsd;
+    existing.pnlPct = pnlPct;
+    existing.pnlDirection = pnlUsd > 0 ? "up" : pnlUsd < 0 ? "down" : "flat";
+    existing.members.push(pos);
+  }
+  return [...byKey.values()];
+}
+
 function Positions(props: { data: DashboardSummaryResponse; sparklines: SparkMap; token: Token; landed: Landed; openAsset: Open; onFund: () => void; onBuild: () => void }) {
   const { data } = props;
-  const [source, setSource] = useState<Source>("all");
-  // Only sources with something open (and the one picked); no filter at all when one source has it all.
-  const filled = SOURCES.filter((s) => s === source || data.positions.some((p) => p.source === s));
-  const shown = source === "all" ? data.positions : data.positions.filter((p) => p.source === source);
+  const shown = unifyPositions(data.positions);
   const cash = data.member.balanceUsd;
-  const weights = weightsOf(data.positions, cash);
-  const weightOf = (pos: DashboardPosition) => weights.positions[data.positions.indexOf(pos)] ?? 0;
+  const weights = weightsOf(shown, cash);
 
   if (data.positions.length === 0) return <GetStarted data={data} onFund={props.onFund} onBuild={props.onBuild} />;
   return (
     <>
-      {(filled.length > 1 || source !== "all") && (
-        <Segmented
-          className="db-filter"
-          label="source"
-          options={[{ value: "all" as Source, label: "All" }, ...filled.map((s) => ({ value: s as Source, label: SOURCE_NAME[s] }))]}
-          value={source}
-          onChange={setSource}
-        />
-      )}
       <div className="db-thead db-pos-grid" aria-hidden="true">
         <span>Holding</span>
         <span className="db-end">Weight</span>
@@ -1875,39 +1974,37 @@ function Positions(props: { data: DashboardSummaryResponse; sparklines: SparkMap
         <span />
       </div>
       <ul className="db-rows">
-        {shown.map((pos) => (
+        {shown.map((pos, idx) => (
           <PositionRow
             key={pos.id}
             pos={pos}
             sparklines={props.sparklines}
-            weight={weightOf(pos)}
+            weight={weights.positions[idx] ?? 0}
             rivalry={rivalryCue(pos, data.rivalries, data.member.displayName)}
             token={props.token}
             landed={props.landed}
             openAsset={props.openAsset}
           />
         ))}
-        {source === "all" && (
-          <li className="db-pos-grid db-cash" aria-label="cash">
-            <span className="db-asset-cell">
-              <AssetLogo symbol="USDC" kind="cash" size={34} />
-              <span className="db-pos-main">
-                <span className="db-asset">Cash</span>
-                <span className="db-meta">USDC · ready to trade</span>
-              </span>
+        <li className="db-pos-grid db-cash" aria-label="cash">
+          <span className="db-asset-cell">
+            <AssetLogo symbol="USDC" kind="cash" size={34} />
+            <span className="db-pos-main">
+              <span className="db-asset">Cash</span>
+              <span className="db-meta">USDC · ready to trade</span>
             </span>
-            {cash === null ? <span className="db-pos-wt db-end num">—</span> : <Weight pct={weights.cash} value={cash} />}
-            <span className="db-pos-val db-end num">
-              <span className="db-figure">{cash === null ? "—" : usd(cash, true)}</span>
-            </span>
-            <span className="db-pos-ret" />
-            <span className="db-pos-act">
-              <button type="button" className="calm-btn calm-btn-sm" onClick={props.onFund}>
-                Add
-              </button>
-            </span>
-          </li>
-        )}
+          </span>
+          {cash === null ? <span className="db-pos-wt db-end num">—</span> : <Weight pct={weights.cash} value={cash} />}
+          <span className="db-pos-val db-end num">
+            <span className="db-figure">{cash === null ? "—" : usd(cash, true)}</span>
+          </span>
+          <span className="db-pos-ret" />
+          <span className="db-pos-act">
+            <button type="button" className="calm-btn calm-btn-sm" onClick={props.onFund}>
+              Add
+            </button>
+          </span>
+        </li>
       </ul>
     </>
   );
@@ -2098,7 +2195,7 @@ function ProofLinks({ pos }: { pos: DashboardPosition }) {
   );
 }
 
-function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weight: number; rivalry: string | null; token: Token; landed: Landed; openAsset: Open }) {
+function PositionRow(props: { pos: UnifiedHolding; sparklines: SparkMap; weight: number; rivalry: string | null; token: Token; landed: Landed; openAsset: Open }) {
   const { pos } = props;
   const panel = useId();
   const [open, setOpen] = useState(false);
@@ -2123,7 +2220,7 @@ function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weig
               <span className="db-asset">{name}</span>
             )}
             <span className="db-meta">
-              “{pos.quote}” · {SOURCE_NAME[pos.source]}
+              {pos.members.length > 1 ? `${pos.members.length} entries combined` : `“${pos.quote}”`}
               {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}
               {spark && (
                 <span className="db-inline-spark">
@@ -2146,14 +2243,14 @@ function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weig
           <button type="button" className="calm-link db-details" aria-label={`Details for ${name}`} aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
             Details
           </button>
-          {!closing.confirming && (
+          {pos.members.length === 1 && !closing.confirming && (
             <button type="button" className="calm-btn calm-btn-sm" aria-label={`Close ${name}`} onClick={closing.ask}>
               Close
             </button>
           )}
         </span>
       </div>
-      <CloseConfirm pos={pos} closing={closing} />
+      {pos.members.length === 1 && <CloseConfirm pos={pos} closing={closing} />}
       {open && (
         <div className="db-detail" id={panel}>
           <div className="db-legs-wrap">
@@ -2176,9 +2273,7 @@ function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weig
                         <AssetLink className="db-leg-name" symbol={leg.symbol} openAsset={props.openAsset}>
                           {assetName(leg, tickersOf(pos.legs))}
                         </AssetLink>
-                        <span className="db-meta">
-                          {legProof(leg)} · {leg.reason}
-                        </span>
+                        {leg.reason && <span className="db-meta">{leg.reason}</span>}
                       </th>
                       <td className="num">{mark(leg.entryLabel)}</td>
                       <td className="num">{mark(leg.markLabel)}</td>
@@ -2191,7 +2286,15 @@ function PositionRow(props: { pos: DashboardPosition; sparklines: SparkMap; weig
             </table>
           </div>
           {pos.payoff && <PayoffScrubber curve={pos.payoff.curve} maxLossUsd={pos.payoff.maxLossUsd} describe={describeMove(pos.payoff.curve.kind)} />}
-          <ProofLinks pos={pos} />
+          {pos.members.length > 1 ? (
+            <div className="db-detail-entries">
+              {pos.members.map((m) => (
+                <ProofLinks key={m.id} pos={m} />
+              ))}
+            </div>
+          ) : (
+            <ProofLinks pos={pos} />
+          )}
         </div>
       )}
     </li>
@@ -2680,8 +2783,8 @@ const LEDGERS = [
   { value: "settled", label: "Settled" },
 ] as const;
 
-/** Activity: realized P&L, then the closed-trade ledger, filtered by how each one ended. */
-function ActivityView({ data }: { data: DashboardSummaryResponse }) {
+/** Activity: realized P&L, then the closed-trade ledger (where venue/source and receipts live). */
+function ActivityView({ data, go }: { data: DashboardSummaryResponse; go: (view: View) => void }) {
   const { metrics, settled } = data;
   const [ledger, setLedger] = useState<Ledger>("all");
   const realized = signedUsd(metrics.realizedPnlUsd);
@@ -2702,7 +2805,34 @@ function ActivityView({ data }: { data: DashboardSummaryResponse }) {
           <Segmented className="db-filter" label="ledger" options={[{ value: "all" as Ledger, label: "All" }, ...filled]} value={ledger} onChange={setLedger} />
         )}
       </PageHead>
-      {settled.length === 0 ? <p className="db-empty">No closed trades yet. Everything you close or that settles lands here.</p> : <History items={shown} />}
+      {settled.length === 0 ? (
+        <section className="db-surface db-empty-card" aria-label="No closed trades yet">
+          <span className="db-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="22 12 18 12 15 20 9 4 6 12 2 12" />
+            </svg>
+          </span>
+          <h2 className="db-empty-title">No closed trades yet</h2>
+          <p className="db-empty-copy">
+            Everything you close or that settles lands here—with realized P&amp;L, venue details, and verifiable on-chain receipts.
+          </p>
+          <div className="db-empty-actions">
+            <button type="button" className="btn-primary db-empty-cta" onClick={() => go("explore")}>
+              Explore markets
+            </button>
+            {data.positions.length > 0 && (() => {
+              const openCount = unifyPositions(data.positions).length;
+              return (
+                <button type="button" className="calm-btn" onClick={() => go("portfolio")}>
+                  View {openCount} open {openCount === 1 ? "position" : "positions"}
+                </button>
+              );
+            })()}
+          </div>
+        </section>
+      ) : (
+        <History items={shown} />
+      )}
     </>
   );
 }
@@ -2726,7 +2856,9 @@ function History({ items }: { items: readonly DashboardSettledItem[] }) {
               <span className="db-hist-date db-meta num">{day(item.settledAt)}</span>
               <span className="db-hist-what">
                 <span className="db-quote">“{item.quote}”</span>
-                <span className="db-meta">{item.verdictLine}</span>
+                <span className="db-meta">
+                  {item.verdictLine} · {SOURCE_NAME[item.source]}
+                </span>
               </span>
               <span className={`db-hist-side${item.side ? ` db-side db-side-${DIRECTION[item.side].toLowerCase()}` : " db-meta"}`}>{item.side ? DIRECTION[item.side] : "Idea"}</span>
               <span className="db-hist-result">{STATUS[item.outcome]}</span>

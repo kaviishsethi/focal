@@ -16,11 +16,10 @@ import { AnimatePresence, motion, useScroll, useSpring, useTransform } from "mot
 import irisSrc from "../../../docs/brand/focal-mark-mid.svg";
 import { ApertureField } from "../components/ApertureField.tsx";
 import { BrandFooter } from "../components/BrandFooter.tsx";
-import { ChatStage, ThumbsUp } from "../components/ChatStage.tsx";
+import { ChatStage } from "../components/ChatStage.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { AccessSwitch, PolicyVault } from "../components/PolicyVault.tsx";
-import { AssetLogo } from "../components/MarketChart.tsx";
 import { MagneticLink, SiteNav } from "../components/SiteNav.tsx";
 import { VenueInteractive } from "../components/VenueInteractive.tsx";
 import { HORIZON_PITCH, horizonColumn, irisDots, ridge } from "../lib/dots.ts";
@@ -30,7 +29,6 @@ import "../landing.css";
 export function Landing() {
   const [focus, setFocus] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [scene, setScene] = useState(0);
   const actions = useRef<HTMLDivElement>(null);
   const heroKey = useUnderNav(actions);
   return (
@@ -38,7 +36,7 @@ export function Landing() {
       <div className="film-grain" aria-hidden="true" />
       <SiteNav quiet={heroKey} />
       <main id="main">
-        <Hero actions={actions} focus={focus} paused={paused} scene={scene} onConfirm={() => setFocus((f) => f + 1)} onScene={setScene} />
+        <Hero actions={actions} focus={focus} paused={paused} onConfirm={() => setFocus((f) => f + 1)} />
         <Ribbon />
         <Radar />
         <ContrastStrip />
@@ -131,63 +129,6 @@ function useSpotlight(group: RefObject<HTMLElement | null>, selector: string) {
 
 // --- Band 1: the Aperture ----------------------------------------------------------------------------------------
 
-/** The lead's rolling noun, one per stage scene: Invest, Analysts, Group call, Split. */
-const NOUNS = ["RWAs & perps", "24/7 analysts", "prediction markets", "group tabs"] as const;
-
-/** Curated live-market marks cycled in the hero pill (5 fixed icons, cached once, zero polling). */
-const HERO_MARKS = [
-  { symbol: "NVDA", name: "NVDA", tag: "RWA Perp", kind: "price" as const },
-  { symbol: "XAU", name: "Gold", tag: "RWA Perp", kind: "price" as const },
-  { symbol: "TSLA", name: "TSLA", tag: "RWA Perp", kind: "price" as const },
-  { symbol: "FED", name: "Fed Odds", tag: "Prediction", kind: "event" as const },
-  { symbol: "SOL", name: "SOL", tag: "Spot Crypto", kind: "price" as const },
-] as const;
-
-/** Compact optical glass pill cycling focal's flagship RWA, perp, event, and spot marks above the headline. */
-function HeroTickerPill({ paused }: { paused: boolean }) {
-  const pill = useRef<HTMLDivElement>(null);
-  const onScreen = useOnScreen(pill);
-  const live = useLive();
-  const [idx, setIdx] = useState(0);
-  useEffect(() => {
-    if (!live || paused || !onScreen) return;
-    const t = window.setInterval(() => setIdx((i) => (i + 1) % HERO_MARKS.length), 2800);
-    return () => window.clearInterval(t);
-  }, [live, paused, onScreen]);
-  const item = HERO_MARKS[idx]!;
-  return (
-    <div ref={pill} className="lp-hero-pill" aria-hidden="true">
-      <span className="lp-hero-pill-dot" />
-      <span className="lp-hero-pill-slot">
-        {live ? (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span
-              key={item.symbol}
-              className="lp-hero-pill-item"
-              initial={{ y: 18 }}
-              animate={{ y: 0 }}
-              exit={{ y: -18, transition: { duration: 0.14, ease: "easeIn" } }}
-              transition={SPRING_UI}
-            >
-              <AssetLogo symbol={item.symbol} kind={item.kind} size={20} />
-              <span className="lp-hero-pill-name">{item.name}</span>
-              <span className="lp-hero-pill-sep">·</span>
-              <span className="lp-hero-pill-tag">{item.tag}</span>
-            </motion.span>
-          </AnimatePresence>
-        ) : (
-          <span className="lp-hero-pill-item">
-            <AssetLogo symbol={item.symbol} kind={item.kind} size={20} />
-            <span className="lp-hero-pill-name">{item.name}</span>
-            <span className="lp-hero-pill-sep">·</span>
-            <span className="lp-hero-pill-tag">{item.tag}</span>
-          </span>
-        )}
-      </span>
-    </div>
-  );
-}
-
 /** Words that rise one by one out of a mask, with real spaces between them so the heading reads as one sentence. */
 function Words({ text, from = 0 }: { text: string; from?: number }) {
   return (
@@ -204,48 +145,16 @@ function Words({ text, from = 0 }: { text: string; from?: number }) {
   );
 }
 
-/**
- * An odometer for one word: the new word rolls up into the slot while the old one leaves above it, and the slot eases
- * to the new width. Only the current word is text; the leaving one is drawn from an attribute, for the eye only.
- */
-function Odometer({ word }: { word: string }) {
-  const slot = useRef<HTMLSpanElement>(null);
-  const text = useRef<HTMLSpanElement>(null);
-  const last = useRef(word);
-  const [leaving, setLeaving] = useState<string | null>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    if (last.current !== word) {
-      setLeaving(last.current);
-      last.current = word;
-    }
-    const w = text.current?.offsetWidth ?? 0;
-    if (w > 0) setWidth(w);
-  }, [word]);
-  return (
-    <span ref={slot} className="odo" style={width ? { width } : undefined}>
-      <span key={word} ref={text} className={`odo-word${leaving ? " odo-in" : ""}`}>
-        {word}
-      </span>
-      {leaving && <span key={`${leaving}>${word}`} className="odo-out" data-word={leaving} aria-hidden="true" onAnimationEnd={() => setLeaving(null)} />}
-    </span>
-  );
-}
-
 function Hero({
   actions,
   focus,
   paused,
-  scene,
   onConfirm,
-  onScene,
 }: {
   actions: RefObject<HTMLDivElement | null>;
   focus: number;
   paused: boolean;
-  scene: number;
   onConfirm: () => void;
-  onScene: (i: number) => void;
 }) {
   // Depth on scroll: the stage is the near plane and gains on the page a little as the hero leaves (the field, the far
   // plane, lags inside its own canvas). A transform read from native scroll; nothing listens for wheel or touch.
@@ -258,7 +167,6 @@ function Hero({
       <ApertureField className="lp-aperture" pulseKey={focus} paused={paused} />
       <div className="lp-hero-inner wrap">
         <div className="lp-hero-copy" data-aperture-calm>
-          <HeroTickerPill paused={paused} />
           <h1 id="lp-title" className="lp-display">
             <Words text="One contact for" />{" "}
             <em className="serif-accent">
@@ -266,7 +174,7 @@ function Hero({
             </em>
           </h1>
           <p className="lp-lead">
-            focal lives in iMessage and Telegram, in DMs and group chats. One text away from your <Odometer word={NOUNS[scene] ?? NOUNS[0]} />.
+            Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.
           </p>
           <div ref={actions} className="lp-actions">
             <MagneticLink href="/setup" className="btn-primary">
@@ -279,7 +187,7 @@ function Hero({
         </div>
         <div className="lp-stage-wrap">
           <motion.div className="lp-stage-depth" style={live ? { y: near } : undefined}>
-            <ChatStage className="lp-stage" anchor paused={paused} onConfirm={onConfirm} onScene={onScene} />
+            <ChatStage className="lp-stage" anchor paused={paused} onConfirm={onConfirm} />
           </motion.div>
         </div>
       </div>
@@ -645,11 +553,11 @@ function PillarIcon({ kind }: { kind: "radar" | "belief" | "split" }) {
 const CONTRAST = [
   {
     figure: "1 thread",
-    body: "Other apps split RWAs, perps, prediction markets, and spot across four tabs. focal puts them in one iMessage or Telegram thread.",
+    body: "Other apps split spot, perps, and prediction markets across separate tabs. focal puts them in one iMessage or Telegram thread.",
   },
   {
-    figure: "$0 unconfirmed",
-    body: "No blind approvals, no autonomous drain, no hidden leverage. Nothing leaves your Privy wallet past the exact dollar you type.",
+    figure: "24/7 analysts",
+    body: "Personal market analysts watch your positions and breaking news around the clock, texting you on big moves—never during quiet hours.",
   },
   {
     figure: "100% isolated",
@@ -685,7 +593,7 @@ function Venues() {
     <section id="venues" className="lp-band lp-venues" aria-labelledby="lp-venues-title">
       <div ref={head} className="wrap" data-lift={lifted(rise)}>
         <h2 id="lp-venues-title" className="lp-h2 lp-center">
-          RWAs, perps, and <em className="serif-accent">prediction markets.</em> <span className="lp-line lp-soft">One wallet.</span>
+          Spot, perps, and <em className="serif-accent">prediction markets.</em> <span className="lp-line lp-soft">One wallet.</span>
         </h2>
         <VenueInteractive />
       </div>
@@ -705,22 +613,13 @@ function Vault({ paused, onPausedChange }: { paused: boolean; onPausedChange: (p
           <h2 id="lp-guard-title" className="lp-h2">
             Every dollar approved by <em className="serif-accent">you.</em> <span className="lp-line lp-soft">Never a cent more.</span>
           </h2>
-          <PolicyVault paused={paused} />
+          <p className="lp-vault-sub">
+            Non-custodial Privy policy signing enforces your exact dollar cap on every trade—and you can pause or revoke access anytime.
+          </p>
+          <AccessSwitch paused={paused} onChange={onPausedChange} />
         </div>
         <div className="lp-vault-right">
-          <h3 className="lp-h3 cant-title">What focal can’t do</h3>
-          <ul className="cant">
-            <li>Never places a trade you didn’t confirm.</li>
-            <li>Never spends a cent past the amount you set.</li>
-            <li>Never sends money to an address pasted in chat.</li>
-            <li>
-              <span>
-                Never pays a friend without your <ThumbsUp className="cant-thumb" />
-                <span className="calm-sr">thumbs-up</span> approval.
-              </span>
-            </li>
-          </ul>
-          <AccessSwitch paused={paused} onChange={onPausedChange} />
+          <PolicyVault paused={paused} />
         </div>
       </div>
     </section>

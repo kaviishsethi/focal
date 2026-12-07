@@ -70,70 +70,75 @@ export function AddFunds({
   }
 
   return (
-    <div className="sheet-page" role="dialog" aria-modal="true" aria-label="add money">
-      <header className="sheet-head">
-        <button type="button" className="icon-button" aria-label="close" onClick={onClose}>
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-        <h1>add money</h1>
-      </header>
+    <div className="sheet-page" role="dialog" aria-modal="true" aria-label="add money" onClick={onClose}>
+      <div className="sheet-card" onClick={(e) => e.stopPropagation()}>
+        <header className="sheet-head">
+          <h1>Add money</h1>
+          <button type="button" className="icon-button" aria-label="close" onClick={onClose}>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </header>
 
-      {method === "apple-pay" ? (
-        <>
-          <p className="amount" data-testid="amount">
-            ${amount}
-          </p>
-          <MethodPill method={method} onPress={() => setPicking(true)} />
-          <div className="chips">
-            {CHIPS.map((c) => (
-              <button key={c} type="button" className="chip" onClick={() => setAmount(c)}>
-                ${c}
-              </button>
-            ))}
+        {method === "apple-pay" ? (
+          <div className="sheet-body">
+            <div className="amount-wrap">
+              <p className="amount" data-testid="amount">
+                ${amount}
+              </p>
+              <span className="amount-ccy">USDC</span>
+            </div>
+            <MethodPill method={method} onPress={() => setPicking(true)} />
+            <div className="chips">
+              {CHIPS.map((c) => (
+                <button key={c} type="button" className={`chip${amount === c ? " chip-on" : ""}`} onClick={() => setAmount(c)}>
+                  ${c}
+                </button>
+              ))}
+            </div>
+            <div className="keypad">
+              {KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-label={k === "back" ? "delete" : k}
+                  onClick={() => setAmount((a) => press(a, k))}
+                >
+                  {k === "back" ? "⌫" : k}
+                </button>
+              ))}
+            </div>
+            <ActionBar
+              label={zero ? "add money" : `add ${formatUsd(clean)}`}
+              disabled={zero}
+              busy={busy}
+              onPress={applePay}
+              error={error}
+            >
+              {onSkip && <Skip onPress={onSkip} />}
+            </ActionBar>
           </div>
-          <div className="keypad">
-            {KEYS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-label={k === "back" ? "delete" : k}
-                onClick={() => setAmount((a) => press(a, k))}
-              >
-                {k === "back" ? "⌫" : k}
-              </button>
-            ))}
+        ) : (
+          <div className="sheet-body">
+            <MethodPill method={method} onPress={() => setPicking(true)} />
+            {targetAddress && <Receive address={targetAddress} />}
+            <ActionBar label={copied ? "copied" : "copy address"} onPress={copy} error={error}>
+              {onSkip && <Skip onPress={onSkip} label={copied ? "done" : "skip for now"} />}
+            </ActionBar>
           </div>
-          <ActionBar
-            label={zero ? "add money" : `add ${formatUsd(clean)}`}
-            disabled={zero}
-            busy={busy}
-            onPress={applePay}
-            error={error}
-          >
-            {onSkip && <Skip onPress={onSkip} />}
-          </ActionBar>
-        </>
-      ) : (
-        <>
-          <MethodPill method={method} onPress={() => setPicking(true)} />
-          {targetAddress && <Receive address={targetAddress} />}
-          <ActionBar label={copied ? "copied" : "copy address"} onPress={copy} error={error}>
-            {onSkip && <Skip onPress={onSkip} label={copied ? "done" : "skip for now"} />}
-          </ActionBar>
-        </>
-      )}
+        )}
+      </div>
 
       {picking && (
-        <div className="sheet-backdrop" onClick={() => setPicking(false)}>
+        <div className="sheet-backdrop" onClick={(e) => { e.stopPropagation(); setPicking(false); }}>
           <div className="sheet" role="dialog" aria-label="payment method" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-grabber" />
-            <h2>pay with</h2>
+            <h2>Pay with</h2>
             <ul className="methods">
               <MethodRow
                 title="Apple Pay"
-                detail="card in your wallet"
+                detail="Card in your wallet"
                 selected={method === "apple-pay"}
                 onPress={() => {
                   setMethod("apple-pay");
@@ -142,7 +147,7 @@ export function AddFunds({
               />
               <MethodRow
                 title="Send USDC"
-                detail="from any solana wallet"
+                detail="From any Solana wallet"
                 selected={method === "usdc"}
                 onPress={() => {
                   setMethod("usdc");

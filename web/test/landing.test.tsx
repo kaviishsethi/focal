@@ -90,9 +90,9 @@ describe("landing page", () => {
     // The accent half is the serif italic, and every word rises on its own.
     expect(h1.querySelector("em.serif-accent")!.textContent).toBe("all your money.");
     expect(h1.querySelectorAll(".kw")).toHaveLength(6);
-    // The lead names both apps and both kinds of chat, and its noun follows the stage (Invest first).
+    // The lead states what focal does in one clear line.
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
-      "focal lives in iMessage and Telegram, in DMs and group chats. One text away from your RWAs & perps.",
+      "Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.",
     );
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -113,7 +113,7 @@ describe("landing page", () => {
     const h2s = screen.getAllByRole("heading", { level: 2 });
     expect(h2s.map((h) => h.textContent)).toEqual([
       "It watches the market. And texts you first.",
-      "RWAs, perps, and prediction markets. One wallet.",
+      "Spot, perps, and prediction markets. One wallet.",
       "Every dollar approved by you. Never a cent more.",
       "Where conviction comes into focus.",
     ]);
@@ -213,8 +213,6 @@ describe("landing page", () => {
     expect(within(group).getByText("Fed cuts in December")).toBeTruthy();
     expect(within(group).getByRole("img", { name: "62 in 100 odds" })).toBeTruthy();
     expect(within(group).getByText("min $5 · invest 20 · fade 20")).toBeTruthy();
-    // The lead's noun follows the stage.
-    expect(document.querySelector(".lp-lead")!.textContent).toContain("One text away from your prediction markets.");
     await user.click(screen.getByRole("button", { name: "invest 20" }));
     expect(within(group).getByText("filled. yes on fed cuts in december $20.")).toBeTruthy();
     expect(within(group).getByText("fade 20")).toBeTruthy();
@@ -233,7 +231,6 @@ describe("landing page", () => {
     await user.click(screen.getByRole("button", { name: "👍 Send $21" }));
     expect(within(split).getAllByRole("img", { name: "thumbs up" })).toHaveLength(2);
     expect(within(split).getByText("paid. $21 usdc, sam to dev, on chain. sam's square with dev.")).toBeTruthy();
-    expect(document.querySelector(".lp-lead")!.textContent).toContain("your group tabs.");
 
     await user.click(screen.getByRole("tab", { name: "Split" }));
     await user.keyboard("{ArrowLeft}");
@@ -243,7 +240,6 @@ describe("landing page", () => {
     expect(within(analysts).getByText("nvidia analyst — nvda is up 12% since entry (+$3.99).")).toBeTruthy();
     expect(within(analysts).getByText("$103.81")).toBeTruthy();
     expect(within(analysts).getByText("reply close to exit.")).toBeTruthy();
-    expect(document.querySelector(".lp-lead")!.textContent).toContain("your 24/7 analysts.");
   });
 
   it("marks the day's two check-ins on the radar, dated as example data, and reads each one back", async () => {
@@ -262,7 +258,7 @@ describe("landing page", () => {
 
   it("makes the three venues working instruments, with honest leverage", async () => {
     const { user } = openLanding();
-    const venues = screen.getByRole("region", { name: "RWAs, perps, and prediction markets. One wallet." });
+    const venues = screen.getByRole("region", { name: "Spot, perps, and prediction markets. One wallet." });
     expect(within(venues).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Trade RWAs & perps", "Trade prediction markets", "Plus spot crypto",
     ]);
@@ -317,16 +313,6 @@ describe("landing page", () => {
       ["Solana on-chain receipt stamped", "✓ settled · $99.82"],
     ]);
     expect(within(check).getByText("4 of 4 passed")).toBeTruthy();
-    const cant = within(guard).getByText("Never places a trade you didn’t confirm.").closest("ul")!;
-    expect(within(cant).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Never places a trade you didn’t confirm.",
-      "Never spends a cent past the amount you set.",
-      "Never sends money to an address pasted in chat.",
-      "Never pays a friend without your thumbs-up approval.",
-    ]);
-    // The payment claim is made once, and no emoji draws it.
-    expect(guard.textContent!.match(/pays a friend|Pay a friend|Paying a friend/gi)).toHaveLength(1);
-    expect(guard.textContent).not.toContain("👍");
     // The switch is real here, and says what it does: it pauses the page's motion, not a wallet.
     const toggle = within(guard).getByRole("switch", { name: "focal can sign" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
