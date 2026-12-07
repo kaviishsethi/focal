@@ -1,6 +1,6 @@
-// The landing, in six bands, each its own geometry: the split hero with the live chat stage, a drifting ribbon of what
-// focal works with, the day focal speaks up on a full-bleed horizon, the three venues on hairlines, the confirm-only
-// flow with what focal can't do, the iris close, and the footer. Nothing here touches the network: every figure is an
+// The landing for an AI investor in iMessage, in six bands, each its own geometry: the split hero with the live chat
+// stage, a drifting ribbon of what focal does, the day it texts first on a full-bleed horizon, the three ways to invest
+// on hairlines, the confirm-only flow with what focal can't do, the iris close, and the footer. Nothing here touches the network: every figure is an
 // illustrative example, and says so. Motion is progressive (lib/motion.ts): each band renders whole, and only a browser
 // that can animate holds one back below the fold to bring it in.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
@@ -41,9 +41,9 @@ function Hero() {
     <section className="lp-hero wrap" aria-labelledby="lp-title">
       <div className="lp-hero-copy">
         <h1 id="lp-title" className="lp-display">
-          <span>One contact for</span> <span className="lp-quiet">all your money.</span>
+          <span>Your AI investor,</span> <span className="lp-quiet">in iMessage.</span>
         </h1>
-        <p className="lp-lead">Text what you believe, trade stocks and crypto, back group calls, and split dinner in iMessage. You confirm every dollar.</p>
+        <p className="lp-lead">Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.</p>
         <div className="lp-actions">
           <a className="btn-primary" href="/setup">
             Text focal
@@ -62,10 +62,9 @@ function Hero() {
 
 /** What you can do with focal, drifting. No prices: nothing here is live. */
 const FEED = [
+  "Turn a belief into a portfolio",
   "Buy or short NVDA",
   "Hold SOL outright",
-  "Bet on Fed cuts",
-  "Turn a belief into a portfolio",
   "Make focal your NVDA analyst",
   "Ping if SOL drops below $190",
   "Split dinner 4 ways",
@@ -78,7 +77,7 @@ function Ribbon() {
     <div className="ribbon">
       <div className="ribbon-track">
         {[0, 1].map((copy) => (
-          <ul key={copy} className="ribbon-run" aria-label={copy ? undefined : "What focal works with"} aria-hidden={copy ? true : undefined}>
+          <ul key={copy} className="ribbon-run" aria-label={copy ? undefined : "What focal does"} aria-hidden={copy ? true : undefined}>
             {FEED.map((f) => (
               <li key={f}>{f}</li>
             ))}
@@ -107,8 +106,8 @@ const DAY = Array.from({ length: DAY_HOURS * 4 + 1 }, (_, i) => {
 const QUIET_FROM = 14 / DAY_HOURS; // 11 PM
 
 const CALLOUTS = [
-  { at: 5.3 / DAY_HOURS, onAxis: false, what: "+12% move check-in", time: "2:18 PM", line: "sam — nvda is up 12% since entry (+$3.99)." },
-  { at: 9.07 / DAY_HOURS, onAxis: true, what: "Event settled", time: "6:04 PM", line: "25 bps decrease resolved yes. sam called it (+$5.00)." },
+  { at: 5.3 / DAY_HOURS, onAxis: false, what: "+12% move check-in", time: "2:18 PM", line: "nvidia analyst — nvda is up 12% since entry (+$3.99)." },
+  { at: 9.07 / DAY_HOURS, onAxis: true, what: "Event settled", time: "6:04 PM", line: "25 bps decrease resolved yes. sam +$5.00." },
 ] as const;
 
 /** The axis: a label every six hours, each centred under its tick. */
@@ -179,7 +178,7 @@ function Rhythm() {
     <section id="how" className="lp-band lp-band-surface" aria-labelledby="lp-how-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-how-title" className="lp-h2 lp-head">
-          It texts you first. <span className="lp-quiet">Only when it matters.</span>
+          It watches the market. <span className="lp-quiet">And texts you first.</span>
         </h2>
         <figure ref={figure} className="day" aria-label="An example day with focal" data-sweep={stage(sweep)}>
           <p className="day-label">NVDA since entry</p>
@@ -238,16 +237,16 @@ function Rhythm() {
         </figure>
         <ul className="lp-rules">
           <li>
-            <h3 className="lp-h3">Your own analysts &amp; alerts</h3>
-            <p>Make focal your NVDA analyst or set a price trigger. It pings you when something moves—never during quiet hours.</p>
+            <h3 className="lp-h3">Your own AI analysts</h3>
+            <p>Make focal your NVDA analyst or set a price trigger. It watches live markets and news, and texts you when it matters.</p>
           </li>
           <li>
-            <h3 className="lp-h3">When the group makes a call</h3>
-            <p>Someone calls a Fed cut in the chat. focal puts live odds on it so anyone can back it or fade it.</p>
+            <h3 className="lp-h3">Beliefs into portfolios</h3>
+            <p>Text what you believe about the world. focal researches the thesis, builds a real portfolio, and tracks every position.</p>
           </li>
           <li>
-            <h3 className="lp-h3">When it’s time to settle up</h3>
-            <p>Splits dinner, tracks who owes whom, and pays friends from your wallet on a thumbs-up.</p>
+            <h3 className="lp-h3">Everyday money, handled</h3>
+            <p>Split dinner, track who owes whom, and settle up in USDC with a thumbs-up—in the same thread.</p>
           </li>
         </ul>
       </div>
@@ -269,31 +268,31 @@ function Venues() {
     <section id="venues" className="lp-band" aria-labelledby="lp-venues-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-venues-title" className="lp-h2 lp-head">
-          Buy it, short it, or bet on it. <span className="lp-quiet">One wallet.</span>
+          Stocks, crypto, and live odds. <span className="lp-quiet">One wallet.</span>
         </h2>
         <ul ref={list} className="venues" data-enter={stage(enter)} data-live={live || undefined}>
           <li>
             <VenueSpot className="venue-art" path={SPOT_PATH} label="Example: a token's price rising over time" />
-            <h3 className="lp-h3">Own it outright</h3>
-            <p>Buy SOL, JUP, and top tokens directly in your own wallet.</p>
+            <h3 className="lp-h3">Own crypto outright</h3>
+            <p>Buy SOL, JUP, and top tokens directly in your own non-custodial wallet.</p>
             <p className="venue-fact">
-              <span className="num">10 tokens</span> settled spot via Jupiter.
+              <span className="num">10 tokens</span> settled spot on-chain.
             </p>
           </li>
           <li>
             <VenuePerp className="venue-art" label="Long rises above the line, short falls below it" />
             <h3 className="lp-h3">Go long or short</h3>
-            <p>Trade stocks, crypto, gold, and FX either way—from a text or your dashboard.</p>
+            <p>Trade NVDA, TSLA, BTC, gold, and FX either way—1x by default, or isolated leverage when you choose.</p>
             <p className="venue-fact">
-              <span className="num">1x default</span>, or isolated leverage when you choose it.
+              Up to <span className="num">20x</span> isolated margin.
             </p>
           </li>
           <li>
             <VenueOdds className="venue-art" filled={62} label="Example: 62 in 100 odds" />
-            <h3 className="lp-h3">Bet the outcome</h3>
-            <p>Put money behind Fed cuts, earnings, and real-world events at live odds.</p>
+            <h3 className="lp-h3">Invest in real-world odds</h3>
+            <p>Take a position on Fed cuts, earnings, and macro events at live market odds.</p>
             <p className="venue-fact">
-              Pays <span className="num">$1 or $0</span> when it settles.
+              Pays <span className="num">$1 or $0</span> at settlement.
             </p>
           </li>
         </ul>
@@ -331,7 +330,7 @@ function Guard() {
     <section id="security" className="lp-band lp-band-surface" aria-labelledby="lp-guard-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-guard-title" className="lp-h2 lp-head">
-          focal does the legwork. <span className="lp-quiet">You say the word.</span>
+          focal does the work. <span className="lp-quiet">You just say yes.</span>
         </h2>
         <div ref={flow} key={pass} className="flow-wrap" data-flow={state} onPointerEnter={(e) => e.pointerType === "mouse" && replay()} onClick={replay}>
           <span className="flow-rail" aria-hidden="true">
@@ -347,7 +346,7 @@ function Guard() {
                   <span className="num">min $15</span>
                 </span>
               </span>
-              <h3 className="lp-h3">focal builds it</h3>
+              <h3 className="lp-h3">focal builds the trade</h3>
               <p>Every asset, weight, and max loss laid out before a dollar moves.</p>
             </li>
             <li>
@@ -356,7 +355,7 @@ function Guard() {
                   <span className="flow-bubble">invest 100</span>
                 </span>
               </span>
-              <h3 className="lp-h3">You call the amount</h3>
+              <h3 className="lp-h3">You confirm the amount</h3>
               <p>Reply with a number in chat, or confirm straight from your dashboard.</p>
             </li>
             <li>
@@ -365,7 +364,7 @@ function Guard() {
                   <span>$100.00 · signed</span>
                 </span>
               </span>
-              <h3 className="lp-h3">Your wallet caps the spend</h3>
+              <h3 className="lp-h3">Your wallet enforces the cap</h3>
               <p>Non-custodial keys enforced to the exact dollar. Pause in one tap.</p>
             </li>
             <li>
@@ -430,11 +429,16 @@ function Close() {
     <section ref={close} className="lp-close wrap" aria-labelledby="lp-close-title" data-rise={stage(rise)}>
       <FocalIris className="lp-iris" />
       <h2 id="lp-close-title" className="lp-close-title">
-        Text what you believe. <span className="lp-quiet">Own what comes next.</span>
+        Your investing life, <span className="lp-quiet">one text away.</span>
       </h2>
-      <a className="btn-primary" href="/setup">
-        Text focal
-      </a>
+      <div className="lp-close-actions">
+        <a className="btn-primary" href="/setup">
+          Text focal
+        </a>
+        <a className="arrow-link" href="/dashboard">
+          Open dashboard →
+        </a>
+      </div>
     </section>
   );
 }
