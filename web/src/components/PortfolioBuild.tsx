@@ -1,12 +1,11 @@
 // Belief → portfolio, the Build ticket in the dashboard's right rail: the request (one at a time, the newest answer
-// wins), an amount, and the holdings it came back with: an allocation strip over hairline rows, what was left out,
-// the payoff and the receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from
+// wins), an amount, and the holdings it came back with: one hairline row each, by share, never grouped by venue;
+// then what was left out, the payoff and the receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from
 // the field.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFor } from "../lib/cards.ts";
 import { curveAt, pnlAt, usd } from "../lib/payoff.ts";
 import { buildPortfolio, PublicApiError, type PayoffView, type PortfolioBuildResponse, type PortfolioHolding } from "../public-api.ts";
-import { describeMix, DotMix, type MixPart } from "./Dots.tsx";
 import { PayoffScrubber } from "./PayoffScrubber.tsx";
 import { Segmented } from "./Segmented.tsx";
 import "./portfolio.css";
@@ -17,9 +16,6 @@ const EXAMPLES = [
   "on-chain trading keeps taking volume from central exchanges",
   "fed cuts rates before the end of the year",
 ];
-
-/** Each holding as a share of the strip, toned by where it's held. */
-const mixOf = (holdings: readonly PortfolioHolding[]): MixPart[] => holdings.map((h) => ({ venue: h.venueKind, weight: h.targetBps }));
 
 export interface PortfolioBuild {
   result: PortfolioBuildResponse | null;
@@ -170,12 +166,7 @@ export function PortfolioStudio({ className }: { className?: string }) {
               <h3>{result.name}</h3>
               {result.summary && <p>{result.summary}</p>}
             </header>
-            {result.holdings.length > 0 && (
-              <>
-                <DotMix className="pf-mix" parts={mixOf(result.holdings)} label={describeMix(mixOf(result.holdings))} />
-                <HoldingTiles holdings={result.holdings} amountUsd={amount} />
-              </>
-            )}
+            {result.holdings.length > 0 && <HoldingTiles holdings={result.holdings} amountUsd={amount} />}
             <LeftOut result={result} />
             {curve && take && (
               <div className="pf-payoff">
