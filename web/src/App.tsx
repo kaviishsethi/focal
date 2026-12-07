@@ -26,8 +26,14 @@ export function isPublicPath(path: string): boolean {
 export function App({ path = window.location.pathname + window.location.search }: { path?: string }) {
   const url = new URL(path, "https://focal.invalid");
   const route = url.pathname.replace(/\/+$/, "");
-  // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
-  if (route === "/setup") return <Flow page="/setup"><Setup linkToken={url.searchParams.get("t")} /></Flow>;
+  // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them; ?fund= prefills top-up.
+  if (route === "/setup") {
+    return (
+      <Flow page="/setup">
+        <Setup linkToken={url.searchParams.get("t")} fundAmount={url.searchParams.get("fund")} />
+      </Flow>
+    );
+  }
   if (route === "/access") return <Flow page="/access"><Access /></Flow>;
   if (route === "/dashboard" || route.startsWith("/dashboard/")) return <Dashboard />;
   const takeId = takeRoute.exec(route)?.[1];

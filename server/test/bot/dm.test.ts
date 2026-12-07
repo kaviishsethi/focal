@@ -298,7 +298,7 @@ describe("investing in a DM", () => {
     expect(h.fresh().map(([, text]) => text)).toEqual(["one link, once. then it's all in here.", "https://bluff.example/setup"]);
     h.fund();
     await h.message("balance");
-    expect(h.fresh().map(([, text]) => text)).toEqual([`$0 in your wallet. ${dmLines.addFunds}`, "https://bluff.example/setup"]);
+    expect(h.fresh().map(([, text]) => text)).toEqual([`$0 in your wallet. ${dmLines.addFunds}`, "https://bluff.example/setup?fund=25"]);
     balance = 42_100_000n;
     await h.message("balance");
     expect(h.fresh().map(([, text]) => text)).toEqual(["$42.10 in your wallet."]);

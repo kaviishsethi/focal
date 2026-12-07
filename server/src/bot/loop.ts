@@ -174,6 +174,19 @@ export interface LoopDeps {
   agents?: AgentStore;
 }
 
+/** Formats a micro-USD shortfall as a clean /setup?fund=<usd> URL prefilling the AddFunds sheet. */
+export function fundUrl(setupUrl: string | undefined, amountMicros?: bigint): string | undefined {
+  if (!setupUrl) return undefined;
+  const base = setupUrl.replace(/\/+$/, "");
+  if (amountMicros === undefined || amountMicros <= 0n) return `${base}?fund=25`;
+  const cents = (amountMicros + 9_999n) / 10_000n;
+  const clamped = cents < 100n ? 100n : cents > 9_999_900n ? 9_999_900n : cents;
+  const dollars = clamped / 100n;
+  const rem = clamped % 100n;
+  const amount = rem === 0n ? String(dollars) : `${dollars}.${String(rem).padStart(2, "0")}`;
+  return `${base}?fund=${amount}`;
+}
+
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, forecastScope, execution, publicUrl, shareToken,
@@ -1043,6 +1056,18 @@ export function createChatLoop({
       if (announcement) announceRivalry(event.groupId, announcement, { topicId });
       return;
     }
+    if (outcome.kind === "insufficient_funds") {
+      const topUp = fundUrl(setupUrl, amountMicros);
+      const linesOut = (said ?? [outcomeLine(outcome, amountMicros)]).filter((text): text is string => Boolean(text));
+      if (topUp && linesOut.length) {
+        const labelled = linesOut.map((text, index) => (index === linesOut.length - 1 ? callText(text) : text));
+        post(event.groupId, [
+          ...labelled.map((text): readonly [string, SendOptions] => [text, { replyTo, topicId }]),
+          [topUp, { link: true, topicId }],
+        ]);
+        return;
+      }
+    }
     say(...said ?? [outcomeLine(outcome, amountMicros)]);
   }
 
@@ -1433,8 +1458,9 @@ export function createChatLoop({
         const micros = balance ? await balance(wallet.walletId).catch(() => null) : null;
         if (pacing.stopped) return;
         if (micros === null) return dashboard ? say(dmLines.balanceUnknown, dashboard) : say(dmLines.balanceUnknown);
-        if (micros > 0n || !setupUrl) return say(balanceLine(micros));
-        return say(`${balanceLine(micros)} ${dmLines.addFunds}`, setupUrl);
+        const topUp = fundUrl(setupUrl);
+        if (micros > 0n || !topUp) return say(balanceLine(micros));
+        return say(`${balanceLine(micros)} ${dmLines.addFunds}`, topUp);
       }
     }
   }
@@ -2112,7 +2138,10 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
     const isSend = asked.purpose === "send";
     if (!result.ok) {
       switch (result.code) {
-        case "insufficient_balance": return [[tabLines.notEnough, false]];
+        case "insufficient_balance": {
+          const topUp = fundUrl(tabs.publicUrl ? `${tabs.publicUrl.replace(/\/+$/, "")}/setup` : undefined, asked.amountCents * 10_000n);
+          return topUp ? [[tabLines.notEnough, false], [topUp, true]] : [[tabLines.notEnough, false]];
+        }
         case "insufficient_sol": return [[tabLines.notEnoughSol, false]];
         case "balance_changed": return [[isSend ? tabLines.expired : tabLines.tabChanged(payee), false]];
         case "signer_paused": return [[tabLines.paused, false]];

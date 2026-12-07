@@ -750,11 +750,28 @@ describe("calls", () => {
     h.fund(maya);
     await h.message(maya, "call 13");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().at(-1)).toBe(labelled(line));
+    if (outcome.kind === "insufficient_funds") {
+      expect(h.sends().slice(-2)).toEqual([labelled(line), "https://bluff.example/setup?fund=13"]);
+    } else {
+      expect(h.sends().at(-1)).toBe(labelled(line));
+    }
     await h.message(maya, "call 13");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(callBasket).toHaveBeenCalledTimes(again ? 2 : 1);
     if (!again) expect(h.sends().at(-1)).toBe(labelled("you're already in."));
+  });
+
+  it("includes a prefilled /setup?fund= top-up link when a call hits insufficient_funds and setupUrl is configured", async () => {
+    const callBasket = vi.fn(async (): Promise<ExecutorOutcome> => ({ kind: "insufficient_funds" }));
+    h = harness({ executor: () => ({ label: paper, callBasket }), setupUrl: "https://focal.example/setup" });
+    await h.offer();
+    h.fund(maya);
+    await h.message(maya, "call 45");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.sends().slice(-2)).toEqual([
+      labelled("that's more than you've got. add money or call less."),
+      "https://focal.example/setup?fund=45",
+    ]);
   });
 
   it("frees the member to call again when a call fails before its confirmation is recorded", async () => {

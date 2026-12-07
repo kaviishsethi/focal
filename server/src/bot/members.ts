@@ -9,6 +9,7 @@
 // Two members of one group whose names read the same are told apart in its chat by those digits, "sam …1234", which
 // the group already sees. Public pages number them instead, from roster() (publicNames in http/public-api.ts).
 import type { DatabaseSync } from "node:sqlite";
+import { displayName } from "../wallets/api.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { ChatApp } from "../wallets/identities.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
@@ -162,6 +163,30 @@ export class ChatMembers {
     `).run(handle, name, at);
     const member = this.identities.member(app, handle);
     if (member !== undefined && this.wallets.member(member)) this.wallets.setDisplayName(member, name, at);
+  }
+
+  /**
+   * A valid setup display name focal already learned for this member from "call me ..." or from a bound
+   * chat app (such as a Telegram first name). Digits like "…1234" never pass displayName(), so iMessage
+   * phones without a chosen name return null and still ask during /setup.
+   */
+  knownName(memberHandle: string): string | null {
+    const bound = this.db.prepare("SELECT handle FROM chat_identities WHERE member_handle = ? ORDER BY linked_at DESC")
+      .all(memberHandle).map((row) => String(row.handle));
+    const handles = [memberHandle, ...bound];
+    const readChosen = this.db.prepare("SELECT name FROM member_names WHERE handle = ?");
+    for (const h of handles) {
+      const row = readChosen.get(h);
+      const valid = row ? displayName(String(row.name)) : null;
+      if (valid) return valid;
+    }
+    const readFallback = this.db.prepare("SELECT fallback FROM chat_members WHERE handle = ? ORDER BY seen_at DESC LIMIT 1");
+    for (const h of handles) {
+      const row = readFallback.get(h);
+      const valid = row ? displayName(String(row.fallback)) : null;
+      if (valid) return valid;
+    }
+    return null;
   }
 
   /** The group's members by chat handle, and by member (phone) handle too once their chat identity is bound. */

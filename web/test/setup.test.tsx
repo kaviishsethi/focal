@@ -6,7 +6,7 @@ import { GRANTS, MEMBER_ADDRESS } from "../mock/fixtures.ts";
 import { MockWalletProvider } from "../mock/wallet.tsx";
 import { bounded, displayName, type ReadyState } from "../src/contract.ts";
 import { normalizeSolanaPrivateKey } from "../src/lib/solana-key.ts";
-import { Name } from "../src/screens/Setup.tsx";
+import { Name, parseFundAmount } from "../src/screens/Setup.tsx";
 import { renderApp } from "./helpers.tsx";
 
 const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
@@ -50,6 +50,28 @@ describe("/setup", () => {
     await heading("You’re set.");
     expect(screen.getByText("Back to the chat.")).toBeTruthy();
     expect(within(document.getElementById("main")!).getByRole("link", { name: "Open dashboard" }).getAttribute("href")).toBe("/dashboard");
+    expect(within(document.getElementById("main")!).getByRole("link", { name: "Back to iMessage" }).getAttribute("href")).toBe("sms:%2B14155550199");
+  });
+
+  it("opens AddFunds prefilled to ?fund= even for an already-funded member", async () => {
+    window.history.replaceState(null, "", "/setup?fund=45");
+    const { user } = renderApp("/setup?fund=45", "returning");
+    const dialog = await screen.findByRole("dialog", { name: "add money" });
+    expect(within(dialog).getByTestId("amount").textContent).toBe("$45");
+    await user.click(within(dialog).getByRole("button", { name: "skip for now" }));
+    expect(window.location.search).toBe("");
+    await heading("You’re set.");
+    expect(screen.getByRole("link", { name: "Back to iMessage" }).getAttribute("href")).toBe("sms:%2B14155550199");
+  });
+
+  it("links back to Telegram on Done after confirming a Telegram setup link", async () => {
+    const token = "CCCCCCCCCCCCCCCCCCCCCC";
+    window.history.replaceState(null, "", `/setup?t=${token}`);
+    const { user } = renderApp(`/setup?t=${token}`, "returning");
+    await user.click(await screen.findByRole("button", { name: "Link Telegram" }));
+    await user.click(await screen.findByRole("button", { name: "OK" }));
+    await heading("You’re set.");
+    expect(screen.getByRole("link", { name: "Back to Telegram" }).getAttribute("href")).toBe("https://t.me/focal_bot");
   });
 
   it("shows the two-step text-first + Privy flow on bare /setup, and skips straight to Privy with ?t=", async () => {
@@ -266,6 +288,17 @@ describe("display names", () => {
     expect(displayName("  Mary-Jo ")).toBe("mary-jo");
     expect(displayName("Ana Lucía")).toBe("ana lucía");
     for (const bad of ["", "  ", "-", "sam2", "sam!", "abcdefghijklmnopqrstu"]) expect(displayName(bad)).toBeNull();
+  });
+});
+
+describe("fund amount parsing", () => {
+  it("normalizes positive dollar strings and rejects invalid ones", () => {
+    expect(parseFundAmount("45")).toBe("45");
+    expect(parseFundAmount("12.50")).toBe("12.50");
+    expect(parseFundAmount("0025")).toBe("25");
+    for (const bad of [null, "", "0", "0.00", "-5", "abc", "100000", "12.345"]) {
+      expect(parseFundAmount(bad)).toBeNull();
+    }
   });
 });
 

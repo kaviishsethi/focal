@@ -262,6 +262,7 @@ async function run(): Promise<void> {
           imessage: { enabled: loops.has("imessage"), handle: imessageHandle },
           telegram: { enabled: loops.has("telegram"), username: telegramUsername },
         }),
+        suggestedName: (handle) => members.knownName(handle),
       }),
       publicApi,
       dashboardApi,

@@ -94,10 +94,12 @@ export function createSetupApi(options: {
   privy: PrivySdk | null;
   ids: SignerIds | null;
   contact?: () => SetupContact;
+  /** Optional chat-learned display name (e.g. Telegram first name or "call me ...") to skip the name step. */
+  suggestedName?: (memberHandle: string) => string | null;
   now?: () => number;
   logger?: Pick<Console, "warn">;
 }) {
-  const { storage, identities, privy, ids, contact, now = Date.now, logger = console } = options;
+  const { storage, identities, privy, ids, contact, suggestedName, now = Date.now, logger = console } = options;
 
   function send(response: ServerResponse, status: number, body: unknown): void {
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -164,6 +166,14 @@ export function createSetupApi(options: {
     let member = active
       ? storage.saveMember({ handle, privyUserId: identity.privyUserId, walletId: active.id, address: active.address }, now())
       : undefined;
+    const fillKnownName = () => {
+      if (!member || member.displayName || !suggestedName) return;
+      const known = displayName(suggestedName(handle));
+      if (!known) return;
+      storage.setDisplayName(handle, known, now());
+      member = storage.member(handle)!;
+    };
+    fillKnownName();
     if (route === "GET state") return send(response, 200, await state(privy, ids, member, available));
     // A binding is to the phone handle, so it doesn't wait for the wallet.
     if (route === "POST link/preview") {
@@ -175,6 +185,8 @@ export function createSetupApi(options: {
     if (route === "POST link") {
       if (typeof body !== "string" || !linkToken.test(body)) return send(response, 400, { error: "invalid_token" });
       if (!identities.link(body, handle, now())) return send(response, 410, { error: "link_expired" });
+      // Linking Telegram can unlock a first name already seen in chat, letting the member skip the name screen.
+      fillKnownName();
       return send(response, 200, await state(privy, ids, member, available));
     }
     if (!member) return send(response, 409, { error: "no_wallet" });

@@ -1722,6 +1722,8 @@ main > .text-link {
 .setup-done-actions {
   width: 100%;
   margin-top: 24px;
+  display: grid;
+  gap: 10px;
 }
 
 .hero-cta {
@@ -1729,6 +1731,23 @@ main > .text-link {
   align-items: center;
   justify-content: center;
   text-decoration: none;
+}
+
+.secondary {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 600 1rem / 1 var(--font-ui);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.secondary:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 /* Wallet switcher & import trigger */

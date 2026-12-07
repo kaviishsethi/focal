@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatMembers } from "../../src/bot/members.ts";
 import { createHttpServer } from "../../src/http/server.ts";
 import { IMessageStorage } from "../../src/imessage/storage.ts";
 import { createSetupApi, displayName, microsToUsd, type SetupContact } from "../../src/wallets/api.ts";
@@ -26,10 +27,15 @@ let privy: ReturnType<typeof fakePrivy>;
 let stop: (() => Promise<void>) | undefined;
 let webRoot: string;
 
-async function serve(ids: SignerIds | null = IDS, withPrivy = true, contact?: () => SetupContact) {
+async function serve(
+  ids: SignerIds | null = IDS,
+  withPrivy = true,
+  contact?: () => SetupContact,
+  suggestedName?: (memberHandle: string) => string | null,
+) {
   const service = createHttpServer({
     storage: new IMessageStorage(db),
-    setupApi: createSetupApi({ storage, identities, privy: withPrivy ? privy.sdk : null, ids, contact, logger: { warn: () => {} } }),
+    setupApi: createSetupApi({ storage, identities, privy: withPrivy ? privy.sdk : null, ids, contact, suggestedName, logger: { warn: () => {} } }),
     webRoot,
   });
   await new Promise<void>((resolve) => service.server.listen(0, "127.0.0.1", resolve));
@@ -525,5 +531,22 @@ describe("setup contact and imported wallets", () => {
     privy.signers.set(importedId, [{ signer_id: IDS.keyQuorumId, override_policy_ids: [IDS.policyId] }]);
     expect((await call("POST", "/api/setup/signer", "token-maya")).body).toMatchObject({ walletAddress: PAYEE, signer: "active" });
     expect(await verifiedMemberWallet(privy.sdk, storage, HANDLE)).toMatchObject({ walletId: importedId, address: PAYEE, signer: "active" });
+  });
+
+  it("auto-fills displayName from Telegram first name once linked, skipping the name step", async () => {
+    const members = new ChatMembers(db, storage, identities);
+    members.see("tg_group", "9991234", "Sam", Date.now());
+    members.see("imsg_group", "+14155550000", "…0000", Date.now());
+    const token = identities.issue("telegram", "9991234", Date.now(), "web");
+    const call = await serve(IDS, true, undefined, (h) => members.knownName(h));
+
+    // Before linking Telegram, iMessage phone has no known name.
+    expect((await call("GET", "/api/setup/state", "token-maya")).body.displayName).toBeNull();
+    // Linking Telegram pulls the chat-learned first name ("sam") automatically.
+    const linked = await call("POST", "/api/setup/link", "token-maya", JSON.stringify({ token }));
+    expect(linked).toMatchObject({ status: 200, body: { displayName: "sam" } });
+    expect(storage.member(HANDLE)?.displayName).toBe("sam");
+    // Digit fallbacks ("…0000") are never promoted to a display name.
+    expect(members.knownName("+14155550000")).toBeNull();
   });
 });

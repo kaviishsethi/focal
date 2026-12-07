@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api.ts";
 import { WalletControl } from "../components/WalletImportSheet.tsx";
-import { bounded, displayName, type LinkPreview, type ReadyState, type SetupContact } from "../contract.ts";
+import { bounded, displayName, type LinkPreview, type ReadyState, type SetupContact, type SetupState } from "../contract.ts";
 import { positive } from "../money.ts";
 import { useSession } from "../session.ts";
 import { ActionBar, Hero, problem, SignIn, useApi, useSetupState } from "../ui.tsx";
@@ -28,10 +28,21 @@ import { AddFunds } from "./AddFunds.tsx";
 
 type Step = "name" | "approve" | "add_money" | "done";
 
-function firstUnfinished(state: ReadyState, skipped: boolean): Step {
+/** Normalizes a ?fund= query amount to a positive dollar string matching AddFunds' keypad, or null. */
+export function parseFundAmount(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(trimmed)) return null;
+  const [wholeRaw = "0", frac] = trimmed.split(".");
+  const whole = wholeRaw.replace(/^0+(?=\d)/, "");
+  const normalized = frac !== undefined ? `${whole}.${frac}` : whole;
+  return Number(normalized) > 0 ? normalized : null;
+}
+
+function firstUnfinished(state: ReadyState, skipped: boolean, requestedFund: string | null): Step {
   if (!state.displayName) return "name";
   if (state.signer !== "active") return "approve";
-  if (!skipped && !(state.balanceUsd !== null && positive(state.balanceUsd))) return "add_money";
+  if (!skipped && (requestedFund !== null || !(state.balanceUsd !== null && positive(state.balanceUsd)))) return "add_money";
   return "done";
 }
 
@@ -39,11 +50,35 @@ type ChatLink =
   | { status: "none" | "checking" | "linking" | "expired" | "failed" }
   | { status: "confirm" | "linked"; preview: LinkPreview };
 
+function useSetupContact(): SetupContact | null {
+  const api = useApi();
+  const [contact, setContact] = useState<SetupContact | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.contact().then(
+      (c) => {
+        if (alive) setContact(c);
+      },
+      () => {
+        // Optional contact hint: never block setup if unreachable.
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  return contact;
+}
+
 /**
  * A setup link's token: once the member is signed in, asks whose chat it is for, then waits for the
  * member's confirm before linking. Nothing is linked without that tap.
  */
-function useChatLink(token: string | null, signedIn: boolean) {
+function useChatLink(
+  token: string | null,
+  signedIn: boolean,
+  onLinked: (next: SetupState, app: LinkPreview["app"]) => void,
+) {
   const api = useApi();
   const [link, setLink] = useState<ChatLink>({ status: token ? "checking" : "none" });
   const asked = useRef(false);
@@ -67,8 +102,9 @@ function useChatLink(token: string | null, signedIn: boolean) {
     confirm(preview: LinkPreview) {
       if (!token) return;
       setLink({ status: "linking" });
-      api.link(token).then(() => {
+      api.link(token).then((next) => {
         drop();
+        onLinked(next, preview.app);
         setLink({ status: "linked", preview });
       }, fail);
     },
@@ -80,17 +116,27 @@ function useChatLink(token: string | null, signedIn: boolean) {
   };
 }
 
-export function Setup({ linkToken = null }: { linkToken?: string | null }) {
+export function Setup({ linkToken = null, fundAmount = null }: { linkToken?: string | null; fundAmount?: string | null }) {
   const session = useSession();
   const { state, set, failed, reload } = useSetupState();
-  const chat = useChatLink(linkToken, session.address !== null);
+  const contact = useSetupContact();
+  const requestedFund = parseFundAmount(fundAmount);
+  const [linkedApp, setLinkedApp] = useState<LinkPreview["app"] | null>(null);
+  const chat = useChatLink(linkToken, session.address !== null, (next, app) => {
+    setLinkedApp(app);
+    set(next);
+  });
   const { link } = chat;
   const [skipped, setSkipped] = useState(false);
   // Whether this visit started already set up: only then does Done link to /access.
   const [returning, setReturning] = useState<boolean | null>(null);
 
   if (state?.status === "not_ready") return <Hero title="focal isn’t set up yet" sub="Try the link again in a bit." />;
-  if (session.ready && !session.address) return linkToken ? <SignIn title="Set up focal" /> : <SetupStart />;
+  if (session.ready && !session.address) {
+    if (linkToken) return <SignIn title="Set up focal" />;
+    if (requestedFund) return <SignIn title="Add money" />;
+    return <SetupStart contact={contact} />;
+  }
   if (link.status === "expired") return <Hero title="That link’s expired" sub="Say call in the chat for a new one." />;
   if (link.status === "failed") {
     return (
@@ -124,8 +170,13 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   }
   if (!state || link.status === "checking" || link.status === "linking") return <main className="page" aria-busy="true" />;
 
-  const step = firstUnfinished(state, skipped);
+  const step = firstUnfinished(state, skipped, requestedFund);
   if (returning === null) setReturning(step === "done");
+  const finishFunding = () => {
+    if (requestedFund !== null) window.history.replaceState(null, "", "/setup");
+    setSkipped(true);
+  };
+  const backLink = chatBackLink(contact, linkedApp);
   const linked = link.status === "linked" && (
     <div className="alert-backdrop">
       <div className="alert" role="alertdialog" aria-modal="true" aria-labelledby="linked-title">
@@ -142,7 +193,14 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   if (step === "name") page = <Name state={state} onDone={set} />;
   else if (step === "approve") page = <Approve state={state} onDone={set} />;
   else if (step === "add_money") {
-    page = <AddFunds initialAmount="25" walletAddress={state.walletAddress} onClose={() => setSkipped(true)} onSkip={() => setSkipped(true)} />;
+    page = (
+      <AddFunds
+        initialAmount={requestedFund ?? "25"}
+        walletAddress={state.walletAddress}
+        onClose={finishFunding}
+        onSkip={finishFunding}
+      />
+    );
   } else {
     page = (
       <Hero title="You’re set." sub="Back to the chat.">
@@ -150,6 +208,16 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
           <a className="primary hero-cta" href="/dashboard">
             Open dashboard
           </a>
+          {backLink && (
+            <a
+              className="secondary hero-cta"
+              href={backLink.href}
+              target={backLink.external ? "_blank" : undefined}
+              rel={backLink.external ? "noreferrer" : undefined}
+            >
+              {backLink.label}
+            </a>
+          )}
         </div>
         <WalletControl state={state} onChange={set} />
         {returning && (
@@ -168,31 +236,33 @@ export function Setup({ linkToken = null }: { linkToken?: string | null }) {
   );
 }
 
+function chatBackLink(
+  contact: SetupContact | null,
+  preferredApp: LinkPreview["app"] | null,
+): { label: string; href: string; external: boolean } | null {
+  if (preferredApp === "telegram" && contact?.telegram.username) {
+    return { label: "Back to Telegram", href: `https://t.me/${encodeURIComponent(contact.telegram.username)}`, external: true };
+  }
+  if (contact?.imessage.handle) {
+    return { label: "Back to iMessage", href: `sms:${encodeURIComponent(contact.imessage.handle)}`, external: false };
+  }
+  if (contact?.imessage.enabled) {
+    return { label: "Back to iMessage", href: "sms:", external: false };
+  }
+  if (contact?.telegram.username) {
+    return { label: "Back to Telegram", href: `https://t.me/${encodeURIComponent(contact.telegram.username)}`, external: true };
+  }
+  return null;
+}
+
 /**
  * Bare /setup (without ?t=): mirrors the real two-step onboarding flow—first text "setup" to focal
  * on iMessage (Photon) or Telegram, then sign in with Privy to create or import a Solana wallet.
  */
-function SetupStart() {
+function SetupStart({ contact }: { contact: SetupContact | null }) {
   const session = useSession();
-  const api = useApi();
-  const [contact, setContact] = useState<SetupContact | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.contact().then(
-      (c) => {
-        if (alive) setContact(c);
-      },
-      () => {
-        // Optional contact hint: never block sign-in if the endpoint is unreachable.
-      },
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api]);
 
   async function signIn() {
     setError(null);
