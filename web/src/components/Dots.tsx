@@ -4,8 +4,8 @@
 //   DotRow      the confirmation row: one sage dot per leg that filled
 //   VenueSpot · VenuePerp · VenueOdds   the landing's three venues, each a full-width 120px box of the same dots
 // Every dot is r 3 on a 10 pitch, accent dots in sage (--gain). The words for each are the caller's `label`; the
-// dots are one image to a screen reader.
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// dots are one image to a screen reader. Each dot or column carries its place (--i, --c) so CSS can stagger it in.
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "./dots.css";
 
 export type Venue = "spot" | "perp" | "event";
@@ -17,6 +17,9 @@ export interface MixPart {
 
 const PITCH = 10;
 const R = 3;
+
+/** A dot's or column's place in its piece, for staggered motion in CSS. */
+const at = (name: "--i" | "--c", n: number) => ({ [name]: n }) as CSSProperties;
 
 /** `count` dots split across `weights` by largest remainder, so they always add up. */
 export function apportion(weights: readonly number[], count: number): number[] {
@@ -47,7 +50,7 @@ export function DotMix({ parts, count = 30, label, className }: { parts: readonl
   return (
     <svg className={`dots dot-mix${className ? ` ${className}` : ""}`} viewBox={`0 0 ${width} ${2 * R + 2}`} width={width} height={2 * R + 2} role="img" aria-label={label}>
       {dots.map((d, i) => (
-        <circle key={i} className={`dot-${d.venue}`} cx={d.x} cy={R + 1} r={d.venue === "event" ? R - 0.6 : R} />
+        <circle key={i} className={`dot-${d.venue}`} cx={d.x} cy={R + 1} r={d.venue === "event" ? R - 0.6 : R} style={at("--i", i)} />
       ))}
     </svg>
   );
@@ -72,7 +75,7 @@ export function DotRow({ count, className }: { count: number; className?: string
   return (
     <svg className={`dots dot-confirm${className ? ` ${className}` : ""}`} viewBox={`0 0 ${width} ${2 * R}`} width={width} height={2 * R} aria-hidden="true">
       {Array.from({ length: n }, (_, i) => (
-        <circle key={i} cx={R + i * PITCH} cy={R} r={R} />
+        <circle key={i} cx={R + i * PITCH} cy={R} r={R} style={at("--i", i)} />
       ))}
     </svg>
   );
@@ -136,12 +139,16 @@ export function VenueSpot({ path, label, className }: { path: readonly number[];
       className={className}
       draw={(width) => {
         const xs = columns(width);
-        return xs.flatMap((x, c) => {
+        return xs.map((x, c) => {
           const rows = 3 + Math.round(along(path, c / (xs.length - 1)) * 8);
-          return Array.from({ length: rows }, (_, k) => {
-            const crest = k === rows - 1;
-            return <circle key={`${c}-${k}`} className={crest ? "dot-perp" : "dot-spot"} cx={x} cy={VENUE_H - R - 1 - k * PITCH} r={R} style={crest ? undefined : { opacity: 0.12 + (0.4 * (k + 1)) / rows }} />;
-          });
+          return (
+            <g key={c} className="spot-col" style={at("--c", c)}>
+              {Array.from({ length: rows }, (_, k) => {
+                const crest = k === rows - 1;
+                return <circle key={k} className={crest ? "dot-perp spot-crest" : "dot-spot"} cx={x} cy={VENUE_H - R - 1 - k * PITCH} r={R} style={crest ? undefined : { opacity: 0.12 + (0.4 * (k + 1)) / rows }} />;
+              })}
+            </g>
+          );
         });
       }}
     />
@@ -164,8 +171,16 @@ export function VenuePerp({ label, className }: { label: string; className?: str
         return [
           <line key="mid" className="perp-mid" x1={0} x2={width} y1={mid} y2={mid} />,
           ...xs.flatMap((x, c) => [
-            ...Array.from({ length: LONG(c, xs.length) }, (_, k) => <circle key={`l${c}-${k}`} className="dot-perp" cx={x} cy={mid - 6 - k * PITCH} r={R} />),
-            ...Array.from({ length: SHORT(c) }, (_, k) => <circle key={`s${c}-${k}`} className="dot-spot" cx={x} cy={mid + 6 + k * PITCH} r={R} style={{ opacity: 0.45 }} />),
+            <g key={`l${c}`} className="perp-long" style={at("--c", c)}>
+              {Array.from({ length: LONG(c, xs.length) }, (_, k) => (
+                <circle key={k} className="dot-perp" cx={x} cy={mid - 6 - k * PITCH} r={R} />
+              ))}
+            </g>,
+            <g key={`s${c}`} className="perp-short" style={at("--c", c)}>
+              {Array.from({ length: SHORT(c) }, (_, k) => (
+                <circle key={k} className="dot-spot" cx={x} cy={mid + 6 + k * PITCH} r={R} style={{ opacity: 0.45 }} />
+              ))}
+            </g>,
           ]),
         ];
       }}
@@ -173,7 +188,8 @@ export function VenuePerp({ label, className }: { label: string; className?: str
   );
 }
 
-/** An event's odds: 100 dots in a 20 by 5 grid filling the box down to the shared bottom baseline. */
+/** An event's odds: 100 dots in a 20 by 5 grid filling the box down to the shared bottom baseline. The last filled dot,
+    the market's frontier, carries a ring for CSS to pulse. */
 export function VenueOdds({ filled, label, className }: { filled: number; label: string; className?: string }) {
   const n = Math.max(0, Math.min(100, Math.round(filled)));
   const rows = 5;
@@ -187,10 +203,13 @@ export function VenueOdds({ filled, label, className }: { filled: number; label:
       className={className}
       draw={(width) => {
         const step = (width - 2 * R) / (cols - 1);
-        return Array.from({ length: 100 }, (_, i) => {
-          const col = Math.floor(i / rows);
-          return <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={R + col * step} cy={top + (i % rows) * rowStep} r={R} />;
-        });
+        const place = (i: number) => ({ cx: R + Math.floor(i / rows) * step, cy: top + (i % rows) * rowStep });
+        return [
+          ...Array.from({ length: 100 }, (_, i) =>
+            i < n ? <circle key={i} className="dot-on" {...place(i)} r={R} style={at("--i", i)} /> : <circle key={i} className="dot-off" {...place(i)} r={R} />,
+          ),
+          n > 0 && <circle key="ring" className="odds-ring" {...place(n - 1)} r={R} style={at("--i", n - 1)} />,
+        ];
       }}
     />
   );

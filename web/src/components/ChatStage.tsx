@@ -3,7 +3,9 @@
 // server/src/bot/tab-voice.ts; "you" are sam throughout. Typing the amount is a trade's confirmation, so only Split,
 // where a thumbs-up tapback really is the payer's approval, shows one. The first scene is complete on first paint, so nothing
 // shifts or flashes. Once the stage is 40% visible the scenes play and loop; choosing a scene plays it and stops the
-// loop. With reduced motion (or no IntersectionObserver) each scene is shown whole and the switcher just swaps them.
+// loop. While it loops, a pointer resting on the stage or focus inside it holds the clock (and the tab's progress
+// line) where it is, so a line can be read; leaving picks up the remaining time. With reduced motion (or no
+// IntersectionObserver) each scene is shown whole and the switcher just swaps them.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import mark from "../../../docs/brand/focal-mark-mid.svg";
 import { DotMix, DotRow, OddsGrid } from "./Dots.tsx";
@@ -106,7 +108,29 @@ function useStageMotion(root: RefObject<HTMLElement | null>) {
     io.observe(el);
     return () => io.disconnect();
   }, [root]);
-  return { still, playing: !still && visible };
+  return { still, visible: !still && visible };
+}
+
+/**
+ * One step of the scene clock: `fn` after `ms`, unless the effect is torn down first, in which case the time left is
+ * kept against `id` so the same step resumes where it was held instead of starting over.
+ */
+function useHeldClock() {
+  const left = useRef<{ id: string; ms: number } | null>(null);
+  return (id: string, ms: number, fn: () => void) => {
+    const rest = left.current?.id === id ? left.current.ms : ms;
+    const start = performance.now();
+    let done = false;
+    const t = setTimeout(() => {
+      done = true;
+      left.current = null;
+      fn();
+    }, rest);
+    return () => {
+      clearTimeout(t);
+      if (!done) left.current = { id, ms: Math.max(0, rest - (performance.now() - start)) };
+    };
+  };
 }
 
 export function ChatStage({ className }: { className?: string }) {
@@ -114,40 +138,38 @@ export function ChatStage({ className }: { className?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const log = useRef<HTMLOListElement>(null);
-  const { still, playing } = useStageMotion(root);
+  const { still, visible: onScreen } = useStageMotion(root);
+  const [held, setHeld] = useState(false);
+  const [auto, setAuto] = useState(true);
+  // Holding pauses the loop; a scene someone chose plays out under their pointer.
+  const playing = onScreen && !(held && auto);
+  const after = useHeldClock();
   const [at, setAt] = useState(0);
   const [shown, setShown] = useState(SCENES[0]!.steps.length);
   const [typing, setTyping] = useState(false);
-  const [auto, setAuto] = useState(true);
   // Bumps each time a scene starts, so the progress hairline restarts with it.
   const [run, setRun] = useState(0);
   const scene = SCENES[at]!;
 
   useEffect(() => {
     if (!playing) return;
+    const id = `${run}:${shown}:${typing}`;
     const next = scene.steps[shown];
     if (next) {
-      if (typed(next) && !typing) {
-        const t = setTimeout(() => setTyping(true), Math.max(0, next.wait - TYPING));
-        return () => clearTimeout(t);
-      }
-      const t = setTimeout(
-        () => {
-          setTyping(false);
-          setShown((n) => n + 1);
-        },
-        typed(next) ? TYPING : next.wait,
-      );
-      return () => clearTimeout(t);
+      if (typed(next) && !typing) return after(id, Math.max(0, next.wait - TYPING), () => setTyping(true));
+      return after(id, typed(next) ? TYPING : next.wait, () => {
+        setTyping(false);
+        setShown((n) => n + 1);
+      });
     }
     if (!auto) return;
-    const t = setTimeout(() => {
+    return after(id, DWELL, () => {
       setAt((i) => (i + 1) % SCENES.length);
       setShown(0);
       setRun((r) => r + 1);
-    }, DWELL);
-    return () => clearTimeout(t);
-  }, [playing, scene, shown, typing, auto]);
+    });
+    // `after` only reads a ref, so a fresh copy each render changes nothing.
+  }, [playing, scene, shown, typing, auto, run]);
 
   function choose(i: number) {
     setAuto(false);
@@ -188,7 +210,14 @@ export function ChatStage({ className }: { className?: string }) {
   const taps = new Set(visible.flatMap((s) => (s.kind === "tap" ? [s.target] : [])));
 
   return (
-    <div ref={root} className={`stage${run > 0 && !still ? " stage-live" : ""}${className ? ` ${className}` : ""}`}>
+    <div
+      ref={root}
+      className={`stage${run > 0 && !still ? " stage-live" : ""}${onScreen ? " stage-on" : ""}${className ? ` ${className}` : ""}`}
+      onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setHeld(false)}
+    >
       <div className="stage-surface" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${at}`}>
         <ThreadHead thread={scene.thread} />
         <ol ref={log} className={`thread${full ? " thread-full" : ""}`} role="log" aria-live="off" aria-label={`${scene.label}: an iMessage thread with focal`}>
@@ -206,6 +235,7 @@ export function ChatStage({ className }: { className?: string }) {
                 name={named ? step.from : null}
                 tapped={taps.has(i)}
                 wide={step.kind === "card"}
+                sheen={step.kind === "card" && step.card === "portfolio"}
                 receipt={
                   step.kind === "filled" ? (
                     <>
@@ -249,7 +279,14 @@ export function ChatStage({ className }: { className?: string }) {
             onClick={() => choose(i)}
           >
             {s.label}
-            {i === at && auto && playing && <span key={run} className="stage-progress" style={{ animationDuration: `${sceneMs(s, run === 0)}ms` }} aria-hidden="true" />}
+            {i === at && auto && !still && (
+              <span
+                key={run}
+                className="stage-progress"
+                style={{ animationDuration: `${sceneMs(s, run === 0)}ms`, animationPlayState: playing ? "running" : "paused" }}
+                aria-hidden="true"
+              />
+            )}
           </button>
         ))}
       </div>
@@ -275,10 +312,10 @@ function ThreadHead({ thread }: { thread: Scene["thread"] }) {
   );
 }
 
-function Message(props: { from: string; name: string | null; tapped: boolean; wide: boolean; receipt: ReactNode; children: ReactNode }) {
+function Message(props: { from: string; name: string | null; tapped: boolean; wide: boolean; sheen?: boolean; receipt: ReactNode; children: ReactNode }) {
   const out = props.from === "you";
   return (
-    <li className={`msg ${out ? "msg-out" : "msg-in"}${props.wide ? " msg-wide" : ""}`}>
+    <li className={`msg ${out ? "msg-out" : "msg-in"}${props.wide ? " msg-wide" : ""}${props.sheen ? " msg-sheen" : ""}`}>
       {props.name && <span className="msg-name">{props.name}</span>}
       <span className="bubble">
         {props.children}
