@@ -151,9 +151,10 @@ export function VenueSpot({ path, label, className }: { path: readonly number[];
 const LONG = (c: number, n: number) => Math.max(1, Math.min(5, Math.round(2.4 + 1.4 * Math.sin(c * 0.55) + (1.6 * c) / n)));
 const SHORT = (c: number) => Math.max(1, Math.min(5, Math.round(2.2 + 1.5 * Math.sin(c * 0.8 + 2.1))));
 
-/** A 1x perp: mirrored columns across a baseline, long rising above it in sage, short falling below it in ink. */
+/** A 1x perp: mirrored columns across a midline, anchored to the shared 120px box bottom baseline. */
 export function VenuePerp({ label, className }: { label: string; className?: string }) {
-  const mid = VENUE_H / 2;
+  const base = VENUE_H - R - 1;
+  const mid = base - 5 * PITCH - 2;
   return (
     <VenueBox
       label={label}
@@ -163,8 +164,8 @@ export function VenuePerp({ label, className }: { label: string; className?: str
         return [
           <line key="mid" className="perp-mid" x1={0} x2={width} y1={mid} y2={mid} />,
           ...xs.flatMap((x, c) => [
-            ...Array.from({ length: LONG(c, xs.length) }, (_, k) => <circle key={`l${c}-${k}`} className="dot-perp" cx={x} cy={mid - 7 - k * PITCH} r={R} />),
-            ...Array.from({ length: SHORT(c) }, (_, k) => <circle key={`s${c}-${k}`} className="dot-spot" cx={x} cy={mid + 7 + k * PITCH} r={R} style={{ opacity: 0.45 }} />),
+            ...Array.from({ length: LONG(c, xs.length) }, (_, k) => <circle key={`l${c}-${k}`} className="dot-perp" cx={x} cy={mid - 6 - k * PITCH} r={R} />),
+            ...Array.from({ length: SHORT(c) }, (_, k) => <circle key={`s${c}-${k}`} className="dot-spot" cx={x} cy={mid + 6 + k * PITCH} r={R} style={{ opacity: 0.45 }} />),
           ]),
         ];
       }}
@@ -172,19 +173,23 @@ export function VenuePerp({ label, className }: { label: string; className?: str
   );
 }
 
-/** An event's odds: 100 dots in a 25 by 4 strip across the box, `filled` of them in sage from the left. */
+/** An event's odds: 100 dots in a 20 by 5 grid filling the box down to the shared bottom baseline. */
 export function VenueOdds({ filled, label, className }: { filled: number; label: string; className?: string }) {
   const n = Math.max(0, Math.min(100, Math.round(filled)));
+  const rows = 5;
+  const cols = 20;
+  const rowStep = 20;
+  const base = VENUE_H - R - 1;
+  const top = base - (rows - 1) * rowStep;
   return (
     <VenueBox
       label={label}
       className={className}
       draw={(width) => {
-        const step = (width - 2 * R) / 24;
-        const top = VENUE_H / 2 - 1.5 * PITCH;
+        const step = (width - 2 * R) / (cols - 1);
         return Array.from({ length: 100 }, (_, i) => {
-          const col = Math.floor(i / 4);
-          return <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={R + col * step} cy={top + (i % 4) * PITCH} r={R} />;
+          const col = Math.floor(i / rows);
+          return <circle key={i} className={i < n ? "dot-on" : "dot-off"} cx={R + col * step} cy={top + (i % rows) * rowStep} r={R} />;
         });
       }}
     />

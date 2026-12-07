@@ -1,6 +1,7 @@
 /* The dot pieces: no frame, no shadow, no glow. */
 
-.iris { display: block; overflow: visible; cursor: pointer; }
+.iris { display: block; overflow: visible; }
+.lp-iris { cursor: pointer; }
 /* stroke: none because styles.css strokes every bare svg circle for the older pages' icons. */
 .iris circle { stroke: none; }
 .iris-dot { fill: var(--ink); animation: iris-resolve 520ms var(--ease) var(--delay) both; }
@@ -10,11 +11,12 @@
   transition: transform 320ms var(--ease);
   animation: iris-resolve 420ms var(--ease) 0ms both;
 }
-.iris:hover .iris-pupil { transform: scale(1.07); }
+.lp-iris:hover .iris-pupil { transform: scale(1.07); }
 .iris-ring {
   transform-origin: 50px 50px;
   animation: iris-breathe 7.2s ease-in-out var(--ring-delay, 0ms) infinite;
 }
+.iris-idle .iris-ring { animation-play-state: paused; }
 .iris-pupil-ring {
   animation-name: iris-pupil-breathe;
 }

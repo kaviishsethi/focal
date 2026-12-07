@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ChatStage, ThumbsUp } from "../components/ChatStage.tsx";
-import { DotRow, VenueOdds, VenuePerp, VenueSpot } from "../components/Dots.tsx";
+import { DotMix, DotRow, VenueOdds, VenuePerp, VenueSpot } from "../components/Dots.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { SiteNav } from "../components/SiteNav.tsx";
@@ -53,9 +53,9 @@ function Hero() {
     <section className="lp-hero wrap" aria-labelledby="lp-title">
       <div className="lp-hero-copy">
         <h1 id="lp-title" className="lp-display">
-          <span>Investing that</span> <span className="lp-quiet">texts you first.</span>
+          <span>Your money companion</span> <span className="lp-quiet">in iMessage.</span>
         </h1>
-        <p className="lp-lead">Your Solana investing assistant in iMessage and group chats. It builds portfolios from what you believe and settles the group’s tabs.</p>
+        <p className="lp-lead">Invest on Solana, price group calls, and split bills with friends. One proactive contact, one wallet.</p>
         <div className="lp-actions">
           <a className="btn-primary" href="/setup">
             Text focal
@@ -88,8 +88,8 @@ const DAY = Array.from({ length: DAY_HOURS * 4 + 1 }, (_, i) => {
 const QUIET_FROM = 14 / DAY_HOURS; // 11 PM
 
 const CALLOUTS = [
-  { at: 5.3 / DAY_HOURS, what: "+12% move check-in", time: "2:18 PM", line: "sam — nvda is up 12% since entry (+$3.99)." },
-  { at: 9.07 / DAY_HOURS, what: "Event settled", time: "6:04 PM", line: "25 bps decrease resolved yes. sam called it (+$5.00)." },
+  { at: 5.3 / DAY_HOURS, onAxis: false, what: "+12% move check-in", time: "2:18 PM", line: "sam — nvda is up 12% since entry (+$3.99)." },
+  { at: 9.07 / DAY_HOURS, onAxis: true, what: "Event settled", time: "6:04 PM", line: "25 bps decrease resolved yes. sam called it (+$5.00)." },
 ] as const;
 
 /** The axis: a label every six hours, each centred under its tick. */
@@ -107,13 +107,17 @@ function Rhythm() {
         <figure className="day" aria-label="An example day with focal">
           <p className="day-label">NVDA since entry</p>
           <div className="day-plot">
-            <HorizonChart className="day-chart tone-gain" values={DAY} focus={callout.at} label="Example: NVDA since entry over one day, up 12% by 2:18 PM, with an event settling at 6:04 PM" />
+            <HorizonChart className="day-chart tone-gain" values={DAY} focus={callout.onAxis ? null : callout.at} label="Example: NVDA since entry over one day, up 12% by 2:18 PM, with an event settling at 6:04 PM" />
             <div className="day-quiet" style={{ left: `${QUIET_FROM * 100}%` }}>
               <span>Quiet hours</span>
               <span className="num">11 PM – 9 AM</span>
             </div>
             {CALLOUTS.map((c, i) => (
-              <div key={c.time} className={`day-mark day-mark-${i}`} style={{ left: `${c.at * 100}%`, "--crest": 1 - ridge(DAY, c.at) } as CSSProperties}>
+              <div
+                key={c.time}
+                className={`day-mark day-mark-${i}${c.onAxis ? " day-mark-axis" : ""}`}
+                style={{ left: `${c.at * 100}%`, "--crest": c.onAxis ? 1 : 1 - ridge(DAY, c.at) } as CSSProperties}
+              >
                 <button
                   type="button"
                   className="day-callout"
@@ -125,6 +129,7 @@ function Rhythm() {
                   <span>{c.what}</span> <span className="num">{c.time}</span>
                 </button>
                 <span className="day-stem" aria-hidden="true" />
+                {c.onAxis && <span className={`day-axis-ring${active === i ? " day-axis-ring-on" : ""}`} aria-hidden="true" />}
               </div>
             ))}
           </div>
@@ -148,12 +153,12 @@ function Rhythm() {
             <p>A 10% move on something you hold, at most once a day per portfolio.</p>
           </li>
           <li>
-            <h3 className="lp-h3">Results</h3>
-            <p>The moment an event you’re in resolves, with who called it.</p>
+            <h3 className="lp-h3">Group calls</h3>
+            <p>When the group’s argument goes quiet, focal prices the call once, then lets it go.</p>
           </li>
           <li>
-            <h3 className="lp-h3">Group chats</h3>
-            <p>When the group’s argument goes quiet, focal prices the call once, then lets it go.</p>
+            <h3 className="lp-h3">Bills and tabs</h3>
+            <p>Splits dinner, tracks who owes whom, and settles in USDC when you approve.</p>
           </li>
         </ul>
       </div>
@@ -190,7 +195,7 @@ function Venues() {
             </p>
           </li>
           <li>
-            <VenueOdds className="venue-art" filled={63} label="Example: 63 in 100 odds" />
+            <VenueOdds className="venue-art" filled={62} label="Example: 62 in 100 odds" />
             <h3 className="lp-h3">Jupiter Predictions</h3>
             <p>Call a yes-or-no event at the market’s odds.</p>
             <p className="venue-fact">
@@ -223,16 +228,9 @@ function Guard() {
           <ol className="flow" aria-label="How a trade goes through">
             <li>
               <span className="flow-art" aria-hidden="true">
-                <span className="flow-rows">
-                  <span>
-                    SOL <span className="num">33.3%</span>
-                  </span>
-                  <span>
-                    JUP <span className="num">33.3%</span>
-                  </span>
-                  <span>
-                    NVDA <span className="num">33.3%</span>
-                  </span>
+                <span className="flow-card">
+                  <DotMix parts={[{ venue: "spot", weight: 2 }, { venue: "perp", weight: 1 }]} count={9} label="" />
+                  <span className="num">min $15</span>
                 </span>
               </span>
               <h3 className="lp-h3">focal prices it</h3>
@@ -249,7 +247,7 @@ function Guard() {
               <span className="flow-art" aria-hidden="true">
                 <span className="flow-sign num">$100.00 · signed</span>
               </span>
-              <h3 className="lp-h3">Your wallet signs exactly that.</h3>
+              <h3 className="lp-h3">Your wallet signs exactly that</h3>
               <p>A scoped Privy signer, capped at what you typed.</p>
             </li>
             <li>

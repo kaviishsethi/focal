@@ -17,27 +17,41 @@ export function FocalIris({ className }: { className?: string }) {
   const svg = useRef<SVGSVGElement>(null);
   const bands = useRef<(SVGGElement | null)[]>([]);
   const [pulseKey, setPulseKey] = useState(0);
+  const [visible, setVisible] = useState(true);
   const pulseTimer = useRef<number>(0);
+
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setVisible(Boolean(entry?.isIntersecting)), { threshold: 0.05 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     const el = svg.current;
     if (!el || !window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let frame = 0;
+    let lastTs = 0;
     let targetX = 0;
     let targetY = 0;
     let curX = 0;
     let curY = 0;
 
-    const tick = () => {
+    const tick = (ts: number) => {
       frame = 0;
+      const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60;
+      lastTs = ts;
+      const alpha = 1 - Math.exp(-9 * dt);
       const dx = targetX - curX;
       const dy = targetY - curY;
-      curX += dx * 0.14;
-      curY += dy * 0.14;
+      curX += dx * alpha;
+      curY += dy * alpha;
       const settled = Math.hypot(dx, dy) < 0.02;
       if (settled) {
         curX = targetX;
         curY = targetY;
+        lastTs = 0;
       }
       // The pupil (last group) leans fully; each band out toward the rim leans less.
       bands.current.forEach((g, b) => {
@@ -95,7 +109,7 @@ export function FocalIris({ className }: { className?: string }) {
   return (
     <svg
       ref={svg}
-      className={`iris${pulseKey > 0 ? " iris-locking" : ""}${className ? ` ${className}` : ""}`}
+      className={`iris${!visible ? " iris-idle" : ""}${pulseKey > 0 ? " iris-locking" : ""}${className ? ` ${className}` : ""}`}
       viewBox={`0 0 ${IRIS.size} ${IRIS.size}`}
       aria-hidden="true"
       onClick={triggerPulse}

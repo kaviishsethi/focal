@@ -78,7 +78,7 @@
 }
 .day-callout:hover, .day-callout[aria-pressed="true"] { border-color: var(--action); color: var(--ink); }
 .day-callout .num { font-size: 0.8125rem; }
-/* From under its callout down to the crest it marks. */
+/* From under its callout down to the crest it marks (or to the axis ring for a non-NVDA event settlement). */
 .day-stem {
   position: absolute;
   top: calc(var(--at) + 36px);
@@ -87,6 +87,21 @@
   height: calc(var(--lab) - var(--at) - 36px + var(--h) * var(--crest) - 5px);
   background: var(--line-strong);
 }
+.day-mark-axis .day-stem {
+  background: repeating-linear-gradient(to bottom, var(--line-strong) 0 3px, transparent 3px 6px);
+}
+.day-axis-ring {
+  position: absolute;
+  bottom: -4px;
+  left: -4px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--gain);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform var(--fast) var(--ease);
+}
+.day-axis-ring-on { transform: scale(1.28); }
 
 /* Each label centred under its tick: 0, 6, 12, 18 and 24 hours along the chart. */
 .day-axis { position: relative; height: 1.3em; margin-top: 12px; color: var(--ink-2); font-size: 0.8125rem; }
@@ -141,9 +156,7 @@
 .flow-art { display: flex; align-items: center; height: 72px; margin-bottom: 20px; }
 .flow-art > span { padding: 0 14px; background: var(--surface); }
 .flow li:first-child .flow-art > span { padding-left: 0; }
-.flow-rows { display: grid; gap: 2px; color: var(--ink); font: 500 0.8125rem/1.35 var(--font-ui); }
-.flow-rows > span { display: flex; justify-content: space-between; gap: 18px; min-width: 120px; }
-.flow-rows .num { color: var(--ink-2); }
+.flow-card { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 0.875rem; }
 .lp .flow-bubble { padding: 8px 14px; border-radius: 19px; border-bottom-right-radius: 6px; background: #0a6fdb; color: #fff; font: 400 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, var(--font-ui); }
 .flow-art > .flow-bubble { margin-left: 14px; }
 .flow-sign { color: var(--ink); font-size: 0.875rem; }

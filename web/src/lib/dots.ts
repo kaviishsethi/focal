@@ -70,7 +70,7 @@ export const HORIZON_PITCH = 7;
 
 /** The column nearest `nx` (0..1) along a horizon `width` wide: its index, its count and its x. */
 export function horizonColumn(width: number, nx: number, pitch = HORIZON_PITCH): { index: number; cols: number; x: number } {
-  const last = width - 6;
+  const last = width - 10;
   const cols = Math.max(2, Math.floor((last - 2) / pitch) + 1);
   const index = Math.round(Math.min(1, Math.max(0, nx)) * (cols - 1));
   return { index, cols, x: last - (cols - 1 - index) * pitch };
@@ -92,7 +92,7 @@ export function drawHorizon(
   pitch = HORIZON_PITCH,
 ) {
   const { cols } = horizonColumn(width, 0, pitch);
-  const last = width - 6;
+  const last = width - 10;
   // Wider columns get proportionally larger dots, so a compressed phone chart stays legible.
   const scale = pitch / HORIZON_PITCH;
   const lit = focus === null ? -1 : horizonColumn(width, focus, pitch).index;

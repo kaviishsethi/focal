@@ -220,7 +220,9 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
       if (width <= 0) return;
       const guide = horizonColumn(width, point / last).x;
       const half = (pill.current?.offsetWidth ?? 0) / 2;
-      setPlace({ guide, pill: Math.min(Math.max(guide, half + 8), width - half - 8) });
+      const wrapWidth = Math.min(width, 1280);
+      const inset = Math.max(8, (width - wrapWidth) / 2 + 24);
+      setPlace({ guide, pill: Math.min(Math.max(guide, inset + half), width - inset - half) });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -466,7 +468,7 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
             <span className={`db-side db-side-${pos.side}`}>{SIDE[pos.side]}</span> “{pos.quote}”
           </span>
           <span className="db-legline">
-            <DotMix className="db-mix" parts={legMix(pos)} count={20} label={describeMix(legMix(pos))} />
+            <DotMix className="db-mix" parts={legMix(pos)} count={Math.max(1, pos.legs.length)} label={describeMix(legMix(pos))} />
             <span className="db-legnames">{pos.legs.map(holding).join(" · ")}</span>
           </span>
           <span className="db-meta">

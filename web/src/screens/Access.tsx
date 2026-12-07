@@ -83,7 +83,7 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
           </button>
         </div>
       </div>
-      <p className="card-note">focal acts on your confirmed calls, fades and folds. It never spends past the amount you confirm.</p>
+      <p className="card-note">focal only acts on trades and payments you confirm. It never spends past the amount you type.</p>
 
       {state.signer === "none" ? (
         <a className="text-link" href="/setup">

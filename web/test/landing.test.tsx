@@ -85,12 +85,12 @@ const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
 describe("landing page", () => {
   it("lays out six bands under the shared nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Investing that texts you first.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your money companion in iMessage.");
     const nav = screen.getByRole("navigation", { name: "main" });
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "Investing that texts you first." });
+    const hero = screen.getByRole("region", { name: "Your money companion in iMessage." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     // The dashboard is already in the nav and the footer; the hero's second action explains instead.
     expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");
@@ -187,7 +187,7 @@ describe("landing page", () => {
     openLanding();
     const guard = screen.getByRole("region", { name: "Nothing moves without your word. Not a cent past what you type." });
     expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
-      "focal prices it", "You type the amount", "Your wallet signs exactly that.", "Solana settles it",
+      "focal prices it", "You type the amount", "Your wallet signs exactly that", "Solana settles it",
     ]);
     const cant = within(guard).getByText("Fill a trade you didn’t confirm.").closest("ul")!;
     expect(within(cant).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -212,7 +212,7 @@ describe("landing page", () => {
     expect(art).toHaveLength(3);
     // One dot size everywhere.
     expect(new Set([...venues.querySelectorAll("svg.venue-dots circle")].map((c) => c.getAttribute("r")))).toEqual(new Set(["3"]));
-    expect(within(venues).getByRole("img", { name: "Example: 63 in 100 odds" }).querySelectorAll("circle.dot-on")).toHaveLength(63);
+    expect(within(venues).getByRole("img", { name: "Example: 62 in 100 odds" }).querySelectorAll("circle.dot-on")).toHaveLength(62);
     expect([...venues.querySelectorAll(".venue-fact .num")].map((n) => n.textContent)).toEqual(["10 tokens", "1x", "$1 or $0"]);
   });
 });
