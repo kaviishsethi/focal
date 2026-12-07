@@ -312,6 +312,8 @@ describe("iMessage through messages.dev", () => {
     expect(await message("msg_4", { text: null, is_audio_message: true, attachments: [{ filename: "a.caf", mime_type: "audio/x-caf", size: 1, url: null }] }))
       .toMatchObject({ text: "", original: false, media: [] });
     expect(await message("msg_5", { text: "bluff what do you think" })).toMatchObject({ directed: true });
+    expect(await message("msg_6", { text: "@focal why is nvda moving?" })).toMatchObject({ directed: true });
+    expect(await message("msg_7", { text: "focal board" })).toMatchObject({ directed: true });
   });
 
   it("runs a 1:1 chat as the member's DM: its card goes to that chat, and a 👍 then an amount back it", async () => {

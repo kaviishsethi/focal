@@ -230,20 +230,20 @@ describe("/demo unified wallet, tabs, and direct sends", () => {
 
     const refused = await visitor("POST", "/api/demo/pay", { settlementId: bigCard!.payAction!.settlementId });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain("not enough in your bluff wallet");
+    expect(refused.body.error).toContain("not enough in your focal wallet");
 
     // Also refused when confirming via 👍 reaction in chat.
     const reacted = await visitor("POST", "/api/demo/react", { memberId: "maya", messageId: bigCard!.id, emoji: "👍" });
     expect(reacted.status).toBe(200);
     const afterRefusal = reacted.body as DemoStateResponse;
-    expect(afterRefusal.messages.some((m) => m.senderId === "bluff" && m.text === "not enough usdc in your bluff wallet.")).toBe(true);
+    expect(afterRefusal.messages.some((m) => m.senderId === "bluff" && m.text === "not enough usdc in your focal wallet.")).toBe(true);
     expect(afterRefusal.messages.find((m) => m.id === bigCard!.id)?.payAction?.settled).toBe(false);
     expect(balanceCents(afterRefusal, "maya")).toBe(mayaBefore);
     expect(balanceCents(afterRefusal, "jo")).toBe(joBefore + 1500);
     expect(poolCents(afterRefusal)).toBe(poolBefore);
   });
 
-  it("keeps external off-wallet settlements ('jo paid me') separate from Bluff wallet balances", async () => {
+  it("keeps external off-wallet settlements ('jo paid me') separate from focal wallet balances", async () => {
     const { server } = await openDemo();
     const visitor = server.visitor();
     const initial = (await visitor("GET", "/api/demo/state")).body as DemoStateResponse;
@@ -262,7 +262,7 @@ describe("/demo unified wallet, tabs, and direct sends", () => {
     expect(balanceCents(afterThumbs, "maya")).toBe(mayaBefore - 2100);
     expect(balanceCents(afterThumbs, "sam")).toBe(samBefore + 2100);
 
-    // Off-wallet settlement ("jo paid me"): clears jo's tab without moving Bluff wallet balances.
+    // Off-wallet settlement ("jo paid me"): clears jo's tab without moving focal wallet balances.
     const paidMe = await visitor("POST", "/api/demo/message", { memberId: "sam", text: "jo paid me" });
     expect(paidMe.status).toBe(200);
     const paidMeState = paidMe.body as DemoStateResponse;

@@ -92,7 +92,7 @@ export function myTabLine(name: string, owes: readonly BalanceLine[], owed: read
   return `${name}. ${parts.join(" ")}`;
 }
 
-/** The debtor's recent trade, for the 3 to 7 day nudge: they've a funded bluff wallet to pay from. */
+/** The debtor's recent trade, for the 3 to 7 day nudge: they've a funded focal wallet to pay from. */
 export interface RecentTrade {
   asset: string;
   amountUsd: number;
@@ -102,7 +102,7 @@ export interface RecentTrade {
 /**
  * The nudge, by how long it's been:
  *   - under 3 days: "dev. $61 to sam. no rush."
- *   - 3 to 7 days, after a call since the tab opened: "dev. $61 to sam, 5 days now. say pay sam to settle from your bluff wallet."
+ *   - 3 to 7 days, after a call since the tab opened: "dev. $61 to sam, 5 days now. say pay sam to settle from your focal wallet."
  *   - 3 to 7 days: "dev. $61 to sam, 5 days now."
  *   - over 7 days: "dev. $61 to sam, 9 days and still open."
  */
@@ -112,7 +112,7 @@ export function nudgeLine(debtor: string, creditor: string, amountCents: bigint,
   if (days < 3) return `${debtor}. ${owed} to ${creditor}. no rush.`;
   if (days > 7) return `${debtor}. ${owed} to ${creditor}, ${days} days and still open.`;
   const line = `${debtor}. ${owed} to ${creditor}, ${days} days now.`;
-  return trade && trade.amountUsd > 0 ? `${line} say pay ${creditor} to settle from your bluff wallet.` : line;
+  return trade && trade.amountUsd > 0 ? `${line} say pay ${creditor} to settle from your focal wallet.` : line;
 }
 
 /** "maya's square with sam." / "maya's down to $11 with sam." */
@@ -132,9 +132,9 @@ export const tabLines = {
     `${debtor} says ${formatCents(amountCents)} to ${creditor}${railWords(rail)}. ${creditor}, 👍 if it landed.`,
   /** "maya's square with sam." / "maya's down to $11 with sam." */
   settled,
-  /** "maya, $21 to sam from your bluff wallet. 👍 to send." / "maya, $20 to sam for coffee from your bluff wallet. 👍 to send." */
+  /** "maya, $21 to sam from your focal wallet. 👍 to send." / "maya, $20 to sam for coffee from your focal wallet. 👍 to send." */
   payReadback: (payer: string, payee: string, amountCents: bigint, label?: string) =>
-    `${payer}, ${formatCents(amountCents)} to ${payee}${label ? ` for ${label}` : ""} from your bluff wallet. 👍 to send.`,
+    `${payer}, ${formatCents(amountCents)} to ${payee}${label ? ` for ${label}` : ""} from your focal wallet. 👍 to send.`,
   /**
    * "paper mode. no real money moves.\nmaya, $21 to sam. 👍 or say confirm 3f2a9c to send." The paper line stands
    * alone, so a surface that drops "paper mode." lines (the /demo chat) still shows the readback.
@@ -159,26 +159,26 @@ export const tabLines = {
     `sent. ${formatCents(amountCents)} usdc, ${payer} to ${payee}. waiting on solana to finalize.`,
   /** The payer has no Bluff wallet: the setup line, then the link the loop gives them. */
   walletSetup: {
-    setup: "you need a bluff wallet first. fund it once for trades, splits, and sending.",
-    sentLink: "you need a bluff wallet first. sent you the link.",
-    textFirst: "you need a bluff wallet first. text me, then ask again.",
+    setup: "you need a focal wallet first. fund it once for trades, splits, and sending.",
+    sentLink: "you need a focal wallet first. sent you the link.",
+    textFirst: "you need a focal wallet first. text me, then ask again.",
   },
   /** The payer's wallet exists but is paused, before or at the 👍. */
-  paused: "your bluff wallet's paused. unpause it in setup first.",
-  /** "sam's bluff wallet is paused. they need to unpause it first." */
-  payeePaused: (payee: string) => `${payee}'s bluff wallet is paused. they need to unpause it first.`,
+  paused: "your focal wallet's paused. unpause it in setup first.",
+  /** "sam's focal wallet is paused. they need to unpause it first." */
+  payeePaused: (payee: string) => `${payee}'s focal wallet is paused. they need to unpause it first.`,
   /** The payee has no USDC account yet, and the payer's wallet can't cover the account's rent. */
-  notEnoughSol: "not enough sol in your bluff wallet for the recipient account.",
+  notEnoughSol: "not enough sol in your focal wallet for the recipient account.",
   /** The payee has no Bluff wallet: a tab can still be paid off-app; a send can't go anywhere. */
   payeeNoWallet: (payee: string, send: boolean) => send
-    ? `${payee}'s got no bluff wallet yet. tell ${payee} to set up first.`
-    : `${payee}'s got no bluff wallet yet. pay ${payee} off-app, then say paid ${payee}.`,
+    ? `${payee}'s got no focal wallet yet. tell ${payee} to set up first.`
+    : `${payee}'s got no focal wallet yet. pay ${payee} off-app, then say paid ${payee}.`,
   liveOff: (payee: string, send: boolean) => send
     ? "on-chain sends aren't enabled on this server yet."
     : `on-chain sends aren't enabled on this server yet. pay ${payee} off-app, then say paid ${payee}.`,
   /** "that's over the $500 single-send limit." */
   overLimit: (limitCents: bigint) => `that's over the ${formatCents(limitCents)} single-send limit.`,
-  notEnough: "not enough usdc in your bluff wallet.",
+  notEnough: "not enough usdc in your focal wallet.",
   /** The tab moved between the readback and the 👍. */
   tabChanged: (payee: string) => `that tab changed. say pay ${payee} again.`,
   expired: "that one expired. ask again.",

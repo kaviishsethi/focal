@@ -636,7 +636,7 @@ export function buildShortlist(input: {
 
 /** The coverage note: what the build looked at, in plain words. */
 export function coverageLine(shortlist: Shortlist, theme: string): string {
-  if (!shortlist.matched) return "Nothing in Bluff's Solana universe fit those words.";
+  if (!shortlist.matched) return "Nothing in focal's Solana universe fit those words.";
   const clipped = theme.length <= 60 ? theme : `${theme.slice(0, 59).trimEnd()}…`;
   return `Looked at ${shortlist.matched} assets that fit “${clipped}”; ${shortlist.holdable} can be held on Solana venues right now.`;
 }

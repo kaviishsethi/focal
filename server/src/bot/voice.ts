@@ -84,7 +84,7 @@ export const lines = {
   foldFailed: "didn't close. still yours.",
   foldUnsure: "not sure that closed. checking.",
   noReceipts: "no receipts yet.",
-  /** "bluff that" with nothing to read: a reply to something Bluff can't see, or an empty chat. */
+  /** "focal that" with nothing to read: a reply to something focal can't see, or an empty chat. */
   noTarget: "can't see that one. reply to the take.",
   noTake: "i don't see a take in that.",
   readFailed: "couldn't read that. try again.",
@@ -124,7 +124,7 @@ export const dmLines = {
     "portfolio · balance · fold · dashboard",
   ].join("\n"),
   /** A group's boards, fades and tabs, asked for in a DM. */
-  groupOnly: "add me to a group chat for boards and splits. here it's just your portfolio.",
+  groupOnly: "add me to a group chat for boards and splits. say focal that on a take there. here it's just your portfolio.",
   noTake: "no take in that. tell me what you think happens: \"sol rips this week.\"",
   /** "invest 50" or a bare amount with no card in the DM yet. */
   noCardYet: "nothing to invest in yet. tell me what you think happens.",

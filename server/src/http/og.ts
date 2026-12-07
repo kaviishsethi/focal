@@ -27,7 +27,7 @@ export function escapeHtml(value: string): string {
 
 const cover = "/og-cover.png";
 const home: Omit<PageMeta, "path"> = {
-  title: "bluff · say it. bluff settles it.",
+  title: "focal · where conviction comes into focus.",
   description: "one contact for your group chat. ask what's moving, back a take in one reply, split a tab — settled on solana.",
   image: cover,
 };
@@ -39,7 +39,7 @@ function metaEntries(meta: PageMeta, base?: string): MetaEntry[] {
   return [
     ["name", "description", meta.description],
     ["property", "og:type", "website"],
-    ["property", "og:site_name", "bluff"],
+    ["property", "og:site_name", "focal"],
     ["property", "og:title", meta.title],
     ["property", "og:description", meta.description],
     ["property", "og:image", absolute(meta.image)],
@@ -132,10 +132,10 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
       id = undefined;
     }
     if (route === "/demo") {
-      return { ...home, title: "bluff · live demo", description: "a group chat wired to bluff. say a take, call it, fade it, watch the board move.", path: route };
+      return { ...home, title: "focal · live demo", description: "a group chat wired to focal. say a take, call it, fade it, watch the board move.", path: route };
     }
     if (route === "/dashboard") {
-      return { ...home, title: "bluff · your baskets", description: "every call, fade and receipt you've got, live.", path: route };
+      return { ...home, title: "focal · your baskets", description: "every call, fade and receipt you've got, live.", path: route };
     }
     if (area === "t" && id !== undefined) {
       const take = takes?.get(id);
@@ -144,7 +144,7 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
           ? `${take.legs.map(({ label }) => label).join(" + ")}. min $${take.minCallUsd!.toFixed(2).replace(/\.00$/, "")}. call it or fade it.`
           : noOfferLine(take.noOfferReason ?? "");
         return {
-          title: `${take.authorName} on bluff: “${clip(take.quote, 90)}”`, description: basket,
+          title: `${take.authorName} on focal: “${clip(take.quote, 90)}”`, description: basket,
           image: `/api/takes/${encodeURIComponent(take.id)}/card.png`, path: route,
         };
       }
@@ -154,7 +154,7 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
       if (card) {
         return {
           title: `${card.memberName} said “${clip(card.quote, 90)}”`,
-          description: card.onChainSignature ? "a receipt stamped on solana, from the group chat." : "a receipt from the group chat, kept by bluff.",
+          description: card.onChainSignature ? "a receipt stamped on solana, from the group chat." : "a receipt from the group chat, kept by focal.",
           image: `/api/receipts/${encodeURIComponent(id)}/card.png`, path: route,
         };
       }
@@ -162,7 +162,7 @@ export function createPageMeta({ source, takes }: { source: GroupSource; takes?:
     if (area === "g" && id !== undefined) {
       const key = query.get("k");
       return {
-        title: "a group's board · bluff", description: "every take in the group, funded or on paper.",
+        title: "a group's board · focal", description: "every take in the group, funded or on paper.",
         image: key ? `/api/groups/${encodeURIComponent(id)}/card.png?k=${encodeURIComponent(key)}` : cover,
         path: key ? `${route}?k=${encodeURIComponent(key)}` : route,
       };

@@ -109,11 +109,11 @@ function messageForPaymentError(error: PaymentError): string {
     case "overpayment":
     case "over_owed":
     case "balance_changed":
-      return "that balance changed. ask bluff for a fresh payment in the chat.";
+      return "that balance changed. ask focal for a fresh payment in the chat.";
     case "live_payments_disabled":
       return "on-chain payments aren't enabled on this server yet.";
     case "expired":
-      return "that payment expired. ask bluff for a new one in the chat.";
+      return "that payment expired. ask focal for a new one in the chat.";
     default:
       return error.message.toLowerCase();
   }
@@ -259,7 +259,7 @@ export function createPaymentsApi({
 
     if (route === "GET") {
       if (isSettlementExpired(settlement, now())) {
-        return json(response, 410, { error: "that payment expired. ask bluff for a new one in the chat.", code: "expired" });
+        return json(response, 410, { error: "that payment expired. ask focal for a new one in the chat.", code: "expired" });
       }
       const nameOf = displayNames(members, settlement.app, settlement.groupId);
       return json(response, 200, {

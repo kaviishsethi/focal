@@ -376,7 +376,7 @@ describe("read-only /api/payments/:id receipt and verification", () => {
     const getPayer = await visitor("GET", `/api/payments/${settlement.id}`, undefined, bearer("maya"));
     expect(getPayer.status).toBe(410);
     expect(getPayer.body).toEqual({
-      error: "that payment expired. ask bluff for a new one in the chat.",
+      error: "that payment expired. ask focal for a new one in the chat.",
       code: "expired",
     });
     expect((await visitor("GET", `/api/payments/${settlement.id}`, undefined, bearer("sam"))).status).toBe(410);

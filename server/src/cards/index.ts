@@ -1,5 +1,4 @@
 export type * from "./types.ts";
-export type { ChipExpression } from "./render.ts";
 export {
   escapeXml,
   renderBoardCardPng,

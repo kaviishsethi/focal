@@ -47,16 +47,16 @@ describe("injectMeta", () => {
     <meta name="twitter:card" content="summary" />
   </head><body><div id="root"></div></body></html>`;
     const html = injectMeta(rich, {
-      title: "bluff · your baskets", description: "every call, fade and receipt you've got, live.", image: "/og-cover.png", path: "/dashboard",
+      title: "focal · your baskets", description: "every call, fade and receipt you've got, live.", image: "/og-cover.png", path: "/dashboard",
     }, "https://bluff.example");
 
     expect(html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi)).toHaveLength(1);
-    expect(html).toContain("<title>bluff · your baskets</title>");
+    expect(html).toContain("<title>focal · your baskets</title>");
     for (const key of ["description", "og:type", "og:site_name", "og:title", "og:description", "og:image", "og:image:width", "og:image:height", "og:url", "twitter:card", "twitter:title", "twitter:description", "twitter:image"]) {
       expect(countMeta(html, key)).toBe(1);
     }
     expect(tag(html, "description")).toBe("every call, fade and receipt you&#39;ve got, live.");
-    expect(tag(html, "og:title")).toBe("bluff · your baskets");
+    expect(tag(html, "og:title")).toBe("focal · your baskets");
     expect(tag(html, "og:image")).toBe("https://bluff.example/og-cover.png");
     expect(tag(html, "twitter:card")).toBe("summary_large_image");
     expect(tag(html, "theme-color")).toBe("#0B0C0E");
@@ -95,7 +95,7 @@ describe("pages", () => {
     const page = await get("GET", `/t/${takeId}`);
     expect(page.status).toBe(200);
     expect(Number(page.headers.get("content-length"))).toBe(page.bytes.byteLength);
-    expect(page.text).toContain("<title>jen on bluff: “nvda rips &quot;to the moon&quot; &lt;3”</title>");
+    expect(page.text).toContain("<title>jen on focal: “nvda rips &quot;to the moon&quot; &lt;3”</title>");
     expect(tag(page.text, "og:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
     expect(tag(page.text, "twitter:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
   });
@@ -117,11 +117,12 @@ describe("pages", () => {
   it("falls back to the home tags for an unknown take or receipt, and names /demo and /dashboard", async () => {
     for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
     const home = (await get("GET", "/")).text;
-    expect(home).toContain("<title>bluff · say it. bluff settles it.</title>");
+    expect(home).toContain("<title>focal · where conviction comes into focus.</title>");
+    expect(tag(home, "og:site_name")).toBe("focal");
     expect(tag(home, "og:description")).toBe("one contact for your group chat. ask what&#39;s moving, back a take in one reply, split a tab — settled on solana.");
-    expect((await get("GET", "/demo")).text).toContain("<title>bluff · live demo</title>");
+    expect((await get("GET", "/demo")).text).toContain("<title>focal · live demo</title>");
     const dashboard = (await get("GET", "/dashboard")).text;
-    expect(dashboard).toContain("<title>bluff · your baskets</title>");
+    expect(dashboard).toContain("<title>focal · your baskets</title>");
 
     for (const html of [home, dashboard]) {
       expect(html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi)).toHaveLength(1);
@@ -129,7 +130,7 @@ describe("pages", () => {
         expect(countMeta(html, key)).toBe(1);
       }
     }
-    expect(tag(dashboard, "og:title")).toBe("bluff · your baskets");
+    expect(tag(dashboard, "og:title")).toBe("focal · your baskets");
     expect(tag(dashboard, "description")).toBe("every call, fade and receipt you&#39;ve got, live.");
   });
 

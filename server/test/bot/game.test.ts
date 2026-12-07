@@ -9,7 +9,8 @@ import type { Basket, Belief, EventBelief } from "../../src/basket/index.ts";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
 import type { CatalogProvider } from "../../src/bot/catalog.ts";
 import {
-  commandText, isCommand, parseCall, parseCallOption, parseFade, parseFold, parseSocialCommand, parseTrigger,
+  commandText, isCommand, isExplicitPriceTrigger, parseCall, parseCallOption, parseFade, parseFold, parseLookup,
+  parseSocialCommand, parseTrigger,
 } from "../../src/bot/commands.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { readGroupState } from "../../src/bot/group-state.ts";
@@ -74,6 +75,38 @@ describe("commands", () => {
 });
 
 describe("triggers", () => {
+  it("answers to focal: \"focal that\", \"@focal …\" and \"focal board\" read as \"bluff\" always has", () => {
+    for (const text of ["focal that", "Focal this", "@focal", "@FocalBot", "@focal, focal that"]) {
+      expect(parseTrigger(text)).toEqual({ take: "" });
+    }
+    expect(parseTrigger("focal that: sol clears 250 by new year")).toEqual({ take: "sol clears 250 by new year" });
+    expect(parseTrigger("@focal nvda to 200")).toEqual({ take: "nvda to 200" });
+    expect(isExplicitPriceTrigger("focal that")).toBe(true);
+    expect(isExplicitPriceTrigger("@focal nvda to 200")).toBe(false);
+
+    expect(commandText("focal board")).toBe("board");
+    expect(commandText("@focal bags")).toBe("bags");
+    expect(parseSocialCommand(commandText("focal, board"))).toBe("board");
+    expect(parseSocialCommand("focal board")).toBeUndefined();
+    expect(["focal board", "@FocalBot bags", "focal: fade 3", "Focal, call 20"].map(isCommand)).toEqual([true, true, true, true]);
+    expect(["focal", "focal point", "call me sam", "focal nvda rips"].map(isCommand)).toEqual([false, false, false, false]);
+
+    // "@focal why is nvda moving?" is a mention whose words are a neutral lookup, never a pricing ask.
+    const asked = "@focal why is nvda moving?";
+    expect(isExplicitPriceTrigger(asked)).toBe(false);
+    expect(parseLookup(parseTrigger(asked)!.take)).toMatchObject({ kind: "catalyst", subject: "nvda" });
+
+    // The old name still works everywhere, so existing chats don't break.
+    expect(commandText("@bluff board")).toBe("board");
+    expect(parseTrigger("@bluff why is nvda moving?")).toEqual({ take: "why is nvda moving?" });
+  });
+
+  it("leaves chatter that only mentions focal alone", () => {
+    for (const text of ["the focal point", "focal that's wild", "focally", "email@focal.example", "focals this"]) {
+      expect(parseTrigger(text)).toBeUndefined();
+    }
+  });
+
   it("reads an ask to price a take now, with the take after it or none", () => {
     for (const text of ["bluff that", "Bluff this", "price this", "bet on that", "  BET ON  THIS!", "@bluff", "@BluffBot"]) {
       expect(parseTrigger(text)).toEqual({ take: "" });

@@ -412,7 +412,7 @@ class DemoTransport implements ChatTransport {
   async send(_groupId: string, text: string, options: SendOptions): Promise<string> {
     const id = this.nextId();
     const at = Date.now();
-    this.log.push({ id, senderId: "bluff", senderName: "bluff", text, at, replyTo: options.replyTo, reactions: [] });
+    this.log.push({ id, senderId: "bluff", senderName: "focal", text, at, replyTo: options.replyTo, reactions: [] });
     this.lastPostAt = at + 1;
     return id;
   }
@@ -526,7 +526,7 @@ function createWorld(generation: number) {
           return {
             ok: false as const,
             code: "insufficient_balance" as const,
-            message: `not enough in your bluff wallet (have $${usd(available)}, need ${formatCents(settlement.amountCents)}).`,
+            message: `not enough in your focal wallet (have $${usd(available)}, need ${formatCents(settlement.amountCents)}).`,
           };
         }
       }
@@ -648,7 +648,7 @@ function createWorld(generation: number) {
     const messageId = nextId("m");
     log.push({ id: messageId, senderId: speaker.id, senderName: speaker.name, text, at, replyTo, reactions: [] });
     const toBluff = replyTo !== undefined && log.find((message) => message.id === replyTo)?.senderId === "bluff";
-    const mention = /(?<![\p{L}\p{N}])@?bluff(?![\p{L}\p{N}])/iu;
+    const mention = /(?<![\p{L}\p{N}])@?(?:focal|bluff)(?![\p{L}\p{N}])/iu;
     const event: InboundMessage = {
       kind: "message", eventId: `${messageId}:event`, groupId: demoGroupId, messageId, handle: speaker.handle, fallbackName: speaker.name,
       text, media: [], original: true, at, replyTo, directed: toBluff || mention.test(text),
@@ -830,7 +830,7 @@ function createWorld(generation: number) {
     log.push({
       id: nextId("b"),
       senderId: "bluff",
-      senderName: "bluff",
+      senderName: "focal",
       text,
       at,
       ...(result.settlement.replyMessageId ? { replyTo: result.settlement.replyMessageId } : {}),

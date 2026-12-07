@@ -258,7 +258,7 @@ export function buildDashboard(
   const resolvedStates = new Map<string, MarketState>([...resolved].map(([id, result]) => [id, { kind: "resolved", result }]));
   const perps = new Map(catalog.perps.map((market) => [market.symbol, market]));
   const label = (state: GroupState) => source.groupLabel?.(state.groupId)
-    ?? (isDmGroup(state.groupId) ? "1:1 with bluff" : state.app ? `${state.app} group` : "the arena");
+    ?? (isDmGroup(state.groupId) ? "1:1 with focal" : state.app ? `${state.app} group` : "the arena");
   const receiptOf = (beliefId: string | undefined) => {
     const receipt = beliefId === undefined ? undefined : source.receipts.get(beliefId);
     return receipt ? { receiptId: shortHash(receipt), explorerUrl: receipt.explorerUrl } : { receiptId: null, explorerUrl: null };
