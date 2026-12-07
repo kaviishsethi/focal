@@ -3,7 +3,7 @@
 // (never naming the RPC's key), and a guard preview of a call on a take.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
+import { DemoCatalog, demoReader } from "../fixtures/catalog.ts";
 import { createPublicApi } from "../../src/http/public-api.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { postText } from "../../src/http/x-post.ts";
@@ -99,15 +99,14 @@ it("reports unavailable prices without substituting quotes", async () => {
   expect(reply.body).toEqual({ error: "market prices are unavailable right now." });
 });
 
-it("serves only submitted takes and disables sandbox routes without a sandbox", async () => {
+it("serves only submitted takes and leaves call and fade to the group chat", async () => {
   const client = await open();
   expect((await client("GET", "/api/takes")).body).toEqual({ takes: [] });
   const posted = await client("POST", "/api/takes", { text: "sol mooning to 300" });
   expect(posted.status).toBe(201);
   expect((await client("GET", "/api/takes")).body.takes).toEqual([posted.body]);
   expect((await client("POST", `/api/takes/${posted.body.id}/act`, { side: "call", amountUsd: 20 })).status).toBe(404);
-  expect((await client("GET", "/api/demo/state")).status).toBe(404);
-  expect((await client("GET", "/api/groups/demo-harbor-crew/board")).status).toBe(404);
+  expect((await client("GET", "/api/groups/nope/board")).status).toBe(404);
 });
 
 describe("CORS", () => {

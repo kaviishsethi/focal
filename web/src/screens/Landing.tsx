@@ -6,20 +6,16 @@ import mark from "../../../docs/brand/focal-mark-mid.svg";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { ago, SOURCE_NAME } from "../lib/cards.ts";
-import { fetchBoard, fetchPublicTakes, type PublicBoardResponse, type PublicTakeResponse } from "../public-api.ts";
+import { fetchPublicTakes, type PublicTakeResponse } from "../public-api.ts";
 import "../landing.css";
-
-const BOARD_ID = "demo-harbor-crew";
 
 type Load<T> = T | "loading" | "unavailable";
 
 export function Landing() {
   const [takes, setTakes] = useState<Load<PublicTakeResponse[]>>("loading");
-  const [board, setBoard] = useState<Load<PublicBoardResponse>>("loading");
 
   useEffect(() => {
     let live = true;
-    fetchBoard(BOARD_ID, null).then((b) => live && setBoard(b), () => live && setBoard("unavailable"));
     fetchPublicTakes().then((t) => live && setTakes(t.takes), () => live && setTakes("unavailable"));
     return () => {
       live = false;
@@ -32,7 +28,6 @@ export function Landing() {
         <nav className="lp-row" aria-label="main">
           <Lockup />
           <span className="lp-nav-links">
-            <a className="lp-nav-link" href="/demo">Demo</a>
             <a className="lp-nav-link lp-nav-wide" href="/dashboard">Dashboard</a>
             <a className="calm-btn calm-btn-sm" href="/setup">Text focal</a>
           </span>
@@ -47,7 +42,6 @@ export function Landing() {
           <p className="lp-sub">Your proactive investing assistant in iMessage and group chats, settled on Solana.</p>
           <div className="lp-cta">
             <a className="calm-btn calm-btn-ink" href="/setup">Text focal</a>
-            <a className="calm-btn" href="/demo">Try demo</a>
           </div>
         </section>
         <div className="lp-frame lp-row">
@@ -69,13 +63,12 @@ export function Landing() {
           </ul>
         </Section>
         <Section id="lp-group" title="Proactive in your group chats too." line="Stamps calls on Solana, drops priced cards on a lull, and settles USDC tabs.">
-          <Proof takes={takes} board={board} />
+          <Proof takes={takes} />
         </Section>
       </main>
       <footer className="lp-foot lp-row">
         <Lockup />
         <nav className="lp-foot-links" aria-label="site">
-          <a href="/demo">Demo</a>
           <a href="/dashboard">Dashboard</a>
           <a href="/setup">Setup</a>
           <a href="/access">Access</a>
@@ -140,7 +133,7 @@ function Thread() {
 
 // --- Group proof, live -----------------------------------------------------------------------------------------
 
-function Proof({ takes, board }: { takes: Load<PublicTakeResponse[]>; board: Load<PublicBoardResponse> }) {
+function Proof({ takes }: { takes: Load<PublicTakeResponse[]> }) {
   const now = Date.now();
   return (
     <div className="lp-proof">
@@ -163,45 +156,6 @@ function Proof({ takes, board }: { takes: Load<PublicTakeResponse[]>; board: Loa
           <p className="lp-empty" role="status">
             {takes === "unavailable" ? "Public takes are unavailable right now." : takes === "loading" ? "Loading public takes…" : "No public takes yet."}
           </p>
-        )}
-      </section>
-      <section aria-labelledby="lp-board-title">
-        <h3 id="lp-board-title" className="lp-h3">{typeof board === "object" ? board.groupLabel : "Group board"}</h3>
-        {typeof board !== "object" ? (
-          <p className="lp-empty" role="status">{board === "loading" ? "Loading the board…" : "The board is unavailable right now."}</p>
-        ) : board.leaderboard.length || board.receipts.length ? (
-          <>
-            {board.leaderboard.length > 0 && (
-              <ol className="lp-list" aria-label="standings">
-                {board.leaderboard.slice(0, 3).map((row, i) => (
-                  <li key={row.name} className="lp-list-row lp-standing">
-                    <span className="lp-rank num">{i + 1}</span>
-                    <span className="lp-quote">{row.name}</span>
-                    <span className={`num tone-${row.pnlDirection === "up" ? "gain" : row.pnlDirection === "down" ? "loss" : "flat"}`}>
-                      {row.pnlLabel.replace(/^-/, "−")}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {board.receipts.length > 0 && (
-              <ul className="lp-list" aria-label="receipts">
-                {board.receipts.slice(0, 3).map((r) => (
-                  <li key={r.beliefId}>
-                    <a className="lp-list-row" href={r.url}>
-                      <span className="lp-quote">“{r.quote}”</span>
-                      <span className="lp-meta">
-                        {r.memberName} · {r.status === "stamped" ? "stamped on Solana" : "logged"} · #{r.shortHash.slice(0, 6)}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <a className="calm-link lp-more" href={`/g/${BOARD_ID}`}>See the full board</a>
-          </>
-        ) : (
-          <p className="lp-empty" role="status">No one’s on the board yet.</p>
         )}
       </section>
     </div>

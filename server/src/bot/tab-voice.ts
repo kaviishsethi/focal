@@ -137,7 +137,7 @@ export const tabLines = {
     `${payer}, ${formatCents(amountCents)} to ${payee}${label ? ` for ${label}` : ""} from your focal wallet. 👍 to send.`,
   /**
    * "paper mode. no real money moves.\nmaya, $21 to sam. 👍 or say confirm 3f2a9c to send." The paper line stands
-   * alone, so a surface that drops "paper mode." lines (the /demo chat) still shows the readback.
+   * alone, so a surface that drops "paper mode." lines still shows the readback.
    */
   demoReadback: (payer: string, payee: string, amountCents: bigint, code: string, label?: string) =>
     `paper mode. no real money moves.\n${payer}, ${formatCents(amountCents)} to ${payee}${label ? ` for ${label}` : ""}.`

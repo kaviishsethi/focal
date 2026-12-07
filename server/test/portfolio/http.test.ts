@@ -2,7 +2,7 @@
 // theme engine). /api/takes gains the portfolio for a broad belief and is unchanged for every other take.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { demoReader } from "../../src/http/demo-sandbox.ts";
+import { demoReader } from "../fixtures/catalog.ts";
 import { createPublicApi } from "../../src/http/public-api.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { serve, stack } from "../http/harness.ts";

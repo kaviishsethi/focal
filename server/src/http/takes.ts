@@ -27,7 +27,7 @@ import type { ChatWindow } from "../reader/types.ts";
 import { TakeIntakeService } from "../sources/intake.ts";
 import type { SourceKind, TakeEvaluation } from "../sources/types.ts";
 import { cardLeg, payoffView, usd } from "./dashboard.ts";
-import type { CardLeg, DashboardSummaryResponse, PayoffView } from "./dashboard.ts";
+import type { CardLeg, PayoffView } from "./dashboard.ts";
 import { previewGuards } from "./guard-preview.ts";
 import type { GuardInput, GuardVerificationResponse } from "./guard-preview.ts";
 import { shortHash } from "./public-api.ts";
@@ -102,14 +102,6 @@ export interface PublicTakeResponse {
 
 export interface PublicTakesResponse {
   takes: PublicTakeResponse[];
-}
-
-export interface PublicTakeActResponse {
-  takeId: string;
-  positionId: string;
-  /** What Bluff said in the demo chat. */
-  message: string;
-  summary: DashboardSummaryResponse;
 }
 
 const sourceKinds = ["imessage", "telegram", "web", "x"] as const;
@@ -386,11 +378,6 @@ export function createTakeStudio({
       if (!basket) return undefined;
       const at = now();
       return previewGuards(basket, input, catalog().forTime(at), at);
-    },
-
-    /** Counts a call or fade someone made on the take. */
-    count(id: string, side: "call" | "fade"): void {
-      db.prepare(`UPDATE public_takes SET ${side === "call" ? "callers = callers + 1" : "faders = faders + 1"} WHERE id = ?`).run(id);
     },
 
     /** The take's share card. */

@@ -10,7 +10,7 @@ import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import { handleFallback } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage } from "../../src/bot/transport.ts";
-import { DemoCatalog, demoReader } from "../../src/http/demo-sandbox.ts";
+import { DemoCatalog, demoReader } from "../fixtures/catalog.ts";
 import { SocialStorage } from "../../src/social/index.ts";
 import type { Belief } from "../../src/basket/index.ts";
 import type { FrozenForecast } from "../../src/social/index.ts";

@@ -35,9 +35,9 @@ interface HttpOptions {
   onAccepted?: () => void;
   /** The /api/setup/ routes behind the setup and access pages. */
   setupApi?: SetupApi;
-  /** The public pages' routes: /api/receipts/, /api/groups/, /api/rivalries/, /api/demo/ and /api/takes. */
+  /** The public pages' routes: /api/receipts/, /api/groups/, /api/rivalries/ and /api/takes. */
   publicApi?: PublicApi;
-  /** /api/dashboard/: a member's portfolio, signed in or the demo's. */
+  /** /api/dashboard/: a signed-in member's portfolio. */
   dashboardApi?: DashboardApi;
   /** /api/tabs/ and /api/payments/: live authenticated group tabs and USDC settlement. */
   paymentsApi?: PaymentsApi;

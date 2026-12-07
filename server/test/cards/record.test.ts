@@ -54,7 +54,7 @@ describe("the receipt card's verdict", () => {
 });
 
 const board: BoardCardData = {
-  groupLabel: "harbor crew", dateLabel: "dec 5, 2026",
+  groupLabel: "friends chat", dateLabel: "dec 5, 2026",
   topCallers: [{ rank: 1, name: "ava", pnlLabel: "+$12.40", hitRateLabel: "67% hit" }, { rank: 2, name: "sam", pnlLabel: "-$3.10", hitRateLabel: "50% hit" }],
   allTalk: [{ name: "lee", takesCount: 4, hitRateLabel: "25% right" }],
 };
