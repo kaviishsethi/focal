@@ -7,7 +7,7 @@
 // commitment would let a sweep of phone numbers find who said it.
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
-// BLUFF_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
+// FOCAL_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
 // A member's 1:1 chat with Bluff (isDmGroup) has no board at all, and its
 // receipts never name its scope, which can carry their phone number.
 //

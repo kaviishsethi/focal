@@ -313,7 +313,8 @@ function useLocalCheck(receipt: PublicReceiptResponse): LocalCheck {
       (digest) => {
         if (!live) return;
         const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-        setCheck(hash === receipt.commitmentHash && receipt.memoText === `bluff:v1:${hash}` ? "verified" : "mismatch");
+        const memoMatches = receipt.memoText === `focal:v1:${hash}` || receipt.memoText === `bluff:v1:${hash}`;
+        setCheck(hash === receipt.commitmentHash && memoMatches ? "verified" : "mismatch");
       },
       () => {
         if (live) setCheck("unavailable");

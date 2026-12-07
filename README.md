@@ -26,10 +26,10 @@ brief's Consumer category. Submissions close **Tue 8 Dec 2026 at 4:00 PM ET**, a
 
 Planning lives in Notion under **focal HQ**.
 
-> **Environment & storage compatibility:** `FOCAL_*` environment variables (`FOCAL_PUBLIC_URL`, `FOCAL_SHARE_SECRET`,
-> `FOCAL_IMESSAGE_HANDLE`, `FOCAL_LIVE`, `FOCAL_LIVE_PAYMENTS`) are supported alongside legacy `BLUFF_*` fallbacks. The
-> local SQLite file (`data/bluff.sqlite`) and on-chain memo prefix (`bluff:v1:`) remain compatible with existing live
-> data and receipts; the product is **focal** everywhere it speaks.
+> Configure focal with `FOCAL_*` environment variables such as `FOCAL_PUBLIC_URL`, `FOCAL_SHARE_SECRET`,
+> `FOCAL_IMESSAGE_HANDLE`, `FOCAL_LIVE`, and `FOCAL_LIVE_PAYMENTS`. The local SQLite database is
+> `data/focal.sqlite` and uses `data/focal.lock`. New Solana receipts use `focal:v1:<hash>` and new payments use
+> `focal:pay:v1:<hash>`. Historical `bluff:v1:` receipts still verify.
 
 ## Two modes, one wallet
 
@@ -80,7 +80,7 @@ also no investment advice: focal holds only what the member's own words asked fo
 
 ## Safety
 
-`server/src/wallets/policy.ts` is unchanged for this release. Privy's policy allows focal's signer to call only the
+Privy's policy allows focal's signer to call only the
 trading venues (Phoenix, Ember, Jupiter prediction, Jupiter spot), the Associated Token and Compute Budget programs,
 Jupiter's swap program, a close of the member's own token account back to them, and one legacy SPL Token USDC
 `TransferChecked` of at most $500 for a payment the member confirmed. It has no open SOL or token transfer authority,

@@ -662,7 +662,7 @@ describe("3. Production iMessage (Photon) transport & lock hardening", () => {
   it("takes over a stale lock file written before OS boot even if the PID is currently alive", () => {
     const dir = mkdtempSync(join(tmpdir(), "focal-lock-stress-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const lockPath = join(dir, "bluff.lock");
+    const lockPath = join(dir, "focal.lock");
     writeFileSync(lockPath, String(process.pid));
     // Backdate mtime to before the OS booted:
     const beforeBoot = new Date(Date.now() - uptime() * 1_000 - 60_000);

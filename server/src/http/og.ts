@@ -68,7 +68,7 @@ function metaKey(tag: string): string | undefined {
   return undefined;
 }
 
-/** The tags for a page, absolute against `base` (BLUFF_PUBLIC_URL) when there is one. */
+/** The tags for a page, absolute against `base` (FOCAL_PUBLIC_URL) when there is one. */
 export function metaTags(meta: PageMeta, base?: string): string {
   return metaEntries(meta, base).map(formatMeta).join("\n    ");
 }

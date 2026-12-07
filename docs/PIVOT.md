@@ -7,7 +7,7 @@
 iris. The canonical mark, palette, type, dot language and chat footprint are in
 [brand/BRAND_KIT.md](brand/BRAND_KIT.md); the name selection is recorded in
 [brand/REBRAND_EXPLORATION.md](brand/REBRAND_EXPLORATION.md) §3.04. The product is focal in every user-facing place.
-Internal environment variables (`BLUFF_*`) and `data/bluff.sqlite` keep their legacy names for compatibility.
+The service uses `FOCAL_*` environment variables and `data/focal.sqlite`.
 
 **Positioning:** focal is **not** narrowly a "belief-to-investment" widget — it is **your proactive investing assistant
 in your phone and group chats**. DMs are simply your private channel to the same proactive assistant: it builds

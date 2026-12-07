@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import {
-  createKeyPairFromPrivateKeyBytes, getAddressFromPublicKey, getCompiledTransactionMessageDecoder,
+  createKeyPairFromPrivateKeyBytes, decompileTransactionMessage, getAddressFromPublicKey, getCompiledTransactionMessageDecoder,
   getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
 } from "@solana/kit";
 import { expect, it, vi } from "vitest";
+import { compile } from "../../src/execution/chain.ts";
 import { buildUsdcTransaction, createPaymentRpc, paymentTokenAccount, verifySignedUsdcTransaction } from "../../src/ledger/solana.ts";
 import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
 import { ASSOCIATED_TOKEN_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../../src/wallets/policy.ts";
@@ -36,8 +38,8 @@ it.each([false, true])("builds a legacy USDC transfer with exactly one signer an
   expect(data.readBigUInt64LE(1)).toBe(11_320_000n);
   expect(data[9]).toBe(6);
   expect(memo.accountIndices?.map((i) => message.staticAccounts[i])).toEqual([payerAddress]);
-  expect(Buffer.from(Uint8Array.from(memo.data!)).toString()).toMatch(/^bluff:pay:v1:[0-9a-f]{64}$/);
-  expect(Buffer.from(Uint8Array.from(memo.data!)).toString()).toBe(`bluff:pay:v1:${built.commitment}`);
+  expect(Buffer.from(Uint8Array.from(memo.data!)).toString()).toMatch(/^focal:pay:v1:[0-9a-f]{64}$/);
+  expect(Buffer.from(Uint8Array.from(memo.data!)).toString()).toBe(`focal:pay:v1:${built.commitment}`);
   if (needsRecipientAta) expect(Array.from(message.instructions[0]!.data!)).toEqual([1]);
 
   const signed = await partiallySignTransaction([key], unsigned);
@@ -59,6 +61,20 @@ it.each([false, true])("builds a legacy USDC transfer with exactly one signer an
   const changedWire = Buffer.from(Uint8Array.from(encoder.encode(changedSigned))).toString("base64");
   expect(await verifySignedUsdcTransaction(changedWire, expected)).toBeNull();
   expect(await verifySignedUsdcTransaction(changedWire, { ...expected, messageHash: changed.messageHash })).toBeNull();
+
+  const { instructions } = decompileTransactionMessage(message);
+  const legacyInstructions = instructions.map((instruction) => instruction.programAddress === MEMO_V2_PROGRAM
+    ? { ...instruction, data: Buffer.from(`bluff:pay:v1:${built.commitment}`) }
+    : instruction);
+  const legacy = decoder.decode(Buffer.from(compile({
+    feePayer: payerAddress, instructions: legacyInstructions, ...lifetime, legacy: true,
+  }), "base64"));
+  const legacySigned = await partiallySignTransaction([key], legacy);
+  const legacyWire = Buffer.from(Uint8Array.from(encoder.encode(legacySigned))).toString("base64");
+  const legacyHash = createHash("sha256").update(Uint8Array.from(legacy.messageBytes)).digest("hex");
+  expect(await verifySignedUsdcTransaction(legacyWire, { ...expected, messageHash: legacyHash }))
+    .toEqual({ signature: getSignatureFromTransaction(legacySigned) });
+  expect(await verifySignedUsdcTransaction(legacyWire, expected)).toBeNull();
 });
 
 it("requests finalized Base64 transaction bytes and searches transaction history for the signature", async () => {

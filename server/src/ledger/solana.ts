@@ -26,6 +26,7 @@ const maxTransactionBytes = 1232;
 const maxU64 = 18_446_744_073_709_551_615n;
 export const USDC_MICROS_PER_CENT = 10_000n;
 export { PAYMENT_MEMO_PREFIX };
+const legacyPaymentMemoPrefix = "bluff:pay:v1:";
 const decoder = getTransactionDecoder();
 const encoder = getTransactionEncoder();
 const messageDecoder = getCompiledTransactionMessageDecoder();
@@ -51,10 +52,22 @@ export function paymentTokenAccount(owner: string, cluster: Cluster): Promise<st
   return associatedTokenAccount(owner, mintFor(cluster));
 }
 
-export async function buildUsdcTransaction(payment: UsdcPayment, lifetime: {
-  blockhash: string;
-  lastValidBlockHeight: bigint;
-}, needsRecipientAta: boolean) {
+export function getPaymentMemoPrefix(data: ArrayLike<number> | undefined, commitment: string) {
+  const memo = Buffer.from(data ?? []);
+  return ([PAYMENT_MEMO_PREFIX, legacyPaymentMemoPrefix] as const)
+    .find((prefix) => memo.equals(Buffer.from(prefix + commitment)));
+}
+
+type PaymentLifetime = { blockhash: string; lastValidBlockHeight: bigint };
+
+export function buildUsdcTransaction(payment: UsdcPayment, lifetime: PaymentLifetime, needsRecipientAta: boolean) {
+  return buildPaymentTransaction(payment, lifetime, needsRecipientAta, PAYMENT_MEMO_PREFIX);
+}
+
+async function buildPaymentTransaction(
+  payment: UsdcPayment, lifetime: PaymentLifetime, needsRecipientAta: boolean,
+  memoPrefix: typeof PAYMENT_MEMO_PREFIX | typeof legacyPaymentMemoPrefix,
+) {
   const payer = address(payment.payerAddress);
   const payee = address(payment.payeeAddress);
   const amount = payment.amountCents * USDC_MICROS_PER_CENT;
@@ -98,7 +111,7 @@ export async function buildUsdcTransaction(payment: UsdcPayment, lifetime: {
   }, {
     programAddress: address(MEMO_V2_PROGRAM),
     accounts: [{ address: payer, role: AccountRole.READONLY_SIGNER }],
-    data: new TextEncoder().encode(PAYMENT_MEMO_PREFIX + commitment),
+    data: new TextEncoder().encode(memoPrefix + commitment),
   });
 
   const unsignedTxBase64 = compile({ feePayer: payer, instructions, ...lifetime, legacy: true });
@@ -132,10 +145,12 @@ export async function verifySignedUsdcTransaction(wire: string, expected: Expect
     const message = messageDecoder.decode(transaction.messageBytes);
     if (message.version !== "legacy" || message.header.numSignerAccounts !== 1
       || message.header.numReadonlySignerAccounts !== 0 || message.staticAccounts[0] !== payer) return null;
-    const rebuilt = await buildUsdcTransaction(expected, {
+    const memoPrefix = getPaymentMemoPrefix(message.instructions.at(-1)?.data, expected.commitment);
+    if (memoPrefix === undefined) return null;
+    const rebuilt = await buildPaymentTransaction(expected, {
       blockhash: message.lifetimeToken,
       lastValidBlockHeight: BigInt(expected.lastValidBlockHeight),
-    }, expected.needsRecipientAta);
+    }, expected.needsRecipientAta, memoPrefix);
     if (rebuilt.commitment !== expected.commitment || rebuilt.messageHash !== expected.messageHash) return null;
 
     const payerSignature = transaction.signatures[payer];

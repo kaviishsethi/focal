@@ -101,7 +101,7 @@ const expected = (lots: bigint) =>
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "bluff-close-"));
-  db = new DatabaseSync(join(dir, "bluff.sqlite"));
+  db = new DatabaseSync(join(dir, "focal.sqlite"));
   wallets = new WalletStorage(db);
   wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: "wallet_member", address: TAKER }, now);
   wallets.setSigner(HANDLE, "active", now);

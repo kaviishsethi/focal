@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { EventBelief } from "../../src/basket/types.ts";
 import {
-  canonicalJson, canonicalPayload, commitmentHash, createReceiptService, formatMemo, MEMO_PREFIX, verifyCommitment,
+  canonicalJson, canonicalPayload, commitmentHash, createReceiptService, formatMemo, MEMO_V2_PROGRAM, verifyCommitment,
 } from "../../src/receipts/index.ts";
 import type { FrozenForecast } from "../../src/social/index.ts";
 
@@ -43,13 +43,13 @@ const forecast: FrozenForecast = {
 };
 
 describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
-  it("preserves exact v1 and v2 canonical payload bytes and memo format", () => {
+  it("preserves v1 and v2 canonical payloads and formats new focal memos", () => {
     const v1 = canonicalPayload(belief, null);
     expect(v1.version).toBe(1);
     expect("forecast" in v1).toBe(false);
     expect(v1.memberHash).toBe(createHash("sha256").update(`bluff:member:${belief.memberId}`).digest("hex").slice(0, 16));
     const v1Hash = commitmentHash(v1);
-    expect(formatMemo(v1, v1Hash)).toBe(`${MEMO_PREFIX}${v1Hash}`);
+    expect(formatMemo(v1, v1Hash)).toBe(`focal:v1:${v1Hash}`);
     expect(verifyCommitment(belief, v1Hash, null)).toBe(true);
 
     const v2 = canonicalPayload(belief, salt);
@@ -57,8 +57,40 @@ describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
     expect("forecast" in v2).toBe(false);
     expect(v2.memberHash).toBe(createHash("sha256").update(`bluff:member:${salt}:${belief.memberId}`).digest("hex").slice(0, 16));
     const v2Hash = commitmentHash(v2);
-    expect(formatMemo(v2, v2Hash)).toBe(`${MEMO_PREFIX}${v2Hash}`);
+    expect(formatMemo(v2, v2Hash)).toBe(`focal:v1:${v2Hash}`);
     expect(verifyCommitment(belief, v2Hash, salt)).toBe(true);
+  });
+
+  it("verifies the commitment and Solana stamp of a historical bluff receipt", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const payload = canonicalPayload(belief, salt);
+      const hash = commitmentHash(payload);
+      const memoText = `bluff:v1:${hash}`;
+      const signerAddress = "receipt-signer";
+      const service = createReceiptService({
+        db, env: {}, logger: { warn: () => {} }, rpcUrl: "https://rpc.example",
+        fetchImpl: async () => Response.json({
+          jsonrpc: "2.0",
+          result: {
+            slot: 42, blockTime: 1, meta: { err: null },
+            transaction: {
+              message: {
+                accountKeys: [{ pubkey: signerAddress, signer: true }],
+                instructions: [{ programId: MEMO_V2_PROGRAM, parsed: memoText }],
+              },
+            },
+          },
+        }),
+      });
+      service.storage.record({ belief, payload, salt, commitmentHash: hash, memoText, at });
+      service.storage.markStamped(belief.id, { signature: "historical-signature", signerAddress, explorerUrl: "", at });
+      expect(await service.verify(belief.id)).toMatchObject({
+        found: true, commitment: true, onChain: { ok: true, slot: 42, signers: [signerAddress] },
+      });
+    } finally {
+      db.close();
+    }
   });
 
   it("anchors only safe locked grading terms in v3 payloads with no raw identity or message ID", async () => {
@@ -98,7 +130,7 @@ describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
       expect(json).not.toContain(forbidden);
     }
 
-    expect(receipt.memoText).toBe(`${MEMO_PREFIX}${receipt.commitmentHash}`);
+    expect(receipt.memoText).toBe(`focal:v1:${receipt.commitmentHash}`);
     expect(verifyCommitment(belief, receipt.commitmentHash, receipt.salt, forecast)).toBe(true);
     // Changing any anchored grading term breaks verification.
     expect(verifyCommitment(belief, receipt.commitmentHash, receipt.salt, { ...forecast, side: "no" })).toBe(false);

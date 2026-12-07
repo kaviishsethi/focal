@@ -63,7 +63,7 @@ async function run(): Promise<void> {
   const env = process.env;
   const dataDir = dirname(botConfig.databasePath);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const release = lockDatabase(join(dataDir, "bluff.lock"));
+  const release = lockDatabase(join(dataDir, "focal.lock"));
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(botConfig.databasePath);
@@ -90,7 +90,7 @@ async function run(): Promise<void> {
     // Members' agents: kept from their DMs and the dashboard, checked by the agent runner, which only ever texts them.
     const agents = new AgentStore(db);
     // Production server runs live on-chain receipts and live execution only (fail closed if misconfigured).
-    const liveEnv: NodeJS.ProcessEnv = { ...env, FOCAL_LIVE: "1", BLUFF_LIVE: "1" };
+    const liveEnv: NodeJS.ProcessEnv = { ...env, FOCAL_LIVE: "1" };
     const receipts = createReceiptService({ db, env: liveEnv, rpcUrl: env.SOLANA_RPC_URL?.trim() || null, logger: console });
 
     const privy = createPrivy();
@@ -128,7 +128,7 @@ async function run(): Promise<void> {
       await reconcileInFlight;
     });
     console.info("Live execution is on");
-    const publicUrl = (env.FOCAL_PUBLIC_URL ?? env.BLUFF_PUBLIC_URL)?.trim().replace(/\/+$/, "");
+    const publicUrl = env.FOCAL_PUBLIC_URL?.trim().replace(/\/+$/, "");
     if (!publicUrl) off("The setup link in chat", "FOCAL_PUBLIC_URL");
     const rpcUrl = env.SOLANA_RPC_URL?.trim() || null;
     const tabStore = createTabStore(db);
@@ -137,7 +137,7 @@ async function run(): Promise<void> {
       ? createSigner({ storage: wallets, privy, authorizationKey, logger: console })
       : null;
     const paymentCluster = rpcUrl ? clusterOf(rpcUrl) : "mainnet-beta";
-    const livePaymentsFlag = env.FOCAL_LIVE_PAYMENTS ?? env.BLUFF_LIVE_PAYMENTS;
+    const livePaymentsFlag = env.FOCAL_LIVE_PAYMENTS;
     const livePaymentsReady = Boolean(privy && paymentSigner && rpcUrl && paymentCluster === "mainnet-beta");
     const livePaymentsEnabled = livePaymentsFlag !== "0" && livePaymentsReady;
     if (livePaymentsFlag !== "0" && !livePaymentsReady) {
@@ -182,7 +182,7 @@ async function run(): Promise<void> {
       } : undefined,
     });
     // Board links carry a key under this secret; without a set one, links last until the next restart.
-    const rawShareSecret = (env.FOCAL_SHARE_SECRET ?? env.BLUFF_SHARE_SECRET)?.trim();
+    const rawShareSecret = env.FOCAL_SHARE_SECRET?.trim();
     if (!rawShareSecret) console.warn("Board links last only until a restart: set FOCAL_SHARE_SECRET");
     const shareSecret = rawShareSecret || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);

@@ -1,6 +1,7 @@
 // The board, a member's profile and a receipt: the record ranked with links that keep the share key, a profile that
 // finds its member by ID and never by name, a receipt that leads with its verdict, one call to action only when
 // there's somewhere real to send people, and pages that still work for an older server with none of the new fields.
+import { createHash, webcrypto } from "node:crypto";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -52,7 +53,7 @@ const receipt: PublicReceiptResponse = {
   confidence: "high",
   beliefAt: now - 60_000,
   commitmentHash: "ab".repeat(32),
-  memoText: `bluff:v1:${"ab".repeat(32)}`,
+  memoText: `focal:v1:${"ab".repeat(32)}`,
   status: "local",
   signature: null,
   signerAddress: null,
@@ -176,6 +177,19 @@ describe("a member's profile", () => {
 });
 
 describe("a receipt", () => {
+  it.each(["focal:v1:", "bluff:v1:"])("verifies the payload in the browser with memo prefix %s", async (prefix) => {
+    vi.stubGlobal("crypto", webcrypto);
+    const canonicalPayloadJson = '{"version":2}';
+    const commitmentHash = createHash("sha256").update(canonicalPayloadJson).digest("hex");
+    serve({
+      "/api/receipts/aaa111": {
+        ...receipt, canonicalPayloadJson, commitmentHash, memoText: prefix + commitmentHash,
+      },
+    });
+    render(<App path="/r/aaa111" />);
+    expect(await screen.findByText("Verified locally")).toBeTruthy();
+  });
+
   it("leads with the verdict, then the words, the market and the position", async () => {
     serve({ "/api/receipts/aaa111": { ...receipt, verdict: grading("right", { result: "yes", gradedAt: now }), trade: { ...receipt.trade!, paper: true } } });
     render(<App path="/r/aaa111" />);

@@ -133,7 +133,7 @@ export interface LoopDeps {
   catalog: CatalogProvider;
   readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
   readMarkets: ReadMarkets;
-  /** `${BLUFF_PUBLIC_URL}/setup`, or undefined when BLUFF_PUBLIC_URL isn't set. An iMessage phone gets
+  /** `${FOCAL_PUBLIC_URL}/setup`, or undefined when FOCAL_PUBLIC_URL isn't set. An iMessage phone gets
    * it plain in the group. Any other identity gets it with a one-time token (`?t=…`) only privately:
    * see sendSetup. */
   setupUrl?: string;
@@ -153,7 +153,7 @@ export interface LoopDeps {
   forecastScope?: "telegram" | "demo";
   /** Live positions, for the boards and folds; paper ones are read from the database. */
   execution?: Pick<ExecutionStorage, "openPositions" | "run" | "steps" | "closedPositions">;
-  /** BLUFF_PUBLIC_URL, for the board's and the receipts' links. */
+  /** FOCAL_PUBLIC_URL, for the board's and the receipts' links. */
   publicUrl?: string;
   /** A group's board key (groupShareToken), carried on its board link as `?k=`: the board is a 404 without it. */
   shareToken?: (groupId: string) => string;

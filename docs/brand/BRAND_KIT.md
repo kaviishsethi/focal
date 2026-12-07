@@ -21,9 +21,7 @@ one of them.
   not an acronym.
 - **Tagline:** *Where conviction comes into focus.* Use it on the landing hero, the OG cover and the submission
   deck. Do not repeat it inside the product UI.
-- **Former codename:** Bluff. The rename is complete in docs and assets. Internal environment variables
-  (`BLUFF_*`) and the local database `data/bluff.sqlite` keep their legacy names for compatibility and are never
-  shown to a person.
+- **Former codename:** Bluff.
 - **In a chat:** display name `focal`; handle `@focal`; the verb is *"text focal"*.
 
 ---

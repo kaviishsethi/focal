@@ -1,11 +1,11 @@
 // Belief receipts: every belief gets a local commitment straight away, and, when receipts are live
-// (BLUFF_LIVE=1 or BLUFF_RECEIPTS_LIVE=1) with an RPC URL and Bluff's receipt key, a Memo v2 stamp
+// (FOCAL_LIVE=1 or FOCAL_RECEIPTS_LIVE=1) with an RPC URL and focal's receipt key, a Memo v2 stamp
 // on Solana. Stamping never throws: a failure leaves the receipt local or failed, and is logged
 // without key material.
 import type { DatabaseSync } from "node:sqlite";
 import type { KeyPairSigner } from "@solana/kit";
 import type { Belief } from "../basket/types.ts";
-import { canonicalPayload, commitmentHash, formatMemo, receiptSalt, type ReceiptForecastTerms } from "./hash.ts";
+import { canonicalPayload, commitmentHash, formatMemo, isValidReceiptMemo, receiptSalt, type ReceiptForecastTerms } from "./hash.ts";
 import { clusterOf, explorerUrl, loadReceiptSigner, stampMemoOnChain, verifyOnChainMemo, type MemoVerification } from "./memo.ts";
 import { ReceiptStorage, type BeliefReceipt } from "./storage.ts";
 
@@ -43,7 +43,7 @@ export function createReceiptService(options: {
 }): ReceiptService {
   const { db, env = process.env, rpcUrl = null, logger, fetchImpl, now = Date.now } = options;
   const storage = new ReceiptStorage(db);
-  const live = env.FOCAL_LIVE === "1" || env.BLUFF_LIVE === "1" || env.FOCAL_RECEIPTS_LIVE === "1" || env.BLUFF_RECEIPTS_LIVE === "1";
+  const live = env.FOCAL_LIVE === "1" || env.FOCAL_RECEIPTS_LIVE === "1";
   let signer: Promise<KeyPairSigner | null> | undefined;
   const receiptSigner = () => signer ??= (options.loadSigner ?? (() => loadReceiptSigner(env)))().catch((error: unknown) => {
     logger.warn(`Receipts stay local: ${error instanceof Error ? error.message : "the receipt key can't be loaded"}`);
@@ -90,7 +90,7 @@ export function createReceiptService(options: {
     const receipt = storage.get(idOrHash);
     if (!receipt) return { found: false };
     const hash = commitmentHash(receipt.payload);
-    const commitment = hash === receipt.commitmentHash && formatMemo(receipt.payload, hash) === receipt.memoText;
+    const commitment = hash === receipt.commitmentHash && isValidReceiptMemo(receipt.payload, hash, receipt.memoText);
     if (receipt.status !== "stamped" || !receipt.signature) return { found: true, receipt, commitment, onChain: { ok: false, reason: "not_stamped" } };
     if (!rpcUrl) return { found: true, receipt, commitment, onChain: { ok: false, reason: "rpc_unavailable" } };
     try {

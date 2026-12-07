@@ -3,9 +3,9 @@
 // nothing until you type "yes". T0 is build-only: it changes nothing and needs no keys. T1 and T8, the
 // USDC transfer tests, are gone with transfers themselves: Bluff's signer can't send USDC to anyone.
 //
-// T3–T7 use the test member set up through the setup page (BLUFF_TEST_HANDLE, signer active).
+// T3–T7 use the test member set up through the setup page (FOCAL_TEST_HANDLE, signer active).
 // T2, the policy probe, goes past the guard, so it
-// runs only on a wallet kept for it alone (BLUFF_POLICY_PROBE_HANDLE), which its prompt names. They
+// runs only on a wallet kept for it alone (FOCAL_POLICY_PROBE_HANDLE), which its prompt names. They
 // need Privy's app ID and secret, Bluff's signer from `npm run privy:init`, and SOLANA_RPC_URL. Run
 // T2 right after privy:init.
 // Nothing here prints a key, a secret or a transaction body.
@@ -141,7 +141,7 @@ async function t0(): Promise<void> {
 
 function live() {
   const ids = loadSignerIds();
-  const choice = chooseExecutor({ env: { ...env, BLUFF_LIVE: "1" }, privy: createPrivy(), authorizationKey: loadAuthorizationKey(), ids });
+  const choice = chooseExecutor({ env: { ...env, FOCAL_LIVE: "1" }, privy: createPrivy(), authorizationKey: loadAuthorizationKey(), ids });
   if (!choice.live) throw new Error(`Set ${choice.missing}`);
   const db = new DatabaseSync(botConfig.databasePath);
   db.exec("PRAGMA busy_timeout = 1000");
@@ -192,7 +192,7 @@ async function signed<T>(work: () => Promise<T>): Promise<T | undefined> {
 
 async function t2(): Promise<void> {
   const { member, choice } = live();
-  const who = member("BLUFF_POLICY_PROBE_HANDLE");
+  const who = member("FOCAL_POLICY_PROBE_HANDLE");
   const { blockhash, lastValidBlockHeight } = await createChain(choice.rpcUrl).latestBlockhash();
   const auth = { authorization_context: { authorization_private_keys: [choice.authorizationKey] } };
   for (const probe of policyProbes(who.address, blockhash, lastValidBlockHeight)) {
@@ -207,7 +207,7 @@ async function t2(): Promise<void> {
 
 async function t3(usdcMicros: bigint): Promise<void> {
   const { member, chain, signer, reserve, land, report } = live();
-  const who = member("BLUFF_TEST_HANDLE");
+  const who = member("FOCAL_TEST_HANDLE");
   await confirmCost(`${usd(usdcMicros)} of the test member's USDC, swapped to their own SOL`);
   const before = await chain.lamports(who.address);
   const reservation = reserve(who, usdcMicros, usdcMicros);
@@ -230,7 +230,7 @@ async function t4(): Promise<void> {
   const [marketId, outcome = "yes"] = args;
   if (!marketId || (outcome !== "yes" && outcome !== "no")) throw new Error("Usage: T4 <marketId> yes|no");
   const { member, chain, signer, reserve, land, report } = live();
-  const who = member("BLUFF_TEST_HANDLE");
+  const who = member("FOCAL_TEST_HANDLE");
   const jupiter = new JupiterClient();
   const deposit = basketConfig.event.minimumDeposit;
   const leg = { marketId, outcome, deposit } as EventLeg;
@@ -267,7 +267,7 @@ async function t4(): Promise<void> {
 
 async function t5(): Promise<void> {
   const { member, chain, signer, reserve, land, report, choice } = live();
-  const who = member("BLUFF_TEST_HANDLE");
+  const who = member("FOCAL_TEST_HANDLE");
   const phoenix = phoenixApi();
   const built = await phoenix.buildRegister(who.address);
   checkRegister(built.instructions);
@@ -305,7 +305,7 @@ async function oneLot(market: PhoenixMarket, side: PerpLeg["side"], limitBps: bi
 
 async function t6(farFromBook: boolean): Promise<void> {
   const { member, chain, signer, reserve, land, report } = live();
-  const who = member("BLUFF_TEST_HANDLE");
+  const who = member("FOCAL_TEST_HANDLE");
   const phoenix = phoenixApi();
   const [keys, markets, all] = await Promise.all([phoenix.keys(), phoenix.markets(), traderAccounts(who.address)]);
   const market = markets.find((m) => m.symbol === "SOL");
@@ -338,7 +338,7 @@ async function t6(farFromBook: boolean): Promise<void> {
 
 async function t7(): Promise<void> {
   const { member, chain, signer, reserve, land, report } = live();
-  const who = member("BLUFF_TEST_HANDLE");
+  const who = member("FOCAL_TEST_HANDLE");
   const phoenix = phoenixApi();
   const [keys, markets, all] = await Promise.all([phoenix.keys(), phoenix.markets(), traderAccounts(who.address)]);
   const market = markets.find((m) => m.symbol === "SOL")!;

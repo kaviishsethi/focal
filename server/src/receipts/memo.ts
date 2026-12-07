@@ -47,12 +47,12 @@ function keypairBytes(text: string, source: string): Uint8Array {
 }
 
 /**
- * Bluff's receipt signer from BLUFF_RECEIPT_KEYPAIR, else `keyPath`, or null when neither is set.
+ * focal's receipt signer from FOCAL_RECEIPT_KEYPAIR, else `keyPath`, or null when neither is set.
  * A key that is set but malformed throws (with no key material in the message).
  */
 export async function loadReceiptSigner(env: NodeJS.ProcessEnv = process.env, keyPath: string | URL = DEFAULT_RECEIPT_KEY_PATH): Promise<KeyPairSigner | null> {
-  const fromEnv = (env.FOCAL_RECEIPT_KEYPAIR ?? env.BLUFF_RECEIPT_KEYPAIR)?.trim();
-  if (fromEnv) return createKeyPairSignerFromBytes(keypairBytes(fromEnv, env.FOCAL_RECEIPT_KEYPAIR ? "FOCAL_RECEIPT_KEYPAIR" : "BLUFF_RECEIPT_KEYPAIR"));
+  const fromEnv = env.FOCAL_RECEIPT_KEYPAIR?.trim();
+  if (fromEnv) return createKeyPairSignerFromBytes(keypairBytes(fromEnv, "FOCAL_RECEIPT_KEYPAIR"));
   let text: string;
   try {
     text = readFileSync(keyPath, "utf8");

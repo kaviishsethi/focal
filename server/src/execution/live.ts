@@ -1,5 +1,5 @@
 // Whether this process moves real money, and the live executor's wiring. Live only when
-// BLUFF_LIVE=1 and every piece is there: Privy's app ID and secret, Bluff's authorization key and
+// FOCAL_LIVE=1 and every piece is there: Privy's app ID and secret, focal's authorization key and
 // signer IDs from `npm run privy:init`, and SOLANA_RPC_URL. Otherwise paper mode, with a note
 // naming what's missing, never a value.
 import type { DatabaseSync } from "node:sqlite";
@@ -20,7 +20,7 @@ import { ExecutionStorage } from "./storage.ts";
 
 export type LiveChoice =
   | { live: true; privy: PrivySdk; authorizationKey: string; rpcUrl: string }
-  /** missing: what to set, or null when BLUFF_LIVE isn't asked for at all. */
+  /** missing: what to set, or null when FOCAL_LIVE isn't asked for at all. */
   | { live: false; missing: string | null };
 
 export function chooseExecutor(pieces: {
@@ -30,7 +30,7 @@ export function chooseExecutor(pieces: {
   ids: SignerIds | null;
 }): LiveChoice {
   const { env, privy, authorizationKey, ids } = pieces;
-  if (env.FOCAL_LIVE !== "1" && env.BLUFF_LIVE !== "1") return { live: false, missing: null };
+  if (env.FOCAL_LIVE !== "1") return { live: false, missing: null };
   const rpcUrl = env.SOLANA_RPC_URL?.trim();
   const missing = [
     ...privy ? [] : ["PRIVY_APP_ID and PRIVY_APP_SECRET"],

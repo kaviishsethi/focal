@@ -14,6 +14,7 @@ import {
   type DelegatedPaymentOptions, type PaymentRpc, type PaymentServiceOptions, type TabScope,
 } from "../../src/ledger/index.ts";
 import { buildUsdcTransaction } from "../../src/ledger/solana.ts";
+import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
 import { verifiedMemberWallet } from "../../src/wallets/privy.ts";
 import { createSigner } from "../../src/wallets/sign.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
@@ -231,7 +232,7 @@ it("releases an ambiguous payment only after finalized expiry and a negative Pri
   expect(privy.signAndSendTransaction).toHaveBeenCalledTimes(1);
 });
 
-it("sponsors an existing ATA and verifies a finalized wire with a different fee payer", async () => {
+it.each(["focal:pay:v1:", "bluff:pay:v1:"])("verifies a finalized sponsored payment with memo prefix %s", async (prefix) => {
   const { rpc, state, payments, privy } = delegatedFixture();
   rpc.accountExists.mockResolvedValue(true);
   rpc.getBalance.mockResolvedValue(0n);
@@ -243,8 +244,14 @@ it("sponsors an existing ATA and verifies a finalized wire with a different fee 
     expect(params.sponsor).toBe(true);
     const unsigned = decoder.decode(Buffer.from(params.transaction, "base64"));
     const message = getCompiledTransactionMessageDecoder().decode(unsigned.messageBytes);
+    if (message.version !== "legacy") throw new Error("Expected a legacy transaction");
     const { instructions } = decompileTransactionMessage(message);
-    const sponsored = compile({ feePayer, instructions, blockhash: payee.address, lastValidBlockHeight: 510n, legacy: true });
+    const sponsoredInstructions = instructions.map((instruction) => instruction.programAddress === MEMO_V2_PROGRAM
+      ? { ...instruction, data: Buffer.from(prefix + Buffer.from(instruction.data ?? []).toString().slice(-64)) }
+      : instruction);
+    const sponsored = compile({
+      feePayer, instructions: sponsoredInstructions, blockhash: payee.address, lastValidBlockHeight: 510n, legacy: true,
+    });
     const signed = await partiallySignTransaction([sponsor, key], decoder.decode(Buffer.from(sponsored, "base64")));
     wire = Buffer.from(Uint8Array.from(getTransactionEncoder().encode(signed))).toString("base64");
     return { hash: getSignatureFromTransaction(signed) };

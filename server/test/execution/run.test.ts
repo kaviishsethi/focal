@@ -85,7 +85,7 @@ const reserved = (confirmationId: number) =>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "bluff-run-"));
-  db = new DatabaseSync(join(dir, "bluff.sqlite"));
+  db = new DatabaseSync(join(dir, "focal.sqlite"));
   wallets = new WalletStorage(db);
   wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: WALLET_ID, address: TAKER }, now);
   wallets.setSigner(HANDLE, "active", now);

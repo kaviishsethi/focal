@@ -85,7 +85,7 @@ const tampered = (edit: (build: Awaited<ReturnType<SpotSwapApi>>) => Awaited<Ret
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "bluff-spot-"));
-  db = new DatabaseSync(join(dir, "bluff.sqlite"));
+  db = new DatabaseSync(join(dir, "focal.sqlite"));
   wallets = new WalletStorage(db);
   wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: "wallet_member", address: TAKER }, now);
   wallets.setSigner(HANDLE, "active", now);

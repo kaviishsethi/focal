@@ -40,7 +40,8 @@ export interface BeliefReceiptPayload {
   forecast?: ReceiptForecastTerms;
 }
 
-export const MEMO_PREFIX = "bluff:v1:";
+export const MEMO_PREFIX = "focal:v1:";
+export const LEGACY_MEMO_PREFIX = "bluff:v1:";
 
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -114,7 +115,7 @@ export function commitmentHash(payload: BeliefReceiptPayload): string {
 }
 
 /**
- * The memo stamped on-chain: `bluff:v1:<hash>`, 73 bytes, for any payload version: the memo's
+ * The memo stamped on-chain: `focal:v1:<hash>`, 73 bytes, for any payload version: the memo's
  * format is v1, whatever the payload's. Nothing from the payload but the hash goes on-chain, since a
  * belief's subject is free text from chat.
  */
@@ -123,6 +124,10 @@ export function formatMemo(payload: BeliefReceiptPayload, hash: string): string 
     throw new Error("Not a belief commitment");
   }
   return `${MEMO_PREFIX}${hash}`;
+}
+
+export function isValidReceiptMemo(payload: BeliefReceiptPayload, hash: string, memoText: string): boolean {
+  return memoText === formatMemo(payload, hash) || memoText === `${LEGACY_MEMO_PREFIX}${hash}`;
 }
 
 /** Whether the belief, with its receipt's salt (null for a v1 receipt) and optional forecast terms, gives the expected commitment. */

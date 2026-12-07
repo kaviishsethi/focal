@@ -211,7 +211,7 @@ it("refuses the older symbol/direction schema without changing it", () => {
     db.exec(legacySchema.replace("kind TEXT NOT NULL CHECK (kind IN ('price', 'event')),\n    key TEXT NOT NULL, side TEXT NOT NULL,",
       "symbol TEXT NOT NULL, direction TEXT NOT NULL,"));
     expect(() => new BotStorage(db)).toThrow(UnknownBotSchemaError);
-    expect(() => new BotStorage(db)).toThrow("Move data/bluff.sqlite aside");
+    expect(() => new BotStorage(db)).toThrow("Move data/focal.sqlite aside");
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 0 });
     expect(db.prepare("PRAGMA table_info(offer_keys)").all()).toEqual([]);
   } finally {

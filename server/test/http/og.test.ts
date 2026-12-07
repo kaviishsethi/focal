@@ -1,5 +1,5 @@
 // Link previews: index.html served for a page carries that page's title and OpenGraph/Twitter tags, escaped, absolute
-// against BLUFF_PUBLIC_URL; a real group's board unfurls with its card only when the link has its key.
+// against FOCAL_PUBLIC_URL; a real group's board unfurls with its card only when the link has its key.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

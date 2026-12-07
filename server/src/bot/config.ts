@@ -5,7 +5,7 @@ const minute = 60 * second;
 const hour = 60 * minute;
 
 export const botConfig = {
-  databasePath: fileURLToPath(new URL("../../../data/bluff.sqlite", import.meta.url)),
+  databasePath: fileURLToPath(new URL("../../../data/focal.sqlite", import.meta.url)),
   retentionMs: 48 * hour,
   sweepMs: hour,
   telegramFallbackTimeoutMs: 10 * second,

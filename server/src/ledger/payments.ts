@@ -2,12 +2,13 @@ import {
   address, createSolanaRpc, getCompiledTransactionMessageDecoder, getPublicKeyFromAddress,
   getSignatureFromTransaction, getTransactionDecoder, verifySignature,
 } from "@solana/kit";
-import { clusterOf, explorerUrl, type Cluster } from "../receipts/memo.ts";
+import { clusterOf, explorerUrl, MEMO_V2_PROGRAM, type Cluster } from "../receipts/memo.ts";
 import type { SentRecord } from "../wallets/privy.ts";
 import type { Signer } from "../wallets/sign.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import {
-  buildUsdcTransaction, createPaymentRpc, paymentTokenAccount, USDC_MICROS_PER_CENT, verifySignedUsdcTransaction, type PaymentRpc,
+  buildUsdcTransaction, createPaymentRpc, getPaymentMemoPrefix, paymentTokenAccount,
+  USDC_MICROS_PER_CENT, verifySignedUsdcTransaction, type PaymentRpc,
 } from "./solana.ts";
 import type { StoredUsdc, TabStore } from "./storage.ts";
 import {
@@ -117,10 +118,14 @@ async function verifySponsoredUsdc(wire: string, expected: NonNullable<ReturnTyp
     const actual = message.instructions[i]!;
     const accounts = instruction.accountIndices ?? [];
     const actualAccounts = actual.accountIndices ?? [];
-    if (canonical.staticAccounts[instruction.programAddressIndex] !== message.staticAccounts[actual.programAddressIndex]
+    const program = canonical.staticAccounts[instruction.programAddressIndex];
+    const dataMatches = program === MEMO_V2_PROGRAM
+      ? getPaymentMemoPrefix(actual.data, expected.commitment) !== undefined
+      : Buffer.from(instruction.data ?? []).equals(Buffer.from(actual.data ?? []));
+    if (program !== message.staticAccounts[actual.programAddressIndex]
       || accounts.length !== actualAccounts.length
       || accounts.some((index, j) => canonical.staticAccounts[index] !== message.staticAccounts[actualAccounts[j]!])
-      || !Buffer.from(instruction.data ?? []).equals(Buffer.from(actual.data ?? []))) return null;
+      || !dataMatches) return null;
   }
   const payerSignature = tx.signatures[payer];
   if (!payerSignature || !await verifySignature(await getPublicKeyFromAddress(payer), payerSignature, tx.messageBytes)) return null;

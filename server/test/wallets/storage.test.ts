@@ -363,7 +363,7 @@ describe("reserve across connections", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("lets racing reserves on separate connections take at most the basket's amount", async () => {
-    const path = join(dir, "bluff.sqlite");
+    const path = join(dir, "focal.sqlite");
     const setup = new DatabaseSync(path);
     const shared = new WalletStorage(setup);
     setUp(shared);
