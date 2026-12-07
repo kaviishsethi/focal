@@ -7,8 +7,8 @@ import type { ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 
 const pages = new Set(["/", "/setup", "/access", "/dashboard"]);
-/** A take, receipt, payment, board, member on a board, or dashboard sub-page (/dashboard/explore, etc.). */
-const pageRoute = /^(?:\/(?:[tr]|pay)\/[^/]+|\/g\/[^/]+(?:\/member\/[^/]+)?|\/dashboard\/[a-z-]+)$/;
+/** A take, receipt, payment, board, member on a board, or dashboard sub-page (/dashboard/explore, /dashboard/asset/NVDA, etc.). */
+const pageRoute = /^(?:\/(?:[tr]|pay)\/[^/]+|\/g\/[^/]+(?:\/member\/[^/]+)?|\/dashboard\/[a-z0-9._-]+(?:\/[^/]+)?)$/i;
 const fileName = /\.(?:html|js|css|svg|png|ico|json|woff2|webmanifest|map|txt)$/i;
 
 const types: Record<string, string> = {
