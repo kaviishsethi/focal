@@ -47,7 +47,7 @@ describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
     const v1 = canonicalPayload(belief, null);
     expect(v1.version).toBe(1);
     expect("forecast" in v1).toBe(false);
-    expect(v1.memberHash).toBe(createHash("sha256").update(`bluff:member:${belief.memberId}`).digest("hex").slice(0, 16));
+    expect(v1.memberHash).toBe(createHash("sha256").update(`focal:member:${belief.memberId}`).digest("hex").slice(0, 16));
     const v1Hash = commitmentHash(v1);
     expect(formatMemo(v1, v1Hash)).toBe(`focal:v1:${v1Hash}`);
     expect(verifyCommitment(belief, v1Hash, null)).toBe(true);
@@ -55,18 +55,18 @@ describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
     const v2 = canonicalPayload(belief, salt);
     expect(v2.version).toBe(2);
     expect("forecast" in v2).toBe(false);
-    expect(v2.memberHash).toBe(createHash("sha256").update(`bluff:member:${salt}:${belief.memberId}`).digest("hex").slice(0, 16));
+    expect(v2.memberHash).toBe(createHash("sha256").update(`focal:member:${salt}:${belief.memberId}`).digest("hex").slice(0, 16));
     const v2Hash = commitmentHash(v2);
     expect(formatMemo(v2, v2Hash)).toBe(`focal:v1:${v2Hash}`);
     expect(verifyCommitment(belief, v2Hash, salt)).toBe(true);
   });
 
-  it("verifies the commitment and Solana stamp of a historical bluff receipt", async () => {
+  it("verifies the commitment and Solana stamp of a historical focal receipt", async () => {
     const db = new DatabaseSync(":memory:");
     try {
       const payload = canonicalPayload(belief, salt);
       const hash = commitmentHash(payload);
-      const memoText = `bluff:v1:${hash}`;
+      const memoText = `focal:v1:${hash}`;
       const signerAddress = "receipt-signer";
       const service = createReceiptService({
         db, env: {}, logger: { warn: () => {} }, rpcUrl: "https://rpc.example",
@@ -125,7 +125,7 @@ describe("receipts v1/v2 compatibility and v3 anchored grading terms", () => {
       receipt.salt!,
       "topicId",
       "messageId",
-      createHash("sha256").update(`bluff:member:${belief.memberId}`).digest("hex").slice(0, 16),
+      createHash("sha256").update(`focal:member:${belief.memberId}`).digest("hex").slice(0, 16),
     ]) {
       expect(json).not.toContain(forbidden);
     }

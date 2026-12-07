@@ -75,7 +75,7 @@ describe("commands", () => {
 });
 
 describe("triggers", () => {
-  it("answers to focal: \"focal that\", \"@focal …\" and \"focal board\" read as \"bluff\" always has", () => {
+  it("answers to focal: \"focal that\", \"@focal …\" and \"focal board\" read as \"focal\" always has", () => {
     for (const text of ["focal that", "Focal this", "@focal", "@FocalBot", "@focal, focal that"]) {
       expect(parseTrigger(text)).toEqual({ take: "" });
     }
@@ -97,8 +97,8 @@ describe("triggers", () => {
     expect(parseLookup(parseTrigger(asked)!.take)).toMatchObject({ kind: "catalyst", subject: "nvda" });
 
     // The old name still works everywhere, so existing chats don't break.
-    expect(commandText("@bluff board")).toBe("board");
-    expect(parseTrigger("@bluff why is nvda moving?")).toEqual({ take: "why is nvda moving?" });
+    expect(commandText("@focal board")).toBe("board");
+    expect(parseTrigger("@focal why is nvda moving?")).toEqual({ take: "why is nvda moving?" });
   });
 
   it("leaves chatter that only mentions focal alone", () => {
@@ -108,26 +108,26 @@ describe("triggers", () => {
   });
 
   it("reads an ask to price a take now, with the take after it or none", () => {
-    for (const text of ["bluff that", "Bluff this", "price this", "bet on that", "  BET ON  THIS!", "@bluff", "@BluffBot"]) {
+    for (const text of ["focal that", "focal this", "price this", "bet on that", "  BET ON  THIS!", "@focal", "@FocalBot"]) {
       expect(parseTrigger(text)).toEqual({ take: "" });
     }
     expect(parseTrigger("price this: nvda to 200 by friday")).toEqual({ take: "nvda to 200 by friday" });
-    expect(parseTrigger("bluff that - btc rips and the fed cuts")).toEqual({ take: "btc rips and the fed cuts" });
+    expect(parseTrigger("focal that - btc rips and the fed cuts")).toEqual({ take: "btc rips and the fed cuts" });
     expect(parseTrigger("bet on this — fed cuts in dec")).toEqual({ take: "fed cuts in dec" });
-    expect(parseTrigger("@bluff nvda to 200")).toEqual({ take: "nvda to 200" });
-    expect(parseTrigger("@BluffBot, bluff this")).toEqual({ take: "" });
+    expect(parseTrigger("@focal nvda to 200")).toEqual({ take: "nvda to 200" });
+    expect(parseTrigger("@FocalBot, focal this")).toEqual({ take: "" });
   });
 
   it("leaves chatter that only mentions the words alone", () => {
-    for (const text of ["i'd bluff that hand", "price this out later", "that's a bluff", "bluffing", "bluff thats wild", "email@bluff.example"]) {
+    for (const text of ["i'd focal that hand", "price this out later", "that's a focal", "focal thats wild", "email@focal.example"]) {
       expect(parseTrigger(text)).toBeUndefined();
     }
   });
 
   it("reads the dashboard command and its aliases, and stays a command ahead of a trigger", () => {
     for (const text of ["dashboard", "Portfolio", "my baskets", "web"]) expect(parseSocialCommand(text)).toBe("dashboard");
-    expect(parseSocialCommand(commandText("@bluff dashboard"))).toBe("dashboard");
-    expect(parseSocialCommand(commandText("bluff, portfolio"))).toBe("dashboard");
+    expect(parseSocialCommand(commandText("@focal dashboard"))).toBe("dashboard");
+    expect(parseSocialCommand(commandText("focal, portfolio"))).toBe("dashboard");
   });
 });
 
@@ -218,7 +218,7 @@ function harness(catalog: CatalogProvider = recordedCatalog()) {
     cardFormat: "text",
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
     send: vi.fn(async (_group, text, { replyTo }) => {
-      const id = `bluff-${nextId++}`;
+      const id = `focal-${nextId++}`;
       posted.push({ text, replyTo, id });
       return id;
     }),
@@ -234,7 +234,7 @@ function harness(catalog: CatalogProvider = recordedCatalog()) {
   const loop = createChatLoop({
     transport, storage, members, identities, wallets, executor: new PaperExecutor(db, { perps: (now) => catalog.forTime(now).perps }),
     catalog, readBeliefs, readMarkets: async () => [], logger: { warn: vi.fn(), info: vi.fn() }, random: () => 0,
-    receipts, social, execution, publicUrl: "https://bluff.example",
+    receipts, social, execution, publicUrl: "https://focal.example",
   });
   let event = 0;
   const message = async (handle: string, text: string, extra: Partial<InboundMessage> = {}) => {
@@ -372,10 +372,10 @@ describe("the game in chat", () => {
     const [bags, board, rivalries, recap, receiptLines, bets] = h.said(from);
     // $12 is the no's $5 minimum and $7 of short: $6.97 of it in whole lots, valued at the book under what it cost.
     expect(bags).toBe(`maya. 1 open, 0 closed. $11.97 in, down $0.43.\nnvda -$0.43 (open)\n${paper}`);
-    expect(board).toBe("leaderboard\nmaya -$0.43\nsam -$0.55\nhttps://bluff.example/g/group-1");
+    expect(board).toBe("leaderboard\nmaya -$0.43\nsam -$0.55\nhttps://focal.example/g/group-1");
     expect(rivalries).toMatch(/^rivalries\nnvda: sam vs maya\. callers -\$0\.55, faders -\$0\.43\. faders lead\.$/);
     expect(recap).toMatch(/^recap\n2 baskets live, \$21\.89 in, down \$0\.97/);
-    expect(receiptLines).toMatch(/^receipts\nsam: "lol jensen's cooking again, i'm not" kept here\. https:\/\/bluff\.example\/r\/[0-9a-f]{12}$/);
+    expect(receiptLines).toMatch(/^receipts\nsam: "lol jensen's cooking again, i'm not" kept here\. https:\/\/focal\.example\/r\/[0-9a-f]{12}$/);
     expect(bets).toMatch(/^sam\. 1 open, 0 closed\./);
     // Commands never reach the reader.
     const read = h.readBeliefs.mock.calls.flatMap(([window]) => window.messages.map((m) => m.text));
@@ -420,17 +420,17 @@ describe("the game in chat", () => {
 });
 
 describe("round 1 fixes", () => {
-  it("keeps commands out of every later read, and answers commands addressed to bluff", async () => {
+  it("keeps commands out of every later read, and answers commands addressed to focal", async () => {
     h = harness();
     const { cardId } = await card(h);
     await h.message(sam, "call 10", { replyTo: cardId });
     await h.message(maya, "fade 12", { replyTo: cardId });
     const from = h.since();
-    await h.message(sam, "bluff board", { directed: true });
-    await h.message(maya, "@bluff bags", { directed: true });
-    await h.message(maya, "Bluff, recap", { directed: true });
+    await h.message(sam, "focal board", { directed: true });
+    await h.message(maya, "@focal bags", { directed: true });
+    await h.message(maya, "focal, recap", { directed: true });
     const [board, bags, recap] = h.said(from);
-    expect(board).toBe("leaderboard\nmaya -$0.43\nsam -$0.55\nhttps://bluff.example/g/group-1");
+    expect(board).toBe("leaderboard\nmaya -$0.43\nsam -$0.55\nhttps://focal.example/g/group-1");
     expect(bags).toBe(`maya. 1 open, 0 closed. $11.97 in, down $0.43.\nnvda -$0.43 (open)\n${paper}`);
     expect(recap).toMatch(/^recap\n2 baskets live, \$21\.89 in, down \$0\.97\n/);
     // A later message's read sees the take and the chat, never the commands.
@@ -438,11 +438,11 @@ describe("round 1 fixes", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     const read = h.readBeliefs.mock.calls.flatMap(([window]) => window.messages.map((m) => m.text));
     expect(read).toContain("he says that every quarter");
-    for (const command of ["call 10", "fade 12", "bluff board", "@bluff bags", "Bluff, recap"]) expect(read).not.toContain(command);
-    expect(parseSocialCommand("bluff board")).toBeUndefined();
-    expect(["bluff board", "@BluffBot bags", "bluff: fade 3", "Bluff, call 20"].map(isCommand)).toEqual([true, true, true, true]);
-    expect(["bluff", "bluffing board", "call me sam", "bluff nvda rips"].map(isCommand)).toEqual([false, false, false, false]);
-    expect(commandText("@bluff bags")).toBe("bags");
+    for (const command of ["call 10", "fade 12", "focal board", "@focal bags", "focal, recap"]) expect(read).not.toContain(command);
+    expect(parseSocialCommand("focal board")).toBeUndefined();
+    expect(["focal board", "@FocalBot bags", "focal: fade 3", "focal, call 20"].map(isCommand)).toEqual([true, true, true, true]);
+    expect(["focal", "focalpoint board", "call me sam", "focal nvda rips"].map(isCommand)).toEqual([false, false, false, false]);
+    expect(commandText("@focal bags")).toBe("bags");
   });
 
   it("withdraws an uncalled card whose take its author walks back, so no call lands on it", async () => {
@@ -775,7 +775,7 @@ describe("round 4 fixes", () => {
     const [board, bags] = h.said(from);
     // sam's $5 yes leg paid $9.13; maya's $5 no leg nothing.
     expect(pnl.get(sam)).toBe(4_130_000n);
-    expect(board).toBe("leaderboard\nsam +$4.13, 100% right\nmaya -$5\nhttps://bluff.example/g/group-1");
+    expect(board).toBe("leaderboard\nsam +$4.13, 100% right\nmaya -$5\nhttps://focal.example/g/group-1");
     // Settled, both baskets are closed at their payout everywhere, and there's nothing left to fold.
     expect(state.openHoldings.map((position) => position.settled)).toEqual([true, true]);
     expect(state.trades.map((trade) => trade.closed)).toEqual([true, true]);

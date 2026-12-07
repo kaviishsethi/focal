@@ -1,5 +1,4 @@
-// The exact chat words focal acts on. Anything else is just chat. "focal" is the name members say; "bluff", the old
-// name, still works everywhere "focal" does, so older chats and muscle memory keep working.
+// The exact chat words focal acts on. Anything else is just chat. "focal" is the name members say.
 import { displayName } from "../wallets/api.ts";
 import { botConfig } from "./config.ts";
 
@@ -125,8 +124,8 @@ export function parseSocialCommand(text: string): SocialCommand | undefined {
   return Object.hasOwn(socialWords, said) ? socialWords[said] : undefined;
 }
 
-/** focal's name, or "bluff", the old one it still answers to. */
-const names = "(?:focal|bluff)";
+/** focal's name. */
+const names = "focal";
 
 const triggerPhrase = new RegExp(
   `^[\\p{Zs}\\t]*(?:@${names}\\w*[\\p{Zs}\\t,:]*)?(?:${names}|price|bet${space}on)${space}(?:that|this)[\\p{Zs}\\t]*((?:[:,.!?\\-–—][\\s\\S]*)?)$`, "iu",
@@ -144,7 +143,7 @@ export function parseTrigger(text: string): { take: string } | undefined {
   return rest === undefined ? undefined : { take: rest.replace(/^[\p{Zs}\t,:.!?\-–—]+/u, "").trim() };
 }
 
-/** A leading "focal", "@focal" (or a Telegram bot's "@FocalBot"), "focal," or "focal:" addressing focal, or the same with "bluff"; the rest is what was said. */
+/** A leading "focal", "@focal" (or a Telegram bot's "@FocalBot"), "focal," or "focal:" addressing focal; the rest is what was said. */
 const address = new RegExp(`^[\\p{Zs}\\t]*(?:@${names}\\w*|${names})(?:[\\p{Zs}\\t]*[,:])?[\\p{Zs}\\t]+`, "iu");
 
 /** The words a command is read from: "focal board" and "@focal bags" are "board" and "bags". */

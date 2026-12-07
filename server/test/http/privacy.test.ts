@@ -20,7 +20,7 @@ import type { Stack } from "./harness.ts";
 const sam = { handle: "+15555550199", name: "sam" };
 const otherSam = { handle: "+15555550123", name: "sam" };
 const boardKey = groupShareToken("g1", "s");
-const shell = "<!doctype html><html><head><title>bluff</title></head><body></body></html>";
+const shell = "<!doctype html><html><head><title>focal</title></head><body></body></html>";
 const tag = (html: string, key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)" />`).exec(html)?.[1];
 const title = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
 
@@ -53,7 +53,7 @@ async function twoSams(world: Stack) {
 
 /** The public API and the web app's index.html with its link previews, on one server. */
 async function open(world: Stack) {
-  const root = mkdtempSync(join(tmpdir(), "bluff-privacy-"));
+  const root = mkdtempSync(join(tmpdir(), "focal-privacy-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, "index.html"), shell);
   const server = await serve({

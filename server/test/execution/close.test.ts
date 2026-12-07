@@ -100,7 +100,7 @@ const expected = (lots: bigint) =>
   perpValue({ kind: "perp", symbol: "NVDA", side: "long", numBaseLots: lots, entry: ENTRY, collateral: COLLATERAL }, { mark: MARK, baseLotsDecimals: MARKET.baseLotsDecimals })!;
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "bluff-close-"));
+  dir = mkdtempSync(join(tmpdir(), "focal-close-"));
   db = new DatabaseSync(join(dir, "focal.sqlite"));
   wallets = new WalletStorage(db);
   wallets.saveMember({ handle: HANDLE, privyUserId: "did:privy:m", walletId: "wallet_member", address: TAKER }, now);

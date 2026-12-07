@@ -74,18 +74,18 @@ function harness(options: {
     limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
     send: vi.fn(async (_group, text, { replyTo, link }) => {
       if (failSend?.when(text)) throw failSend.error;
-      const id = `bluff-${nextId++}`;
+      const id = `focal-${nextId++}`;
       posted.push({ kind: "send", text, replyTo, link, id });
       return id;
     }),
     react: async (_group, messageId, emoji) => { posted.push({ kind: "react", messageId, emoji }); },
     typing: async () => { typing.push(Date.now() - start); },
     direct: async (handle, text) => { directs.push({ handle, text }); },
-    ...options.app === "telegram" && { startLink: (token: string) => `https://t.me/BluffBot?start=${token}` },
+    ...options.app === "telegram" && { startLink: (token: string) => `https://t.me/FocalBot?start=${token}` },
   };
   const boot = (executor: Executor) => createChatLoop({
     transport, storage, members, identities, wallets, executor, catalog: recordedCatalog(),
-    readBeliefs, readMarkets, setupUrl: "setupUrl" in options ? options.setupUrl : "https://bluff.example/setup", logger,
+    readBeliefs, readMarkets, setupUrl: "setupUrl" in options ? options.setupUrl : "https://focal.example/setup", logger,
     random: () => 0, publicUrl: options.publicUrl,
   });
   let loop = boot(options.executor?.(db) ?? new PaperExecutor(db));
@@ -213,7 +213,7 @@ describe("bare amounts", () => {
   /** focal's last line, and its ID. */
   const last = (posted: Posted[]) => {
     const line = posted.filter((item) => item.kind === "send").at(-1);
-    if (line?.kind !== "send") throw new Error("Bluff said nothing");
+    if (line?.kind !== "send") throw new Error("focal said nothing");
     return line;
   };
 
@@ -427,7 +427,7 @@ describe("calls", () => {
     ]);
     expect(h.db.prepare("SELECT status FROM offers").get()).toEqual({ status: "called" });
     expect(h.db.prepare("SELECT kind, ref, handle FROM paper_executions").all()).toEqual([{ kind: "basket", ref: offerId, handle: sam }]);
-    expect(cardId).toMatch(/^bluff-/);
+    expect(cardId).toMatch(/^focal-/);
   });
 
   it("lets another member tail by reply with their own amount", async () => {
@@ -487,12 +487,12 @@ describe("calls", () => {
     // A second card from the same take: a reply to the take no longer says which.
     h.db.prepare(`
       INSERT INTO offers (id, beliefId, groupId, memberId, offeredAt, status, basket, messageId, postedAt)
-        SELECT 'second', beliefId, groupId, memberId, offeredAt, status, basket, 'bluff-second', postedAt FROM offers
+        SELECT 'second', beliefId, groupId, memberId, offeredAt, status, basket, 'focal-second', postedAt FROM offers
     `).run();
     await h.message(dev, "call 10", { replyTo: takeId });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.confirmations()).toHaveLength(1);
-    await h.message(dev, "call 10", { replyTo: "bluff-second" });
+    await h.message(dev, "call 10", { replyTo: "focal-second" });
     expect(h.confirmations().at(-1)).toMatchObject({ handle: dev, ref: "second" });
   });
 
@@ -566,9 +566,9 @@ describe("calls", () => {
     // An iMessage phone handle is its own member, so its link carries no token.
     expect(h.posted.slice(-4)).toEqual([
       expect.objectContaining({ text: labelled("one link, once. then it's all in here."), replyTo: first.messageId }),
-      expect.objectContaining({ text: "https://bluff.example/setup", link: true, replyTo: undefined }),
+      expect.objectContaining({ text: "https://focal.example/setup", link: true, replyTo: undefined }),
       expect.objectContaining({ text: labelled("one link, once. then it's all in here.") }),
-      expect.objectContaining({ text: "https://bluff.example/setup", link: true }),
+      expect.objectContaining({ text: "https://focal.example/setup", link: true }),
     ]);
     expect(h.confirmations()).toEqual([]);
   });
@@ -583,8 +583,8 @@ describe("calls", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     // The group hears that the link went privately, and never sees it.
     expect(h.posted.at(-1)).toMatchObject({ kind: "send", text: labelled("sent you the link."), replyTo: first.messageId });
-    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
-    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    expect(h.sends().some((text) => text.includes("focal.example"))).toBe(false);
+    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/) }]);
     // The setup page sends the token once the member signs in with their phone and confirms.
     const token = new URL(h.directs[0]!.text).searchParams.get("t")!;
     expect(h.identities.link(token, maya, Date.now())).toBe(true);
@@ -602,7 +602,7 @@ describe("calls", () => {
     await h.offer();
     await h.message(maya, "call");
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(h.sends().at(-1)).toBe("https://bluff.example/setup");
+    expect(h.sends().at(-1)).toBe("https://focal.example/setup");
     expect(h.directs).toEqual([]);
     expect(h.db.prepare("SELECT count(*) AS count FROM chat_link_tokens").get()).toEqual({ count: 0 });
     expect(() => h!.identities.issue("imessage", maya, Date.now(), "web")).toThrow("needs no token");
@@ -614,8 +614,8 @@ describe("calls", () => {
     await h.message("7", "call", { replyTo: cardId });
     await vi.advanceTimersByTimeAsync(5_000);
     const deep = h.sends().at(-1)!;
-    expect(deep).toMatch(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/);
-    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(deep).toMatch(/^https:\/\/t\.me\/FocalBot\?start=[\w-]{22}$/);
+    expect(h.sends().some((text) => text.includes("focal.example"))).toBe(false);
     const startToken = new URL(deep).searchParams.get("start")!;
     // It can't be used on the web, and someone else opening it gets nothing.
     expect(h.identities.link(startToken, sam, Date.now())).toBe(false);
@@ -623,7 +623,7 @@ describe("calls", () => {
     expect(h.directs).toEqual([]);
 
     await h.loop.receive({ kind: "start", eventId: "start-2", handle: "7", token: startToken, at: Date.now() });
-    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/) }]);
     const webToken = new URL(h.directs[0]!.text).searchParams.get("t")!;
     expect(h.identities.describe(webToken, Date.now())).toEqual({ app: "telegram", handle: "7" });
     // Spent: a second /start gets nothing.
@@ -678,7 +678,7 @@ describe("calls", () => {
       "that one's gone.",
     ]);
     expect(replies.every(({ text }) => text.endsWith(paper))).toBe(true);
-    expect(h.posted).toContainEqual(expect.objectContaining({ text: "https://bluff.example/setup", link: true }));
+    expect(h.posted).toContainEqual(expect.objectContaining({ text: "https://focal.example/setup", link: true }));
   });
 
   it("says a card is gone before saying the member is already in", async () => {
@@ -693,7 +693,7 @@ describe("calls", () => {
     expect(h.sends().slice(-2)).toEqual([bought10, labelled("that one's gone.")]);
   });
 
-  it("tells a paused member how to turn Bluff back on", async () => {
+  it("tells a paused member how to turn focal back on", async () => {
     h = harness();
     await h.offer();
     h.fund(maya);
@@ -751,7 +751,7 @@ describe("calls", () => {
     await h.message(maya, "call 13");
     await vi.advanceTimersByTimeAsync(5_000);
     if (outcome.kind === "insufficient_funds") {
-      expect(h.sends().slice(-2)).toEqual([labelled(line), "https://bluff.example/setup?fund=13"]);
+      expect(h.sends().slice(-2)).toEqual([labelled(line), "https://focal.example/setup?fund=13"]);
     } else {
       expect(h.sends().at(-1)).toBe(labelled(line));
     }
@@ -937,7 +937,7 @@ describe("setup nudge after a card", () => {
     expect(afterCard(h.posted, cardId)).toEqual([
       { kind: "send", text: "sam, one link first. then call it in here.", replyTo: cardId, link: undefined, id: expect.any(String) },
       // An iMessage phone is its own member: the plain link.
-      { kind: "send", text: "https://bluff.example/setup", replyTo: undefined, link: true, id: expect.any(String) },
+      { kind: "send", text: "https://focal.example/setup", replyTo: undefined, link: true, id: expect.any(String) },
     ]);
     expect(h.confirmations()).toEqual([]);
     expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
@@ -946,7 +946,7 @@ describe("setup nudge after a card", () => {
     const { cardId: mayaCard } = await h.offer(maya);
     expect(afterCard(h.posted, mayaCard)).toEqual([
       expect.objectContaining({ text: "…0002, one link first. then call it in here.", replyTo: mayaCard }),
-      expect.objectContaining({ text: "https://bluff.example/setup", link: true }),
+      expect.objectContaining({ text: "https://focal.example/setup", link: true }),
     ]);
   });
 
@@ -956,13 +956,13 @@ describe("setup nudge after a card", () => {
     const { cardId } = await h.offer("7");
     const [line, link] = afterCard(h.posted, cardId);
     expect(line).toMatchObject({ kind: "send", text: "kav, one link first. then call it in here.", replyTo: cardId });
-    expect(link).toMatchObject({ kind: "send", link: true, text: expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/) });
-    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(link).toMatchObject({ kind: "send", link: true, text: expect.stringMatching(/^https:\/\/t\.me\/FocalBot\?start=[\w-]{22}$/) });
+    expect(h.sends().some((text) => text.includes("focal.example"))).toBe(false);
     const startToken = new URL(link?.kind === "send" ? link.text : "").searchParams.get("start")!;
     await h.loop.receive({ kind: "start", eventId: "start-1", handle: "8", token: startToken, at: Date.now() });
     expect(h.directs).toEqual([]);
     await h.loop.receive({ kind: "start", eventId: "start-2", handle: "7", token: startToken, at: Date.now() });
-    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    expect(h.directs).toEqual([{ handle: "7", text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/) }]);
   });
 
   it("sends an iMessage email author the link privately, or asks them to text first", async () => {
@@ -971,7 +971,7 @@ describe("setup nudge after a card", () => {
     await h.message(email, "call me maya");
     const { cardId } = await h.offer(email);
     expect(afterCard(h.posted, cardId)).toEqual([expect.objectContaining({ text: "maya, sent you the link.", replyTo: cardId })]);
-    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) }]);
+    expect(h.directs).toEqual([{ handle: email, text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/) }]);
 
     h.transport.direct = async () => { throw new ChatSendError(false, { contactFirst: true }); };
     const other = "dev@example.com";
@@ -982,7 +982,7 @@ describe("setup nudge after a card", () => {
     ]);
   });
 
-  it("gives no nudge to an author with Bluff's signer, paused or not", async () => {
+  it("gives no nudge to an author with focal's signer, paused or not", async () => {
     h = harness();
     h.fund(sam);
     h.fund(maya);
@@ -990,7 +990,7 @@ describe("setup nudge after a card", () => {
     await h.offer(sam);
     await h.offer(maya);
     expect(h.db.prepare("SELECT count(*) AS count FROM offers WHERE messageId IS NOT NULL").get()).toEqual({ count: 2 });
-    expect(h.sends().some((text) => text.includes("one link") || text.includes("bluff.example"))).toBe(false);
+    expect(h.sends().some((text) => text.includes("one link") || text.includes("focal.example"))).toBe(false);
     expect(h.db.prepare("SELECT count(*) AS count FROM nudges").get()).toEqual({ count: 0 });
   });
 
@@ -1022,7 +1022,7 @@ describe("setup nudge after a card", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(vi.mocked(h.transport.send).mock.calls.filter(([, text]) => isCard(text))).toHaveLength(2);
     expect(nudges(h)).toEqual([]);
-    expect(h.sends().some((text) => text.includes("bluff.example"))).toBe(false);
+    expect(h.sends().some((text) => text.includes("focal.example"))).toBe(false);
     expect(h.db.prepare("SELECT count(*) AS count FROM nudges").get()).toEqual({ count: 0 });
   });
 
@@ -1197,11 +1197,11 @@ describe("explicit triggers", () => {
   /** focal's posts that are cards, with what they reply to. */
   const cards = (posted: readonly Posted[]) => posted.flatMap((item) => item.kind === "send" && isCard(item.text) ? [item] : []);
 
-  it("prices the take a \"bluff that\" replies to at once, without waiting for the lull, and only once", async () => {
+  it("prices the take a \"focal that\" replies to at once, without waiting for the lull, and only once", async () => {
     h = harness();
     await h.message(dev, "morning");
     const take = await h.message(sam, quote);
-    await h.message(maya, "bluff that", { replyTo: take.messageId });
+    await h.message(maya, "focal that", { replyTo: take.messageId });
     await vi.advanceTimersByTimeAsync(10_000);
     // The reader saw the take with the chat before it, never the trigger.
     expect(h.readBeliefs).toHaveBeenCalledOnce();
@@ -1213,9 +1213,9 @@ describe("explicit triggers", () => {
     expect(h.db.prepare("SELECT count(*) AS count FROM offers").get()).toEqual({ count: 1 });
   });
 
-  it("prices the words after \"@bluff\" as the take, on the trigger's own message", async () => {
+  it("prices the words after \"@focal\" as the take, on the trigger's own message", async () => {
     h = harness();
-    const trigger = await h.message(sam, `@bluff ${quote}`, { directed: true });
+    const trigger = await h.message(sam, `@focal ${quote}`, { directed: true });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.readBeliefs.mock.calls[0]![0].messages.map(({ text }) => text)).toEqual([quote]);
     expect(cards(h.posted)).toEqual([expect.objectContaining({ replyTo: trigger.messageId })]);
@@ -1224,10 +1224,10 @@ describe("explicit triggers", () => {
   it("says so when what it was pointed at has no take, and never prices a command", async () => {
     h = harness();
     const chatter = await h.message(sam, "morning");
-    await h.message(maya, "bluff that", { replyTo: chatter.messageId });
+    await h.message(maya, "focal that", { replyTo: chatter.messageId });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.sends()).toEqual(["i don't see a take in that."]);
-    await h.message(maya, "@bluff board", { directed: true });
+    await h.message(maya, "@focal board", { directed: true });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.readBeliefs).toHaveBeenCalledOnce();
   });
@@ -1235,10 +1235,10 @@ describe("explicit triggers", () => {
 
 describe("dashboard", () => {
   it("links the web dashboard for each way of asking, and keeps the ask out of the reader", async () => {
-    h = harness({ publicUrl: "https://bluff.example" });
-    for (const ask of ["dashboard", "Portfolio", "@bluff web", "my baskets"]) await h.message(sam, ask, { directed: ask.startsWith("@") });
+    h = harness({ publicUrl: "https://focal.example" });
+    for (const ask of ["dashboard", "Portfolio", "@focal web", "my baskets"]) await h.message(sam, ask, { directed: ask.startsWith("@") });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(new Set(h.sends())).toEqual(new Set(["everything you've called, live:\nhttps://bluff.example/dashboard"]));
+    expect(new Set(h.sends())).toEqual(new Set(["everything you've called, live:\nhttps://focal.example/dashboard"]));
     expect(h.sends()).toHaveLength(4);
     expect(h.readBeliefs).not.toHaveBeenCalled();
   });

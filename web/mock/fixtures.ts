@@ -5,7 +5,7 @@ import type { SignerGrant } from "../src/contract.ts";
 export const MEMBER_ADDRESS = "BG1Ch1rkDv6473VC31HRJFg7zzfAGvsMGvMnHnAXJK1b";
 
 /** focal's signer as the mock server hands it out. */
-export const GRANTS: SignerGrant[] = [{ signerId: "kq_bluff_mock", policyIds: ["pol_bluff_mock"] }];
+export const GRANTS: SignerGrant[] = [{ signerId: "kq_focal_mock", policyIds: ["pol_focal_mock"] }];
 
 export interface Preset {
   /** Whether the member starts signed in. */
@@ -33,8 +33,8 @@ export const PRESETS = {
   approved: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS },
   returning: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS, balanceUsd: "20.00" },
   paused: { ...base, signedIn: true, displayName: "sam", walletSigners: GRANTS, paused: true, balanceUsd: "20.00" },
-  mismatch: { ...base, signedIn: true, displayName: "sam", walletSigners: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
-  "no-policy": { ...base, signedIn: true, displayName: "sam", signers: [{ signerId: "kq_bluff_mock", policyIds: [] }] },
+  mismatch: { ...base, signedIn: true, displayName: "sam", walletSigners: [{ signerId: "kq_focal_mock", policyIds: [] }] },
+  "no-policy": { ...base, signedIn: true, displayName: "sam", signers: [{ signerId: "kq_focal_mock", policyIds: [] }] },
 } satisfies Record<string, Preset>;
 
 export type PresetName = keyof typeof PRESETS;

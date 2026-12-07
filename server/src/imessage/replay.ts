@@ -58,7 +58,7 @@ export const replayAddress = (handle: string) => getBase58Decoder().decode(creat
 export type AdvanceTo = (at: number) => Promise<void>;
 
 /** focal's sends get these IDs and GUIDs, in order, so a fixture can react to the card and reply to it. */
-export const replayMessageId = (n: number) => `msg_bluff${String(n).padStart(4, "0")}`;
+export const replayMessageId = (n: number) => `msg_focal${String(n).padStart(4, "0")}`;
 export const replayGuid = (n: number) => `B1000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tailMs = 10 * 60_000;
 

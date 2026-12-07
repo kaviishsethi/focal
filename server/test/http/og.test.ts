@@ -10,7 +10,7 @@ import { createPageMeta, escapeHtml, injectMeta } from "../../src/http/og.ts";
 import { createTakeStudio } from "../../src/http/takes.ts";
 import { serve, stack } from "./harness.ts";
 
-const shell = `<!doctype html><html><head><meta charset="utf-8" /><title>bluff</title></head><body><div id="root"></div></body></html>`;
+const shell = `<!doctype html><html><head><meta charset="utf-8" /><title>focal</title></head><body><div id="root"></div></body></html>`;
 const webIndexHtml = readFileSync(new URL("../../../web/index.html", import.meta.url), "utf8");
 /** The share image Vite copies from web/public; only its bytes matter here. */
 const coverPng = Buffer.from("\x89PNG\r\n\x1a\nthe share image", "latin1");
@@ -22,14 +22,14 @@ describe("injectMeta", () => {
   it("replaces the title, adds the tags in <head> and escapes every value", () => {
     const html = injectMeta(shell, {
       title: `"><script>alert(1)</script>`, description: "it's <b>bold</b> & loud", image: "/x.png", path: "/t/a",
-    }, "https://bluff.example");
+    }, "https://focal.example");
     expect(html.match(/<title>/g)).toHaveLength(1);
     expect(html).toContain("<title>&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>");
     expect(html).not.toContain("<script>");
     expect(tag(html, "og:description")).toBe("it&#39;s &lt;b&gt;bold&lt;/b&gt; &amp; loud");
     expect(tag(html, "twitter:card")).toBe("summary_large_image");
-    expect(tag(html, "og:image")).toBe("https://bluff.example/x.png");
-    expect(tag(html, "og:url")).toBe("https://bluff.example/t/a");
+    expect(tag(html, "og:image")).toBe("https://focal.example/x.png");
+    expect(tag(html, "og:url")).toBe("https://focal.example/t/a");
     expect(html.indexOf("og:title")).toBeLessThan(html.indexOf("</head>"));
     expect(escapeHtml("a\u0000b")).toBe("ab");
   });
@@ -48,7 +48,7 @@ describe("injectMeta", () => {
   </head><body><div id="root"></div></body></html>`;
     const html = injectMeta(rich, {
       title: "focal · your baskets", description: "every call, fade and receipt you've got, live.", image: "/og-cover.png", path: "/dashboard",
-    }, "https://bluff.example");
+    }, "https://focal.example");
 
     expect(html.match(/<title\b[^>]*>[\s\S]*?<\/title>/gi)).toHaveLength(1);
     expect(html).toContain("<title>focal · your baskets</title>");
@@ -57,7 +57,7 @@ describe("injectMeta", () => {
     }
     expect(tag(html, "description")).toBe("every call, fade and receipt you&#39;ve got, live.");
     expect(tag(html, "og:title")).toBe("focal · your baskets");
-    expect(tag(html, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(tag(html, "og:image")).toBe("https://focal.example/og-cover.png");
     expect(tag(html, "twitter:card")).toBe("summary_large_image");
     expect(tag(html, "theme-color")).toBe("#0B0C0E");
     expect(html).toContain('<meta charset="UTF-8" />');
@@ -72,7 +72,7 @@ describe("pages", () => {
   const db = new DatabaseSync(":memory:");
 
   beforeAll(async () => {
-    root = mkdtempSync(join(tmpdir(), "bluff-og-"));
+    root = mkdtempSync(join(tmpdir(), "focal-og-"));
     writeFileSync(join(root, "index.html"), webIndexHtml);
     writeFileSync(join(root, "og-cover.png"), coverPng);
     const world = stack();
@@ -81,7 +81,7 @@ describe("pages", () => {
       readMarkets: (belief, candidates) => demoReader.readMarkets(belief, candidates), receipts: world.receipts,
     });
     takeId = (await takes.submit({ text: `nvda rips "to the moon" <3`, authorName: "jen" })).id;
-    const server = await serve({ webRoot: root, publicUrl: "https://bluff.example", pageMeta: createPageMeta({ source: world.source, takes }) });
+    const server = await serve({ webRoot: root, publicUrl: "https://focal.example", pageMeta: createPageMeta({ source: world.source, takes }) });
     close = server.close;
     get = server.visitor();
   });
@@ -96,25 +96,25 @@ describe("pages", () => {
     expect(page.status).toBe(200);
     expect(Number(page.headers.get("content-length"))).toBe(page.bytes.byteLength);
     expect(page.text).toContain("<title>jen on focal: “nvda rips &quot;to the moon&quot; &lt;3”</title>");
-    expect(tag(page.text, "og:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
-    expect(tag(page.text, "twitter:image")).toBe(`https://bluff.example/api/takes/${takeId}/card.png`);
+    expect(tag(page.text, "og:image")).toBe(`https://focal.example/api/takes/${takeId}/card.png`);
+    expect(tag(page.text, "twitter:image")).toBe(`https://focal.example/api/takes/${takeId}/card.png`);
   });
 
   it("gives a real board's card only with the link's key, and the cover otherwise", async () => {
-    expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://bluff.example/api/groups/g1/card.png?k=abc");
-    expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(tag((await get("GET", "/g/g1?k=abc")).text, "og:image")).toBe("https://focal.example/api/groups/g1/card.png?k=abc");
+    expect(tag((await get("GET", "/g/g1")).text, "og:image")).toBe("https://focal.example/og-cover.png");
   });
 
   it("serves the app for a direct profile link with generic preview metadata", async () => {
     const profile = await get("GET", "/g/g1/member/opaque-id?k=abc");
     expect(profile.status).toBe(200);
     expect(profile.text).toContain('<div id="root"></div>');
-    expect(tag(profile.text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    expect(tag(profile.text, "og:image")).toBe("https://focal.example/og-cover.png");
     expect(profile.text).not.toContain("k=abc");
   });
 
   it("falls back to the home tags for an unknown take or receipt, and names /dashboard", async () => {
-    for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://bluff.example/og-cover.png");
+    for (const path of ["/", "/t/nope", "/r/nope"]) expect(tag((await get("GET", path)).text, "og:image")).toBe("https://focal.example/og-cover.png");
     const home = (await get("GET", "/")).text;
     expect(home).toContain("<title>focal · where conviction comes into focus.</title>");
     expect(tag(home, "og:site_name")).toBe("focal");

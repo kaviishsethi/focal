@@ -62,19 +62,6 @@ it.each([false, true])("builds a legacy USDC transfer with exactly one signer an
   expect(await verifySignedUsdcTransaction(changedWire, expected)).toBeNull();
   expect(await verifySignedUsdcTransaction(changedWire, { ...expected, messageHash: changed.messageHash })).toBeNull();
 
-  const { instructions } = decompileTransactionMessage(message);
-  const legacyInstructions = instructions.map((instruction) => instruction.programAddress === MEMO_V2_PROGRAM
-    ? { ...instruction, data: Buffer.from(`bluff:pay:v1:${built.commitment}`) }
-    : instruction);
-  const legacy = decoder.decode(Buffer.from(compile({
-    feePayer: payerAddress, instructions: legacyInstructions, ...lifetime, legacy: true,
-  }), "base64"));
-  const legacySigned = await partiallySignTransaction([key], legacy);
-  const legacyWire = Buffer.from(Uint8Array.from(encoder.encode(legacySigned))).toString("base64");
-  const legacyHash = createHash("sha256").update(Uint8Array.from(legacy.messageBytes)).digest("hex");
-  expect(await verifySignedUsdcTransaction(legacyWire, { ...expected, messageHash: legacyHash }))
-    .toEqual({ signature: getSignatureFromTransaction(legacySigned) });
-  expect(await verifySignedUsdcTransaction(legacyWire, expected)).toBeNull();
 });
 
 it("requests finalized Base64 transaction bytes and searches transaction history for the signature", async () => {

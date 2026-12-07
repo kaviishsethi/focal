@@ -61,7 +61,7 @@ describe("a group's board", () => {
     for (const { handle } of [sam, maya, jo, dev]) {
       expect(board.text).not.toContain(handle);
       expect(board.text).not.toContain(handle.slice(1));
-      expect(board.text).not.toContain(createHash("sha256").update(`bluff:member:${handle}`).digest("hex").slice(0, 16));
+      expect(board.text).not.toContain(createHash("sha256").update(`focal:member:${handle}`).digest("hex").slice(0, 16));
     }
   });
 
@@ -213,8 +213,8 @@ describe("a group's board", () => {
       for (const secret of [maya.handle, maya.handle.slice(1), "tg-1001", "tg-1002"]) {
         expect(payload).not.toContain(secret);
       }
-      expect(payload).not.toContain(createHash("sha256").update(`bluff:member:${maya.handle}`).digest("hex").slice(0, 16));
-      expect(payload).not.toContain(createHash("sha256").update("bluff:member:tg-1001").digest("hex").slice(0, 16));
+      expect(payload).not.toContain(createHash("sha256").update(`focal:member:${maya.handle}`).digest("hex").slice(0, 16));
+      expect(payload).not.toContain(createHash("sha256").update("focal:member:tg-1001").digest("hex").slice(0, 16));
     }
   });
 

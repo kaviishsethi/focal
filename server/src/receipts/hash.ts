@@ -41,7 +41,6 @@ export interface BeliefReceiptPayload {
 }
 
 export const MEMO_PREFIX = "focal:v1:";
-export const LEGACY_MEMO_PREFIX = "bluff:v1:";
 
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -62,7 +61,7 @@ export function canonicalPayload(
   if (salt !== null && !saltPattern.test(salt)) throw new Error("A receipt salt is 32 lowercase hex characters");
   if (forecast !== undefined && salt === null) throw new Error("A v3 receipt requires a salt");
   const salted = (kind: "group" | "member", id: string) =>
-    sha256(salt === null ? `bluff:${kind}:${id}` : `bluff:${kind}:${salt}:${id}`).slice(0, 16);
+    sha256(salt === null ? `focal:${kind}:${id}` : `focal:${kind}:${salt}:${id}`).slice(0, 16);
   const base = {
     beliefId: belief.id,
     groupHash: salted("group", belief.groupId),
@@ -127,7 +126,7 @@ export function formatMemo(payload: BeliefReceiptPayload, hash: string): string 
 }
 
 export function isValidReceiptMemo(payload: BeliefReceiptPayload, hash: string, memoText: string): boolean {
-  return memoText === formatMemo(payload, hash) || memoText === `${LEGACY_MEMO_PREFIX}${hash}`;
+  return memoText === formatMemo(payload, hash);
 }
 
 /** Whether the belief, with its receipt's salt (null for a v1 receipt) and optional forecast terms, gives the expected commitment. */

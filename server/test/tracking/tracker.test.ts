@@ -445,7 +445,7 @@ describe("messages", () => {
     expect(resolutionPhrase(rate, "yes")).toBe("november unemployment rate 4.2% resolved yes");
   });
 
-  it("uses Bluff's member record for names, and a live basket has no paper label", async () => {
+  it("uses focal's member record for names, and a live basket has no paper label", async () => {
     const h = harness();
     const { offerId, cardId } = await h.card("price", []);
     const execution = new ExecutionStorage(h.db);
@@ -470,7 +470,7 @@ describe("messages", () => {
     const sent: { text: string; replyTo?: string }[] = [];
     const transport: ChatTransport = {
       app: "imessage", cardFormat: "text", limits: { messages: 30, windowMs: 60_000, typingRefreshMs: 60_000 },
-      send: async (_group, text, { replyTo }) => { sent.push({ text, replyTo }); return `bluff-${sent.length}`; },
+      send: async (_group, text, { replyTo }) => { sent.push({ text, replyTo }); return `focal-${sent.length}`; },
       react: async () => {}, typing: async () => {},
     };
     const loop = createChatLoop({

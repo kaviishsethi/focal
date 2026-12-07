@@ -45,7 +45,7 @@ function capped(subject: string, suffix = ""): string {
 }
 
 /** How a member addresses the ask itself: "make focal my", "alert me if", "watch". */
-const makePrefix = /^(?:please\s+)?(?:make|let|have)\s+(?:focal|bluff)\s+(?:be\s+)?/i;
+const makePrefix = /^(?:please\s+)?(?:make|let|have)\s+focal\s+(?:be\s+)?/i;
 const notifyPrefix = /^(?:please\s+)?(?:(?:alert|text|ping|tell|notify|message|dm|warn)\s+me\s+(?:if|when|once)|(?:if|when|once))\s+/i;
 const notifyPhrase = /\b(?:text|alert|ping|tell|notify|message|dm|warn)\s+me\b|\blet\s+me\s+know\b/i;
 
@@ -99,7 +99,7 @@ export function deriveAgentName(focus: string): string {
 
 const stopWords = new Set([
   "if", "when", "once", "me", "my", "to", "on", "the", "a", "an", "be", "and", "or", "of", "in", "at", "it", "is", "are", "for",
-  "text", "ping", "alert", "tell", "buy", "long", "short", "yes", "no", "odds", "make", "focal", "bluff", "watch", "track",
+  "text", "ping", "alert", "tell", "buy", "long", "short", "yes", "no", "odds", "make", "focal", "watch", "track",
   "cover", "all", "everything", "drops", "below", "above", "under", "over", "hits", "breaks", "crosses", "cross", "with",
 ]);
 
@@ -351,7 +351,7 @@ export function parseAgentCommand(text: string): AgentCommand | undefined {
     ?? named(/^(?:delete|remove|kill|cancel|stop)\s+(?:my\s+|the\s+)?(.+?\s+(?:agent|watcher|alert|analyst))$/, "delete");
   if (managed) return managed;
 
-  if (/^(?:please\s+)?(?:make|let|have)\s+(?:focal|bluff)\s+(?:be\s+)?(?:my|our|your|a|an|the)\s+\S/i.test(said)) return { kind: "create", focus: said };
+  if (/^(?:please\s+)?(?:make|let|have)\s+focal\s+(?:be\s+)?(?:my|our|your|a|an|the)\s+\S/i.test(said)) return { kind: "create", focus: said };
   if (/[?]$/.test(lower)) return undefined;
   if (/^(?:please\s+)?be\s+(?:my|our)\s+\S/i.test(said)) return { kind: "create", focus: said };
   if (/^(?:please\s+)?(?:set\s+(?:up\s+)?(?:an?\s+)?(?:alert|watcher|agent))\s+(?:for|on|if|when)\s+\S/i.test(said)) return { kind: "create", focus: said };

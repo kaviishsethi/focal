@@ -15,7 +15,7 @@ import type { ChatWindow } from "../../src/reader/types.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
 import { WalletStorage } from "../../src/wallets/storage.ts";
 
-const me = { id: 99, first_name: "Bluff", username: "BluffBot", is_bot: true };
+const me = { id: 99, first_name: "focal", username: "FocalBot", is_bot: true };
 const sam = { id: 7, first_name: "Sam", is_bot: false };
 const maya = { id: 8, first_name: "Maya", is_bot: false };
 const group = { id: -123, type: "group", title: "Test" } as const;
@@ -62,7 +62,7 @@ async function harness(tap?: (event: InboundEvent) => void) {
     transport: telegram.transport, storage, members: new ChatMembers(db, wallets, identities), identities, wallets,
     executor: new PaperExecutor(db),
     catalog: recordedCatalog(), readBeliefs, readMarkets, logger, random: () => 0,
-    setupUrl: "https://bluff.example/setup",
+    setupUrl: "https://focal.example/setup",
   });
   listen((event) => { tap?.(event); return loop.receive(event); });
   const service = { bot, transport: telegram.transport, stop: () => loop.stop() };
@@ -213,7 +213,7 @@ describe("group reading", () => {
     expect(testBot.readBeliefs.mock.calls.map(([window]) => window.groupId)).toEqual(["-123", "-456", "-123"]);
   });
 
-  it("names members by their Telegram first name until Bluff's record has a name, kept fresh as they speak or react", async () => {
+  it("names members by their Telegram first name until focal's record has a name, kept fresh as they speak or react", async () => {
     await testBot.message("first");
     await testBot.react(1, "❤️", maya);
     await vi.advanceTimersByTimeAsync(45_000);
@@ -283,7 +283,7 @@ describe("group reading", () => {
     await testBot.message("private", { chat: { id: sam.id, first_name: sam.first_name, type: "private" }, from: maya });
     await testBot.message("edited", {}, true);
     await testBot.message("from another bot", { from: { ...maya, is_bot: true } });
-    await testBot.message("from Bluff", { from: { ...me, is_bot: false } });
+    await testBot.message("from focal", { from: { ...me, is_bot: false } });
     await testBot.message("service", { text: undefined, pinned_message: undefined });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(testBot.readBeliefs).not.toHaveBeenCalled();
@@ -543,7 +543,7 @@ describe("stock replies", () => {
     testBot.readBeliefs.mockImplementationOnce(async (window) => [belief(window)]);
     await testBot.message(demoQuote);
     await vi.advanceTimersByTimeAsync(46_000);
-    await testBot.message("@BluffBot are you a bot?");
+    await testBot.message("@FocalBot are you a bot?");
     await vi.advanceTimersByTimeAsync(21_000);
     expect(testBot.sends()).toEqual([
       expect.objectContaining({ text: "priced that on solana if anyone wants in." }),
@@ -553,9 +553,9 @@ describe("stock replies", () => {
     ]);
   });
 
-  it("answers only recognized questions directed at Bluff, including replies and case-insensitive mentions", async () => {
+  it("answers only recognized questions directed at focal, including replies and case-insensitive mentions", async () => {
     await testBot.message("are you a bot?");
-    await testBot.message("@BluffBotExtra are you a bot?");
+    await testBot.message("@FocalBotExtra are you a bot?");
     await vi.advanceTimersByTimeAsync(15_000);
     expect(testBot.sends()).toHaveLength(0);
 
@@ -565,9 +565,9 @@ describe("stock replies", () => {
     };
     await testBot.message("are you a bot?", { reply_to_message: previous });
     await vi.advanceTimersByTimeAsync(10_000);
-    await testBot.message("what should i buy? @BluffBot");
+    await testBot.message("what should i buy? @FocalBot");
     await vi.advanceTimersByTimeAsync(10_000);
-    await testBot.message("@BLUFFBOT what do you think of tsla?");
+    await testBot.message("@FOCALBOT what do you think of tsla?");
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(testBot.sends()).toEqual([
@@ -577,8 +577,8 @@ describe("stock replies", () => {
     ]);
   });
 
-  it("prices anything else said to @bluff at once, and says so when there's no take in it", async () => {
-    await testBot.message("@bluffbot hey");
+  it("prices anything else said to @focal at once, and says so when there's no take in it", async () => {
+    await testBot.message("@focalbot hey");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(testBot.readBeliefs).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ messages: [expect.objectContaining({ text: "hey" })] }), expect.any(Number),
@@ -697,7 +697,7 @@ describe("calls in the chat", () => {
         text: "one link, once. then it's all in here.\npaper mode. no real money moves.",
         reply_parameters: { message_id: 1_000, allow_sending_without_reply: true },
       }),
-      { chat_id: String(group.id), text: expect.stringMatching(/^https:\/\/t\.me\/BluffBot\?start=[\w-]{22}$/) },
+      { chat_id: String(group.id), text: expect.stringMatching(/^https:\/\/t\.me\/FocalBot\?start=[\w-]{22}$/) },
     ]);
     expect(testBot.db.prepare("SELECT count(*) AS count FROM money_confirmations").get()).toEqual({ count: 0 });
   });
@@ -722,7 +722,7 @@ describe("calls in the chat", () => {
     await openLink(maya, mayaStart);
     const token = privateToken(maya);
     expect(token).toMatch(/^[\w-]{22}$/);
-    expect(testBot.sends().at(-1)).toEqual({ chat_id: String(maya.id), text: `https://bluff.example/setup?t=${token}` });
+    expect(testBot.sends().at(-1)).toEqual({ chat_id: String(maya.id), text: `https://focal.example/setup?t=${token}` });
     expect(testBot.identities.describe(token!, Date.now())).toEqual({ app: "telegram", handle: String(maya.id) });
     await openLink(maya, mayaStart);
     expect(privateToken(maya)).toBe(token);
@@ -733,7 +733,7 @@ describe("a private chat is a DM", () => {
   const privateChat = { id: sam.id, type: "private", first_name: sam.first_name } as const;
   const say = (text: string, overrides: Partial<Message> = {}) => testBot.message(text, { chat: privateChat, from: sam, ...overrides });
 
-  it("hands a user's own private text to the loop as their DM, said to Bluff, and keeps /start <token> its own event", async () => {
+  it("hands a user's own private text to the loop as their DM, said to focal, and keeps /start <token> its own event", async () => {
     await testBot.close();
     const seen: InboundEvent[] = [];
     testBot = await harness((event) => { seen.push(event); });
@@ -763,7 +763,7 @@ describe("a private chat is a DM", () => {
     expect(card!.text).toMatch(/<b>invest 20 · drop event<\/b>/);
     // sam has no wallet yet: their tokened setup link goes right into their own chat, never a deep link.
     expect(nudge).toMatchObject({ chat_id: "7", text: "one link and you're set. then say invest 20." });
-    expect(link).toMatchObject({ chat_id: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=[\w-]{22}$/) });
+    expect(link).toMatchObject({ chat_id: "7", text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=[\w-]{22}$/) });
 
     await testBot.bot.handleUpdate({
       update_id: 90_001,
@@ -775,7 +775,7 @@ describe("a private chat is a DM", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(sent().slice(3)).toEqual([
       expect.objectContaining({ chat_id: "7", text: "one link, once. then it's all in here.\npaper mode. no real money moves." }),
-      expect.objectContaining({ chat_id: "7", text: expect.stringMatching(/^https:\/\/bluff\.example\/setup\?t=/) }),
+      expect.objectContaining({ chat_id: "7", text: expect.stringMatching(/^https:\/\/focal\.example\/setup\?t=/) }),
     ]);
     expect(testBot.db.prepare("SELECT COUNT(*) AS n FROM money_confirmations").get()).toEqual({ n: 0 });
   });

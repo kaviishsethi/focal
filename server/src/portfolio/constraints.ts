@@ -102,7 +102,7 @@ const trailingCountClause = new RegExp(
 /** The theme with the request, count and exclusions taken out ("Build me a 4-asset semis + AI portfolio" → "semis + AI"). */
 export function themeOf(text: string): string {
   return withoutExclusions(text)
-    .replace(/^(?:hey\s+)?(?:focal|bluff)[,:]?\s+/i, "")
+    .replace(/^(?:hey\s+)?focal[,:]?\s+/i, "")
     .replace(/^(?:(?:i\s+)?(?:have\s+)?no\s+idea|(?:i'?m\s+)?not\s+sure|idk|honestly)[,;:\s]+/i, "")
     .replace(trailingCountClause, "")
     .replace(/^(?:(?:can|could|would)\s+you\s+|please\s+|pls\s+)*(?:build|make|create|give|put\s+together|set\s+up|construct|design|suggest|show)\s+(?:me\s+|us\s+)?(?:an?\s+|the\s+|my\s+)?/i, "")
@@ -172,7 +172,7 @@ const listWords = new Set((
   "a an the and or plus with of in into for me my i want would like to please just only build make create give put buy "
   + "get basket baskets portfolio portfolios mix allocation stock stocks company companies name names share shares ticker "
   + "tickers holding holdings pick picks asset assets coin coins token tokens position positions perp perps long short "
-  + "bearish fade equal equally weight weighted weights split each one two three four five six seven eight nine ten focal bluff hey d"
+  + "bearish fade equal equally weight weighted weights split each one two three four five six seven eight nine ten focal hey d"
 ).split(" "));
 
 /** The request is only the assets the person named (`said`, their words for each) and nothing else: "NVDA, AMD and TSM". */

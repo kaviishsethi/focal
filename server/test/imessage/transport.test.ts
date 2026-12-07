@@ -240,10 +240,10 @@ describe("iMessage through messages.dev", () => {
     expect(db.prepare("SELECT count(*) AS count FROM offers").get()).toEqual({ count: 0 });
   });
 
-  it("sends a private message 1:1 from Bluff's line, never in the group, and waits for it to go", async () => {
+  it("sends a private message 1:1 from focal's line, never in the group, and waits for it to go", async () => {
     const h = harness();
-    await h.messagesDev.transport.direct!(appleId, "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA");
-    expect(messageSends().map(({ body }) => body)).toEqual([{ from: line, to: appleId, text: "https://bluff.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA" }]);
+    await h.messagesDev.transport.direct!(appleId, "https://focal.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA");
+    expect(messageSends().map(({ body }) => body)).toEqual([{ from: line, to: appleId, text: "https://focal.example/setup?t=AAAAAAAAAAAAAAAAAAAAAA" }]);
     const direct = async (text: string) => {
       const sent = h.messagesDev.transport.direct!(appleId, text).then(() => undefined, (error: unknown) => error);
       // The line spaces its messages a second apart.
@@ -257,7 +257,7 @@ describe("iMessage through messages.dev", () => {
   });
 
   it("answers an Apple ID who has never texted the line in the group, to their call, and never retries the private send", async () => {
-    const h = harness({ setupUrl: "https://bluff.example/setup" });
+    const h = harness({ setupUrl: "https://focal.example/setup" });
     await card(h);
     failMessage = (body) => body.to === appleId
       ? Response.json({ error: { type: "invalid_request_error", code: "contact_has_not_messaged" } }, { status: 403 })
@@ -311,7 +311,7 @@ describe("iMessage through messages.dev", () => {
     expect(await message("msg_3", { text: "call\n20" })).toMatchObject({ text: "call\n20", original: true });
     expect(await message("msg_4", { text: null, is_audio_message: true, attachments: [{ filename: "a.caf", mime_type: "audio/x-caf", size: 1, url: null }] }))
       .toMatchObject({ text: "", original: false, media: [] });
-    expect(await message("msg_5", { text: "bluff what do you think" })).toMatchObject({ directed: true });
+    expect(await message("msg_5", { text: "focal what do you think" })).toMatchObject({ directed: true });
     expect(await message("msg_6", { text: "@focal why is nvda moving?" })).toMatchObject({ directed: true });
     expect(await message("msg_7", { text: "focal board" })).toMatchObject({ directed: true });
   });

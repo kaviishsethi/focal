@@ -26,7 +26,6 @@ const maxTransactionBytes = 1232;
 const maxU64 = 18_446_744_073_709_551_615n;
 export const USDC_MICROS_PER_CENT = 10_000n;
 export { PAYMENT_MEMO_PREFIX };
-const legacyPaymentMemoPrefix = "bluff:pay:v1:";
 const decoder = getTransactionDecoder();
 const encoder = getTransactionEncoder();
 const messageDecoder = getCompiledTransactionMessageDecoder();
@@ -54,7 +53,7 @@ export function paymentTokenAccount(owner: string, cluster: Cluster): Promise<st
 
 export function getPaymentMemoPrefix(data: ArrayLike<number> | undefined, commitment: string) {
   const memo = Buffer.from(data ?? []);
-  return ([PAYMENT_MEMO_PREFIX, legacyPaymentMemoPrefix] as const)
+  return ([PAYMENT_MEMO_PREFIX] as const)
     .find((prefix) => memo.equals(Buffer.from(prefix + commitment)));
 }
 
@@ -66,7 +65,7 @@ export function buildUsdcTransaction(payment: UsdcPayment, lifetime: PaymentLife
 
 async function buildPaymentTransaction(
   payment: UsdcPayment, lifetime: PaymentLifetime, needsRecipientAta: boolean,
-  memoPrefix: typeof PAYMENT_MEMO_PREFIX | typeof legacyPaymentMemoPrefix,
+  memoPrefix: typeof PAYMENT_MEMO_PREFIX,
 ) {
   const payer = address(payment.payerAddress);
   const payee = address(payment.payeeAddress);

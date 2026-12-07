@@ -205,7 +205,7 @@ it.each([403, 451, 400])("latches a refusal (%i) for the process and suppresses 
 
 it("walks offsets and preserves the last complete category after a failed page and restart", async () => {
   const clock = makeClock();
-  const dir = mkdtempSync(join(tmpdir(), "bluff-venues-"));
+  const dir = mkdtempSync(join(tmpdir(), "focal-venues-"));
   const path = join(dir, "focal.sqlite");
   let db = new DatabaseSync(path);
   let broken = false;

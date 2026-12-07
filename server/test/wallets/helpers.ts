@@ -42,7 +42,7 @@ export const OTHER_MINT = address("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 export const STRANGER = address("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
 const filler = address("AJooF3xRkSx1PUC5Y9dNZHy9LMHcx5xKhPxj4iW4jepf");
 
-export const IDS: SignerIds = { keyQuorumId: "kq_bluff", policyId: "pol_bluff" };
+export const IDS: SignerIds = { keyQuorumId: "kq_focal", policyId: "pol_focal" };
 export const HANDLE = "+14155552671";
 export const WALLET_ID = "wallet_member";
 

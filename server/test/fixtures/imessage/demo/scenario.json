@@ -1,5 +1,5 @@
 {
-  "about": "The demo thread on messages.dev: sam's take, the card, sam calls it for $20, maya names herself and tails for $10 by replying to the card, dev (no wallet yet) gives the card a 👍 and gets the setup link, and jo gives it a 👍, is asked how much, and calls it for $20 by replying to the card. messages.dev's API is mocked: Bluff's sends become msg_bluff0001, msg_bluff0002 and so on (GUIDs B1000000-0000-4000-8000-000000000001, …), so the card is msg_bluff0003.",
+  "about": "The demo thread on messages.dev: sam's take, the card, sam calls it for $20, maya names herself and tails for $10 by replying to the card, dev (no wallet yet) gives the card a 👍 and gets the setup link, and jo gives it a 👍, is asked how much, and calls it for $20 by replying to the card. messages.dev's API is mocked: focal's sends become msg_focal0001, msg_focal0002 and so on (GUIDs B1000000-0000-4000-8000-000000000001, …), so the card is msg_focal0003.",
   "line": "+12025550100",
   "members": [
     {

@@ -14,7 +14,7 @@ afterEach(() => {
 const build = (text: string, openai: BeliefClient | null) => buildPortfolioFromBelief({ text, catalog, openai, now, logger: quiet });
 
 describe("the model proposer", () => {
-  it("asks for strict JSON grounded in the holdable shortlist, with Bluff's model and a timeout", async () => {
+  it("asks for strict JSON grounded in the holdable shortlist, with focal's model and a timeout", async () => {
     const { client, calls } = modelReturning({ name: "", summary: "", picks: [], events: [] });
     await build("Build me a 3-asset AI portfolio without TSLA", client);
     const [{ body, options }] = calls as [(typeof calls)[number]];

@@ -146,7 +146,7 @@ export function createIMessageTransport(
           kind: "message", eventId, groupId, messageId: event.messageId, handle: event.senderHandle,
           fallbackName: handleFallback(event.senderHandle), text: event.text, media: event.media,
           original: event.textOnly, at: event.sentAt, replyTo,
-          directed: dm || /\b(?:focal|bluff)\b/i.test(event.text) || parent?.fromMe === true, directedText: event.text, ...chatKind,
+          directed: dm || /\bfocal\b/i.test(event.text) || parent?.fromMe === true, directedText: event.text, ...chatKind,
         };
       }
       case "reaction.added":

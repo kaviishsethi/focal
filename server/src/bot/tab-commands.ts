@@ -53,14 +53,14 @@ export type TabCommand =
 
 export interface ParsedTab {
   command: TabCommand;
-  /** Said to focal ("focal, …", "@focal …", or the old "bluff" forms) or through "/tab": an unknown name gets an answer, not silence. */
+  /** Said to focal ("focal, …", "@focal …") or through "/tab": an unknown name gets an answer, not silence. */
   addressed: boolean;
 }
 
 const lineBreak = /[\n\r\v\f\u0085\u2028\u2029]/;
-/** "focal, …" or "@focal …" (or the old "bluff" forms): the name itself, never "@focalhelper" or "@bluff_other", who are someone else. */
-const addressPrefix = /^@?(?:focal|bluff)[:,]?\s+/iu;
-/** "/tab …" or "tab …". A transport takes focal's own "@BluffBot" off its command, so "/tab@anyone" is another bot's. */
+/** "focal, …" or "@focal …": the name itself, never "@focalhelper" or "@focal_other", who are someone else. */
+const addressPrefix = /^@?focal[:,]?\s+/iu;
+/** "/tab …" or "tab …". A transport takes focal's own "@FocalBot" off its command, so "/tab@anyone" is another bot's. */
 const tabPrefix = /^\/tab(?:\s+|$)|^tab\s+/iu;
 const addressedCommand = /^\/[a-z0-9_]+@/iu;
 
@@ -301,7 +301,7 @@ function sendShape(said: string): TabCommand | null {
 const railOf = (raw: string | undefined) => (raw === undefined ? {} : { rail: raw.toLowerCase().replace(/\s+/g, " ") });
 
 /**
- * A tab command, or null for chat. One line only. "focal, …", "@focal …" (or "bluff" for either), "/tab …" and "tab …" lead in and mark it
+ * A tab command, or null for chat. One line only. "focal, …", "@focal …", "/tab …" and "tab …" lead in and mark it
  * addressed. "/tab@AnyBot …" is null: a transport takes focal's own name off its command, so what's left is another's. `hasReply`: the message replies to another, which "not me" and "got it" need.
  */
 export function parseTabCommand(text: string, { hasReply = false }: { hasReply?: boolean } = {}): ParsedTab | null {
@@ -312,7 +312,7 @@ export function parseTabCommand(text: string, { hasReply = false }: { hasReply?:
   if (addressPrefix.test(body)) {
     body = body.replace(addressPrefix, "");
     addressed = true;
-  } else if (/^@?(?:focal|bluff)\w*[:,]?$/iu.test(body)) {
+  } else if (/^@?focal\w*[:,]?$/iu.test(body)) {
     return null;
   }
   let viaTab = false;
