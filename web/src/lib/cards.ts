@@ -10,18 +10,20 @@ export const legDetail = (leg: Pick<CardLeg, "kind">) => VENUE[leg.kind];
  * A leg as a ticker, symbol then how it's held: "SOL→SPOT", "NVDA→1X", "TSLA→1X S", "FED→YES". An event's market ID
  * keeps its first part ("NVDA-200" reads NVDA).
  */
-export function legTicker(leg: { kind: CardLeg["kind"]; symbol: string; side: CardLeg["side"] }): string {
+export function legTicker(leg: { kind: CardLeg["kind"]; symbol: string; side: CardLeg["side"]; leverage?: number }): string {
   const symbol = (leg.kind === "event" ? leg.symbol.split(/[-_:]/)[0] || leg.symbol : leg.symbol).toUpperCase();
+  const lev = leg.leverage ?? 1;
   if (leg.kind === "spot") return `${symbol}→SPOT`;
-  if (leg.kind === "perp") return `${symbol}→1X${leg.side === "short" ? " S" : ""}`;
+  if (leg.kind === "perp") return `${symbol}→${lev}X${leg.side === "short" ? " S" : ""}`;
   return `${symbol}→${leg.side.toUpperCase()}`;
 }
 
-/** A leg as a holding: "SOL · Spot", "NVDA · 1x Long", "TSLA · 1x Short", "FED · Yes". */
-export function legName(leg: { kind: CardLeg["kind"]; symbol: string; side: string }): string {
+/** A leg as a holding: "SOL · Spot", "NVDA · 1x Long", "TSLA · 3x Short", "FED · Yes". */
+export function legName(leg: { kind: CardLeg["kind"]; symbol: string; side: string; leverage?: number }): string {
   const symbol = (leg.kind === "event" ? leg.symbol.split(/[-_:]/)[0] || leg.symbol : leg.symbol).toUpperCase();
+  const lev = leg.leverage ?? 1;
   if (leg.kind === "spot") return `${symbol} · Spot`;
-  if (leg.kind === "perp") return `${symbol} · 1x ${leg.side === "short" ? "Short" : "Long"}`;
+  if (leg.kind === "perp") return `${symbol} · ${lev}x ${leg.side === "short" ? "Short" : "Long"}`;
   return `${symbol} · ${leg.side === "no" ? "No" : "Yes"}`;
 }
 

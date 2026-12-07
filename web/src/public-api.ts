@@ -145,6 +145,8 @@ export interface CardLeg {
   /** The perp's Phoenix symbol, the event's Jupiter market ID, or the spot token's symbol. */
   symbol: string;
   side: "long" | "short" | "yes" | "no" | "buy";
+  /** Perp leverage (1 by default; > 1 when explicitly chosen on isolated perps). */
+  leverage?: number;
   /** What the leg does for the take. */
   reason: string;
 }
@@ -410,14 +412,27 @@ export interface PolicySummary {
 
 export interface LiveMarketsResponse {
   asOf: number;
-  source: "live";
-  /** Phoenix perps open for a 1x leg (active, with a mark). */
+  source: "live" | "demo";
+  /** Phoenix perps open for trading (active, with a mark). */
   perpCount: number;
   /** Jupiter markets open now. */
   eventCount: number;
-  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean }[];
+  /** Curated Solana spot tokens with a fresh price. */
+  spotCount: number;
+  featuredPerps: { symbol: string; name: string; assetClass: string; markUsd: number; tickSize: number; isolatedOnly: boolean; maxLeverage: number }[];
   featuredEvents: { marketId: string; eventTitle: string; title: string; yesCents: number; noCents: number; volumeUsd: number; closesAt: number }[];
+  /** Every priced spot token, in the registry's order. */
+  featuredSpots: { symbol: string; name: string; mint: string; markUsd: number }[];
   policySummary: PolicySummary;
+}
+
+export interface DashboardBuyInput {
+  kind: "spot" | "perp" | "event";
+  symbol: string;
+  side: "buy" | "long" | "short" | "yes" | "no";
+  amountUsd: number;
+  /** Optional isolated perp leverage (1..maxLeverage); only valid when kind === "perp". */
+  leverage?: number;
 }
 
 export interface WalletBalanceResponse {
@@ -552,6 +567,10 @@ export const foldDashboardPosition = (positionId: string, token: string) =>
 /** Calls or fades an open card (DashboardOpenCard.offerId) with the same guards as the chat. */
 export const actOnDashboardCard = (offerId: string, input: CardActionInput, token: string) =>
   request<DashboardActionResponse>("POST", "/api/dashboard/action", { offerId, ...input }, token);
+
+/** Buys, shorts, or takes a side on one asset directly from /dashboard under the member's private scope. */
+export const buyDashboardAsset = (input: DashboardBuyInput, token: string) =>
+  request<DashboardActionResponse>("POST", "/api/dashboard/buy", input, token);
 
 /** Reads and prices a take; 429 when the studio is busy. */
 export const submitPublicTake = (input: TakeInput) => request<PublicTakeResponse>("POST", "/api/takes", input);
