@@ -123,7 +123,7 @@ describe("conversational DM router (dmChat)", () => {
         return { action: "reply", reply: "hey — what's on your mind? ask about any market or drop a take." };
       }
       if (input.message === "yeah i think it rips this month") {
-        return { action: "price_take", thesis: "nvda rips this month" };
+        return { action: "price_take", scope: "single", thesis: "nvda rips this month" };
       }
       if (input.message === "keep an eye on nvda for me") {
         return { action: "create_agent", agentAsk: "make focal my nvda analyst" };

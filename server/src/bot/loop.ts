@@ -1523,7 +1523,7 @@ export function createChatLoop({
       }
       if (decision?.action === "price_take") {
         rememberDmTurn(groupId, "user", words);
-        const postedCard = await dmPrice(event, decision.thesis);
+        const postedCard = await dmPrice(event, decision.thesis, decision.scope === "portfolio");
         if (postedCard) rememberDmTurn(groupId, "assistant", `priced a basket for: ${decision.thesis}`);
         if (!postedCard) void maybeNudgeDmSetup(event);
         return;
@@ -1548,7 +1548,7 @@ export function createChatLoop({
    * between, then posted as the DM's card (postOffer). Always answered: the card, or one line saying why not. Only a
    * belief from this message, in this DM, by this member counts, and only an offer on those.
    */
-  async function dmPrice(event: InboundMessage, take: string): Promise<boolean> {
+  async function dmPrice(event: InboundMessage, take: string, forcePortfolio = false): Promise<boolean> {
     const { groupId, handle } = event;
     const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId }]]);
     const now = Date.now();
@@ -1563,7 +1563,10 @@ export function createChatLoop({
     };
     let plan: Awaited<ReturnType<PortfolioBuilder>>;
     try {
-      plan = await buildPortfolio({ window, messageId: event.messageId, memberId: handle, now, history: dmHistory });
+      plan = await buildPortfolio({
+        window, messageId: event.messageId, memberId: handle, now, history: dmHistory,
+        ...(forcePortfolio ? { forcePortfolio: true } : {}),
+      });
     } catch {
       logger.warn("portfolio build failed", { groupId });
       reply(lines.readFailed);

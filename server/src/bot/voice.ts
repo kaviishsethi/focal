@@ -110,10 +110,10 @@ export function dmCard(text: OfferText, labels: readonly string[], html: boolean
     const card = [...text.card.lines, ...labels, dmCueLine(text.card)].join("\n");
     return card.length > botConfig.send.maxTextLength ? undefined : card;
   }
-  const [, ...lines] = text.card.lines;
+  const body = text.card.lines[0]?.startsWith("“") ? text.card.lines.slice(1) : text.card.lines;
   const bold = [dmCueLine(text.card), ...labels];
-  if ([...lines, "", ...bold].join("\n").length > botConfig.send.maxTextLength) return undefined;
-  return [...lines.map(escapeHtml), "", ...bold.map((line) => `<b>${escapeHtml(line)}</b>`)].join("\n");
+  if ([...body, "", ...bold].join("\n").length > botConfig.send.maxTextLength) return undefined;
+  return [...body.map(escapeHtml), "", ...bold.map((line) => `<b>${escapeHtml(line)}</b>`)].join("\n");
 }
 
 /** What Bluff says in a member's 1:1 chat where a group's line wouldn't fit. Everything else is `lines`. */

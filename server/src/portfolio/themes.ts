@@ -407,8 +407,8 @@ interface UniverseAsset {
   aliases: readonly string[];
 }
 
-/** The curated assets and every catalog instrument, by canonical symbol. */
-function universeOf(catalog: Pick<Catalog, "instruments">): UniverseAsset[] {
+/** The curated assets, every catalog instrument, and every live verified spot/RWA token, by canonical symbol. */
+function universeOf(catalog: Pick<Catalog, "instruments" | "spots">): UniverseAsset[] {
   const assets = new Map<string, UniverseAsset>();
   for (const [symbol, info] of Object.entries(assetInfo)) {
     assets.set(symbol, { symbol, name: info.name, assetClass: info.assetClass, tags: info.tags, blurb: info.blurb, aliases: info.aliases ?? [] });
@@ -420,6 +420,20 @@ function universeOf(catalog: Pick<Catalog, "instruments">): UniverseAsset[] {
     assets.set(symbol, {
       symbol, name, assetClass: instrument.assetClass, tags: [instrument.assetClass], aliases: [],
       blurb: `Tracks ${name}${instrument.assetClass === "crypto" ? ", a crypto asset" : ""}.`,
+    });
+  }
+  for (const spot of catalog.spots ?? []) {
+    if (spot.priceMicros === null || spot.priceMicros <= 0n) continue;
+    const bare = /x$/i.test(spot.symbol) && spot.symbol.length >= 2 ? canonicalSymbol(spot.symbol.slice(0, -1)) : canonicalSymbol(spot.symbol);
+    if (assets.has(bare) || assets.has(canonicalSymbol(spot.symbol))) continue;
+    const assetClass = spot.assetClass ?? "crypto";
+    assets.set(canonicalSymbol(spot.symbol), {
+      symbol: canonicalSymbol(spot.symbol),
+      name: spot.name,
+      assetClass,
+      tags: [assetClass, ...spot.aliases],
+      aliases: spot.aliases,
+      blurb: `Tracks ${spot.name}.`,
     });
   }
   return [...assets.values()];
@@ -627,6 +641,18 @@ export function buildShortlist(input: {
     // no theme, a strong match is a candidate on its own.
     if (byScore.has(symbol)) add(symbol, score);
     else if (!matchedThemes.length && score >= 0.35) add(symbol, 2 * score, direction === "short" ? "short" : undefined, direction === "short" ? 1 : 0);
+  }
+  // When a novel thesis matches no curated theme and BM25 yields too few live assets, surface diverse live-priced
+  // equities, commodities, and crypto from the verified catalog so the portfolio LLM can still pick real holdings.
+  if (!matchedThemes.length && !named.length && byScore.size < 6) {
+    const fallbackSide = direction === "short" ? "short" as const : "long" as const;
+    for (const asset of universe) {
+      if (byScore.has(asset.symbol) || excluded.has(asset.symbol)) continue;
+      const where = availability(asset.symbol, catalog, spot, input.preferSpot === true, { side: fallbackSide, excludePerps });
+      if (where.status !== "eligible" && where.status !== "spot") continue;
+      add(asset.symbol, 0.2, fallbackSide, 0);
+      if (byScore.size >= 36) break;
+    }
   }
 
   const assets = new Map(universe.map((asset) => [asset.symbol, asset]));

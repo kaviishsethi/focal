@@ -113,8 +113,10 @@ export function buildPortfolio(input: BuildPortfolioInput): PortfolioProposal {
       continue;
     }
     if (drafts.length >= maxAssets) {
-      say({ ticker: symbol, name, reason: constraints.count !== undefined && constraints.count <= portfolioLimits.maxHoldings
-        ? `past the ${maxAssets} holdings you asked for` : `a portfolio holds at most ${portfolioLimits.maxHoldings}` });
+      if (constraints.named.includes(symbol) || (constraints.countAsked !== undefined && constraints.countAsked > maxAssets)) {
+        say({ ticker: symbol, name, reason: constraints.count !== undefined && constraints.count <= portfolioLimits.maxHoldings
+          ? `past the ${maxAssets} holdings you asked for` : `a portfolio holds at most ${portfolioLimits.maxHoldings}` });
+      }
       continue;
     }
     const rationale = cleanRationale(pick.rationale) || info?.blurb || `Tracks ${name}.`;
@@ -270,7 +272,7 @@ export function deterministicProposal(input: {
 }): { name: string; summary: string; picks: PortfolioPick[] } {
   const { thesis, constraints, shortlist, catalog, now } = input;
   const target = Math.min(constraints.count ?? portfolioLimits.defaultCount, portfolioLimits.maxHoldings);
-  const holdable = shortlist.candidates.filter(({ status }) => status === "eligible" || status === "spot");
+  const holdable = shortlist.candidates.filter(({ status, score }) => (status === "eligible" || status === "spot") && score >= 1);
   const chosen = constraints.namedOnly
     ? constraints.named.flatMap((symbol) => shortlist.candidates.filter((candidate) => candidate.symbol === symbol))
     : holdable.slice(0, target);

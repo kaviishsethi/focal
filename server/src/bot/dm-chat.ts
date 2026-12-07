@@ -27,7 +27,7 @@ export interface DmChatInput {
 
 export type DmChatDecision =
   | { action: "reply"; reply: string }
-  | { action: "price_take"; thesis: string }
+  | { action: "price_take"; thesis: string; scope: "single" | "portfolio" }
   | { action: "create_agent"; agentAsk: string };
 
 export type DmChatResponder = (input: DmChatInput) => Promise<DmChatDecision | null>;
@@ -37,6 +37,7 @@ const maxReplyChars = 360;
 
 const dmChatSchema = z.object({
   action: z.enum(["reply", "price_take", "create_agent"]),
+  scope: z.enum(["single", "portfolio"]).nullable(),
   reply: z.string().nullable(),
   thesis: z.string().nullable(),
   agentAsk: z.string().nullable(),
@@ -45,10 +46,11 @@ const dmChatSchema = z.object({
 const dmChatInstructions = [
   "You are focal — a sharp, calm, concise investing assistant in a 1:1 iMessage/Telegram chat on Solana.",
   "You help people talk through markets, answer quick research questions, track assets/alerts, and turn investing beliefs into live Solana portfolios (Phoenix perps, verified Jupiter spot & Token-2022 RWAs like stocks/ETFs/gold/pre-IPOs, and Jupiter prediction markets).",
-  "Return JSON matching: { \"action\": \"reply\" | \"price_take\" | \"create_agent\", \"reply\": string | null, \"thesis\": string | null, \"agentAsk\": string | null }.",
+  "Return JSON matching: { \"action\": \"reply\" | \"price_take\" | \"create_agent\", \"scope\": \"single\" | \"portfolio\" | null, \"reply\": string | null, \"thesis\": string | null, \"agentAsk\": string | null }.",
   "",
   "When to choose each action:",
   "1. action = \"price_take\": the user is stating a directional investing belief, rotation/macro view, or asking to build/price a basket or trade (e.g. \"i think gold rips\", \"rotation into crypto\", \"tech rips later this month\", \"short big tech\", \"build me an ai basket\", or a follow-up like \"yeah price that\" / \"actually do gold instead\").",
+  "   - Set `scope` to \"portfolio\" for any sector, theme, macro view, rotation, or multi-asset idea (e.g. \"tech rips\", \"rotation into crypto\", \"healthcare bounces\", \"ai and gold\"), and \"single\" when they clearly mean one specific asset or one specific event (e.g. \"nvda rips\", \"spyx runs\", \"fed holds in january\").",
   "   - Set `thesis` to a clear, standalone 1-sentence thesis resolving any pronouns (\"it\", \"that\", \"them\") and carrying forward relevant sectors/tickers just discussed in history (e.g. if the prior turn discussed tech/NVDA/TSLA/chips and the user says \"yea i think tech rips later this month\", write \"tech and chip stocks (NVDA, TSLA, big tech) rip later this month\").",
   "   - Set `reply` to null.",
   "2. action = \"create_agent\": the user is asking you to monitor, cover, watch, or alert/text them on an asset, price level, or prediction odds.",
@@ -141,7 +143,7 @@ export function createDmChatResponder({ client, model = readerConfig.model }: Dm
       const data = parsed.data;
       if (data.action === "price_take") {
         const thesis = data.thesis?.trim() || message.trim();
-        return thesis ? { action: "price_take", thesis } : null;
+        return thesis ? { action: "price_take", thesis, scope: data.scope ?? "single" } : null;
       }
       if (data.action === "create_agent") {
         const agentAsk = data.agentAsk?.trim() || message.trim();

@@ -39,7 +39,7 @@ export type * from "./types.ts";
 /** A thesis longer than this is cut: a sentence or two. */
 export const maxThesisChars = 300;
 /** Candidates the model reads. */
-const modelCandidates = 24;
+const modelCandidates = 36;
 
 export interface BuildFromBeliefInput {
   text: string;

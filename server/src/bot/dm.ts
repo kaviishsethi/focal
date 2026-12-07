@@ -9,15 +9,15 @@
 // The portfolio. A DM's take is priced by a PortfolioBuilder. Building is async (the reader, market reads); deciding
 // is not, so the loop decides on the history at that moment and reserves the offer with no await in between, as a
 // group's card is. Without one, the group's own pipeline builds it (beliefPortfolio).
-import { config, marksOf, minimumOf, offerKeys, partsOf, previewAmount } from "../basket/index.ts";
-import type { Belief, NoOfferReason, PastOffer } from "../basket/index.ts";
-import { buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, namedIn } from "../portfolio/index.ts";
+import { config, formatMoney, marksOf, minimumOf, offerKeys, partsOf, previewAmount, previewLine } from "../basket/index.ts";
+import type { Belief, Catalog, NoOfferReason, PastOffer } from "../basket/index.ts";
+import { buildPortfolioFromBelief, isPortfolioPrompt, namedIn, portfolioMinimum, sizePortfolio } from "../portfolio/index.ts";
+import type { PortfolioProposal } from "../portfolio/index.ts";
 import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
-import { clip } from "../social/voice.ts";
 import { isDmGroup } from "./transport.ts";
 
 export const dmConfig = {
@@ -62,6 +62,8 @@ export interface PortfolioRequest {
   now: number;
   /** The member's offer history as the DM's cap reads it (cappedHistory), read fresh on each call. */
   history: (memberId: string) => readonly PastOffer[];
+  /** When the conversational router already classified this take as a multi-asset theme/portfolio, skip regex gating. */
+  forcePortfolio?: boolean;
 }
 
 /** A built portfolio, read and ready to decide. */
@@ -82,6 +84,55 @@ export type PortfolioBuilder = (request: PortfolioRequest) => Promise<PortfolioP
  * Solana portfolio engine (spot + 1x perps + prediction markets) with plain-English reasoning and left-out items;
  * single-asset takes fall back cleanly to Bluff's standard belief pipeline (beliefPortfolio).
  */
+const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%`;
+
+function dmHoldingLine(holding: PortfolioProposal["holdings"][number], catalog: Catalog): string {
+  const share = pct(holding.targetBps);
+  if (holding.venueKind === "event") {
+    const leg = holding.leg?.kind === "event" ? holding.leg : null;
+    const cents = leg ? `${(leg.averagePrice + 5_000n) / 10_000n}¢` : null;
+    return `${share} ${holding.side} · ${holding.name.toLowerCase()}${cents ? ` (${cents})` : ""}`;
+  }
+  if (holding.venueKind === "spot") {
+    const spot = catalog.spots?.find((s) => s.symbol === holding.symbol);
+    const price = spot?.priceMicros ? ` · ${formatMoney(spot.priceMicros)}` : "";
+    return `${share} ${holding.symbol}${price}`;
+  }
+  const perp = catalog.perps.find((p) => p.symbol === holding.symbol);
+  const price = perp?.mark ? ` · ${formatMoney(perp.mark)}` : "";
+  return `${share} ${holding.side} ${holding.symbol}${price} (perp)`;
+}
+
+/** Clean, scannable iMessage/Telegram DM portfolio card: title, spaced holdings with live prices, and cue. */
+export function formatDmPortfolioCard(proposal: PortfolioProposal, amountMicros: bigint, catalog: Catalog): string[] {
+  const out: string[] = [
+    proposal.holdings.length
+      ? `${proposal.name.toLowerCase()} · ${proposal.holdings.length} holdings`
+      : proposal.name.toLowerCase(),
+    "",
+    ...proposal.holdings.map((holding) => dmHoldingLine(holding, catalog)),
+  ];
+  const excluded = proposal.leftOut.filter(({ reason }) => reason === "excluded by your rule").slice(0, 3);
+  if (excluded.length) {
+    out.push("", `left out: ${excluded.map(({ ticker }) => ticker).join(", ")} (excluded)`);
+  }
+  if (proposal.unresolvedExclusions?.length) {
+    out.push(`couldn't match ${proposal.unresolvedExclusions.join(", ")} to an asset.`);
+  }
+  if (proposal.shortfall) out.push(proposal.shortfall.toLowerCase());
+  const minimum = portfolioMinimum(proposal);
+  if (proposal.basket && minimum !== null) {
+    out.push("");
+    const hasEvent = proposal.holdings.some(({ venueKind }) => venueKind === "event");
+    if (hasEvent && amountMicros >= minimum) {
+      const sized = sizePortfolio(proposal, amountMicros);
+      if (sized.basket?.kind === "sized") out.push(previewLine(proposal.basket, sized.basketMicros, marksOf(catalog)));
+    }
+    out.push(`min ${formatMoney(minimum)}`);
+  }
+  return out;
+}
+
 export function dmPortfolioBuilder(
   deps: Omit<OfferDeps, "history"> & {
     readBeliefs: (window: ChatWindow, now: number) => Promise<Belief[]>;
@@ -110,7 +161,7 @@ export function dmPortfolioBuilder(
         const basket = proposal.basket;
         const beliefs = partsOf(basket).map(({ belief }) => belief);
         const amountMicros = previewAmount(minimumOf(basket));
-        const cardLines = formatPortfolioCard(proposal, amountMicros, marksOf(current)).split("\n").filter(Boolean);
+        const cardLines = formatDmPortfolioCard(proposal, amountMicros, current);
         return {
           beliefs,
           decide(at) {
@@ -141,7 +192,7 @@ export function dmPortfolioBuilder(
                 text: {
                   chatLines: [],
                   card: {
-                    lines: [`“${clip(text, 140)}”`, ...cardLines],
+                    lines: cardLines,
                     amountMicros,
                     ...(kinds.has("perp") && kinds.has("event") && !kinds.has("spot") ? { drop: "event" as const } : {}),
                   },
@@ -167,9 +218,9 @@ export function dmPortfolioBuilder(
       return undefined;
     };
 
-    if (text && isPortfolioPrompt(text, current)) {
+    if (text && (request.forcePortfolio || isPortfolioPrompt(text, current))) {
       const themePlan = await buildThemePlan();
-      if (themePlan) return themePlan;
+      if (themePlan && (themePlan.beliefs.length > 0 || !request.forcePortfolio)) return themePlan;
     }
     const singlePlan = await fallback(request);
     // If the reader found a real directional take on a broad theme/sector (e.g. "tech rips later this month",

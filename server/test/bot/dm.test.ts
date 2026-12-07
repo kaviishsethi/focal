@@ -492,7 +492,7 @@ describe("the portfolio builder", () => {
     h.fund();
     await h.message("build me a 4-asset AI and gold portfolio without tsla");
     const [[, firstCard]] = h.fresh() as [[string, string]];
-    expect(firstCard).toContain("TSLA (excluded by your rule)");
+    expect(firstCard).toContain("left out: TSLA (excluded)");
 
     // "short big tech" overlaps on MSFT/NVDA with the uncalled AI & gold card, so it must still build.
     await h.message("short big tech");
