@@ -11,7 +11,7 @@ const FACES: Record<Expression, string> = { poker: pokerFace, smirk, nod };
 
 export interface TicketLeg {
   label: string;
-  /** The venue and price, in words: "phoenix · $182.40". */
+  /** The venue and price, in words: "phoenix · $182.40", "jupiter · spot". */
   detail?: string;
   /** "75%" before an amount, "$15" after. */
   share?: string;

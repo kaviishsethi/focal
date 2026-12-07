@@ -16,7 +16,7 @@ import {
   type GuardVerificationResponse,
   type PublicTakeResponse,
 } from "../public-api.ts";
-import "../dashboard.css";
+import "../take.css";
 
 const AMOUNTS = [10, 20, 50, 100] as const;
 type Drop = "none" | "perp" | "event";

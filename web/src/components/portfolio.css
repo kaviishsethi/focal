@@ -1,0 +1,61 @@
+/* Holdings tiles and their notes. Colours come from the sheet they sit on: --tile, --ink, --ink-2, --ink-3, --line. */
+
+.pf-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-tile {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 12px 14px;
+  border-radius: 3px;
+  background: var(--tile);
+}
+
+.pf-venue {
+  color: var(--ink-2);
+  font: 400 11px/1.35 var(--font-mono);
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.pf-share {
+  color: var(--ink);
+  font: 400 22px/1.1 var(--font-ui);
+  letter-spacing: -0.02em;
+}
+
+.pf-why {
+  color: var(--ink-3);
+  font: 400 11.5px/1.45 var(--font-mono);
+}
+
+.pf-notes { display: grid; gap: 8px; margin-top: 12px; }
+
+.pf-shortfall { margin: 0; color: var(--ink); font: 400 13px/1.5 var(--font-ui); }
+
+.pf-left-out {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.pf-left-out > div {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) 1fr;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.pf-left-out dt { color: var(--ink); font: 500 11.5px/1.45 var(--font-mono); }
+.pf-left-out dd { margin: 0; color: var(--ink-2); font: 400 12px/1.45 var(--font-ui); }
+
+.pf-coverage { margin: 0; color: var(--ink-3); font: 400 11px/1.45 var(--font-mono); }

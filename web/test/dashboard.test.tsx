@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.tsx";
+import { ridge } from "../src/lib/bayer.ts";
+import { pnlPath } from "../src/screens/Dashboard.tsx";
 import type {
   DashboardOpenCard,
   DashboardPosition,
   DashboardSummaryResponse,
   GuardVerificationResponse,
   PayoffView,
+  PortfolioBuildResponse,
   PublicTakeResponse,
 } from "../src/public-api.ts";
 import { SessionContext, type Session } from "../src/session.ts";
@@ -170,53 +173,76 @@ function open(path: string, session: Session | null = path === "/dashboard" ? me
   return user;
 }
 
+const positionsOf = () => screen.getByRole("region", { name: "Solana positions & baskets" });
+
 describe("/dashboard", () => {
-  it("opens the signed-in member's account", async () => {
+  it("opens the signed-in member's sheet: masthead, equity over the halftone chart, and their positions", async () => {
     const seen = server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     open("/dashboard");
-    expect(await screen.findByText("$124")).toBeTruthy();
+    const equity = await screen.findByText("124");
     expect(screen.getByText(".80")).toBeTruthy();
+    // Net P&L is up, so the equity numeral is banknote green.
+    expect(equity.classList.contains("is-tone-gain")).toBe(true);
+    expect(screen.getByText("portfolio → usd")).toBeTruthy();
+    // Open P&L against what's in: $3.10 on $30.
+    expect(screen.getByText("▲ +10.3%").closest(".is-delta")!.textContent).toBe("▲ +10.3% vs cost basis · ▲ +$3.10");
+    expect(screen.getByRole("img", { name: "net p&l over time, 1 settled: now ▲ +$14.20" })).toBeTruthy();
     expect(screen.getByText("▲ +$14.20")).toBeTruthy();
     expect(screen.getByText("62%")).toBeTruthy();
-    expect(within(screen.getByRole("radiogroup", { name: "section" })).getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "active 2",
-      "rivalries 1",
-      "open cards 1",
-      "history 1",
-    ]);
+    expect(screen.getByRole("link", { name: "add money" }).getAttribute("href")).toBe("/setup");
+    expect(screen.getByRole("link", { name: "signer active · pause" }).getAttribute("href")).toBe("/access");
+    expect(within(screen.getByRole("radiogroup", { name: "view" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["open 2", "settled 1"]);
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/dashboard/summary"]);
     expect(seen[0]!.auth).toBe("Bearer token-1");
-    // Both open positions, with their signed P&L.
-    expect(screen.getByText("▲ +$4.20")).toBeTruthy();
-    expect(screen.getByText("▼ −$1.10")).toBeTruthy();
+    // Both open positions, with their tickers, value and signed P&L.
+    const positions = positionsOf();
+    expect(within(positions).getAllByText("NVDA→1X · NVDA→YES")).toHaveLength(1);
+    expect(within(positions).getByText("FED→NO")).toBeTruthy();
+    expect(within(positions).getByText("24.20")).toBeTruthy();
+    expect(within(positions).getByText("▲ +$4.20")).toBeTruthy();
+    expect(within(positions).getByText("▼ −$1.10")).toBeTruthy();
+    expect(within(positions).getByText("▼ −11%")).toBeTruthy();
+  });
+
+  it("colours the equity crimson when net P&L is down, and says when the signer is paused", async () => {
+    const down = summary({
+      metrics: { ...summary().metrics, netPnlUsd: -8, pnlDirection: "down" },
+      member: { ...summary().member, paused: true },
+    });
+    server({ "GET /api/dashboard/summary": () => ({ json: down }) });
+    open("/dashboard");
+    expect((await screen.findByText("124")).classList.contains("is-tone-loss")).toBe(true);
+    expect(screen.getByRole("link", { name: "signer paused · turn on" }).getAttribute("href")).toBe("/access");
+    expect(screen.getByText("you paused me. /access to turn me back on.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "call $20" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("filters positions by source", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     const sources = screen.getByRole("radiogroup", { name: "source" });
-    // Only sources with something in this section: no empty web or x tab.
+    // Only sources with something in this view: no empty web or x tab.
     expect(within(sources).getAllByRole("radio").map((r) => r.textContent)).toEqual(["all 2", "imessage 1", "telegram 1"]);
 
     await user.click(within(sources).getByRole("radio", { name: "telegram 1" }));
-    expect(screen.queryByText(/“lol jensen's cooking/)).toBeNull();
-    expect(screen.getByText(/“fed cuts in december/)).toBeTruthy();
+    expect(within(positionsOf()).queryByText(/“lol jensen's cooking/)).toBeNull();
+    expect(within(positionsOf()).getByText(/“fed cuts in december/)).toBeTruthy();
 
     await user.click(within(sources).getByRole("radio", { name: "imessage 1" }));
-    expect(screen.getByText(/“lol jensen's cooking/)).toBeTruthy();
-    expect(screen.queryByText(/“fed cuts in december/)).toBeNull();
+    expect(within(positionsOf()).getByText(/“lol jensen's cooking/)).toBeTruthy();
+    expect(within(positionsOf()).queryByText(/“fed cuts in december/)).toBeNull();
 
     await user.click(within(sources).getByRole("radio", { name: "all 2" }));
-    expect(screen.getByText(/“fed cuts in december/)).toBeTruthy();
+    expect(within(positionsOf()).getByText(/“fed cuts in december/)).toBeTruthy();
   });
 
   it("hides the source filter when everything comes from one source", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ positions: [nvda], openCards: [], settled: [] }) }) });
     open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     expect(screen.queryByRole("radiogroup", { name: "source" })).toBeNull();
-    expect(screen.getByText(/“lol jensen's cooking/)).toBeTruthy();
+    expect(within(positionsOf()).getByText(/“lol jensen's cooking/)).toBeTruthy();
   });
 
   it("connects a browser wallet and reads its mainnet balance", async () => {
@@ -230,7 +256,7 @@ describe("/dashboard", () => {
       }),
     });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     await user.click(screen.getByRole("button", { name: "connect wallet" }));
     expect(await screen.findByText("1.2346 sol")).toBeTruthy();
     expect(screen.getByText("$412.00 usdc")).toBeTruthy();
@@ -247,7 +273,7 @@ describe("/dashboard", () => {
   it("says where to get a wallet when the browser has none", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     await user.click(screen.getByRole("button", { name: "connect wallet" }));
     expect(screen.getByText(/no solana wallet in this browser/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "solflare" }).getAttribute("href")).toBe("https://solflare.com");
@@ -256,11 +282,12 @@ describe("/dashboard", () => {
   it("expands a position into its legs, its payoff scrubber and its receipt", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     const row = screen.getByRole("button", { name: /^call “lol jensen's/ });
     expect(row.getAttribute("aria-expanded")).toBe("false");
     await user.click(row);
     expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("NVDA→1X · phoenix · 1x")).toBeTruthy();
     expect(screen.getByText("$15.00 · $182.40 → $190.10")).toBeTruthy();
     // The server's dash for an unreadable mark is said in words.
     expect(screen.getByText("$5.00 · 44¢ → no mark yet")).toBeTruthy();
@@ -275,6 +302,28 @@ describe("/dashboard", () => {
     expect(slider.getAttribute("aria-valuetext")).toBe("if it moves 60% your way: ▲ +$26.00");
   });
 
+  it("shows a spot leg as a Jupiter Spot holding", async () => {
+    const spot: DashboardPosition = {
+      ...nvda,
+      id: "44",
+      offerId: "card-ai",
+      cardOfferId: "card-ai",
+      quote: "ai infra and solana defi rip",
+      legs: [
+        { kind: "spot", label: "hold sol", symbol: "SOL", side: "long", reason: "base solana asset, held in the wallet.", spendUsd: 10, entryLabel: "$142.00", markLabel: "$150.10", pnlUsd: 0.57 },
+        nvda.legs[0]!,
+      ],
+    };
+    server({ "GET /api/dashboard/summary": () => ({ json: summary({ positions: [spot], rivalries: [] }) }) });
+    const user = open("/dashboard");
+    await screen.findByText("124");
+    expect(screen.getByText("SOL→SPOT · NVDA→1X")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^call “ai infra/ }));
+    expect(screen.getByText("SOL→SPOT · jupiter · spot")).toBeTruthy();
+    expect(screen.getByText("hold sol")).toBeTruthy();
+    expect(screen.getByText("$10.00 · $142.00 → $150.10")).toBeTruthy();
+  });
+
   it("folds only after reading the dollar figure back, then shows the new summary", async () => {
     const afterFold = summary({ positions: [fed], metrics: { ...summary().metrics, openCount: 1 } });
     const seen = server({
@@ -282,7 +331,7 @@ describe("/dashboard", () => {
       "POST /api/dashboard/fold": () => ({ json: { realizedPnlUsd: 4.2, pnlDirection: "up", message: "folded. +$4.20 back to you.", summary: afterFold } }),
     });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     await user.click(screen.getByRole("button", { name: /^fold “lol jensen's/ }));
     expect(screen.getByText("fold for ~$24.20?")).toBeTruthy();
     expect(seen.some((s) => s.method === "POST")).toBe(false);
@@ -297,7 +346,7 @@ describe("/dashboard", () => {
     const fold = seen.find((s) => s.method === "POST")!;
     expect(fold.url).toBe("/api/dashboard/fold");
     expect(fold.body).toEqual({ positionId: "41", confirm: true });
-    expect(screen.queryByText(/“lol jensen's cooking/)).toBeNull();
+    expect(screen.queryByText(/“lol jensen's cooking again, i'm not selling”/)).toBeNull();
   });
 
   it("says a refused fold inline, next to the row", async () => {
@@ -306,14 +355,14 @@ describe("/dashboard", () => {
       "POST /api/dashboard/fold": () => ({ status: 409, json: { error: "that one's already folded." } }),
     });
     const user = open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     await user.click(screen.getByRole("button", { name: /^fold “lol jensen's/ }));
     await user.click(screen.getByRole("button", { name: "confirm fold" }));
     expect((await screen.findByRole("alert")).textContent).toBe("that one's already folded.");
-    expect(screen.getByText(/“lol jensen's cooking/)).toBeTruthy();
+    expect(screen.getByText(/“lol jensen's cooking again, i'm not selling”/)).toBeTruthy();
   });
 
-  it("calls an open card at a chosen amount and moves it into active", async () => {
+  it("calls a waiting card at a chosen amount and moves it into open positions", async () => {
     const called: DashboardPosition = { ...nvda, id: "43", offerId: "card-sol", cardOfferId: "card-sol", source: "web", quote: solCard.quote, amountUsd: 50, pnlUsd: 0, pnlPct: 0 };
     const seen = server({
       "GET /api/dashboard/summary": () => ({ json: summary() }),
@@ -322,13 +371,14 @@ describe("/dashboard", () => {
       }),
     });
     const user = open("/dashboard");
-    await screen.findByText("$124");
-    await user.click(screen.getByRole("radio", { name: "open cards 1" }));
-    expect(screen.getByText("“lowkey think sol pumps this week”")).toBeTruthy();
+    await screen.findByText("124");
+    const waiting = screen.getByRole("region", { name: "Waiting for you · 1" });
+    expect(within(waiting).getByText("“lowkey think sol pumps this week”")).toBeTruthy();
+    expect(within(waiting).getByText("SOL→1X")).toBeTruthy();
 
     // Under the minimum is refused before anything is sent.
-    await user.type(screen.getByLabelText("other amount"), "5");
-    await user.click(screen.getByRole("button", { name: "call $5" }));
+    await user.type(within(waiting).getByLabelText("other amount"), "5");
+    await user.click(within(waiting).getByRole("button", { name: "call $5" }));
     expect(screen.getByRole("alert").textContent).toBe("$5 is under the minimum for this one. call 7 or more.");
 
     await user.click(within(screen.getByRole("radiogroup", { name: "amount" })).getByRole("radio", { name: "$50" }));
@@ -341,35 +391,34 @@ describe("/dashboard", () => {
     expect(action.url).toBe("/api/dashboard/action");
     expect(action.auth).toBe("Bearer token-1");
     expect(action.body).toEqual({ offerId: "card-sol", side: "call", amountUsd: 50, dropLeg: "event" });
-    expect(screen.getByRole("radio", { name: "active 3" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "open 3" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("button", { name: /^call “lowkey think sol/ })).toBeTruthy();
+    expect(screen.getByText("nothing waiting. say something in the chat.")).toBeTruthy();
   });
 
-  it("shows settled history on its own tab", async () => {
+  it("shows settled history in the settled view", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary() }) });
     const user = open("/dashboard");
-    await screen.findByText("$124");
-    await user.click(screen.getByRole("radio", { name: "history 1" }));
+    await screen.findByText("124");
+    await user.click(screen.getByRole("radio", { name: "settled 1" }));
     expect(screen.getByText("call · right · fine. you called it.")).toBeTruthy();
     expect(screen.getByText("▲ +$6.40")).toBeTruthy();
     expect(screen.getByRole("link", { name: "receipt" }).getAttribute("href")).toBe("/r/rcpt-btc");
-    expect(screen.queryByText("“lol jensen's cooking again”")).toBeNull();
+    expect(within(positionsOf()).queryByText(/“lol jensen's cooking/)).toBeNull();
   });
 
-  it("gives rivalries their own tab: the take, the split, both sides and who's ahead", async () => {
+  it("lists rivalries beside the positions: the take, the split, both sides and who's ahead", async () => {
     const settledFed = {
       offerId: "card-fed", quote: "fed cuts in december, lock it", subject: "25 bps decrease", leader: "faders" as const, settled: true, cardPngUrl: "/f.png",
       callers: [{ name: "dev", amountLabel: "$10", pnlLabel: "-$10" }], faders: [{ name: "sam", amountLabel: "$10", pnlLabel: "+$6.20" }, { name: "jo", amountLabel: "$5", pnlLabel: "+$3.10" }],
     };
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [...summary().rivalries, settledFed] }) }) });
-    const user = open("/dashboard");
-    await screen.findByText("$124");
-    await user.click(screen.getByRole("radio", { name: "rivalries 2" }));
-    // A rivalry spans sources, so there's no source filter on this tab.
-    expect(screen.queryByRole("radiogroup", { name: "source" })).toBeNull();
-    const [nvdaRival, fedRival] = screen.getAllByRole("listitem").filter((li) => li.classList.contains("db-rival"));
+    open("/dashboard");
+    await screen.findByText("124");
+    const rivals = screen.getByRole("region", { name: "Rivalries · 2" });
+    const [nvdaRival, fedRival] = within(rivals).getAllByRole("listitem").filter((li) => li.classList.contains("is-rival"));
     expect(within(nvdaRival!).getByText("“lol jensen's cooking again”")).toBeTruthy();
-    expect(nvdaRival!.querySelector(".db-rival-line")!.textContent).toBe("nvda · live · callers ahead");
+    expect(nvdaRival!.querySelector(".is-rival-line")!.textContent).toBe("nvda · live · callers ahead");
     expect(within(nvdaRival!).getByRole("img", { name: "1 called, 1 faded" })).toBeTruthy();
     expect(within(nvdaRival!).getByText("1 called · $20.00")).toBeTruthy();
     expect(within(nvdaRival!).getByText("1 faded · $10.00")).toBeTruthy();
@@ -378,13 +427,13 @@ describe("/dashboard", () => {
     expect(within(nvdaRival!).getByText("▲ +$4.20")).toBeTruthy();
     expect(within(nvdaRival!).getByText("▼ −$2.10")).toBeTruthy();
 
-    expect(fedRival!.querySelector(".db-rival-line")!.textContent).toBe("25 bps decrease · settled · faders won");
+    expect(fedRival!.querySelector(".is-rival-line")!.textContent).toBe("25 bps decrease · settled · faders won");
     expect(within(fedRival!).getByRole("img", { name: "1 called, 2 faded" })).toBeTruthy();
     expect(within(fedRival!).getByText("2 faded · $15.00")).toBeTruthy();
     expect(within(fedRival!).getByText("▼ −$10")).toBeTruthy();
   });
 
-  it("says who an active position is up against, from its card's live rivalry", async () => {
+  it("says who an open position is up against, from its card's live rivalry", async () => {
     // sam's fade on the fed card is up against dev, and behind; the nvda call is ahead of maya.
     const fedRival = {
       offerId: "card-fed", quote: "fed cuts in december, lock it", subject: "fed", leader: "callers" as const, settled: false, cardPngUrl: "/f.png",
@@ -392,7 +441,7 @@ describe("/dashboard", () => {
     };
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [...summary().rivalries, fedRival] }) }) });
     open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     expect(screen.getByText("rivalry · you're ahead · against maya")).toBeTruthy();
     expect(screen.getByText("rivalry · you're behind · against dev")).toBeTruthy();
   });
@@ -400,9 +449,45 @@ describe("/dashboard", () => {
   it("leaves the rivalry cue off a position nobody's on the other side of", async () => {
     server({ "GET /api/dashboard/summary": () => ({ json: summary({ rivalries: [] }) }) });
     open("/dashboard");
-    await screen.findByText("$124");
+    await screen.findByText("124");
     expect(screen.queryByText(/^rivalry ·/)).toBeNull();
-    expect(screen.getByRole("radio", { name: "rivalries 0" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Rivalries · 0" })).toBeTruthy();
+    expect(screen.getByText("no one's faded you yet. call a card someone else is fading.")).toBeTruthy();
+  });
+
+  it("builds a portfolio from a belief: proposed legs, their why, and what was left out", async () => {
+    const built: PortfolioBuildResponse = {
+      id: "pf-2", name: "AI infra + Solana DeFi", thesis: "AI infra + Solana DeFi, no TSLA", summary: "Compute and the Solana rails it settles on.",
+      holdings: [
+        { symbol: "SOL", name: "Solana", venueKind: "spot", side: "long", targetBps: 3334, rationale: "Base Solana L1 asset held spot in wallet." },
+        { symbol: "NVDA", name: "Nvidia", venueKind: "perp", side: "long", targetBps: 3333, rationale: "Core AI accelerator compute exposure." },
+        { symbol: "AICAPEX-26", name: "AI CapEx", venueKind: "event", side: "yes", targetBps: 3333, rationale: "Prediction kicker on hyperscaler spend." },
+      ],
+      leftOut: [{ ticker: "TSLA", reason: "you asked to leave it out." }],
+      coverage: "Checked 14 names against Jupiter and Phoenix.",
+      minCallUsd: 15,
+      previewUsd: 30,
+      take: null,
+      engine: "model",
+    };
+    const seen = server({
+      "GET /api/dashboard/summary": () => ({ json: summary() }),
+      "POST /api/portfolio/build": () => ({ json: built }),
+    });
+    const user = open("/dashboard");
+    await screen.findByText("124");
+    const builder = screen.getByRole("region", { name: "Belief → portfolio builder" });
+    await user.type(within(builder).getByRole("textbox"), "AI infra + Solana DeFi, no TSLA");
+    await user.click(within(builder).getByRole("button", { name: "build" }));
+    const tiles = await within(builder).findByRole("list", { name: "proposed holdings" });
+    expect(seen.find((s) => s.method === "POST")!.body).toEqual({ belief: "AI infra + Solana DeFi, no TSLA" });
+    expect(within(tiles).getAllByRole("listitem").map((li) => li.querySelector(".pf-venue")!.textContent)).toEqual([
+      "SOL · Jupiter Spot", "NVDA · Phoenix 1x", "YES · AI CapEx",
+    ]);
+    expect(within(tiles).getAllByText("33.3% · $10")).toHaveLength(3);
+    expect(within(builder).getByText("excluded: TSLA · min $15")).toBeTruthy();
+    expect(within(builder).getByText("3 equal")).toBeTruthy();
+    expect(within(builder).getByText("you asked to leave it out.")).toBeTruthy();
   });
 
   it("offers sign-in without fetching an account when signed out", () => {
@@ -426,6 +511,22 @@ describe("/dashboard", () => {
     open("/dashboard", memberSession);
     expect(await screen.findByText("7xKq…3fP2 · $88.00 usdc")).toBeTruthy();
     expect(seen[0]).toMatchObject({ url: "/api/dashboard/summary", auth: "Bearer token-1" });
+  });
+});
+
+describe("the halftone chart's path", () => {
+  it("runs net P&L from zero through each settle, in time order, to where it stands now", () => {
+    const settle = (settledAt: number, pnlUsd: number | null) => ({ ...summary().settled[0]!, settledAt, pnlUsd });
+    const data = summary({ settled: [settle(3, -2), settle(1, 6.4), settle(2, null)] });
+    expect(pnlPath(data)).toEqual([0, 6.4, 4.4, 14.2]);
+  });
+
+  it("maps the path into the chart's band, flat when nothing's moved", () => {
+    expect(ridge([0, 10], 0)).toBeCloseTo(0.14);
+    expect(ridge([0, 10], 1)).toBeCloseTo(0.7);
+    expect(ridge([0, 10], 0.5)).toBeCloseTo(0.42);
+    expect(ridge([0, 0], 0.7)).toBeCloseTo(1 / 3);
+    expect(ridge([], 0.2)).toBeCloseTo(1 / 3);
   });
 });
 

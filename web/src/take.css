@@ -1,0 +1,92 @@
+/* /t/:id. Tokens and components come from components/brand.css; this is the page's layout. Every class is tk- or
+   db-prefixed so nothing here reaches the other pages. BRAND_KIT.md §6–§8. */
+
+body:has(.tk) { background: #f7f4ee; }
+
+.tk {
+  min-height: 100vh;
+  background: var(--bone);
+  overflow-x: clip;
+}
+
+.tk-main {
+  width: 100%;
+  max-width: 1248px;
+  margin: 0 auto;
+  padding: 88px 24px 72px;
+}
+
+.db-line { margin: 0; color: var(--ink-2); font: 400 16px/24px var(--font-ui); }
+.db-empty { display: grid; justify-items: start; gap: 16px; padding: 24px 0; }
+
+@media (max-width: 640px) {
+  .tk-main { padding-left: 16px; padding-right: 16px; }
+}
+
+/* /t/:id: the card at full size, centred, then the split, the payoff and the receipt. */
+
+.tk-main { display: grid; justify-items: center; gap: 32px; }
+.tk-col { display: grid; gap: 32px; width: 100%; max-width: 560px; }
+.tk-stub,
+.tk-payoff { display: grid; gap: 12px; }
+.tk-amount { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tk-amount-label { color: var(--ink-2); font: 500 14px/20px var(--font-ui); }
+.tk-note { margin: 0; color: var(--ink-2); font: 400 14px/20px var(--font-ui); }
+.tk-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.tk-copy { min-height: 44px; padding: 0 16px; }
+
+/* Verify before signing: hairline rows, the guard's checks with a mark each, one verdict line. */
+
+.tk-verify { display: grid; gap: 16px; padding-top: 24px; border-top: 1px solid var(--line); }
+.tk-verify-spend { display: grid; gap: 4px; transition: opacity var(--fast) var(--ease); }
+.tk-verify[aria-busy="true"] .tk-verify-spend { opacity: 0.55; }
+.tk-verify-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.tk-h2 { margin: 0; font: 700 28px/32px var(--font-display); letter-spacing: -0.015em; }
+.tk-verify-figure { margin: 0; font: 600 22px/28px var(--font-ui); letter-spacing: -0.01em; }
+
+.tk-verify-legs,
+.tk-checks { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+
+.tk-verify-legs li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tk-verify-leg,
+.tk-check-what { display: grid; gap: 2px; min-width: 0; }
+.tk-verify-label { font: 600 16px/24px var(--font-ui); overflow-wrap: anywhere; }
+.tk-verify-detail,
+.tk-check-detail { color: var(--ink-3); font: 400 14px/20px var(--font-ui); overflow-wrap: anywhere; }
+.tk-verify-amount { flex: none; font: 600 16px/24px var(--font-ui); }
+
+.tk-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tk-check-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font: 700 13px/1 var(--font-ui);
+}
+
+.tk-check-pass .tk-check-mark { background: var(--emerald); color: #ffffff; }
+.tk-check-fail .tk-check-mark { background: var(--crimson); color: var(--on-crimson); }
+.tk-check-label { font: 500 16px/24px var(--font-ui); }
+.tk-verdict { margin: 0; font: 600 16px/24px var(--font-ui); }
+.tk-verify-wallet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-verify-spend { transition: none; }
+}
