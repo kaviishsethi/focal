@@ -1,5 +1,5 @@
 /* The Build ticket, in the dashboard's right rail: a two-line field with a hairline edge, the amount and Build on one
-   row, ideas as compact hairline rows until something is built, then the allocation strip over the holdings rows.
+   row, ideas as compact hairline rows until something is built, then the holdings as hairline rows.
    The rail module is the only container; nothing in here draws a second card. */
 
 .pf-studio { display: grid; gap: 16px; min-width: 0; }
@@ -57,7 +57,6 @@
 .pf-head { display: grid; gap: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .pf-head h3 { margin: 0; font: 600 1.0625rem/1.3 var(--font-ui); letter-spacing: -0.015em; }
 .pf-head p { margin: 0; color: var(--ink-2); font: var(--t-small); }
-.pf-mix { max-width: 100%; height: auto; }
 
 /* Holdings: one hairline row each — where it's held and its share on top, why it's in underneath. */
 .pf-tiles { margin: 0; padding: 0; list-style: none; }

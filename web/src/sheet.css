@@ -1,7 +1,8 @@
 /* /dashboard: a two-column workspace on the 1280 grid. The left column (a container, so its tables reflow by its own
-   width) holds net equity, the 240px horizon, the hairline KPI bar, then underline tabs over hairline tables. The
-   380px right rail sticks beside it: surface modules, one hairline, radius 16, nothing nested in a second cage.
-   Below 1040px the rail stacks under the column. No glow, no type under 13px. */
+   width) holds net equity, the 240px horizon, the hairline KPI bar, then underline tabs over one hairline holdings
+   table, cash its quiet last row. The 380px right rail sticks beside it: the Trade | Build ticket, then the wallets;
+   surface modules, one hairline, radius 16, nothing nested in a second cage. Below 1040px the rail stacks under the
+   column. Nothing is grouped by venue. No glow, no type under 13px. */
 
 .db-wrap { width: 100%; max-width: calc(var(--wrap) + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
 .db-main { padding-bottom: 112px; }
@@ -128,7 +129,7 @@ p.db-meta { margin: 0; }
 
 /* --- Positions: a holdings table whose rows open into their legs ------------------------------------------------ */
 
-.db-pos-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 104px 112px 64px; align-items: center; gap: 20px; padding-inline: 12px; }
+.db-pos-grid { display: grid; grid-template-columns: minmax(0, 1fr) 56px 104px 112px 64px; align-items: center; gap: 20px; padding-inline: 12px; }
 .db-thead.db-pos-grid { padding-block: 0 10px; border-bottom: 1px solid var(--line); }
 .db-pos-row { position: relative; padding-block: 16px; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
 .db-pos-row:hover, .db-pos-open .db-pos-row { background: var(--surface); }
@@ -138,13 +139,13 @@ p.db-meta { margin: 0; }
 .db-pos-main::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
 .db-pos-main:focus-visible { outline: none; }
 .db-pos-main:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
-.db-pos-title { display: block; }
-.db-pos-title .db-side { margin-right: 4px; vertical-align: 1px; }
+/* Named by what it holds; how it was said and filled is the quiet line under it, and the drawer. */
+.db-asset { color: var(--ink); font: 500 0.9375rem/1.35 var(--font-ui); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .db-rival-cue { color: var(--ink-2); }
 
-.db-pos-exp { display: grid; gap: 8px; min-width: 0; }
-.db-mix { height: 8px; width: auto; }
-.db-legnames { color: var(--ink-2); font: 400 0.8125rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
+.db-pos-wt { color: var(--ink-2); font: 400 0.875rem/1.3 var(--font-num); white-space: nowrap; }
+/* The Weight header says what the share is of; once the header folds away, the figure says it itself. */
+.db-wt-of { display: none; }
 .db-pos-val, .db-pos-ret { display: grid; gap: 3px; }
 .db-figure { font: 500 0.9375rem/1.25 var(--font-num); letter-spacing: -0.02em; white-space: nowrap; }
 .db-ret-pct { font: 400 0.8125rem/1.3 var(--font-num); }
@@ -165,6 +166,10 @@ p.db-meta { margin: 0; }
 }
 .db-confirm-actions { display: flex; gap: 8px; }
 .db-pos > .db-error { margin: 0 12px 12px; }
+
+/* Idle cash closes the table: the same columns, no drawer, one quiet action. */
+.db-cash { padding-block: 16px; }
+.db-cash-main { display: grid; gap: 6px; min-width: 0; }
 
 .db-detail { display: grid; gap: 20px; padding: 18px 12px 24px; }
 .db-legs-wrap { overflow-x: auto; }
@@ -273,15 +278,85 @@ p.db-meta { margin: 0; }
 .db .wc-btn { font: 500 0.875rem/1.4 var(--font-ui); }
 .db .wc { font: 400 0.875rem/1.45 var(--font-ui); }
 
-.db-exposure-mix { max-width: 100%; height: auto; }
-.db-exposure { display: grid; margin: 0; }
-.db-exposure > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font: 400 0.875rem/1.4 var(--font-ui); }
-.db-exposure dt { display: inline-flex; align-items: center; gap: 10px; }
-.db-exposure dd { display: inline-flex; gap: 10px; margin: 0; font-family: var(--font-num); }
-.db-swatch { width: 8px; height: 8px; border-radius: 50%; }
-.db-swatch-spot { background: var(--ink); }
-.db-swatch-perp { background: var(--gain); }
-.db-swatch-event { border: 1.5px solid var(--gain); }
+/* --- Rail: the Trade | Build ticket ----------------------------------------------------------------------------- */
+
+.db-ticket { gap: 18px; }
+.db-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); }
+.db-switch-tab {
+  min-height: 36px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.db-switch-tab:hover { color: var(--ink); }
+.db-switch-tab[aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
+.db-switch-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.db-tk { display: grid; gap: 16px; min-width: 0; }
+.db-tk-state { display: grid; justify-items: start; gap: 8px; }
+.db-tk-find { display: grid; gap: 10px; min-width: 0; }
+.db-search { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); transition: border-color var(--fast) var(--ease); }
+.db-search:hover { border-color: var(--line-strong); }
+.db-search:focus-within { border-color: var(--ink-2); }
+.db-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--ink); font: 400 0.875rem/1.4 var(--font-ui); outline: none; }
+.db-search input::placeholder { color: var(--ink-2); }
+
+.db-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.db-chips li { min-width: 0; max-width: 100%; }
+.db-chip {
+  display: block;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font: 500 0.8125rem/30px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.db-chip:hover { border-color: var(--line-strong); color: var(--ink); }
+.db-chip[aria-pressed="true"] { border-color: var(--ink-2); color: var(--ink); }
+
+.db-results { margin: 0; padding: 0; list-style: none; }
+.db-results li + li { border-top: 1px solid var(--line); }
+.db-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  color: var(--ink);
+  font: 500 0.875rem/1.3 var(--font-num);
+  text-align: left;
+}
+.db-result-name { display: grid; gap: 2px; min-width: 0; }
+.db-result-sym { font: 500 0.875rem/1.3 var(--font-ui); overflow-wrap: anywhere; transition: color var(--fast) var(--ease); }
+.db-result:hover .db-result-sym { color: var(--gain); }
+
+.db-tk-asset { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.db-tk-what { display: grid; gap: 2px; min-width: 0; }
+.db-tk-mark { font: 500 1.0625rem/1.2 var(--font-num); letter-spacing: -0.02em; white-space: nowrap; }
+.db-tk-seg { display: flex; }
+.db-tk-seg .seg-option { flex: 1 1 0; min-height: 36px; padding-inline: 6px; }
+.db-tk-field { display: grid; gap: 8px; min-width: 0; }
+.db-tk-label { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-ui); }
+.db-tk-amount { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.db-tk-amount .db-custom input { width: 44px; }
+
+/* The preview: three mono rows, hairline between, right above the one action. */
+.db-preview { display: grid; margin: 0; border-top: 1px solid var(--line); }
+.db-preview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font: 400 0.8125rem/1.4 var(--font-num); }
+.db-preview dt { color: var(--ink-2); font-family: var(--font-ui); }
+.db-preview dd { margin: 0; color: var(--ink); text-align: right; }
+.db-preview .db-quiet { font: inherit; }
+.db-tk-go { width: 100%; }
+.db-done { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); font: 400 0.875rem/1.45 var(--font-ui); overflow-wrap: anywhere; }
 
 /* The add-money sheet covers the nav too. */
 .db .sheet-page { z-index: 30; }
@@ -305,13 +380,14 @@ p.db-meta { margin: 0; }
 @container col (max-width: 639px) {
   .db-thead { display: none; }
   .db-pos-grid {
-    grid-template-columns: auto auto minmax(0, 1fr);
-    grid-template-areas: "main main main" "exp exp exp" "val ret act";
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    grid-template-areas: "main main main main" "val ret wt act";
     align-items: end;
     gap: 12px 24px;
   }
-  .db-pos-main { grid-area: main; }
-  .db-pos-exp { grid-area: exp; }
+  .db-pos-main, .db-cash-main { grid-area: main; }
+  .db-pos-wt { grid-area: wt; justify-self: start; text-align: left; }
+  .db-wt-of { display: inline; }
   .db-pos-val { grid-area: val; justify-self: start; text-align: left; }
   .db-pos-ret { grid-area: ret; justify-self: start; text-align: left; }
   .db-pos-act { grid-area: act; }
@@ -352,10 +428,9 @@ p.db-meta { margin: 0; }
   }
 }
 
-/* Stacked on a tablet: the ticket on the left, the account and exposure beside it. */
+/* Stacked on a tablet: the ticket on the left, the account beside it. */
 @media (min-width: 720px) and (max-width: 1039px) {
   .db-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .db-rail > #build { grid-row: span 2; }
 }
 
 @media (max-width: 640px) {
@@ -374,5 +449,5 @@ p.db-meta { margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .db-step-go, .db-pos-row { transition: none; }
+  .db-step-go, .db-pos-row, .db-switch-tab, .db-search, .db-chip, .db-result-sym { transition: none; }
 }
