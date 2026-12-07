@@ -1,6 +1,7 @@
-// Belief → portfolio, the dashboard's Build studio: the request (one at a time, the newest answer wins), an amount,
-// and the holdings it came back with: an allocation strip over hairline rows, what was left out, the payoff and the
-// receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from the field.
+// Belief → portfolio, the Build ticket in the dashboard's right rail: the request (one at a time, the newest answer
+// wins), an amount, and the holdings it came back with: an allocation strip over hairline rows, what was left out,
+// the payoff and the receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from
+// the field.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFor } from "../lib/cards.ts";
 import { curveAt, pnlAt, usd } from "../lib/payoff.ts";

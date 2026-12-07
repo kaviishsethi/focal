@@ -1,13 +1,15 @@
-// The member's dashboard, under the shared nav: who and the signer, then net equity in large mono figures over a
-// full-bleed horizon of net P&L (hover for each point), then five underline tabs — positions (each with its venue mix
-// as dots; expand into legs and payoff; fold only after the dollar figure is read back), the Build studio (first when
-// nothing is open), cards waiting on the member, rivalries, and settled history. The wallets close the page.
+// The member's dashboard: a two-column investing workspace under the shared nav. The left column is the portfolio —
+// net equity in mono figures, a horizon of net P&L you can scrub, a hairline KPI bar, then underline tabs over the
+// holdings table (each row opens into its legs, payoff and receipt; fold only after the dollar figure is read back),
+// cards waiting on the member, friends on the other side, and the settled ledger. The right rail sticks beside it:
+// the Build ticket, buying power and wallets, and where the open money sits by venue. Below 1040px the rail stacks
+// under the column and a Build link beside the tabs jumps to it.
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
-import { describeMix, DotMix, DotRow, type MixPart } from "../components/Dots.tsx";
+import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
+import { apportion, describeMix, DotMix, DotRow, type MixPart, type Venue } from "../components/Dots.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
-import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { PayoffScrubber } from "../components/PayoffScrubber.tsx";
 import { PortfolioStudio } from "../components/PortfolioBuild.tsx";
 import { Segmented } from "../components/Segmented.tsx";
@@ -31,18 +33,23 @@ import {
   type WalletBalanceResponse,
 } from "../public-api.ts";
 import { SessionContext, type Session } from "../session.ts";
+import { AddFunds } from "./AddFunds.tsx";
 import "../sheet.css";
 
-type Tab = "positions" | "build" | "waiting" | "rivalries" | "settled";
+type Tab = "positions" | "waiting" | "friends" | "settled";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
 type Source = "all" | SourceKind;
 type Token = () => Promise<string>;
 type Landed = (next: DashboardSummaryResponse, message: string, then?: Tab) => void;
 
 const SOURCES: readonly SourceKind[] = ["imessage", "telegram", "web", "x"];
-const PRESETS = [10, 20, 50] as const;
+const PRESETS = [10, 20, 50, 100] as const;
 /** The server's ceiling for one call (CardActionInput). */
 const MAX_CALL_USD = 10_000;
+/** The rail's Build ticket, for the jump link and the empty account's last step. */
+const BUILD_ID = "build";
+/** Where the rail sticks: under the 68px nav, with a 16px breath. */
+const RAIL_TOP = 84;
 
 export function Dashboard() {
   const session = useContext(SessionContext);
@@ -56,8 +63,16 @@ export function Dashboard() {
             <p className="db-quiet" role="status">Loading your account…</p>
           ) : (
             <>
-              <p className="db-lead">Sign in to see positions and receipts.</p>
-              <a className="btn-primary" href="/setup">Sign in</a>
+              <p className="db-lead">Every belief you text focal becomes a live position here: what it’s worth, what it holds, and the receipt.</p>
+              {session ? (
+                <button type="button" className="btn-primary" onClick={() => void session.signIn()}>
+                  Sign in with phone
+                </button>
+              ) : (
+                <a className="btn-primary" href="/setup">
+                  Sign in with phone
+                </a>
+              )}
             </>
           )}
         </div>
@@ -90,8 +105,8 @@ function DashboardAccount({ session }: { session: Session }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  // Nothing open yet: the account opens on Build, something it can act on.
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab>("positions");
+  const [funding, setFunding] = useState(false);
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
 
@@ -119,11 +134,38 @@ function DashboardAccount({ session }: { session: Session }) {
     return () => window.removeEventListener("focus", again);
   }, []);
 
+  // Escape closes the add-money sheet, like any dialog.
+  useEffect(() => {
+    if (!funding) return;
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setFunding(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [funding]);
+
+  // The rail sticks under the nav while it fits the window; taller, it scrolls with the page and then sticks by its
+  // bottom edge, so every module stays reachable without a scroll box of its own.
+  const rail = useRef<HTMLElement>(null);
+  const loaded = data !== null;
+  useLayoutEffect(() => {
+    const el = rail.current;
+    if (!el) return;
+    const place = () => el.style.setProperty("--rail-top", `${Math.min(RAIL_TOP, window.innerHeight - el.offsetHeight - 24)}px`);
+    place();
+    window.addEventListener("resize", place);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(el);
+    return () => {
+      window.removeEventListener("resize", place);
+      observer?.disconnect();
+    };
+  }, [loaded]);
+
   const landed: Landed = (next, message, then) => {
     setData(next);
     setNotice(message);
     if (then) setTab(then);
   };
+  const fund = () => setFunding(true);
 
   return (
     <Shell>
@@ -141,46 +183,37 @@ function DashboardAccount({ session }: { session: Session }) {
         </section>
       )}
       {data && (
-        <>
-          <Equity data={data} />
-          <div className="db-wrap db-body">
-            <Tabs data={data} tab={tab ?? (data.positions.length ? "positions" : "build")} setTab={setTab} notice={notice} token={token} landed={landed} />
-            <Wallets data={data} wallet={wallet} />
+        <div className="db-wrap db-work">
+          <div className="db-col">
+            <Performance data={data} />
+            <Tabs data={data} tab={tab} setTab={setTab} notice={notice} token={token} landed={landed} onFund={fund} />
           </div>
-        </>
+          <aside ref={rail} className="db-rail" aria-label="account">
+            <section id={BUILD_ID} className="db-module" aria-labelledby="db-build-title">
+              <h2 id="db-build-title" className="db-module-title">
+                Build a portfolio
+              </h2>
+              <PortfolioStudio />
+            </section>
+            <Wallets data={data} wallet={wallet} onFund={fund} />
+            {data.positions.length > 0 && <Exposure positions={data.positions} />}
+          </aside>
+        </div>
+      )}
+      {funding && (
+        <AddFunds
+          initialAmount="25"
+          onClose={() => {
+            setFunding(false);
+            setLoads((n) => n + 1);
+          }}
+        />
       )}
     </Shell>
   );
 }
 
-// --- Member strip ------------------------------------------------------------------------------------------------
-
-function MemberBar({ data }: { data: DashboardSummaryResponse }) {
-  const { member } = data;
-  const signer = member.paused
-    ? { label: "Paused", name: "Signer paused", href: "/access", on: false }
-    : member.signer === "active"
-      ? { label: "Active", name: "Signer active", href: "/access", on: true }
-      : { label: "Finish setup", name: "Finish setup", href: "/setup", on: false };
-  return (
-    <div className="db-member">
-      <span className="db-member-name">
-        {member.displayName}
-        {data.mode === "paper" && <span className="db-paper">Paper</span>}
-      </span>
-      <span className="db-member-side">
-        <a className="db-signer" href={signer.href} aria-label={signer.name} title={signer.name}>
-          <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
-          {signer.label}
-        </a>
-        {member.balanceUsd !== null && <span className="db-member-balance num">{usd(member.balanceUsd, true)} USDC</span>}
-        <a className="btn-ghost btn-sm" href="/setup">Add money</a>
-      </span>
-    </div>
-  );
-}
-
-// --- Equity ------------------------------------------------------------------------------------------------------
+// --- Performance -------------------------------------------------------------------------------------------------
 
 /** Net P&L over time: zero, then the running total as each basket or take settled, then where it stands now. */
 export function pnlPath(data: Pick<DashboardSummaryResponse, "settled" | "metrics">): number[] {
@@ -195,12 +228,18 @@ function pathLabels(data: Pick<DashboardSummaryResponse, "settled">): string[] {
   return ["Start", ...settled.map((s) => day(s.settledAt)), "Now"];
 }
 
-function Equity({ data }: { data: DashboardSummaryResponse }) {
-  const { metrics } = data;
+/** Who's signed in and whether focal can trade for them: "sam · Active", linked to where it's changed. */
+function signerOf(member: DashboardSummaryResponse["member"]) {
+  if (member.paused) return { label: "Paused", href: "/access", on: false };
+  if (member.signer === "active") return { label: "Active", href: "/access", on: true };
+  return { label: "Finish setup", href: "/setup", on: false };
+}
+
+function Performance({ data }: { data: DashboardSummaryResponse }) {
+  const { metrics, member } = data;
   const [whole, cents] = equityParts(metrics.totalEquityUsd);
   const net = signedUsd(metrics.netPnlUsd);
-  const open = signedUsd(metrics.unrealizedPnlUsd);
-  const basis = metrics.totalDeployedUsd;
+  const signer = signerOf(member);
   const path = pnlPath(data);
   const labels = pathLabels(data);
   const [at, setAt] = useState<number | null>(null);
@@ -208,26 +247,24 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
   const read = signedUsd(path[point]!);
   const last = Math.max(1, path.length - 1);
 
-  // The readout pill rides above the column it reads, clamped inside the chart; the guide marks that column.
+  // While scrubbing, a date pill rides above the column it reads, its centre kept inside the chart; a guide marks it.
   const plot = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLParagraphElement>(null);
   const [place, setPlace] = useState<{ guide: number; pill: number } | null>(null);
   useLayoutEffect(() => {
     const box = plot.current;
-    if (!box) return;
+    if (!box || at === null) return;
     const measure = () => {
       const width = box.getBoundingClientRect().width;
       if (width <= 0) return;
       const guide = horizonColumn(width, point / last).x;
       const half = (pill.current?.offsetWidth ?? 0) / 2;
-      const wrapWidth = Math.min(width, 1280);
-      const inset = Math.max(8, (width - wrapWidth) / 2 + 24);
-      setPlace({ guide, pill: Math.min(Math.max(guide, inset + half), width - inset - half) });
+      setPlace({ guide, pill: Math.min(Math.max(guide, half), width - half) });
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [point, last, read.text]);
+  }, [at, point, last]);
 
   function onMove(e: PointerEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -237,35 +274,47 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
   }
 
   return (
-    <section className="db-equity" aria-label="net equity">
-      <div className="db-wrap">
-        <MemberBar data={data} />
-        <div className="db-figure">
-          <p className="db-label">Net equity</p>
-          <p className="db-big num">
-            {whole}
-            <span className="db-cents">{cents}</span>
-          </p>
-          <p className="db-delta num">
-            {basis > 0 ? (
-              <>
-                <span className={`tone-${open.tone}`}>{arrowPct((metrics.unrealizedPnlUsd / basis) * 100)}</span>
-                <span className="db-quiet">{usd(basis, true)} in play</span>
-              </>
-            ) : (
-              <span className="db-quiet">Nothing in play</span>
-            )}
-          </p>
-        </div>
+    <section className="db-perf" aria-labelledby="db-perf-title">
+      <div className="db-head">
+        <h1 id="db-perf-title" className="db-label">
+          Net equity
+        </h1>
+        <a className="db-status" href={signer.href}>
+          <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
+          <span>{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
+        </a>
+        {data.mode === "paper" && <span className="db-tag">Paper</span>}
+        {member.connectedSources.length > 0 && (
+          <span className="db-sources" title="Where you text focal">
+            {member.connectedSources.map((s) => SOURCE_NAME[s]).join(" · ")}
+          </span>
+        )}
       </div>
-      <div className="db-wrap">
-        <p className="db-label db-chart-label">Net P&amp;L</p>
-      </div>
-      <div ref={plot} className="db-plot" onPointerMove={onMove} onPointerLeave={() => setAt(null)}>
-        {at !== null && place && <span className="db-guide" style={{ left: place.guide }} aria-hidden="true" />}
-        <p ref={pill} className="db-readout num" style={place ? { left: place.pill } : undefined} aria-hidden="true">
-          <span>{labels[point]}</span> <span className={`tone-${read.tone}`}>{read.text}</span>
-        </p>
+      <p className="db-big num">
+        {whole}
+        <span className="db-cents">{cents}</span>
+      </p>
+      <p className="db-delta num">
+        <span className={`tone-${read.tone}`}>{read.text}</span>
+        <span className="db-quiet">Net P&amp;L · {at === null ? "All time" : labels[point]}</span>
+      </p>
+      <div
+        ref={plot}
+        className="db-plot"
+        onPointerMove={onMove}
+        onPointerLeave={() => {
+          setAt(null);
+          setPlace(null);
+        }}
+      >
+        {at !== null && (
+          <>
+            {place && <span className="db-guide" style={{ left: place.guide }} aria-hidden="true" />}
+            <p ref={pill} className="db-readout num" style={place ? { left: place.pill } : { visibility: "hidden" }} aria-hidden="true">
+              {labels[point]}
+            </p>
+          </>
+        )}
         <HorizonChart
           className={`db-chart tone-${net.tone}`}
           values={path}
@@ -273,7 +322,39 @@ function Equity({ data }: { data: DashboardSummaryResponse }) {
           label={`net p&l over time, ${data.settled.length} settled: now ${net.text}`}
         />
       </div>
+      <Kpis data={data} />
     </section>
+  );
+}
+
+/** Four figures under the chart, split by hairlines: cash, what's in, how it's doing, and how calls have settled. */
+function Kpis({ data }: { data: DashboardSummaryResponse }) {
+  const { metrics, member } = data;
+  const open = signedUsd(metrics.unrealizedPnlUsd);
+  const basis = metrics.totalDeployedUsd;
+  return (
+    <dl className="db-kpis" aria-label="account figures">
+      <div className="db-kpi">
+        <dt>Buying power</dt>
+        <dd className="num">{member.balanceUsd === null ? "—" : usd(member.balanceUsd, true)}</dd>
+        <dd className="db-kpi-sub">USDC</dd>
+      </div>
+      <div className="db-kpi">
+        <dt>Deployed</dt>
+        <dd className="num">{usd(basis, true)}</dd>
+        <dd className="db-kpi-sub num">{metrics.openCount} open</dd>
+      </div>
+      <div className="db-kpi">
+        <dt>Unrealized P&amp;L</dt>
+        <dd className={`num tone-${open.tone}`}>{open.text}</dd>
+        <dd className={`db-kpi-sub num tone-${open.tone}`}>{basis > 0 ? signedPct((metrics.unrealizedPnlUsd / basis) * 100) : "Nothing in play"}</dd>
+      </div>
+      <div className="db-kpi">
+        <dt>Settled hit rate</dt>
+        <dd className="num">{metrics.hitRatePct === null ? "—" : `${metrics.hitRatePct}%`}</dd>
+        <dd className="db-kpi-sub num">{metrics.closedCount} settled</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -282,12 +363,6 @@ function equityParts(value: number): [string, string] {
   const cents = Math.round(Math.abs(value) * 100);
   const whole = Math.floor(cents / 100).toLocaleString("en-US");
   return [`${value < 0 ? "−" : ""}$${whole}`, `.${String(cents % 100).padStart(2, "0")}`];
-}
-
-/** "▲ +14.6%", "▼ −3.8%", "0%". */
-function arrowPct(value: number): string {
-  const pct = signedPct(value);
-  return pct === "0%" ? pct : `${pct.startsWith("+") ? "▲" : "▼"} ${pct}`;
 }
 
 /** "+6.2%", "−3%", "0%". */
@@ -299,19 +374,16 @@ function signedPct(value: number): string {
 
 // --- Tabs --------------------------------------------------------------------------------------------------------
 
-function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab) => void; notice: string | null; token: Token; landed: Landed }) {
+function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab) => void; notice: string | null; token: Token; landed: Landed; onFund: () => void }) {
   const { data, tab } = props;
   const base = useId();
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const tabs: { key: Tab; label: string; count?: number }[] = [
+  const tabs: { key: Tab; label: string; count: number }[] = [
     { key: "positions", label: "Positions", count: data.positions.length },
-    { key: "build", label: "Build" },
     { key: "waiting", label: "Waiting", count: data.openCards.length },
-    { key: "rivalries", label: "Friends", count: data.rivalries.length },
+    { key: "friends", label: "Friends", count: data.rivalries.length },
     { key: "settled", label: "Settled", count: data.settled.length },
   ];
-  // With nothing open, Build leads.
-  if (data.positions.length === 0) tabs.unshift(...tabs.splice(1, 1));
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -331,56 +403,55 @@ function Tabs(props: { data: DashboardSummaryResponse; tab: Tab; setTab: (t: Tab
   );
 
   return (
-    <>
-      <div role="tablist" aria-label="dashboard" className="db-tabs" onKeyDown={onKey}>
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            ref={(el) => {
-              refs.current[t.key] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`${base}-${t.key}-tab`}
-            aria-controls={`${base}-${t.key}-panel`}
-            aria-selected={tab === t.key}
-            tabIndex={tab === t.key ? 0 : -1}
-            className="db-tab"
-            onClick={() => props.setTab(t.key)}
-          >
-            {t.label}
-            {t.count !== undefined && (
-              <>
-                {" "}
-                <span className="db-count num">{t.count}</span>
-              </>
-            )}
-          </button>
-        ))}
+    <section className="db-workspace" aria-label="holdings">
+      <div className="db-tabbar">
+        <div role="tablist" aria-label="dashboard" className="db-tabs" onKeyDown={onKey}>
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              ref={(el) => {
+                refs.current[t.key] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${base}-${t.key}-tab`}
+              aria-controls={`${base}-${t.key}-panel`}
+              aria-selected={tab === t.key}
+              tabIndex={tab === t.key ? 0 : -1}
+              className="db-tab"
+              onClick={() => props.setTab(t.key)}
+            >
+              {t.label} <span className="db-count num">{t.count}</span>
+            </button>
+          ))}
+        </div>
+        <a className="db-jump" href={`#${BUILD_ID}`}>
+          Build
+        </a>
       </div>
       {props.notice && (
         <p className="db-notice" role="status">
           {props.notice}
         </p>
       )}
-      {panel("positions", <Positions data={data} token={props.token} landed={props.landed} onBuild={() => props.setTab("build")} />)}
-      {panel("build", <PortfolioStudio />)}
+      {panel("positions", <Positions data={data} token={props.token} landed={props.landed} onFund={props.onFund} />)}
       {panel("waiting", <WaitingCards data={data} token={props.token} landed={props.landed} />)}
-      {panel("rivalries", <Rivalries rivalries={data.rivalries} member={data.member.displayName} />)}
+      {panel("friends", <Friends rivalries={data.rivalries} member={data.member.displayName} />)}
       {panel("settled", <History data={data} />)}
-    </>
+    </section>
   );
 }
 
 // --- Positions ---------------------------------------------------------------------------------------------------
 
-function Positions(props: { data: DashboardSummaryResponse; token: Token; landed: Landed; onBuild: () => void }) {
+function Positions(props: { data: DashboardSummaryResponse; token: Token; landed: Landed; onFund: () => void }) {
   const { data } = props;
   const [source, setSource] = useState<Source>("all");
   // Only sources with something open (and the one picked); no filter at all when one source has it all.
   const filled = SOURCES.filter((s) => s === source || data.positions.some((p) => p.source === s));
   const shown = source === "all" ? data.positions : data.positions.filter((p) => p.source === source);
 
+  if (data.positions.length === 0) return <GetStarted data={data} onFund={props.onFund} />;
   return (
     <>
       {(filled.length > 1 || source !== "all") && (
@@ -392,29 +463,80 @@ function Positions(props: { data: DashboardSummaryResponse; token: Token; landed
           onChange={setSource}
         />
       )}
-      {shown.length ? (
-        <ul className="db-rows">
-          {shown.map((pos) => (
-            <PositionRow key={pos.id} pos={pos} rivalry={rivalryCue(pos, data.rivalries, data.member.displayName)} token={props.token} landed={props.landed} />
-          ))}
-        </ul>
-      ) : (
-        <ul className="db-next" aria-label="next steps">
-          <li>
-            <a href="/setup">
-              <span>Text focal a belief</span>
-              <span aria-hidden="true">→</span>
-            </a>
-          </li>
-          <li>
-            <button type="button" onClick={props.onBuild}>
-              <span>Build one here</span>
-              <span aria-hidden="true">→</span>
-            </button>
-          </li>
-        </ul>
-      )}
+      <div className="db-thead db-pos-grid" aria-hidden="true">
+        <span>Position</span>
+        <span>Exposure</span>
+        <span className="db-end">Value</span>
+        <span className="db-end">Return</span>
+        <span />
+      </div>
+      <ul className="db-rows">
+        {shown.map((pos) => (
+          <PositionRow key={pos.id} pos={pos} rivalry={rivalryCue(pos, data.rivalries, data.member.displayName)} token={props.token} landed={props.landed} />
+        ))}
+      </ul>
     </>
+  );
+}
+
+/** With nothing open: three steps, each one tap from done. A done step keeps its row, marked. */
+function GetStarted({ data, onFund }: { data: DashboardSummaryResponse; onFund: () => void }) {
+  const balance = data.member.balanceUsd ?? 0;
+  const steps: { title: string; detail: string; done: boolean }[] = [
+    {
+      title: "Fund your wallet",
+      detail: balance > 0 ? `${usd(balance, true)} USDC ready` : "Card, Apple Pay, or USDC from any Solana wallet.",
+      done: balance > 0,
+    },
+    {
+      title: "Text focal an idea in iMessage",
+      detail: data.metrics.beliefsLogged > 0 ? `${data.metrics.beliefsLogged} ideas sent so far` : "Say what you think will happen. focal sends back a basket.",
+      done: data.metrics.beliefsLogged > 0,
+    },
+    { title: "Or build your first portfolio", detail: "Type a belief in the Build ticket and see what it holds.", done: false },
+  ];
+  const body = (step: (typeof steps)[number], n: number) => (
+    <>
+      <span className={`db-step-mark num${step.done ? " db-step-done" : ""}`} aria-hidden="true">
+        {step.done ? "✓" : n}
+      </span>
+      <span className="db-step-text">
+        <span className="db-step-title">{step.title}</span>
+        <span className="db-meta">{step.done ? `Done · ${step.detail}` : step.detail}</span>
+      </span>
+      <span className="db-step-go" aria-hidden="true">
+        →
+      </span>
+    </>
+  );
+  return (
+    <ol className="db-steps" aria-label="get started">
+      <li>
+        <button type="button" className="db-step" onClick={onFund}>
+          {body(steps[0]!, 1)}
+        </button>
+      </li>
+      <li>
+        <a className="db-step" href="/setup">
+          {body(steps[1]!, 2)}
+        </a>
+      </li>
+      <li>
+        <a
+          className="db-step"
+          href={`#${BUILD_ID}`}
+          onClick={(e) => {
+            const field = document.querySelector<HTMLTextAreaElement>(`#${BUILD_ID} textarea`);
+            if (!field) return;
+            e.preventDefault();
+            field.scrollIntoView?.({ block: "center", behavior: "smooth" });
+            field.focus({ preventScroll: true });
+          }}
+        >
+          {body(steps[2]!, 3)}
+        </a>
+      </li>
+    </ol>
   );
 }
 
@@ -445,6 +567,7 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pnl = signedUsd(pos.pnlUsd);
+  const mix = legMix(pos);
 
   async function fold() {
     setBusy(true);
@@ -461,53 +584,58 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
   }
 
   return (
-    <li className="db-pos">
-      <div className="db-pos-line">
+    <li className={`db-pos${open ? " db-pos-open" : ""}`}>
+      <div className="db-pos-grid db-pos-row">
         <button type="button" className="db-pos-main" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
-          <span className="db-quote">
-            <span className={`db-side db-side-${pos.side}`}>{SIDE[pos.side]}</span> “{pos.quote}”
-          </span>
-          <span className="db-legline">
-            <DotMix className="db-mix" parts={legMix(pos)} count={Math.max(1, pos.legs.length)} label={describeMix(legMix(pos))} />
-            <span className="db-legnames">{pos.legs.map(holding).join(" · ")}</span>
+          <span className="db-pos-title">
+            <span className={`db-side db-side-${pos.side}`}>{SIDE[pos.side]}</span> <span className="db-quote">“{pos.quote}”</span>
           </span>
           <span className="db-meta">
             {SOURCE_NAME[pos.source]} · {pos.groupLabel}
             {props.rivalry && <span className="db-rival-cue"> · {props.rivalry}</span>}
           </span>
         </button>
-        <div className="db-pos-money">
-          <span className="db-value num">{usd(pos.currentValueUsd, true)}</span>
-          <span className={`db-change num tone-${pnl.tone}`}>
-            {pnl.text} · {signedPct(pos.pnlPct)}
-          </span>
-          <div className="db-fold">
-            {confirming ? (
-              <span className="db-confirm">
-                <span className="num">Fold for ~{usd(pos.currentValueUsd, true)}?</span>
-                <button type="button" className="calm-link db-danger" disabled={busy} aria-busy={busy} onClick={() => void fold()}>
-                  Confirm fold
-                </button>
-                <button type="button" className="calm-link" disabled={busy} onClick={() => setConfirming(false)}>
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="calm-link"
-                aria-label={`Fold “${pos.quote}”`}
-                onClick={() => {
-                  setError(null);
-                  setConfirming(true);
-                }}
-              >
-                Fold
-              </button>
-            )}
-          </div>
-        </div>
+        <span className="db-pos-exp">
+          <DotMix className="db-mix" parts={mix} count={Math.max(1, pos.legs.length)} label={describeMix(mix)} />
+          <span className="db-legnames">{pos.legs.map(holding).join(" · ")}</span>
+        </span>
+        <span className="db-pos-val db-end num">
+          <span className="db-figure">{usd(pos.currentValueUsd, true)}</span>
+          <span className="db-cost">{usd(pos.amountUsd, true)} cost</span>
+        </span>
+        <span className={`db-pos-ret db-end num tone-${pnl.tone}`}>
+          <span className="db-figure">{pnl.text}</span>
+          <span className="db-ret-pct">{signedPct(pos.pnlPct)}</span>
+        </span>
+        <span className="db-pos-act">
+          {!confirming && (
+            <button
+              type="button"
+              className="calm-btn calm-btn-sm"
+              aria-label={`Fold “${pos.quote}”`}
+              onClick={() => {
+                setError(null);
+                setConfirming(true);
+              }}
+            >
+              Fold
+            </button>
+          )}
+        </span>
       </div>
+      {confirming && (
+        <div className="db-confirm">
+          <span className="num">Fold for ~{usd(pos.currentValueUsd, true)}?</span>
+          <span className="db-confirm-actions">
+            <button type="button" className="calm-btn calm-btn-sm db-danger" disabled={busy} aria-busy={busy} onClick={() => void fold()}>
+              Confirm fold
+            </button>
+            <button type="button" className="calm-btn calm-btn-sm" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </span>
+        </div>
+      )}
       {error && (
         <p className="db-error" role="alert">
           {error}
@@ -515,27 +643,38 @@ function PositionRow(props: { pos: DashboardPosition; rivalry: string | null; to
       )}
       {open && (
         <div className="db-detail" id={panel}>
-          <ul className="db-legs">
-            {pos.legs.map((leg) => {
-              const legPnl = signedUsd(leg.pnlUsd);
-              return (
-                <li key={`${leg.kind}-${leg.symbol}-${leg.side}`} className="db-leg">
-                  <span className="db-leg-what">
-                    <span className="db-leg-name">{legName(leg)}</span>
-                    <span className="db-meta">
-                      {leg.label} · {leg.reason}
-                    </span>
-                  </span>
-                  <span className="db-leg-nums num">
-                    <span>
-                      {usd(leg.spendUsd, true)} · {mark(leg.entryLabel)} → {mark(leg.markLabel)}
-                    </span>
-                    <span className={`tone-${legPnl.tone}`}>{legPnl.text}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="db-legs-wrap">
+            <table className="db-legs">
+              <thead>
+                <tr>
+                  <th scope="col">Holding</th>
+                  <th scope="col">Entry</th>
+                  <th scope="col">Mark</th>
+                  <th scope="col">Spend</th>
+                  <th scope="col">P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pos.legs.map((leg) => {
+                  const legPnl = signedUsd(leg.pnlUsd);
+                  return (
+                    <tr key={`${leg.kind}-${leg.symbol}-${leg.side}`}>
+                      <th scope="row">
+                        <span className="db-leg-name">{legName(leg)}</span>
+                        <span className="db-meta">
+                          {leg.label} · {leg.reason}
+                        </span>
+                      </th>
+                      <td className="num">{mark(leg.entryLabel)}</td>
+                      <td className="num">{mark(leg.markLabel)}</td>
+                      <td className="num">{usd(leg.spendUsd, true)}</td>
+                      <td className={`num tone-${legPnl.tone}`}>{legPnl.text}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           {pos.payoff && <PayoffScrubber curve={pos.payoff.curve} maxLossUsd={pos.payoff.maxLossUsd} describe={describeMove(pos.payoff.curve.kind)} />}
           {(pos.receiptId || pos.explorerUrl) && (
             <p className="db-links">
@@ -625,41 +764,45 @@ function CardRow(props: { card: DashboardOpenCard; now: number; token: Token; bl
   const left = card.expiresAt - props.now;
   return (
     <li className="db-card">
-      <p className="db-quote">“{card.quote}”</p>
-      <p className="db-meta">
-        {card.authorName} · {SOURCE_NAME[card.source]} · {card.groupLabel}
-      </p>
-      <ul className="db-card-legs">
-        {card.legs.map((leg) => (
-          <li key={`${leg.kind}-${leg.symbol}`} className={drop === leg.kind ? "db-dropped" : undefined}>
-            <span className="db-tag">{legName(leg)}</span> {leg.label}
-          </li>
-        ))}
-      </ul>
-      <div className="db-card-controls">
-        <Segmented
-          label="amount"
-          options={PRESETS.map((a) => ({ value: a, label: `$${a}`, disabled: a < min }))}
-          value={custom === "" ? amount : null}
-          onChange={(a) => {
-            setAmount(a);
-            setCustom("");
-            setError(null);
-          }}
-        />
-        <label className="db-custom">
-          <span aria-hidden="true">$</span>
-          <input
-            aria-label="other amount"
-            inputMode="decimal"
-            placeholder="Other"
-            value={custom}
-            onChange={(e) => {
-              setCustom(e.target.value.replace(/[^\d.]/g, ""));
+      <div className="db-card-what">
+        <p className="db-quote">“{card.quote}”</p>
+        <p className="db-meta">
+          {card.authorName} · {SOURCE_NAME[card.source]} · {card.groupLabel}
+        </p>
+        <ul className="db-card-legs">
+          {card.legs.map((leg) => (
+            <li key={`${leg.kind}-${leg.symbol}`} className={drop === leg.kind ? "db-dropped" : undefined}>
+              <span className="db-tag">{legName(leg)}</span> {leg.label}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="db-card-ticket">
+        <div className="db-card-controls">
+          <Segmented
+            label="amount"
+            options={PRESETS.map((a) => ({ value: a, label: `$${a}`, disabled: a < min }))}
+            value={custom === "" ? amount : null}
+            onChange={(a) => {
+              setAmount(a);
+              setCustom("");
               setError(null);
             }}
           />
-        </label>
+          <label className="db-custom">
+            <span aria-hidden="true">$</span>
+            <input
+              aria-label="other amount"
+              inputMode="decimal"
+              placeholder="Other"
+              value={custom}
+              onChange={(e) => {
+                setCustom(e.target.value.replace(/[^\d.]/g, ""));
+                setError(null);
+              }}
+            />
+          </label>
+        </div>
         {pairable && (
           <Segmented
             label="legs"
@@ -672,33 +815,33 @@ function CardRow(props: { card: DashboardOpenCard; now: number; token: Token; bl
             onChange={setDrop}
           />
         )}
+        <div className="db-card-actions">
+          <button type="button" className="calm-btn calm-btn-ink" disabled={busy !== null || props.blocked !== null} aria-busy={busy === "call"} onClick={() => void act("call")}>
+            Call {label}
+          </button>
+          <button
+            type="button"
+            className="calm-btn"
+            disabled={busy !== null || props.blocked !== null || drop !== "none"}
+            aria-busy={busy === "fade"}
+            onClick={() => void act("fade")}
+          >
+            Fade {label}
+          </button>
+        </div>
+        {error ? (
+          <p className="db-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="db-meta num">
+            {props.blocked ??
+              (drop !== "none"
+                ? "A fade takes the whole card."
+                : `Min ${usd(min)} · ${card.callersCount} called · ${card.fadersCount} faded${left > 0 ? ` · ${until(left)} left` : ""}`)}
+          </p>
+        )}
       </div>
-      <div className="db-card-actions">
-        <button type="button" className="calm-btn calm-btn-ink" disabled={busy !== null || props.blocked !== null} aria-busy={busy === "call"} onClick={() => void act("call")}>
-          Call {label}
-        </button>
-        <button
-          type="button"
-          className="calm-btn"
-          disabled={busy !== null || props.blocked !== null || drop !== "none"}
-          aria-busy={busy === "fade"}
-          onClick={() => void act("fade")}
-        >
-          Fade {label}
-        </button>
-      </div>
-      {error ? (
-        <p className="db-error" role="alert">
-          {error}
-        </p>
-      ) : (
-        <p className="db-meta num">
-          {props.blocked ??
-            (drop !== "none"
-              ? "A fade takes the whole card."
-              : `Min ${usd(min)} · ${card.callersCount} called · ${card.fadersCount} faded${left > 0 ? ` · ${until(left)} left` : ""}`)}
-        </p>
-      )}
     </li>
   );
 }
@@ -708,7 +851,7 @@ function until(ms: number): string {
   return ms < 60_000 ? "1m" : ago(0, ms);
 }
 
-// --- Rivalries ---------------------------------------------------------------------------------------------------
+// --- Friends -----------------------------------------------------------------------------------------------------
 
 /** "Faders ahead", "Callers won", "Tied", "Settled even". */
 function leaderLine(leader: Rivalry["leader"], settled: boolean): string {
@@ -728,7 +871,7 @@ function signedLabel(label: string): { text: string; tone: "gain" | "loss" | "fl
 const staked = (side: Rivalry["callers"]) => usd(side.reduce((sum, p) => sum + (Number(p.amountLabel.replace(/[^0-9.]/g, "")) || 0), 0), true);
 
 /** Every card with money on both sides: the take, the split, each side's people and who's ahead. */
-function Rivalries(props: { rivalries: readonly Rivalry[]; member: string }) {
+function Friends(props: { rivalries: readonly Rivalry[]; member: string }) {
   if (props.rivalries.length === 0) return <p className="db-empty">No group calls with friends yet. Back or fade a card in a group chat.</p>;
   return (
     <ul className="db-rows">
@@ -785,28 +928,35 @@ function History({ data }: { data: DashboardSummaryResponse }) {
         <span className={`tone-${realized.tone}`}>{realized.text}</span> realized
         {metrics.hitRatePct !== null && <> · {metrics.hitRatePct}% hit rate</>}
       </p>
+      <div className="db-thead db-hist-grid" aria-hidden="true">
+        <span>Date</span>
+        <span>Position</span>
+        <span>Side</span>
+        <span>Result</span>
+        <span className="db-end">Realized P&amp;L</span>
+        <span />
+      </div>
       <ul className="db-rows">
         {settled.map((item) => {
           const pnl = item.pnlUsd === null ? null : signedUsd(item.pnlUsd);
           return (
-            <li key={item.id} className="db-hist">
+            <li key={item.id} className="db-hist-grid db-hist">
               <span className="db-hist-date db-meta num">{day(item.settledAt)}</span>
               <span className="db-hist-what">
                 <span className="db-quote">“{item.quote}”</span>
-                <span className="db-meta">
-                  {item.side ? `${SIDE[item.side]} · ` : ""}
-                  {OUTCOME[item.outcome]} · {item.verdictLine}
-                </span>
+                <span className="db-meta">{item.verdictLine}</span>
               </span>
-              <span className={`db-hist-pnl num tone-${pnl?.tone ?? "flat"}`}>{pnl ? pnl.text : "No money on it"}</span>
-              {item.receiptId ? (
-                <a className="calm-link db-stamped" href={`/r/${encodeURIComponent(item.receiptId)}`}>
-                  <DotRow count={1} />
-                  Receipt
-                </a>
-              ) : (
-                <span />
-              )}
+              <span className={`db-hist-side${item.side ? ` db-side db-side-${item.side}` : " db-meta"}`}>{item.side ? SIDE[item.side] : "Said"}</span>
+              <span className="db-hist-result">{OUTCOME[item.outcome]}</span>
+              <span className={`db-hist-pnl db-end num tone-${pnl?.tone ?? "flat"}`}>{pnl ? pnl.text : "No money on it"}</span>
+              <span className="db-hist-receipt">
+                {item.receiptId && (
+                  <a className="calm-link db-stamped" href={`/r/${encodeURIComponent(item.receiptId)}`}>
+                    <DotRow count={1} />
+                    Receipt
+                  </a>
+                )}
+              </span>
             </li>
           );
         })}
@@ -818,24 +968,75 @@ function History({ data }: { data: DashboardSummaryResponse }) {
 /** "Dec 2". */
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-// --- Wallets -----------------------------------------------------------------------------------------------------
+// --- Rail: wallets and exposure ----------------------------------------------------------------------------------
 
-function Wallets({ data, wallet }: { data: DashboardSummaryResponse; wallet: WalletState }) {
-  const address = data.member.walletAddress;
+function Wallets({ data, wallet, onFund }: { data: DashboardSummaryResponse; wallet: WalletState; onFund: () => void }) {
+  const { member } = data;
+  const address = member.walletAddress;
+  const signer = signerOf(member);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  async function copy() {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+    } catch {
+      // The address stays on screen to select by hand.
+    }
+  }
+
+  const [whole, cents] = member.balanceUsd === null ? ["—", ""] : equityParts(member.balanceUsd);
   return (
-    <section className="db-wallets" aria-label="wallets">
-      {address && (
-        <p className="db-wallet">
-          <span className="db-label">focal wallet</span>
-          <span className="addr" title={address}>
-            {shortAddress(address)}
-          </span>
+    <section className="db-module" aria-label="wallets">
+      <h2 className="db-module-title">Buying power</h2>
+      <div className="db-power">
+        <p className="db-power-figure num">
+          {whole}
+          <span className="db-cents">{cents}</span> <span className="db-unit">USDC</span>
         </p>
-      )}
-      <div className="db-wallet">
-        <span className="db-label">Browser wallet · read-only</span>
-        {wallet.address ? <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} /> : <WalletConnect wallet={wallet} label="Connect wallet" />}
+        <button type="button" className="calm-btn" onClick={onFund}>
+          Add money
+        </button>
       </div>
+      {member.balanceUsd === null && <p className="db-meta">Couldn’t read the wallet balance just now.</p>}
+      <dl className="db-acct">
+        {address && (
+          <div>
+            <dt>focal wallet</dt>
+            <dd>
+              <span className="addr num" title={address}>
+                {shortAddress(address)}
+              </span>
+              <button type="button" className="calm-link" aria-label={copied ? "Address copied" : "Copy address"} onClick={() => void copy()}>
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Signer</dt>
+          <dd>
+            <span className="db-signer">
+              <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
+              {signer.on ? "focal can trade" : member.paused ? "Paused" : "Not set up"}
+            </span>
+            <a className="calm-link" href={signer.href}>
+              {member.paused || signer.on ? "Manage access" : "Set up signer"}
+            </a>
+          </dd>
+        </div>
+        <div>
+          <dt>External wallet</dt>
+          <dd>{wallet.address ? <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} /> : <WalletConnect wallet={wallet} label="Connect wallet" />}</dd>
+        </div>
+      </dl>
     </section>
   );
 }
@@ -873,6 +1074,48 @@ function Mainnet({ address, onDisconnect }: { address: string; onDisconnect: () 
         Disconnect
       </button>
     </span>
+  );
+}
+
+const VENUES: readonly { venue: Venue; label: string }[] = [
+  { venue: "spot", label: "Spot" },
+  { venue: "perp", label: "1x Perps" },
+  { venue: "event", label: "Predictions" },
+];
+
+/** What the open positions are worth by venue, each leg at its spend plus its P&L; shares add up to 100. */
+export function exposureOf(positions: readonly DashboardPosition[]): { venue: Venue; label: string; usd: number; pct: number }[] {
+  const worth = VENUES.map(({ venue }) =>
+    positions.reduce((sum, p) => sum + p.legs.filter((l) => l.kind === venue).reduce((s, l) => s + Math.max(0, l.spendUsd + l.pnlUsd), 0), 0),
+  );
+  const pcts = apportion(worth, 100);
+  return VENUES.map((v, i) => ({ ...v, usd: worth[i]!, pct: pcts[i]! })).filter((row) => row.usd > 0);
+}
+
+function Exposure({ positions }: { positions: readonly DashboardPosition[] }) {
+  const rows = exposureOf(positions);
+  if (rows.length === 0) return null;
+  const parts: MixPart[] = rows.map((r) => ({ venue: r.venue, weight: r.usd }));
+  return (
+    <section className="db-module" aria-labelledby="db-exposure-title">
+      <h2 id="db-exposure-title" className="db-module-title">
+        Exposure
+      </h2>
+      <DotMix className="db-exposure-mix" parts={parts} count={24} label={describeMix(parts)} />
+      <dl className="db-exposure">
+        {rows.map((r) => (
+          <div key={r.venue}>
+            <dt>
+              <span className={`db-swatch db-swatch-${r.venue}`} aria-hidden="true" />
+              {r.label}
+            </dt>
+            <dd className="num">
+              {usd(r.usd, true)} <span className="db-quiet">{r.pct}%</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
