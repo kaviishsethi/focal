@@ -28,10 +28,11 @@ import type { ChatMembers } from "../bot/members.ts";
 import { decodeBasket, isFadeOffer, isVariant, parentOffer, variantId } from "../bot/storage.ts";
 import type { BotStorage } from "../bot/storage.ts";
 import { dmGroupId } from "../bot/transport.ts";
-import { belowMinimumLine, boughtLine, foldLine, lines, noLegLine, outcomeLine } from "../bot/voice.ts";
+import { belowMinimumLine, boughtLine, lines, noLegLine, outcomeLine } from "../bot/voice.ts";
 import { closeRef } from "../execution/close.ts";
 import type { ExecutionStorage } from "../execution/storage.ts";
 import type { SocialStorage } from "../social/index.ts";
+import { signedMoney } from "../social/voice.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import type { ChatIdentities } from "../wallets/identities.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
@@ -189,7 +190,8 @@ export function createWebTrade(deps: WebTradeDeps) {
     if (outcome.kind === "done") {
       const subject = basketSubject(position.basket);
       const realizedPnlMicros = outcome.realizedPnlMicros ?? 0n;
-      return { realizedPnlMicros, message: [foldLine("ticker" in subject ? subject.ticker : undefined, realizedPnlMicros), ...said].join("\n") };
+      const ticker = "ticker" in subject && subject.ticker ? ` ${subject.ticker.toLowerCase()}` : "";
+      return { realizedPnlMicros, message: [`closed${ticker} (${signedMoney(realizedPnlMicros)}).`, ...said].join("\n") };
     }
     if (outcome.kind === "nothing_open") throw new TradeRefusal(409, lines.nothingToFold);
     throw new TradeRefusal(409, [...said, outcome.kind === "failed" ? lines.foldFailed : lines.foldUnsure].join("\n"));

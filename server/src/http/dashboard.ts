@@ -363,8 +363,8 @@ export function buildDashboard(
         id: `${trade.offerId}:${trade.at}`, kind: "position", side: trade.side, source: sourceKind, groupLabel,
         quote: take?.quote ?? trade.subject, outcome,
         verdictLine: byResolution
-          ? `resolved. ${outcome === "right" ? "called it" : outcome === "wrong" ? "wrong side" : "even"}, ${signedMoney(pnl)}.`
-          : `folded at ${signedMoney(pnl)}.`,
+          ? `settled at ${signedMoney(pnl)}.`
+          : `closed at ${signedMoney(pnl)}.`,
         pnlUsd: usd(pnl), pnlDirection: pnlDirection(pnl), settledAt: trade.at, receiptId: receiptOf(take?.beliefId).receiptId,
       });
     }

@@ -41,7 +41,7 @@ function Hero() {
     <section className="lp-hero wrap" aria-labelledby="lp-title">
       <div className="lp-hero-copy">
         <h1 id="lp-title" className="lp-display">
-          <span>Your AI investor,</span> <span className="lp-quiet">in iMessage.</span>
+          <span>Invest and manage</span> <span className="lp-quiet">money by text.</span>
         </h1>
         <p className="lp-lead">Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.</p>
         <div className="lp-actions">
@@ -330,7 +330,7 @@ function Guard() {
     <section id="security" className="lp-band lp-band-surface" aria-labelledby="lp-guard-title">
       <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-guard-title" className="lp-h2 lp-head">
-          focal does the work. <span className="lp-quiet">You just say yes.</span>
+          Every dollar approved by you. <span className="lp-quiet">Never a cent more.</span>
         </h2>
         <div ref={flow} key={pass} className="flow-wrap" data-flow={state} onPointerEnter={(e) => e.pointerType === "mouse" && replay()} onClick={replay}>
           <span className="flow-rail" aria-hidden="true">

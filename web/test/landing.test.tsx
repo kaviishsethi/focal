@@ -85,7 +85,7 @@ const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
 describe("landing page", () => {
   it("lays out six bands under the shared nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your AI investor, in iMessage.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Invest and manage money by text.");
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
       "Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.",
     );
@@ -93,14 +93,14 @@ describe("landing page", () => {
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "Your AI investor, in iMessage." });
+    const hero = screen.getByRole("region", { name: "Invest and manage money by text." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     // The dashboard is already in the nav and the footer; the hero's second action explains instead.
     expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "It watches the market. And texts you first.",
       "Stocks, crypto, and live odds. One wallet.",
-      "focal does the work. You just say yes.",
+      "Every dollar approved by you. Never a cent more.",
       "Your investing life, one text away.",
     ]);
     // Band 2's pillars: analysts first, then beliefs into portfolios, then everyday money.
@@ -206,7 +206,7 @@ describe("landing page", () => {
 
   it("shows what focal can't do beside a still picture of the Access switch, which links to the real one", () => {
     openLanding();
-    const guard = screen.getByRole("region", { name: "focal does the work. You just say yes." });
+    const guard = screen.getByRole("region", { name: "Every dollar approved by you. Never a cent more." });
     expect(within(within(guard).getByRole("list", { name: "How a trade goes through" })).getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "focal builds the trade", "You confirm the amount", "Your wallet enforces the cap", "Settled to your wallet",
     ]);
