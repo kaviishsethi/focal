@@ -1,8 +1,9 @@
-/* /dashboard: an investing app shell, 1440px fluid. A 228px sidebar (the lockup, the pages, the member's status,
-   wallet and Add money at its foot) beside the page; Home, Explore and Portfolio keep a 368px Trade | Build rail at the
-   right, sticky; Agents, Activity and Ideas take a 980px canvas. 768–1079px: a 200px sidebar and the rail stacked
-   under the page. Under 768px: a top bar and a fixed bottom tab bar. Surface modules, one hairline, radius 16, nothing
-   nested in a second cage. Nothing is grouped by venue. No glow, no type under 13px. */
+/* /dashboard: an investing app shell, 1440px fluid. A 224px sidebar (the lockup, the pages, the member's status,
+   wallet and Add money at its foot) beside one calm 960px canvas; no page carries an order ticket. An asset page takes
+   1160px: its story on the left and its one ticket in a 360px sticky column on the right, stacked under its price
+   when the canvas is under 880px. Under 768px the sidebar becomes a top bar and a fixed bottom tab bar. Hairline rows,
+   never a card in a card; the order ticket is the one surface. Nothing is grouped by venue. No glow, no type under
+   13px, every figure in tabular mono. */
 
 /* Signed out: the shared nav, the sign-in card and the footer. */
 .db-wrap { width: 100%; max-width: calc(var(--wrap) + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
@@ -10,7 +11,7 @@
 
 /* --- The shell ------------------------------------------------------------------------------------------------- */
 
-.ws { position: relative; display: grid; grid-template-columns: 228px minmax(0, 1fr); align-content: start; max-width: 1440px; margin-inline: auto; }
+.ws { position: relative; display: grid; grid-template-columns: 224px minmax(0, 1fr); align-content: start; max-width: 1440px; margin-inline: auto; }
 .ws .nav-skip { z-index: 40; }
 
 .ws-side {
@@ -71,9 +72,9 @@
 .ws-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ws-text { white-space: nowrap; }
 
-.ws-main { min-width: 0; padding: 28px clamp(20px, 2.6vw, 40px) 96px; }
-.ws-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 32px; max-width: 980px; container: body / inline-size; }
-.ws-railed .ws-body { grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 368px); max-width: 1180px; }
+.ws-main { min-width: 0; padding: 36px 40px 96px; }
+.ws-body { max-width: 960px; }
+.ws-wide { max-width: 1160px; }
 .db-col { container: col / inline-size; min-width: 0; }
 
 .db-label { margin: 0; color: var(--ink-2); font: 500 0.875rem/1.4 var(--font-ui); }
@@ -115,8 +116,8 @@ p.db-meta { margin: 0; }
 .db-delta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 10px 0 0; font: 500 1rem/1.4 var(--font-num); }
 .db-delta .db-quiet { font: 400 0.875rem/1.4 var(--font-ui); }
 
-.db-plot { position: relative; margin-top: 20px; cursor: crosshair; touch-action: pan-y; }
-.db .db-chart { display: block; width: 100%; height: 240px; }
+.db-plot { position: relative; margin-top: 24px; cursor: crosshair; touch-action: pan-y; }
+.db .db-chart { display: block; width: 100%; height: 220px; }
 /* The date pill rides above the column it reads, its centre kept inside the plot; a hairline guide drops from it. */
 .db-readout {
   position: absolute;
@@ -139,7 +140,7 @@ p.db-meta { margin: 0; }
 .db-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 20px 0 0;
+  margin: 24px 0 0;
   border-block: 1px solid var(--line);
 }
 .db-kpi { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 16px 20px; }
@@ -153,13 +154,13 @@ p.db-meta { margin: 0; }
 
 /* --- Pages: a title, one line of what it's for, then its tools; sections under a hairline head --------------- */
 
-.db-page-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 20px; }
+.db-page-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 24px; }
 .db-title { margin: 0; font: 600 clamp(1.5rem, 2.2vw, 1.875rem)/1.15 var(--font-ui); letter-spacing: -0.03em; }
 .db-page-sub { max-width: 62ch; margin: 0; color: var(--ink-2); font: var(--t-small); }
-.db-page-head > .seg, .db-page-head > .db-tools { margin-top: 10px; }
+.db-page-head > .seg, .db-page-head > .db-tools { margin-top: 14px; }
 .db-page-count { color: var(--ink); }
 
-.db-section { margin-top: 40px; }
+.db-section { margin-top: 48px; }
 .db-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .db-h2 { margin: 0; font: 600 1rem/1.3 var(--font-ui); letter-spacing: -0.01em; }
 .db-section-note { padding-top: 12px; }
@@ -172,35 +173,30 @@ p.db-meta { margin: 0; }
 .db-page-head > .db-filter { justify-self: start; margin-bottom: 0; }
 .db-summary { color: var(--ink-2); font: 400 0.875rem/1.4 var(--font-ui); }
 
-/* Home: the two overview strips side by side while the column is wide. */
-.db-strips { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; }
+/* A row that opens a page: the whole row is the link, a chevron at its end that leans in on hover. */
+.db-row-link { color: var(--ink); text-align: left; text-decoration: none; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
+.db-row-link:hover { background: var(--surface); }
+.db-row-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.db-row-go { justify-self: end; color: var(--ink-2); transition: color var(--fast) var(--ease), transform var(--fast) var(--ease); }
+.db-row-link:hover .db-row-go { color: var(--ink); transform: translateX(3px); }
+
+/* Home: holdings, then markets to watch and active agents side by side while the column is wide, then the banner. */
+.db-strips { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 40px; }
 .db-strips > .db-section { min-width: 0; }
 
-.db-snap-grid { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px; align-items: center; gap: 16px; padding: 14px 12px; }
-.db-snap-main { display: grid; gap: 4px; min-width: 0; text-align: left; }
-
-.db-trend {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 60px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  color: var(--ink);
-  text-align: left;
-  transition: background-color var(--fast) var(--ease);
-}
-.db-trend:hover { background: var(--surface); }
-.db-trend:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.db-trend-go { color: var(--ink-2); font: 500 0.8125rem/1 var(--font-ui); transition: color var(--fast) var(--ease); }
-.db-trend:hover .db-trend-go { color: var(--gain); }
+.db-snap-grid { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px 16px; align-items: center; gap: 16px; min-height: 64px; padding: 12px; }
+.db-snap-main { display: grid; gap: 4px; min-width: 0; }
+.db-watch { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 14px; min-height: 64px; padding: 12px; }
 
 .db-strip-agent { display: grid; gap: 4px; padding: 14px 0; }
 .db-strip-agent .db-agent-read { color: var(--ink-2); }
 
-/* Explore: search and the asset classes, then one hairline market table; ideas under it. */
+/* One quiet hairline row, not a card: a question, a line, and one button. */
+.db-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 56px; padding: 20px 0; border-block: 1px solid var(--line); }
+.db-banner-copy { margin: 0; font: var(--t-small); }
+.db-banner-title { color: var(--ink); font-weight: 500; }
+
+/* Explore: search and the asset classes, then one hairline market table; the builder under it. */
 .db-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .db-tools-search { flex: 1 1 240px; }
 /* Five classes can outrun a phone: the pills scroll inside themselves, never the page. */
@@ -208,21 +204,10 @@ p.db-meta { margin: 0; }
 .db-classes::-webkit-scrollbar { display: none; }
 .db-classes .seg-option { flex: none; }
 
-.db-mkt-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 64px 132px; align-items: center; gap: 16px; padding-inline: 12px; }
+.db-mkt-grid { display: grid; grid-template-columns: minmax(0, 1fr) 140px 120px 72px 16px; align-items: center; gap: 16px; padding-inline: 12px; }
 .db-thead.db-mkt-grid { padding-block: 0 10px; border-bottom: 1px solid var(--line); }
-.db-mkt { position: relative; min-height: 64px; padding-block: 10px; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
-.db-mkt:hover { background: var(--surface); }
-/* The asset is the row's button; its box stretches over the row, so any cell picks it. The sides sit above it. */
-.db-mkt-main { display: grid; gap: 4px; min-width: 0; text-align: left; }
-.db-mkt-main::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
-.db-mkt-main:focus-visible { outline: none; }
-.db-mkt-main:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
-.db-mkt-act { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 6px; }
-.db-mkt-act .calm-btn { min-width: 56px; padding-inline: 10px; }
-
-.db-beliefs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
-.db-belief { display: grid; grid-template-rows: auto 1fr auto; justify-items: start; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
-.db-belief .db-quote { font-weight: 500; }
+.db-mkt { min-height: 64px; padding-block: 12px; }
+.db-build .db-section-note { padding-block: 12px 16px; }
 
 .db-rows { margin: 0; padding: 0; list-style: none; }
 .db-rows > li { border-bottom: 1px solid var(--line); }
@@ -234,16 +219,18 @@ p.db-meta { margin: 0; }
 
 /* --- Positions: a holdings table whose rows open into their legs ------------------------------------------------ */
 
-.db-pos-grid { display: grid; grid-template-columns: minmax(0, 1fr) 56px 104px 112px 64px; align-items: center; gap: 20px; padding-inline: 12px; }
+.db-pos-grid { display: grid; grid-template-columns: minmax(0, 1fr) 56px 104px 112px 132px; align-items: center; gap: 20px; padding-inline: 12px; }
 .db-thead.db-pos-grid { padding-block: 0 10px; border-bottom: 1px solid var(--line); }
 .db-pos-row { position: relative; padding-block: 16px; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
 .db-pos-row:hover, .db-pos-open .db-pos-row { background: var(--surface); }
 
-/* The quote is the row's button; its box stretches over the whole row, so any cell opens it. Fold sits above it. */
+/* The holding's name links to its asset's page; its box stretches over the whole row, so any cell opens it. Details
+   and Close sit above it. */
 .db-pos-main { display: grid; gap: 6px; min-width: 0; text-align: left; }
-.db-pos-main::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
-.db-pos-main:focus-visible { outline: none; }
-.db-pos-main:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.db-pos-link { text-decoration: none; }
+.db-pos-link::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.db-pos-link:focus-visible { outline: none; }
+.db-pos-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* Named by what it holds; how it was said and filled is the quiet line under it, and the drawer. */
 .db-asset { color: var(--ink); font: 500 0.9375rem/1.35 var(--font-ui); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .db-rival-cue { color: var(--ink-2); }
@@ -255,7 +242,8 @@ p.db-meta { margin: 0; }
 .db-figure { font: 500 0.9375rem/1.25 var(--font-num); letter-spacing: -0.02em; white-space: nowrap; }
 .db-ret-pct { font: 400 0.8125rem/1.3 var(--font-num); }
 .db-cost { color: var(--ink-2); font: 400 0.8125rem/1.3 var(--font-num); white-space: nowrap; }
-.db-pos-act { position: relative; z-index: 1; justify-self: end; }
+.db-pos-act { position: relative; z-index: 1; display: flex; align-items: center; justify-self: end; gap: 14px; }
+.db-details { min-height: 32px; white-space: nowrap; }
 
 .db-confirm {
   display: flex;
@@ -271,10 +259,17 @@ p.db-meta { margin: 0; }
 }
 .db-confirm-actions { display: flex; gap: 8px; }
 .db-pos > .db-error { margin: 0 12px 12px; }
+.db-pos > .db-confirm { margin-inline: 12px; }
 
 /* Idle cash closes the table: the same columns, no drawer, one quiet action. */
 .db-cash { padding-block: 16px; }
-.db-cash-main { display: grid; gap: 6px; min-width: 0; }
+
+/* A browser wallet, read from mainnet: one quiet line under the table. */
+.db-ext { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-top: 28px; padding-inline: 12px; font: 400 0.875rem/1.45 var(--font-ui); }
+.db-ext-label { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-ui); }
+.db-mainnet { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.db .wc-btn { font: 500 0.875rem/1.4 var(--font-ui); }
+.db .wc { font: 400 0.875rem/1.45 var(--font-ui); }
 
 .db-detail { display: grid; gap: 20px; padding: 18px 12px 24px; }
 .db-legs-wrap { overflow-x: auto; }
@@ -287,7 +282,8 @@ p.db-meta { margin: 0; }
 .db-legs tbody th > span { display: block; }
 .db-legs tbody th > span + span { margin-top: 2px; }
 .db-legs td { font-family: var(--font-num); }
-.db-leg-name { color: var(--ink); font: 500 0.875rem/1.35 var(--font-ui); }
+.db-leg-name { color: var(--ink); font: 500 0.875rem/1.35 var(--font-ui); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.db-leg-name:hover { text-decoration-color: currentColor; }
 .db-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
 .db-stamped { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -302,13 +298,7 @@ p.db-meta { margin: 0; }
   width: 100%;
   min-height: 72px;
   padding: 14px 12px;
-  border-radius: 10px;
-  color: var(--ink);
-  text-align: left;
-  text-decoration: none;
-  transition: background-color var(--fast) var(--ease);
 }
-.db-step:hover { background: var(--surface); }
 .db-step-mark {
   display: grid;
   place-items: center;
@@ -322,8 +312,6 @@ p.db-meta { margin: 0; }
 .db-step-done { border-color: var(--gain); color: var(--gain); }
 .db-step-text { display: grid; gap: 3px; min-width: 0; }
 .db-step-title { font: 500 0.9375rem/1.3 var(--font-ui); }
-.db-step-go { color: var(--ink-2); transition: transform var(--fast) var(--ease), color var(--fast) var(--ease); }
-.db-step:hover .db-step-go { color: var(--ink); transform: translateX(3px); }
 
 /* --- Ideas: an open group idea on the left, its ticket on the right ------------------------------------------- */
 
@@ -341,6 +329,30 @@ p.db-meta { margin: 0; }
 .db-card-actions > .calm-btn { flex: 1 1 auto; white-space: nowrap; }
 
 /* --- Agents: one field, three starters, then each agent as a hairline row -------------------------------------- */
+
+.db-search { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); transition: border-color var(--fast) var(--ease); }
+.db-search:hover { border-color: var(--line-strong); }
+.db-search:focus-within { border-color: var(--ink-2); }
+.db-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--ink); font: 400 0.875rem/1.4 var(--font-ui); outline: none; }
+.db-search input::placeholder { color: var(--ink-2); }
+
+.db-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.db-chips li { min-width: 0; max-width: 100%; }
+.db-chip {
+  display: block;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font: 500 0.8125rem/30px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.db-chip:hover { border-color: var(--line-strong); color: var(--ink); }
 
 .db-make { display: grid; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .db-make-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -388,91 +400,68 @@ p.db-meta { margin: 0; }
 .db-hist-pnl { font: 500 0.875rem/1.3 var(--font-num); white-space: nowrap; }
 .db-hist-receipt { justify-self: end; }
 
-/* --- Rail ------------------------------------------------------------------------------------------------------ */
+/* --- Asset pages: the story on the left, the one ticket on the right ------------------------------------------- */
 
-/* Sticky at the top; --rail-top goes negative when the rail is taller than the window, so it sticks by its bottom. */
-.db-rail { position: sticky; top: var(--rail-top, 24px); display: grid; align-content: start; gap: 16px; min-width: 0; }
-.db-rail[hidden] { display: none; }
-.db-module { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); scroll-margin-top: 72px; }
-.db-ticket:focus { outline: none; }
-.db-module-title { margin: 0; font: 600 0.9375rem/1.3 var(--font-ui); letter-spacing: -0.01em; }
+.db-asset-page { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "ticket" "rest"; gap: 32px; }
+.db-asset-head { grid-area: head; display: grid; align-content: start; gap: 24px; min-width: 0; }
+.db-asset-rest { grid-area: rest; min-width: 0; }
+.db-asset-rest > .db-section:first-child { margin-top: 0; }
+.db-asset-page > .db-ticket { grid-area: ticket; }
 
-.db-power-figure { margin: 0; font: 500 1.75rem/1.1 var(--font-num); letter-spacing: -0.04em; }
-.db-unit { color: var(--ink-2); font: 500 0.8125rem/1 var(--font-ui); letter-spacing: 0; }
+.db-back { display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 32px; color: var(--ink-2); font: 500 0.875rem/1 var(--font-ui); text-decoration: none; transition: color var(--fast) var(--ease); }
+.db-back:hover { color: var(--ink); }
+.db-back:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 
-.db-acct { display: grid; margin: 0; border-top: 1px solid var(--line); }
-.db-acct > div { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.db-acct > div:last-child { padding-bottom: 0; border-bottom: 0; }
-.db-acct dt { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-ui); }
-.db-acct dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0; font: 400 0.875rem/1.45 var(--font-ui); }
-.db-mainnet { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.db .wc-btn { font: 500 0.875rem/1.4 var(--font-ui); }
-.db .wc { font: 400 0.875rem/1.45 var(--font-ui); }
+.db-asset-header { display: grid; gap: 12px; }
+.db-asset-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; }
+.db-asset-sym { margin: 0; font: 600 clamp(1.5rem, 2.4vw, 2rem)/1.15 var(--font-ui); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.db-asset-name { color: var(--ink-2); font: 400 1rem/1.3 var(--font-ui); }
+.db-asset-title .db-tag { align-self: center; color: var(--ink-2); }
+.db-asset-price { margin: 0; font: 500 clamp(2.5rem, 5vw, 3.5rem)/1 var(--font-num); letter-spacing: -0.045em; }
+.db-asset-unit { color: var(--ink-2); font: 500 1.125rem/1 var(--font-ui); letter-spacing: 0; }
 
-/* --- Rail: the Trade | Build ticket ----------------------------------------------------------------------------- */
+/* What the order could do: the scrubber, then four price moves in one hairline bar. */
+.db-scenarios { display: grid; gap: 20px; min-width: 0; }
+/* The order's own axis words replace the scrubber's, sitting where its axis was; the figure stays below the price. */
+.db-scenarios .payoff > .payoff-axis { display: none; }
+.db-scenarios .db-scen-axis { margin-top: -4px; }
+.db-scenarios .payoff-figure { font-size: 2rem; }
+.db-scenarios .payoff-caption { font-size: 0.875rem; line-height: 1.45; }
+.db-scen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-block: 1px solid var(--line); }
+.db-scen-cell { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; }
+.db-scen-cell:first-child { padding-left: 0; }
+.db-scen-cell + .db-scen-cell { border-left: 1px solid var(--line); }
+.db-scen dt { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-num); }
+.db-scen dd { margin: 0; font: 500 0.9375rem/1.3 var(--font-num); letter-spacing: -0.02em; white-space: nowrap; }
 
-.db-ticket { gap: 18px; }
-.db-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); }
-.db-switch-tab {
-  min-height: 36px;
-  border-radius: 8px;
-  color: var(--ink-2);
-  font: 500 0.875rem/1 var(--font-ui);
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
-}
-.db-switch-tab:hover { color: var(--ink); }
-.db-switch-tab[aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
-.db-switch-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* An event: its odds as 100 dots beside both prices. */
+.db-odds { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: 32px; padding-block: 8px; }
+.db .db-odds-grid { width: 200px; height: 200px; }
+.db-odds-read { display: grid; gap: 14px; min-width: 0; }
+.db-odds-sides { display: flex; gap: 32px; margin: 0; }
+.db-odds-sides > div { display: grid; gap: 4px; color: var(--ink-2); }
+.db-odds-sides dt { font: 500 0.8125rem/1.3 var(--font-ui); }
+.db-odds-sides dd { margin: 0; font: 500 1.5rem/1.1 var(--font-num); letter-spacing: -0.03em; }
+.db-odds-sides .db-odds-on { color: var(--ink); }
 
+/* The member's position on it: the holding, four figures, proof, Close. */
+.db-held { display: grid; gap: 14px; padding: 18px 0; }
+.db-held-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.db-held-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.db-held-figs > div { display: grid; gap: 4px; min-width: 0; }
+.db-held-figs dt { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-ui); }
+.db-held-figs dd { margin: 0; font: 500 0.9375rem/1.3 var(--font-num); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.db-held .db-confirm, .db-held .db-error { margin: 0; }
+.db-make-analyst { margin-top: 14px; }
+
+.db-specs { display: grid; margin: 0; }
+.db-specs > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.db-specs dt { color: var(--ink-2); font: 400 0.875rem/1.4 var(--font-ui); }
+.db-specs dd { margin: 0; color: var(--ink); font: 500 0.875rem/1.4 var(--font-ui); text-align: right; }
+
+/* The order ticket: the page's one surface. */
+.db-ticket { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 .db-tk { display: grid; gap: 16px; min-width: 0; }
-.db-tk-state { display: grid; justify-items: start; gap: 8px; }
-.db-tk-find { display: grid; gap: 10px; min-width: 0; }
-.db-search { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); transition: border-color var(--fast) var(--ease); }
-.db-search:hover { border-color: var(--line-strong); }
-.db-search:focus-within { border-color: var(--ink-2); }
-.db-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--ink); font: 400 0.875rem/1.4 var(--font-ui); outline: none; }
-.db-search input::placeholder { color: var(--ink-2); }
-
-.db-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.db-chips li { min-width: 0; max-width: 100%; }
-.db-chip {
-  display: block;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 0 12px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--ink-2);
-  font: 500 0.8125rem/30px var(--font-ui);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
-}
-.db-chip:hover { border-color: var(--line-strong); color: var(--ink); }
-.db-chip[aria-pressed="true"] { border-color: var(--ink-2); color: var(--ink); }
-
-.db-results { margin: 0; padding: 0; list-style: none; }
-.db-results li + li { border-top: 1px solid var(--line); }
-.db-result {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 0;
-  color: var(--ink);
-  font: 500 0.875rem/1.3 var(--font-num);
-  text-align: left;
-}
-.db-result-name { display: grid; gap: 2px; min-width: 0; }
-.db-result-sym { font: 500 0.875rem/1.3 var(--font-ui); overflow-wrap: anywhere; transition: color var(--fast) var(--ease); }
-.db-result:hover .db-result-sym { color: var(--gain); }
-
-.db-tk-asset { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
-.db-tk-what { display: grid; gap: 2px; min-width: 0; }
-.db-tk-mark { font: 500 1.0625rem/1.2 var(--font-num); letter-spacing: -0.02em; white-space: nowrap; }
 .db-tk-seg { display: flex; }
 .db-tk-seg .seg-option { flex: 1 1 0; min-height: 36px; padding-inline: 6px; }
 .db-tk-field { display: grid; gap: 8px; min-width: 0; }
@@ -480,7 +469,7 @@ p.db-meta { margin: 0; }
 .db-tk-amount { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .db-tk-amount .db-custom input { width: 44px; }
 
-/* The preview: three mono rows, hairline between, right above the one action. */
+/* The preview: mono rows, hairline between, right above the one action. */
 .db-preview { display: grid; margin: 0; border-top: 1px solid var(--line); }
 .db-preview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font: 400 0.8125rem/1.4 var(--font-num); }
 .db-preview dt { color: var(--ink-2); font-family: var(--font-ui); }
@@ -488,6 +477,12 @@ p.db-meta { margin: 0; }
 .db-preview .db-quiet { font: inherit; }
 .db-tk-go { width: 100%; }
 .db-done { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); font: 400 0.875rem/1.45 var(--font-ui); overflow-wrap: anywhere; }
+
+@container col (min-width: 880px) {
+  .db-asset-page { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "head ticket" "rest ticket"; grid-template-rows: auto 1fr; gap: 0 48px; }
+  .db-asset-rest { padding-top: 48px; }
+  .db-asset-page > .db-ticket { position: sticky; top: 24px; align-self: start; }
+}
 
 /* The add-money sheet covers the nav too. */
 .db .sheet-page { z-index: 30; }
@@ -516,12 +511,12 @@ p.db-meta { margin: 0; }
     align-items: end;
     gap: 10px 14px;
   }
-  .db-pos-main, .db-cash-main { grid-area: main; }
+  .db-pos-main { grid-area: main; }
   .db-pos-wt { grid-area: wt; justify-self: start; text-align: left; }
   .db-wt-of { display: none; }
   .db-pos-val { grid-area: val; justify-self: start; text-align: left; }
   .db-pos-ret { grid-area: ret; justify-self: start; text-align: left; }
-  .db-pos-act { grid-area: act; }
+  .db-pos-act { grid-area: act; gap: 10px; }
 
   .db-hist-grid { grid-template-columns: 48px auto auto minmax(0, 1fr) auto; gap: 8px 12px; }
   .db-hist-what { grid-column: 2 / 5; grid-row: 1; }
@@ -537,6 +532,14 @@ p.db-meta { margin: 0; }
   .db-kpi:nth-child(odd) { padding-left: 0; }
   .db-kpi:nth-child(3) { border-left: 0; }
   .db-kpi:nth-child(n + 3) { border-top: 1px solid var(--line); }
+
+  .db-scen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-scen-cell:nth-child(odd) { padding-left: 0; }
+  .db-scen-cell:nth-child(3) { border-left: 0; }
+  .db-scen-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .db-held-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-odds { grid-template-columns: 144px minmax(0, 1fr); gap: 20px; }
+  .db .db-odds-grid { width: 144px; height: 144px; }
 }
 
 @container col (min-width: 720px) {
@@ -547,30 +550,15 @@ p.db-meta { margin: 0; }
   .db-strips { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
+/* Narrow: a holding reads its value over its return; a market drops its class and cap columns. */
 @container col (max-width: 639px) {
-  .db-snap-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
-  .db-snap-grid > :last-child { grid-column: 2; }
-  .db-mkt-grid { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main price" "main act"; gap: 6px 12px; }
-  .db-mkt-main { grid-area: main; }
-  .db-mkt > .db-figure { grid-area: price; }
-  .db-mkt-act { grid-area: act; }
+  .db-snap-grid { grid-template-columns: minmax(0, 1fr) auto 16px; grid-template-areas: "main val go" "main ret go"; gap: 2px 14px; }
+  .db-snap-grid > .db-snap-main { grid-area: main; }
+  .db-snap-grid > :nth-child(2) { grid-area: val; }
+  .db-snap-grid > :nth-child(3) { grid-area: ret; }
+  .db-snap-grid > :nth-child(4) { grid-area: go; }
+  .db-mkt-grid { grid-template-columns: minmax(0, 1fr) auto 16px; gap: 12px; }
   .db-mkt-class, .db-mkt-lev { display: none; }
-}
-
-@container col (min-width: 720px) {
-  .db-beliefs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-/* Under 1080px the rail stacks under the page; wide enough, the ticket and buying power sit side by side. */
-@media (max-width: 1079px) {
-  .ws { grid-template-columns: 200px minmax(0, 1fr); }
-  .ws-side { padding-inline: 10px; }
-  .ws-foot { padding-inline: 4px; }
-  .ws-railed .ws-body { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
-  .db-rail { position: static; }
-  @container body (min-width: 720px) {
-    .db-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  }
 }
 
 /* Phones: the sidebar becomes a top bar (the lockup, the member's status, Add money) and its pages a bottom tab bar. */
@@ -609,10 +597,10 @@ p.db-meta { margin: 0; }
   .ws-label { max-width: 100%; }
   .ws-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; padding: 2px 5px; border-radius: 999px; background: var(--raised); color: var(--ink); }
 
-  .ws-main { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
+  .ws-main { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)); }
   .db .db-chart { height: 180px; }
   .db-sources { display: none; }
-  .db-module { padding: 18px 16px; }
+  .db-ticket { padding: 18px 16px; }
   .db-rival-sides { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .db-rival-side + .db-rival-side { padding: 12px 0 0; border-top: 1px solid var(--line); border-left: 0; }
 }
@@ -623,5 +611,6 @@ p.db-meta { margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .db-step-go, .db-pos-row, .db-switch-tab, .db-search, .db-chip, .db-result-sym, .ws .ws-link, .db-go, .db-trend, .db-trend-go, .db-mkt { transition: none; }
+  .db-pos-row, .db-search, .db-chip, .ws .ws-link, .db-go, .db-row-link, .db-row-go, .db-back { transition: none; }
+  .db-row-link:hover .db-row-go { transform: none; }
 }

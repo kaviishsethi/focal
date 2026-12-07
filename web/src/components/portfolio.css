@@ -1,10 +1,10 @@
-/* The Build ticket, in the dashboard's right rail: a two-line field with a hairline edge, the amount and Build on one
-   row, ideas as compact hairline rows until something is built, then the holdings as hairline rows.
-   The rail module is the only container; nothing in here draws a second card. */
+/* The Build studio: a two-line field with a hairline edge, the amount and Build on one row, three beliefs as chips
+   until something is built, then the holdings as hairline rows. It sizes itself by its own width: one column when
+   narrow, the holdings beside the payoff from 720px. The studio draws no card of its own, so it sits in any page. */
 
-.pf-studio { display: grid; gap: 16px; min-width: 0; }
+.pf-studio { display: grid; gap: 16px; min-width: 0; container: studio / inline-size; }
 
-.pf-form { display: grid; gap: 10px; }
+.pf-form { display: grid; gap: 10px; min-width: 0; }
 
 .pf-field {
   display: block;
@@ -30,24 +30,26 @@
 .pf-bar .seg-option { flex: 1 1 0; padding-inline: 8px; }
 .pf-bar .btn-primary { min-width: 96px; }
 
-.pf-ideas { margin: 0; padding: 0; list-style: none; }
-.pf-ideas li + li { border-top: 1px solid var(--line); }
+/* Three beliefs as chips under the field; a long one ends in an ellipsis and keeps its words in a tooltip. */
+.pf-ideas { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.pf-ideas li { min-width: 0; max-width: 100%; }
 .pf-idea {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 0;
+  display: block;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   color: var(--ink-2);
-  font: 400 0.875rem/1.4 var(--font-ui);
+  font: 400 0.8125rem/32px var(--font-ui);
   text-align: left;
-  transition: color var(--fast) var(--ease);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
-.pf-idea:hover { color: var(--ink); }
-.pf-idea span:last-child { flex: none; transition: transform var(--fast) var(--ease); }
-.pf-idea:hover span:last-child { transform: translateX(3px); }
+.pf-idea:hover { border-color: var(--line-strong); color: var(--ink); }
+.pf-idea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .pf-error { margin: 0; color: var(--loss); font: var(--t-small); }
 .pf-empty { margin: 0; padding: 12px 0 0; border-top: 1px solid var(--line); color: var(--ink-2); font: var(--t-small); }
@@ -57,6 +59,9 @@
 .pf-head { display: grid; gap: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .pf-head h3 { margin: 0; font: 600 1.0625rem/1.3 var(--font-ui); letter-spacing: -0.015em; }
 .pf-head p { margin: 0; color: var(--ink-2); font: var(--t-small); }
+
+.pf-body { display: grid; gap: 20px; min-width: 0; }
+.pf-holdings { display: grid; align-content: start; gap: 14px; min-width: 0; }
 
 /* Holdings: one hairline row each — where it's held and its share on top, why it's in underneath. */
 .pf-tiles { margin: 0; padding: 0; list-style: none; }
@@ -79,8 +84,23 @@
 .pf-left-out dd { margin: 0; color: var(--ink-2); }
 .pf-coverage { margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.45 var(--font-ui); }
 
-.pf-payoff { padding-top: 4px; }
+.pf-payoff { display: grid; align-content: start; gap: 10px; min-width: 0; padding-top: 4px; }
 .pf-payoff .payoff-figure { font-size: 2rem; }
 .pf-payoff .payoff-caption { font-size: 0.875rem; line-height: 1.45; }
 .pf-payoff .payoff-field { height: 160px; }
 .pf-note { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.45 var(--font-ui); }
+
+/* On a wide studio the amounts keep their natural width and Build sits at the far right, not stretched across. */
+@container studio (min-width: 560px) {
+  .pf-bar { justify-content: space-between; grid-template-columns: auto auto; }
+  .pf-bar .seg-option { flex: none; padding-inline: 16px; }
+}
+
+@container studio (min-width: 720px) {
+  .pf-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+  .pf-payoff { padding-top: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-field, .pf-idea { transition: none; }
+}
