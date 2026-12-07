@@ -95,7 +95,7 @@ describe("dynamic iMessage chat cards", () => {
     });
     expect(svg).toContain("$103.81");
     expect(svg).toContain("▲ +$3.99");
-    expect(svg).toContain("fold closes it.");
+    expect(svg).toContain("reply close to exit.");
     expect(svg).toContain('fill="#8DC6A0"');
 
     const lossSvg = renderChatHoldingCardSvg({

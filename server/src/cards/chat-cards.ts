@@ -275,7 +275,7 @@ export function renderChatHoldingCardSvg(input: ChatHoldingCardInput): string {
 
   const footRuleY = chartBottom + 16;
   parts.push(`<line x1="${PAD}" y1="${footRuleY}" x2="${LOGICAL_WIDTH - PAD}" y2="${footRuleY}" stroke="${HAIRLINE}" stroke-width="1"/>`);
-  const footer = input.footer ?? "fold closes it.";
+  const footer = input.footer ?? "reply close to exit.";
   parts.push(`<text x="${PAD}" y="${footRuleY + 25}" font-family="${MONO}" font-size="13" fill="${MUTED}">${escapeXml(footer)}</text>`);
 
   const height = footRuleY + 46;
