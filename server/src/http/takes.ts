@@ -4,15 +4,25 @@
 // POST /api/takes/:id/verify checks a proposed order against the guards.
 //
 // A link to a post on X (in `text` or `url`) is read through X's oEmbed (x-post.ts) and goes through the same intake.
+//
+// A take that reads as a broad investing belief ("AI infrastructure dominates the next 12 months") also gets a
+// researched portfolio (portfolio/index.ts): its basket is the take's, and the take says its holdings, allocation and
+// what was left out. POST /api/portfolio/build asks for one whatever the words, at an amount when given.
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Basket, Belief, EventMarket, MarketRelation } from "../basket/index.ts";
+import { marksOf, partsOf, payoff, previewAmount } from "../basket/index.ts";
+import type { Basket, Belief, EventMarket, MarketRelation, Payoff } from "../basket/index.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import type { ChatMembers } from "../bot/members.ts";
 import { decodeBasket, encodeBasket } from "../bot/storage.ts";
 import type { TakeCardData } from "../cards/index.ts";
 import type { ReceiptService } from "../receipts/index.ts";
+import {
+  buildPortfolioFromBelief, formatPortfolioCard, isPortfolioPrompt, portfolioMinimum, sizePortfolio,
+} from "../portfolio/index.ts";
+import type { PortfolioLeftOut, PortfolioProposal } from "../portfolio/index.ts";
+import type { BeliefClient } from "../reader/reader.ts";
 import type { ChatWindow } from "../reader/types.ts";
 import { TakeIntakeService } from "../sources/intake.ts";
 import type { SourceKind, TakeEvaluation } from "../sources/types.ts";
@@ -36,6 +46,36 @@ export interface PublicTakeBelief {
   tell: string | null;
 }
 
+export interface PublicPortfolioHolding {
+  /** The Phoenix or spot symbol, or the event's Jupiter market ID. */
+  symbol: string;
+  name: string;
+  venueKind: "perp" | "event" | "spot";
+  side: "long" | "short" | "yes" | "no";
+  targetBps: number;
+  allocationPct: number;
+  /** One plain line on why it fits the belief. */
+  rationale: string;
+  /** Its leg on the take's basket; null for a spot holding. */
+  leg: CardLeg | null;
+}
+
+/** A researched portfolio for a broad belief: the take's legs, payoff and least call are its basket's. */
+export interface PublicPortfolio {
+  id: string;
+  name: string;
+  thesis: string;
+  summary: string;
+  engine: "model" | "deterministic";
+  holdings: PublicPortfolioHolding[];
+  leftOut: PortfolioLeftOut[];
+  coverage: string;
+  shortfall: string | null;
+  /** The chat card's text (formatPortfolioCard) at the take's preview amount. */
+  cardText: string;
+  asOf: number;
+}
+
 export interface PublicTakeResponse {
   id: string;
   source: SourceKind;
@@ -56,6 +96,8 @@ export interface PublicTakeResponse {
   noOfferReason?: string;
   /** One of Bluff's curated opening takes: its call and fade counts start from seeded demo numbers. */
   demo?: true;
+  /** The researched portfolio, when the take reads as a broad investing belief or one was asked for. */
+  portfolio?: PublicPortfolio;
 }
 
 export interface PublicTakesResponse {
@@ -79,6 +121,11 @@ export const takeBody = z.object({
   url: z.url({ protocol: /^https?$/ }).max(300).optional(),
 }).strict().refine((body) => body.text !== undefined || (body.url !== undefined && postUrl(body.url) !== undefined));
 export type TakeInput = z.infer<typeof takeBody>;
+/** POST /api/portfolio/build: a belief, and the amount to preview it at (the least call when that's more). */
+export const portfolioBody = z.object({
+  belief: z.string().trim().min(3).max(280),
+  amountUsd: z.number().optional(),
+}).strict();
 /** A take ready to read: its words in hand. */
 type ReadyTake = TakeInput & { text: string };
 
@@ -119,6 +166,8 @@ export interface TakeStudioDeps {
   logger?: Pick<Console, "warn">;
   /** Includes seeded takes and sandbox action counts in isolated tests. */
   includeSeeded?: boolean;
+  /** The model a portfolio build reads with; without one, the deterministic theme engine builds it. */
+  portfolioClient?: BeliefClient | null;
 }
 
 /** A refused submission: 429 when the studio is busy. */
@@ -126,6 +175,7 @@ export class TakeLimitError extends Error {}
 
 export function createTakeStudio({
   db, catalog, readBeliefs, readMarkets, receipts, members, now = Date.now, fetch: fetchImpl = fetch, logger = console, includeSeeded = false,
+  portfolioClient = null,
 }: TakeStudioDeps) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS public_takes (
@@ -149,7 +199,27 @@ export function createTakeStudio({
     });
   }
 
-  async function evaluate(input: ReadyTake, curated: boolean): Promise<PublicTakeResponse> {
+  /**
+   * The take's portfolio: built when asked ("always"), or when the words read as a broad belief ("auto"). An automatic
+   * build that fails is warned and left out; an asked-for one throws.
+   */
+  async function portfolioFor(
+    text: string, mode: "auto" | "always", at: number, origin: { groupId: string; memberId: string; messageId: string },
+  ): Promise<PortfolioProposal | undefined> {
+    const current = catalog().forTime(at);
+    if (mode === "auto" && !isPortfolioPrompt(text, current)) return undefined;
+    try {
+      return await buildPortfolioFromBelief({ text, catalog: current, openai: portfolioClient, now: at, origin, logger });
+    } catch (error) {
+      if (mode === "always") throw error;
+      logger.warn("take portfolio failed");
+      return undefined;
+    }
+  }
+
+  async function evaluate(
+    input: ReadyTake, curated: boolean, ask: { portfolio: "auto" | "always"; amountMicros?: bigint } = { portfolio: "auto" },
+  ): Promise<PublicTakeResponse> {
     const id = randomBytes(8).toString("base64url");
     const at = now();
     const source = input.source ?? "web";
@@ -157,16 +227,22 @@ export function createTakeStudio({
     const groupId = `${source}:arena`;
     const authorHandle = `${source}:${id}`;
     const evaluation = await intake(input, id, at);
+    const portfolio = await portfolioFor(input.text, ask.portfolio, at, { groupId, memberId: authorHandle, messageId: id });
     members?.see(groupId, authorHandle, authorName, at);
-    for (const belief of evaluation.beliefs) {
+    // A portfolio's basket is the take's; with no belief read from the words, its holdings' beliefs are the take's.
+    const portfolioBasket = portfolio?.basket ?? undefined;
+    const beliefs = evaluation.beliefs.length || !portfolioBasket ? evaluation.beliefs : partsOf(portfolioBasket).map(({ belief }) => belief);
+    for (const belief of beliefs) {
       void receipts?.stamp(belief).catch(() => logger.warn("take receipt failed"));
     }
-    const primary = evaluation.offer?.beliefs[0] ?? evaluation.beliefs[0];
+    const primary = (portfolioBasket ? undefined : evaluation.offer?.beliefs[0]) ?? beliefs[0];
     const receipt = primary && receipts?.get(primary.id);
-    const { offer } = evaluation;
+    const offer = portfolio && portfolioBasket
+      ? { basket: portfolioBasket, ...portfolioPreview(portfolio, ask.amountMicros, at) }
+      : evaluation.offer;
     const take: PublicTakeResponse = {
       id, source, quote: input.text, authorName, url: input.url ?? null,
-      beliefs: evaluation.beliefs.map((belief) => ({
+      beliefs: beliefs.map((belief) => ({
         kind: belief.kind,
         subject: belief.kind === "price" ? (belief.subject ?? belief.ticker ?? "") : belief.claim,
         direction: belief.kind === "price" ? belief.direction : null,
@@ -180,7 +256,8 @@ export function createTakeStudio({
       receiptId: receipt ? shortHash(receipt) : null,
       cardPngUrl: `/api/takes/${id}/card.png`,
       callersCount: 0, fadersCount: 0, createdAt: at,
-      ...evaluation.reason && { noOfferReason: evaluation.reason },
+      ...evaluation.reason && !portfolioBasket && { noOfferReason: evaluation.reason },
+      ...portfolio && { portfolio: publicPortfolio(portfolio, offer?.previewMicros ?? 0n, marksOf(catalog().forTime(at))) },
     };
     db.prepare("INSERT INTO public_takes (id, curated, created_at, body, basket) VALUES (?, ?, ?, ?, ?)")
       .run(id, curated ? 1 : 0, at, JSON.stringify(take), offer ? encodeBasket(offer.basket) : null);
@@ -189,6 +266,28 @@ export function createTakeStudio({
         SELECT id FROM public_takes WHERE curated = 0 ORDER BY created_at DESC LIMIT ?)`).run(kept);
     }
     return take;
+  }
+
+  /**
+   * A portfolio with a basket: its least call, the amount its payoff is shown at (`amountMicros` when that's at least
+   * the least call, else the card's preview amount), and that payoff.
+   */
+  function portfolioPreview(
+    proposal: PortfolioProposal, amountMicros: bigint | undefined, at: number,
+  ): { minimumMicros: bigint; previewMicros: bigint; payoff: Payoff } {
+    const minimumMicros = portfolioMinimum(proposal)!;
+    const previewMicros = amountMicros !== undefined && amountMicros >= minimumMicros ? amountMicros : previewAmount(minimumMicros);
+    const sized = sizePortfolio(proposal, previewMicros).basket;
+    if (sized?.kind !== "sized") throw new RangeError("A preview is at or above the portfolio's minimum");
+    return { minimumMicros, previewMicros, payoff: payoff(sized.basket, marksOf(catalog().forTime(at))) };
+  }
+
+  /** A submission past the per-minute limit throws TakeLimitError; otherwise it's counted. */
+  function admit(): void {
+    const at = now();
+    while (recent.length && recent[0]! <= at - 60_000) recent.shift();
+    if (recent.length >= perMinute) throw new TakeLimitError("too many takes right now. try again in a minute.");
+    recent.push(at);
   }
 
   let seeded: Promise<void> | undefined;
@@ -250,14 +349,22 @@ export function createTakeStudio({
      * PostReadError when a post on X can't be read.
      */
     async submit(input: TakeInput): Promise<PublicTakeResponse> {
-      const at = now();
-      while (recent.length && recent[0]! <= at - 60_000) recent.shift();
-      if (recent.length >= perMinute) throw new TakeLimitError("too many takes right now. try again in a minute.");
-      recent.push(at);
+      admit();
       const ready = await words(input);
       // The curated takes go in first, so a submission is always newer than them.
       if (includeSeeded) await seed();
       return evaluate(ready, false);
+    },
+
+    /**
+     * A researched portfolio for a belief, whatever its words, kept as a take: its basket priced at `amountMicros` (the
+     * least call when that's more), its holdings, allocation and what was left out. Throws TakeLimitError past the
+     * per-minute limit.
+     */
+    async buildPortfolio(input: { belief: string; amountMicros?: bigint }): Promise<PublicTakeResponse> {
+      admit();
+      if (includeSeeded) await seed();
+      return evaluate({ text: input.belief, source: "web" }, false, { portfolio: "always", amountMicros: input.amountMicros });
     },
 
     /** The arena: the newest takes, curated and submitted. */
@@ -309,6 +416,18 @@ export function createTakeStudio({
 }
 
 export type TakeStudio = ReturnType<typeof createTakeStudio>;
+
+/** A portfolio as the API says it: plain numbers, each holding's leg as a card shows it, and the chat card's text. */
+export function publicPortfolio(proposal: PortfolioProposal, previewMicros: bigint, marks: ReadonlyMap<string, bigint>): PublicPortfolio {
+  return {
+    id: proposal.id, name: proposal.name, thesis: proposal.thesis, summary: proposal.summary, engine: proposal.engine,
+    holdings: proposal.holdings.map(({ symbol, name, venueKind, side, targetBps, rationale, leg }) => ({
+      symbol, name, venueKind, side, targetBps, allocationPct: targetBps / 100, rationale, leg: leg ? cardLeg(leg) : null,
+    })),
+    leftOut: proposal.leftOut, coverage: proposal.coverage, shortfall: proposal.shortfall ?? null,
+    cardText: formatPortfolioCard(proposal, previewMicros, marks), asOf: proposal.asOf,
+  };
+}
 
 /** Why a take has no basket, as the card says it. */
 export function noOfferLine(reason: string): string {

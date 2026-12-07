@@ -40,7 +40,7 @@ import { GuardPlanError } from "./guard-preview.ts";
 import { buildLiveMarkets } from "./markets-live.ts";
 import type { LiveMarketsResponse } from "./markets-live.ts";
 import { allowCors, amountMicros, bearerOf, fail, json, keepSession, png, readJson, segment, sessionOf } from "./respond.ts";
-import { TakeLimitError, takeBody } from "./takes.ts";
+import { portfolioBody, TakeLimitError, takeBody } from "./takes.ts";
 import type { PublicTakeActResponse, TakeStudio } from "./takes.ts";
 import { isSolanaAddress, publicRpcUrl, readWalletBalance, RpcReadError, usdcBaseUnits } from "./wallet-read.ts";
 import { PostReadError } from "./x-post.ts";
@@ -802,7 +802,7 @@ export type PublicApi = (request: IncomingMessage, response: ServerResponse, pat
 
 /** The /api/ paths this API answers: these prefixes, and /api/takes itself. */
 export const publicApiPrefixes = [
-  "/api/receipts/", "/api/groups/", "/api/rivalries/", "/api/demo/", "/api/takes", "/api/markets/", "/api/wallet/",
+  "/api/receipts/", "/api/groups/", "/api/rivalries/", "/api/demo/", "/api/takes", "/api/markets/", "/api/wallet/", "/api/portfolio/",
 ] as const;
 
 const memberId = z.string().min(1).max(32);
@@ -972,6 +972,25 @@ export function createPublicApi({
     json(response, 200, { takeId: take.id, ...acted } satisfies PublicTakeActResponse);
   }
 
+  /**
+   * POST /api/portfolio/build {belief, amountUsd?}: a researched portfolio for the belief, kept as a take (the take's
+   * legs, least call, payoff and receipt are the portfolio basket's), previewed at amountUsd when that's at least the
+   * least call.
+   */
+  async function portfolioRoute(request: IncomingMessage, response: ServerResponse, action: string | undefined): Promise<void> {
+    if (!takes || action !== "build" || request.method !== "POST") return fail(response, 404);
+    const input = portfolioBody.safeParse(await readJson(request));
+    if (!input.success) return fail(response, 400, "a belief is 3 to 280 characters.");
+    const amount = input.data.amountUsd === undefined ? undefined : amountMicros(input.data.amountUsd);
+    if (input.data.amountUsd !== undefined && amount === undefined) return fail(response, 400, "say an amount, like 20.");
+    try {
+      return json(response, 201, await takes.buildPortfolio({ belief: input.data.belief, amountMicros: amount }));
+    } catch (error) {
+      if (error instanceof TakeLimitError) return fail(response, 429, error.message);
+      throw error;
+    }
+  }
+
   /** GET /api/wallet/balance?address=: a Solana wallet's SOL and USDC, read-only. */
   async function walletRoute(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const address = new URL(request.url ?? "/", "http://localhost").searchParams.get("address")?.trim() ?? "";
@@ -990,7 +1009,7 @@ export function createPublicApi({
       const parts = path.split("/").slice(2);
       const [area, rawId, leaf, ...rest] = parts;
       // Read and preview routes answer any origin (the browser extension on x.com); act keeps its demo cookie same-site.
-      const open = area === "markets" || area === "wallet" || (area === "takes" && leaf !== "act");
+      const open = area === "markets" || area === "wallet" || area === "portfolio" || (area === "takes" && leaf !== "act");
       if (open) allowCors(response);
       if (request.method === "OPTIONS") {
         if (!open) return fail(response, 404);
@@ -1000,6 +1019,7 @@ export function createPublicApi({
         return;
       }
       if (area === "takes") return await takesRoute(request, response, parts.slice(1).filter(Boolean));
+      if (area === "portfolio") return parts.length === 2 ? await portfolioRoute(request, response, rawId) : fail(response, 404);
       if (area === "markets" || area === "wallet") {
         if (request.method !== "GET" || parts.length !== 2) return fail(response, 404);
         if (area === "wallet") return rawId === "balance" ? await walletRoute(request, response) : fail(response, 404);
