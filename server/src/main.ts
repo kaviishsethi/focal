@@ -200,20 +200,25 @@ async function run(): Promise<void> {
       console.warn("messages.dev is deprecated and no longer started at runtime; use PHOTON_IMESSAGE=1 (local macOS Photon iMessage) instead.");
     }
     if (usePhoton) {
-      const photon = createPhotonIMessage({
-        storage: imessage,
-        databasePath: env.PHOTON_CHAT_DB_PATH?.trim() || undefined,
-        logger: console,
-      });
-      const loop: ChatLoop = createChatLoop(loopDeps(photon.transport, undefined, { onGroupVerified: photon.verifyGroup }));
-      loops.set("imessage", loop);
-      stops.push(() => photon.stop(), () => loop.stop());
-      startPhoton = () => photon.start((event) => loop.receive(event)).then(() => {
-        console.info("iMessage is on (Photon local chat.db)");
-      }).catch((error: unknown) => {
+      try {
+        const photon = createPhotonIMessage({
+          storage: imessage,
+          databasePath: env.PHOTON_CHAT_DB_PATH?.trim() || undefined,
+          logger: console,
+        });
+        const loop: ChatLoop = createChatLoop(loopDeps(photon.transport, undefined, { onGroupVerified: photon.verifyGroup }));
+        loops.set("imessage", loop);
+        stops.push(() => photon.stop(), () => loop.stop());
+        startPhoton = () => photon.start((event) => loop.receive(event)).then(() => {
+          console.info("iMessage is on (Photon local chat.db)");
+        }).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "unknown error";
+          console.warn(`Photon iMessage failed to start (check macOS Full Disk Access for chat.db): ${message}`);
+        });
+      } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "unknown error";
-        console.warn(`Photon iMessage failed to start (check macOS Full Disk Access for chat.db): ${message}`);
-      });
+        console.warn(`Photon iMessage unavailable (check macOS Full Disk Access for chat.db): ${message}`);
+      }
     } else {
       off("iMessage", "PHOTON_IMESSAGE=1");
     }
