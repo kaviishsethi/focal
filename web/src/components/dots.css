@@ -66,4 +66,12 @@
 .dot-confirm circle { fill: var(--gain); }
 .dots .perp-mid { stroke: var(--line-strong); stroke-width: 1; }
 .odds-grid { width: 100%; height: auto; }
+/* The odds' frontier: a ring on the last filled dot, unseen until something pulses it (landing.css). */
+.dots .odds-ring { fill: none; stroke: var(--gain); stroke-width: 1.2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+
+/* A live point's slow sonar: a ring that widens and fades from the dot it circles. */
+@keyframes sonar {
+  from { opacity: 0.55; transform: scale(1); }
+  to { opacity: 0; transform: scale(2.4); }
+}
 .venue-dots { width: 100%; height: 120px; }

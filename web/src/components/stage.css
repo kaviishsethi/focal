@@ -55,13 +55,14 @@
 
 .thread-full { justify-content: flex-end; }
 
-.msg { display: grid; max-width: 80%; }
-/* Only lines that arrive while a scene plays animate in; the first paint is already whole. */
-.stage-live .msg { animation: msg-in 280ms var(--ease) both; }
+.msg { --pop: 0.9; display: grid; max-width: 80%; }
+/* Only lines that arrive while a scene plays animate in; the first paint is already whole. A bubble grows out of its
+   tail corner, as Messages pops them in; a card, being larger, travels less. */
+.stage-live .msg { animation: msg-in 460ms var(--ease) both; }
 .stage-live .tapback { animation: tap-in 320ms var(--ease) both; }
-.msg-in { justify-self: start; align-self: flex-start; justify-items: start; }
-.msg-out { align-self: flex-end; justify-items: end; }
-.msg-wide { width: min(80%, 320px); }
+.msg-in { justify-self: start; align-self: flex-start; justify-items: start; transform-origin: 0 100%; }
+.msg-out { align-self: flex-end; justify-items: end; transform-origin: 100% 100%; }
+.msg-wide { --pop: 0.96; width: min(80%, 320px); }
 .msg + .msg-out, .msg-out + .msg-in { margin-top: 6px; }
 .msg-name { margin: 6px 0 3px 12px; color: var(--ink-2); font: 400 0.8125rem/1.2 var(--font-ui); }
 
@@ -102,6 +103,27 @@
 .msg-out .tapback { left: -12px; }
 .msg:has(.tapback) { margin-top: 14px; }
 
+/* The portfolio card's one light: a faint diagonal pass of ink every seven seconds, like light across a metal card,
+   only while the stage is on screen. Under the text, over the bubble. */
+.msg-sheen .bubble { isolation: isolate; overflow: hidden; }
+.msg-sheen .bubble::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 32%, rgba(236, 233, 225, 0.06) 50%, transparent 68%);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+.stage-on .msg-sheen .bubble::after { animation: sheen 7s linear 1.2s infinite; }
+
+/* A fresh portfolio card lays its allocation down left to right; a fill's dots land one by one under the bubble. */
+.stage-live .ccard-mix circle,
+.stage-live .msg-receipt circle { transform-box: fill-box; transform-origin: center; }
+.stage-live .ccard-mix circle { animation: dot-pop 320ms var(--ease) calc(240ms + var(--i) * 16ms) both; }
+.stage-live .msg-receipt circle { animation: dot-pop 320ms var(--ease) calc(280ms + var(--i) * 110ms) both; }
+.stage-live .msg-receipt .num { animation: fade-in 360ms var(--ease) 520ms both; }
+
 /* Under a fill, where Messages says "Delivered": the sage dots, then what they count. */
 .msg-receipt {
   display: inline-flex;
@@ -114,11 +136,11 @@
 }
 .msg-receipt .num { font-size: inherit; }
 
-/* Typing: three dots, the same small dots as everything else. */
+/* Typing: three dots, the same small dots as everything else, brightening in turn as Messages' do. */
 .msg-typing .bubble { display: flex; gap: 5px; padding: 13px 14px; }
-.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: #8e8e93; animation: typing 1.1s ease-in-out infinite; }
-.msg-typing i:nth-child(2) { animation-delay: 140ms; }
-.msg-typing i:nth-child(3) { animation-delay: 280ms; }
+.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: #8e8e93; animation: typing 1.2s ease-in-out infinite; }
+.msg-typing i:nth-child(2) { animation-delay: 180ms; }
+.msg-typing i:nth-child(3) { animation-delay: 360ms; }
 
 /* Chat cards: rows on the bubble, never a box inside it. */
 .ccard { display: grid; gap: 10px; color: var(--ink); }
@@ -182,10 +204,22 @@
   animation: stage-progress linear both;
 }
 
-@keyframes msg-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(10px) scale(var(--pop)); }
+  40% { opacity: 1; }
+}
 @keyframes tap-in { from { opacity: 0; transform: scale(0.6); } }
-@keyframes typing { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+@keyframes typing {
+  0%, 60%, 100% { opacity: 0.35; transform: scale(0.9); }
+  30% { opacity: 1; transform: scale(1); }
+}
 @keyframes stage-progress { from { transform: scaleX(0); } }
+@keyframes sheen {
+  0% { transform: translateX(-100%); animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1); }
+  20%, 100% { transform: translateX(100%); }
+}
+@keyframes dot-pop { from { opacity: 0; transform: scale(0); } }
+@keyframes fade-in { from { opacity: 0; } }
 
 @media (max-width: 640px) {
   .stage-surface { height: 540px; border-radius: 24px; }
@@ -196,5 +230,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stage-live .msg, .stage-live .tapback, .msg-typing i, .stage-progress { animation: none; }
+  .stage-live .msg,
+  .stage-live .tapback,
+  .msg-typing i,
+  .stage-progress,
+  .stage-on .msg-sheen .bubble::after,
+  .stage-live .ccard-mix circle,
+  .stage-live .msg-receipt circle,
+  .stage-live .msg-receipt .num { animation: none; }
 }

@@ -1,14 +1,17 @@
-// The landing, in six bands, each its own geometry: the split hero with the live chat stage, the day focal speaks up
-// on a full-bleed horizon, the three venues on hairlines, the confirm-only flow with what focal can't do, the iris
-// close, and the footer. Nothing here touches the network: every figure is an illustrative example, and says so.
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+// The landing, in six bands, each its own geometry: the split hero with the live chat stage, a drifting ribbon of what
+// focal works with, the day focal speaks up on a full-bleed horizon, the three venues on hairlines, the confirm-only
+// flow with what focal can't do, the iris close, and the footer. Nothing here touches the network: every figure is an
+// illustrative example, and says so. Motion is progressive (lib/motion.ts): each band renders whole, and only a browser
+// that can animate holds one back below the fold to bring it in.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ChatStage, ThumbsUp } from "../components/ChatStage.tsx";
 import { DotMix, DotRow, VenueOdds, VenuePerp, VenueSpot } from "../components/Dots.tsx";
 import { FocalIris } from "../components/FocalIris.tsx";
 import { HorizonChart } from "../components/HorizonChart.tsx";
 import { SiteNav } from "../components/SiteNav.tsx";
-import { ridge } from "../lib/dots.ts";
+import { HORIZON_PITCH, horizonColumn, ridge } from "../lib/dots.ts";
+import { canMove, useOnScreen, useReveal, type Reveal } from "../lib/motion.ts";
 import "../landing.css";
 
 export function Landing() {
@@ -17,6 +20,7 @@ export function Landing() {
       <SiteNav />
       <main id="main">
         <Hero />
+        <Ribbon />
         <Rhythm />
         <Venues />
         <Guard />
@@ -27,24 +31,8 @@ export function Landing() {
   );
 }
 
-/** True once `el` has been at least `ratio` in view. False with no IntersectionObserver (tests) or reduced motion. */
-function useSeen(el: RefObject<HTMLElement | null>, ratio = 0.35) {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const node = el.current;
-    const reduce = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!node || reduce || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([entry]) => {
-      if (entry && entry.intersectionRatio >= ratio) {
-        setSeen(true);
-        io.disconnect();
-      }
-    }, { threshold: [ratio] });
-    io.observe(node);
-    return () => io.disconnect();
-  }, [el, ratio]);
-  return seen;
-}
+/** A reveal as a data attribute: absent when there's nothing to do, so a still page carries no motion state. */
+const stage = (r: Reveal) => (r === "still" ? undefined : r);
 
 // --- Band 1: the hero and the live stage -------------------------------------------------------------------------
 
@@ -67,6 +55,28 @@ function Hero() {
       </div>
       <ChatStage className="lp-stage" />
     </section>
+  );
+}
+
+// --- The ribbon: what focal works with, drifting -----------------------------------------------------------------
+
+/** Venues, a split and the two guarantees, by the names the app uses. No prices: nothing here is live. */
+const FEED = ["SOL · Spot", "JUP · Spot", "NVDA · 1x Perp", "Fed cuts · Event", "Split $84 · USDC", "Receipts · SPL Memo", "Privy · Confirm-only"];
+
+/** Two copies of the list, so the drift loops seamlessly; the second is for the eye only. */
+function Ribbon() {
+  return (
+    <div className="ribbon">
+      <div className="ribbon-track">
+        {[0, 1].map((copy) => (
+          <ul key={copy} className="ribbon-run" aria-label={copy ? undefined : "What focal works with"} aria-hidden={copy ? true : undefined}>
+            {FEED.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -95,28 +105,97 @@ const CALLOUTS = [
 /** The axis: a label every six hours, each centred under its tick. */
 const HOURS = ["9 AM", "3 PM", "9 PM", "3 AM", "9 AM"];
 
+/** The clock time `nx` (0..1) of the way through the example day, to the series' 15 minutes: "2:15 PM". */
+function clockAt(nx: number) {
+  const mins = (9 * 60 + Math.round(nx * DAY_HOURS * 4) * 15) % (24 * 60);
+  const h = Math.floor(mins / 60);
+  return `${h % 12 || 12}:${String(mins % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** NVDA since entry at `nx`, to the whole percent: "+12%", "−1%", "0%". */
+function sinceEntryAt(nx: number) {
+  const v = Math.round(DAY[Math.round(nx * (DAY.length - 1))]! - 100);
+  return v > 0 ? `+${v}%` : v < 0 ? `−${-v}%` : "0%";
+}
+
+/** The chart's column grid, read from the canvas: its width and pitch. Null until laid out (and in jsdom). */
+function useColumns(plot: RefObject<HTMLDivElement | null>) {
+  const [grid, setGrid] = useState<{ width: number; pitch: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = plot.current?.querySelector("canvas");
+    if (!el) return;
+    const read = () => {
+      const width = el.getBoundingClientRect().width;
+      const pitch = parseFloat(getComputedStyle(el).getPropertyValue("--pitch")) || HORIZON_PITCH;
+      if (width > 0) setGrid((g) => (g && g.width === width && g.pitch === pitch ? g : { width, pitch }));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [plot]);
+  /** The column nearest `nx`: its x in px (a percentage before layout) and its own place along the day. */
+  return (nx: number) => {
+    if (!grid) return { left: `${nx * 100}%`, x: 0, nx };
+    const col = horizonColumn(grid.width, nx, grid.pitch);
+    return { left: `${col.x}px`, x: col.x, nx: col.index / (col.cols - 1) };
+  };
+}
+
 function Rhythm() {
+  const wrap = useRef<HTMLDivElement>(null);
+  const figure = useRef<HTMLElement>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const rise = useReveal(wrap);
+  const sweep = useReveal(figure);
+  const column = useColumns(plot);
   const [active, setActive] = useState(0);
+  // The column under a mouse on the chart, and whether the pointer is scrubbing right now.
+  const [scrub, setScrub] = useState<{ nx: number; on: boolean }>({ nx: 0, on: false });
   const callout = CALLOUTS[active]!;
+  const guide = column(scrub.nx);
+
+  function scrubTo(e: PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "touch") return;
+    const canvas = plot.current?.querySelector("canvas");
+    // Over a callout, the pill takes over: the chart goes back to its check-in.
+    if (!canvas || (e.target as Element).closest(".day-callout")) return setScrub((s) => (s.on ? { ...s, on: false } : s));
+    const box = canvas.getBoundingClientRect();
+    const nx = column(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))).nx;
+    setScrub((s) => (s.on && s.nx === nx ? s : { nx, on: true }));
+  }
+
   return (
     <section id="how" className="lp-band lp-band-surface" aria-labelledby="lp-how-title">
-      <div className="wrap">
+      <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-how-title" className="lp-h2 lp-head">
           It texts you first. <span className="lp-quiet">Only when it matters.</span>
         </h2>
-        <figure className="day" aria-label="An example day with focal">
+        <figure ref={figure} className="day" aria-label="An example day with focal" data-sweep={stage(sweep)}>
           <p className="day-label">NVDA since entry</p>
-          <div className="day-plot">
-            <HorizonChart className="day-chart tone-gain" values={DAY} focus={callout.onAxis ? null : callout.at} label="Example: NVDA since entry over one day, up 12% by 2:18 PM, with an event settling at 6:04 PM" />
+          <div ref={plot} className="day-plot" data-scrub={scrub.on || undefined} onPointerMove={scrubTo} onPointerLeave={() => setScrub((s) => ({ ...s, on: false }))}>
+            <HorizonChart
+              className="day-chart tone-gain"
+              values={DAY}
+              focus={scrub.on ? scrub.nx : callout.onAxis ? null : column(callout.at).nx}
+              sweep={sweep}
+              label="Example: NVDA since entry over one day, up 12% by 2:18 PM, with an event settling at 6:04 PM"
+            />
             <div className="day-quiet" style={{ left: `${QUIET_FROM * 100}%` }}>
               <span>Quiet hours</span>
               <span className="num">11 PM – 9 AM</span>
             </div>
+            <span className={`day-guide${scrub.nx > 0.72 ? " day-guide-flip" : ""}`} style={{ transform: `translateX(${guide.x}px)` }} aria-hidden="true">
+              <span className="day-guide-tag num">
+                {clockAt(guide.nx)} · {sinceEntryAt(guide.nx)}
+              </span>
+            </span>
             {CALLOUTS.map((c, i) => (
               <div
                 key={c.time}
                 className={`day-mark day-mark-${i}${c.onAxis ? " day-mark-axis" : ""}`}
-                style={{ left: `${c.at * 100}%`, "--crest": c.onAxis ? 1 : 1 - ridge(DAY, c.at) } as CSSProperties}
+                style={{ left: column(c.at).left, "--crest": c.onAxis ? 1 : 1 - ridge(DAY, column(c.at).nx) } as CSSProperties}
               >
                 <button
                   type="button"
@@ -130,6 +209,7 @@ function Rhythm() {
                 </button>
                 <span className="day-stem" aria-hidden="true" />
                 {c.onAxis && <span className={`day-axis-ring${active === i ? " day-axis-ring-on" : ""}`} aria-hidden="true" />}
+                {active === i && <span className="day-pulse" aria-hidden="true" />}
               </div>
             ))}
           </div>
@@ -171,13 +251,18 @@ function Rhythm() {
 const SPOT_PATH = [40, 41, 39.5, 42, 43.5, 42.8, 44, 46, 45.2, 47.5, 49, 48.1, 50.5, 52, 51.4, 53.8];
 
 function Venues() {
+  const wrap = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const rise = useReveal(wrap);
+  const enter = useReveal(list);
+  const live = useOnScreen(list);
   return (
     <section id="venues" className="lp-band" aria-labelledby="lp-venues-title">
-      <div className="wrap">
+      <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-venues-title" className="lp-h2 lp-head">
           Three Solana venues. <span className="lp-quiet">One thread.</span>
         </h2>
-        <ul className="venues">
+        <ul ref={list} className="venues" data-enter={stage(enter)} data-live={live || undefined}>
           <li>
             <VenueSpot className="venue-art" path={SPOT_PATH} label="Example: a token's price rising over time" />
             <h3 className="lp-h3">Jupiter Spot</h3>
@@ -210,16 +295,36 @@ function Venues() {
 
 // --- Band 4: confirm-only ----------------------------------------------------------------------------------------
 
+/** How long one pass of the flow takes, start to settled: a replay waits for the last to finish. */
+const FLOW_MS = 2400;
+
 function Guard() {
+  const wrap = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const seen = useSeen(flow);
+  const rise = useReveal(wrap);
+  const reveal = useReveal(flow);
+  // Each replay remounts the flow, which restarts its animations from the top.
+  const [pass, setPass] = useState(0);
+  const lastPass = useRef(0);
+  const state = pass > 0 ? "go" : stage(reveal);
+  useEffect(() => {
+    if (reveal === "go") lastPass.current = performance.now();
+  }, [reveal]);
+
+  function replay() {
+    const now = performance.now();
+    if (!canMove() || now - lastPass.current < FLOW_MS) return;
+    lastPass.current = now;
+    setPass((p) => p + 1);
+  }
+
   return (
     <section id="security" className="lp-band lp-band-surface" aria-labelledby="lp-guard-title">
-      <div className="wrap">
+      <div ref={wrap} className="wrap" data-rise={stage(rise)}>
         <h2 id="lp-guard-title" className="lp-h2 lp-head">
           Nothing moves without your word. <span className="lp-quiet">Not a cent past what you type.</span>
         </h2>
-        <div ref={flow} className={`flow-wrap${seen ? " flow-run" : ""}`}>
+        <div ref={flow} key={pass} className="flow-wrap" data-flow={state} onPointerEnter={(e) => e.pointerType === "mouse" && replay()} onClick={replay}>
           <span className="flow-rail" aria-hidden="true">
             <span className="flow-travel">
               <DotRow count={3} />
@@ -238,14 +343,18 @@ function Guard() {
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
-                <span className="flow-bubble">invest 100</span>
+                <span>
+                  <span className="flow-bubble">invest 100</span>
+                </span>
               </span>
               <h3 className="lp-h3">You type the amount</h3>
               <p>The number you type is the confirmation.</p>
             </li>
             <li>
               <span className="flow-art" aria-hidden="true">
-                <span className="flow-sign num">$100.00 · signed</span>
+                <span className="flow-sign num">
+                  <span>$100.00 · signed</span>
+                </span>
               </span>
               <h3 className="lp-h3">Your wallet signs exactly that</h3>
               <p>A scoped Privy signer, capped at what you typed.</p>
@@ -306,8 +415,10 @@ function PausePreview() {
 // --- Band 5: the close -------------------------------------------------------------------------------------------
 
 function Close() {
+  const close = useRef<HTMLElement>(null);
+  const rise = useReveal(close);
   return (
-    <section className="lp-close wrap" aria-labelledby="lp-close-title">
+    <section ref={close} className="lp-close wrap" aria-labelledby="lp-close-title" data-rise={stage(rise)}>
       <FocalIris className="lp-iris" />
       <h2 id="lp-close-title" className="lp-close-title">
         Where conviction comes into focus.
