@@ -10,6 +10,7 @@ import { createSigner } from "../wallets/sign.ts";
 import type { WalletStorage } from "../wallets/storage.ts";
 import { createChain } from "./chain.ts";
 import { jupiterSwapApi } from "./gas.ts";
+import { jupiterSpotSwapApi } from "./spot.ts";
 import type { JupiterTrading } from "./jupiter.ts";
 import { phoenixApi } from "./phoenix.ts";
 import { reconcile } from "./reconcile.ts";
@@ -58,7 +59,8 @@ export function createLiveExecution(options: {
     actionReceipt: (walletId: string, actionId: string) => actionReceipt(choice.privy, walletId, actionId),
   };
   const executor = new LiveExecutor({
-    db, wallets, execution, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), quotes, logger, ...privy,
+    db, wallets, execution, basket, signer, chain, phoenix: phoenixApi(), jupiter, swap: jupiterSwapApi(), spotSwap: jupiterSpotSwapApi(),
+    quotes, logger, ...privy,
   });
   return {
     executor,

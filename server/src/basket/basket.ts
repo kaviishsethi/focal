@@ -1,14 +1,23 @@
 import { config } from "./config.ts";
 import { claimWindow, matchClaim } from "./claims.ts";
 import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent, rulesHash } from "./event.ts";
-import { resolveInstrument } from "./instruments.ts";
+import { resolveInstrument, resolveSpot } from "./instruments.ts";
 import { isEligiblePerp, quotePerp } from "./perp.ts";
 import { renderOffer } from "./render.ts";
+import { isPricedSpot, quoteSpot, spotPerpSymbol } from "./spot.ts";
 import { partOf, partsOf } from "./thesis.ts";
 import type {
-  Basket, Belief, Catalog, EventBelief, EventLeg, Leg, MarketRelation, NoOfferReason, OfferDecision, OfferKey, PastOffer,
-  PriceBelief, RequoteDecision,
+  Basket, Belief, Catalog, EventBelief, EventLeg, Instrument, Leg, MarketRelation, NoOfferReason, OfferDecision, OfferKey,
+  PastOffer, PriceBelief, RequoteDecision, SpotMarket,
 } from "./types.ts";
+
+export interface OfferOptions {
+  /**
+   * A portfolio build: a bullish belief on a curated spot token gets the spot buy even where Phoenix lists a perp.
+   * Without it, a spot buy backs only a bullish belief Phoenix has no perp to trade.
+   */
+  preferSpot?: boolean;
+}
 
 function none(reason: NoOfferReason): OfferDecision {
   return { kind: "none", reason };
@@ -24,7 +33,7 @@ export function offerKeys(basket: Basket): OfferKey[] {
   });
   const events = basket.legs.flatMap((leg): OfferKey[] =>
     leg.kind === "event" ? [{ kind: "event", eventId: leg.eventId, outcome: leg.outcome }] : []);
-  if (basket.legs.some((leg) => leg.kind === "perp" && partOf(basket, leg).belief.kind === "event")) {
+  if (basket.legs.some((leg) => leg.kind !== "event" && partOf(basket, leg).belief.kind === "event")) {
     throw new RangeError("An event belief is backed by event legs only");
   }
   return [...prices, ...events];
@@ -33,6 +42,11 @@ export function offerKeys(basket: Basket): OfferKey[] {
 /** The catalog's fresh marks by symbol, for an event leg's underlying (a card's preview reads them). */
 export function marksOf(catalog: Pick<Catalog, "perps">): Map<string, bigint> {
   return new Map(catalog.perps.flatMap(({ symbol, mark }) => (mark !== null && mark > 0n ? [[symbol, mark] as const] : [])));
+}
+
+/** The catalog's fresh spot prices by mint, for a spot holding's close. */
+export function spotPricesOf(catalog: Pick<Catalog, "spots">): Map<string, bigint> {
+  return new Map((catalog.spots ?? []).flatMap(({ mint, priceMicros }) => (priceMicros !== null && priceMicros > 0n ? [[mint, priceMicros] as const] : [])));
 }
 
 function offerExpired(offeredAt: number, now: number): boolean {
@@ -65,9 +79,19 @@ export function eventBlock(
   return null;
 }
 
-// The eligible perp, if any, and the matched event leg, if any and not a repeat. Money never decides the legs.
-function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog: Catalog, now: number): OfferDecision {
-  const instrument = resolveInstrument(belief, catalog.instruments);
+/** A spot token as the instrument a basket names, for a token Phoenix doesn't list. */
+const spotInstrument = (spot: SpotMarket): Instrument => ({ symbol: spot.symbol, name: spot.name, assetClass: "crypto" });
+
+// The eligible perp, if any, and the matched event leg, if any and not a repeat. A bullish belief on a curated spot
+// token with no eligible perp (or any, on a portfolio build) gets the spot buy in the perp's place. Money never decides
+// the legs.
+function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog: Catalog, now: number, options: OfferOptions): OfferDecision {
+  const listed = resolveInstrument(belief, catalog.instruments);
+  // A spot token backs the belief only where it's the same asset Phoenix resolved, if Phoenix resolved one: "jito" is
+  // Phoenix's JTO, never JitoSOL.
+  const named = belief.direction === "up" ? resolveSpot(belief, catalog.spots ?? []) : undefined;
+  const spotMarket = named && (!listed || spotPerpSymbol(named.symbol) === listed.symbol) ? named : undefined;
+  const instrument = listed ?? (spotMarket && spotInstrument(spotMarket));
   if (!instrument) return none("unknown_subject");
   const { symbol } = instrument;
   if (history.filter((offer) => offer.offeredAt > now - config.dailyWindowMs).length >= config.dailyCap) {
@@ -80,13 +104,15 @@ function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog
   }
   if (now - catalog.asOf > config.maxCatalogAgeMs) return none("stale_prices");
 
-  const perpMarket = catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
-  const perp = perpMarket && isEligiblePerp(perpMarket) ? quotePerp(perpMarket, belief.direction) : null;
+  const perpMarket = listed && catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
+  const quotedPerp = perpMarket && isEligiblePerp(perpMarket) ? quotePerp(perpMarket, belief.direction) : null;
+  const spot = spotMarket && isPricedSpot(spotMarket) && (!quotedPerp || options.preferSpot) ? quoteSpot(spotMarket) : null;
+  const perp = spot ? null : quotedPerp;
   // A market the member was already offered, by either kind of basket, gets no second leg.
   const mark = catalog.perps.find((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n)?.mark;
   const matched = matchEvent(catalog.events, instrument, belief.direction, belief.horizon, now, { mark, quote: belief.quote });
   const event = matched && !isEventRepeat(matched, history, now) ? matched : null;
-  const legs: Leg[] = [...perp ? [perp] : [], ...event ? [event] : []];
+  const legs: Leg[] = [...perp ? [perp] : [], ...spot ? [spot] : [], ...event ? [event] : []];
   if (legs.length === 0) {
     if (matched) return none("repeat");
     return none(mark === undefined ? "no_price" : "no_market");
@@ -111,9 +137,10 @@ function decideEvent(
 // relations is the model's reading of an event belief's candidate markets; price beliefs ignore it.
 export function decideOffer(
   belief: Belief, history: readonly PastOffer[], catalog: Catalog, now: number, relations: readonly MarketRelation[] = [],
+  options: OfferOptions = {},
 ): OfferDecision {
   return belief.kind === "price"
-    ? decidePrice(belief, history, catalog, now)
+    ? decidePrice(belief, history, catalog, now, options)
     : decideEvent(belief, history, catalog, now, relations);
 }
 
@@ -136,6 +163,14 @@ export function requote(basket: Basket, freshCatalog: Catalog, now: number): Req
       }
       const repriced = quotePerp(market, belief.direction);
       if (!repriced) return { kind: "none", reason: "market_closed" };
+      legs.push(leg.beliefId === undefined ? repriced : { ...repriced, beliefId: leg.beliefId });
+    } else if (leg.kind === "spot") {
+      // The same allowlisted mint, freshly priced, still backing a bullish belief.
+      const market = freshCatalog.spots?.find((spot) => spot.mint === leg.mint && spot.symbol === leg.symbol);
+      if (!market || !isPricedSpot(market) || belief.kind !== "price" || belief.direction !== "up" || market.decimals !== leg.decimals) {
+        return { kind: "none", reason: "market_closed" };
+      }
+      const repriced = quoteSpot(market);
       legs.push(leg.beliefId === undefined ? repriced : { ...repriced, beliefId: leg.beliefId });
     } else {
       // Storage expires legacy open offers without fingerprints during migration. Reject any that still reach requote.

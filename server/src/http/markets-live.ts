@@ -43,7 +43,7 @@ const programNames = new Map<string, string>([
   [EMBER_PROGRAM, "ember"],
   [ASSOCIATED_TOKEN_PROGRAM, "associated token"],
   [COMPUTE_BUDGET_PROGRAM, "compute budget"],
-  [JUPITER_SWAP_PROGRAM, "jupiter swap (gas only)"],
+  [JUPITER_SWAP_PROGRAM, "jupiter swap (gas and spot)"],
   [TOKEN_PROGRAM, "SPL Token"],
   [MEMO_V2_PROGRAM, "SPL Memo"],
 ]);

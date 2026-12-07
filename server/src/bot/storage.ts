@@ -54,6 +54,7 @@ const cardOnly = "instr(id, ':') = 0";
 const basketBigints = new Set([
   "numBaseLots", "priceLimit", "mark", "notional", "feeReserve", "collateral",
   "deposit", "averagePrice", "estimatedContractsMicro", "estimatedPayout",
+  "usdcMicros", "entryPriceMicros", "estimatedTokensAtomic",
 ]);
 
 const offerColumns = "id beliefId groupId memberId offeredAt status basket messageId postedAt";

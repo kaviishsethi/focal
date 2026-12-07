@@ -8,7 +8,7 @@
 // Each web action is its own event (web:<uuid>), the way each chat message is. Nothing is posted in the group: the
 // basket shows on the boards and the tracker's updates like any other.
 import { randomUUID } from "node:crypto";
-import { config, fadeBasket, keepOnly, sizeBasket } from "../basket/index.ts";
+import { config, fadeBasket, keepOnly, sizeBasket, spotPricesOf } from "../basket/index.ts";
 import type { CatalogProvider } from "../bot/catalog.ts";
 import type { CloseOutcome, Executor, ExecutorOutcome } from "../bot/executor.ts";
 import { groupApp, knownResolutions, readOpenPositions } from "../bot/group-state.ts";
@@ -156,7 +156,7 @@ export function createWebTrade(deps: WebTradeDeps) {
     }
     const outcome = await executor.closeBasket({
       groupId, offerId: position.offerId, confirmationId: claimed.confirmationId, openConfirmationId: position.confirmationId,
-      handle: member, markPrices, eventPrices,
+      handle: member, markPrices, eventPrices, spotPrices: spotPricesOf(market),
     }).catch((): CloseOutcome => ({ kind: "ambiguous" }));
     members.finishCall(eventId, outcome.kind === "nothing_open" ? "failed" : outcome.kind);
     const said = outcome.lines ?? [];

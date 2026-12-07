@@ -46,6 +46,15 @@ export const executionConfig = {
     fallbackComputeUnits: 600_000,
     computeUnitPriceMicroLamports: 50_000n,
   },
+  /** Spot buys and sells through the same swap build (spot.ts). */
+  spot: {
+    slippageBps: 100,
+    /**
+     * How far Jupiter's quote may fall short of the requoted price before a swap stops: a buy's tokens out against
+     * what the leg's USDC buys at its price, a sale's USDC out against the tokens at the token's price.
+     */
+    quoteToleranceBps: 200n,
+  },
   jupiter: {
     swapBuild: "https://api.jup.ag/swap/v2/build",
     fallbackComputeUnits: 400_000,

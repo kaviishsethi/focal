@@ -17,7 +17,7 @@ function card(override: Partial<PriceBelief> = {}): Basket {
   return decision.basket;
 }
 
-const spend = (leg: Leg) => leg.kind === "perp" ? leg.collateral : leg.deposit;
+const spend = (leg: Leg) => leg.kind === "perp" ? leg.collateral : leg.kind === "spot" ? leg.usdcMicros : leg.deposit;
 const cents = (amount: number) => BigInt(Math.round(amount * 100)) * MICRO_PER_CENT;
 const ceilCents = (micros: bigint) => (micros + MICRO_PER_CENT - 1n) / MICRO_PER_CENT * MICRO_PER_CENT;
 const paired = card();
@@ -146,7 +146,7 @@ describe("sizeBasket", () => {
           expect(spend(leg) % MICRO_PER_CENT).toBe(0n);
           if (leg.kind === "perp") {
             expect(leg.numBaseLots).toBeGreaterThanOrEqual(1n);
-          } else {
+          } else if (leg.kind === "event") {
             expect(leg.deposit).toBeGreaterThanOrEqual(config.event.minimumDeposit);
             expect(leg.estimatedContractsMicro % config.event.contractIncrementMicro).toBe(0n);
             expect(leg.estimatedContractsMicro).toBeGreaterThan(0n);

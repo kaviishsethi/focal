@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combineThesis, keepOnly, sizeBasket } from "../../src/basket/index.ts";
+import { combineThesis, keepOnly, sizeBasket, spendOf } from "../../src/basket/index.ts";
 import type { Basket, EventLeg, Leg, PerpLeg } from "../../src/basket/index.ts";
 import { executionConfig } from "../../src/execution/config.ts";
 import { chooseChild, lamportsNeeded, plan } from "../../src/execution/plan.ts";
@@ -7,7 +7,7 @@ import type { ChainFacts, ChildFact } from "../../src/execution/plan.ts";
 import { ASSET_IDS, card, eventOnly, paired, perpOnly } from "./fakes.ts";
 
 const L = executionConfig.lamports;
-const spend = (leg: Leg) => (leg.kind === "perp" ? leg.collateral : leg.deposit);
+const spend = spendOf;
 const perpOf = (legs: readonly Leg[]) => legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
 const eventOf = (legs: readonly Leg[]) => legs.find((leg): leg is EventLeg => leg.kind === "event")!;
 const slots = (filled: ChildFact[] = []): ChildFact[] =>

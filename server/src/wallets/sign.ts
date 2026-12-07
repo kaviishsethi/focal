@@ -15,6 +15,11 @@
 //   - jupiter_sell: one CreateOrder2 owned by the member that sells (isBuy false) and deposits nothing
 //   - jupiter_claim: one Jupiter prediction instruction, not CreateOrder2, that names the member
 //   (both may create the member's own USDC account, idempotently, to be paid into)
+//   - jupiter_spot_buy: one route_v2 from the member's USDC account to the member's own account for the
+//     step's mint, which must be an allowlisted spot token (venues/spot.ts); it may create that account,
+//     idempotently, and, for wrapped SOL only, close it back to the member
+//   - jupiter_spot_sell: one route_v2 from the member's own account for the step's allowlisted mint to
+//     the member's USDC account, which it may create, idempotently; it deposits no USDC
 // Plus, everywhere: ComputeBudget's unit price at most walletConfig.maxComputeUnitPriceMicroLamports;
 // never Token-2022 or the System program; every account a check reads comes from the message
 // itself, not a lookup table; USDC moved (counting Ember deposits, CreateOrder2 deposits and route_v2
@@ -35,6 +40,7 @@ import {
   getTransactionDecoder,
 } from "@solana/kit";
 import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
+import { SPOT_TOKENS, spotToken } from "../venues/spot.ts";
 import { walletConfig } from "./config.ts";
 import { createOrder2, emberDepositAmount, phoenixCall, routeV2InAmount } from "./decode.ts";
 import {
@@ -79,10 +85,10 @@ export async function associatedTokenAccount(owner: string, mint: string): Promi
   return account;
 }
 
-/** The step one signature is for. */
-export interface SignStep {
-  kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim";
-}
+/** The step one signature is for. A spot swap names its token's mint, which the guard holds to the allowlist. */
+export type SignStep =
+  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim" }
+  | { kind: "jupiter_spot_buy" | "jupiter_spot_sell"; mint: string };
 
 export interface PaymentSignStep {
   kind: "payment";
@@ -97,6 +103,8 @@ export interface MemberAccounts {
   phusd: string;
   /** Phoenix trader accounts by subaccount: 0 is cross, 1 to MAX_SUBACCOUNTS the isolated children. */
   traders: readonly string[];
+  /** The member's associated token account for each allowlisted spot mint. */
+  spots: Readonly<Record<string, string>>;
 }
 
 const derived = new Map<string, Promise<MemberAccounts>>();
@@ -106,12 +114,12 @@ export function memberAccounts(member: string): Promise<MemberAccounts> {
   let found = derived.get(member);
   if (!found) {
     found = (async () => {
-      const [usdc, wsol, phusd, ...traders] = await Promise.all([
+      const [[usdc, wsol, phusd, ...traders], spotAccounts] = await Promise.all([Promise.all([
         associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(member, WSOL_MINT), associatedTokenAccount(member, PHUSD_MINT),
         ...Array.from({ length: MAX_SUBACCOUNTS + 1 }, (_, subaccountIndex) =>
           getPhoenixTraderSubaccountAddress({ authority: address(member) as never, traderPdaIndex: 0, subaccountIndex }) as Promise<string>),
-      ]);
-      return { usdc: usdc!, wsol: wsol!, phusd: phusd!, traders };
+      ]), Promise.all(SPOT_TOKENS.map(async ({ mint }) => [mint, await associatedTokenAccount(member, mint)] as const))]);
+      return { usdc: usdc!, wsol: wsol!, phusd: phusd!, traders, spots: Object.fromEntries(spotAccounts) };
     })();
     found.catch(() => derived.delete(member));
     derived.set(member, found);
@@ -194,6 +202,9 @@ const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
   phoenix_close: [["place_market_order", "sweep"], ["place_market_order"]],
   jupiter_sell: [["sell"]],
   jupiter_claim: [["claim"]],
+  // The close is the wrapped-SOL account's only; the guard refuses it for any other mint.
+  jupiter_spot_buy: [["swap"], ["swap", "close"]],
+  jupiter_spot_sell: [["swap"]],
 };
 
 /** Why a transaction can't be signed for this step, or null when it can. */
@@ -212,8 +223,11 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
   if (message.instructions.some(({ programAddressIndex, data }) => keys[programAddressIndex] === TOKEN_PROGRAM
     && (data?.[0] === TRANSFER || data?.[0] === TRANSFER_CHECKED))) return "token_instruction";
   const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close" || step.kind === "jupiter_sell"
-    || step.kind === "jupiter_claim";
+    || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell";
   if ((amountMicros === 0n) !== zeroStep) return "zero_reservation_step";
+  // A spot swap's token: on the allowlist, never USDC itself, and the member's own account for it.
+  const spot = "mint" in step ? { mint: step.mint, account: own.spots[step.mint] } : undefined;
+  if (spot && (!spotToken(spot.mint) || spot.mint === USDC_MINT || spot.account === undefined)) return "mint_not_allowed";
   const cross = own.traders[0];
   let usdcMicros = 0n;
   const seen: string[] = [];
@@ -247,15 +261,18 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       // Only ever the member's own account, owned by the member.
       const expected = step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member }
           : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member }
-            : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" ? { mint: USDC_MINT, account: own.usdc, owner: member }
-              : undefined;
+            : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell"
+              ? { mint: USDC_MINT, account: own.usdc, owner: member }
+              : step.kind === "jupiter_spot_buy" && spot ? { mint: spot.mint, account: spot.account, owner: member }
+                : undefined;
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
       if (at(1) !== expected.account || at(2) !== expected.owner) return "token_account";
       continue;
     }
     if (program === TOKEN_PROGRAM) {
-      if (step.kind === "gas" && data.length === 1 && data[0] === CLOSE_ACCOUNT) {
-        // Only the gas swap's own wSOL account, closed to the member by the member.
+      const closesWsol = step.kind === "gas" || (step.kind === "jupiter_spot_buy" && spot?.mint === WSOL_MINT);
+      if (closesWsol && data.length === 1 && data[0] === CLOSE_ACCOUNT) {
+        // Only the swap's own wSOL account, closed to the member by the member.
         if (indices.length !== 3 || at(0) !== own.wsol || at(1) !== member || at(2) !== member) return "close_account";
         seen.push("close");
         continue;
@@ -264,16 +281,22 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       return "token_instruction";
     }
     if (program === JUPITER_SWAP_PROGRAM) {
-      if (step.kind !== "gas") return "instruction_for_step";
+      // What each swap step trades: USDC into wSOL (gas) or into the spot token, or the spot token back to USDC.
+      const route = step.kind === "gas" ? { from: USDC_MINT, to: WSOL_MINT, source: own.usdc, destination: own.wsol }
+        : step.kind === "jupiter_spot_buy" && spot ? { from: USDC_MINT, to: spot.mint, source: own.usdc, destination: spot.account }
+          : step.kind === "jupiter_spot_sell" && spot ? { from: spot.mint, to: USDC_MINT, source: spot.account, destination: own.usdc }
+            : undefined;
+      if (!route) return "instruction_for_step";
       // Accounts: transfer authority, source account, destination account, source mint, destination mint, …
       const amount = routeV2InAmount(data);
       if (amount === null || indices.length < 5) return "swap_instruction";
       if (at(0) !== member) return "swap_owner";
       if (at(3) === undefined || at(4) === undefined) return "lookup_table_mint";
-      if (at(3) !== USDC_MINT || at(4) !== WSOL_MINT) return "swap_mints";
-      if (at(1) !== own.usdc) return "swap_source";
-      if (at(2) !== own.wsol) return "swap_destination";
-      usdcMicros += amount;
+      if (at(3) !== route.from || at(4) !== route.to) return "swap_mints";
+      if (at(1) !== route.source) return "swap_source";
+      if (at(2) !== route.destination) return "swap_destination";
+      // Only USDC in counts against the reservation; a sale's input is the member's own token.
+      if (route.from === USDC_MINT) usdcMicros += amount;
       seen.push("swap");
       continue;
     }

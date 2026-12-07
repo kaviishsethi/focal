@@ -26,7 +26,7 @@ import type {
 } from "../social/index.ts";
 import { decodeLegs, groupBy, legSpend, openHoldings } from "../tracking/holdings.ts";
 import type { HeldLeg, Holding } from "../tracking/holdings.ts";
-import { eventValue, perpValue } from "../tracking/value.ts";
+import { eventValue, perpValue, spotValue } from "../tracking/value.ts";
 import type { MarketState } from "../tracking/value.ts";
 import { basketSubject } from "../tracking/voice.ts";
 import type { ChatApp } from "../wallets/identities.ts";
@@ -122,11 +122,12 @@ function catalogState(catalog: Catalog, marketId: string): MarketState {
 /** A held basket's worth now, or null when any leg can't be valued. */
 export function valueLegs(legs: readonly HeldLeg[], sources: Pick<StateSources, "catalog" | "markets">): bigint | null {
   const perps = new Map(sources.catalog.perps.map((market) => [market.symbol, market]));
+  const spots = new Map((sources.catalog.spots ?? []).map((market) => [market.mint, market]));
   let total = 0n;
   for (const leg of legs) {
-    const worth = leg.kind === "perp"
-      ? perpValue(leg, perps.get(leg.symbol))
-      : eventValue(leg, sources.markets?.get(leg.marketId) ?? catalogState(sources.catalog, leg.marketId));
+    const worth = leg.kind === "perp" ? perpValue(leg, perps.get(leg.symbol))
+      : leg.kind === "spot" ? spotValue(leg, spots.get(leg.mint))
+        : eventValue(leg, sources.markets?.get(leg.marketId) ?? catalogState(sources.catalog, leg.marketId));
     if (worth === undefined) return null;
     total += worth;
   }

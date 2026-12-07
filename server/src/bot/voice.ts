@@ -1,5 +1,5 @@
 import { assets, MICRO_PER_CENT, MICRO_PER_USD } from "../basket/config.ts";
-import { formatMoney } from "../basket/index.ts";
+import { formatMoney, spendOf } from "../basket/index.ts";
 import { cleanChatText } from "../basket/render.ts";
 import { clip, resultWords } from "../social/voice.ts";
 import type { Leg, NoOfferReason, OfferText } from "../basket/index.ts";
@@ -197,16 +197,18 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
   }
 }
 
-/** A leg's side and instrument as Bluff names them: "long sol", "yes on fed cuts in december". */
+/** A leg's side and instrument as Bluff names them: "long sol", "buy jitosol", "yes on fed cuts in december". */
 export function legWhat(leg: Leg): string {
-  return leg.kind === "perp" ? `${leg.side} ${leg.symbol.toLowerCase()}` : `${leg.outcome} on ${leg.description.toLowerCase()}`;
+  if (leg.kind === "perp") return `${leg.side} ${leg.symbol.toLowerCase()}`;
+  if (leg.kind === "spot") return `buy ${leg.symbol.toLowerCase()}`;
+  return `${leg.outcome} on ${leg.description.toLowerCase()}`;
 }
 
 /**
  * A leg as Bluff names it in a report: "long sol $3.90", "yes on fed cuts in december $5". `spentMicros`: what its step
  * actually put in, when there is one; otherwise the leg's own amount.
  */
-export function legName(leg: Leg, spentMicros = leg.kind === "perp" ? leg.collateral : leg.deposit): string {
+export function legName(leg: Leg, spentMicros = spendOf(leg)): string {
   return `${legWhat(leg)} ${formatMoney(spentMicros)}`;
 }
 

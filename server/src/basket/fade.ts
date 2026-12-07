@@ -7,9 +7,15 @@
 // A faded basket carries no instruments. Execution's requote then reprices each event leg as the
 // card worded it, on its own outcome, and each perp from its flipped belief's direction. Nothing that
 // needs an instrument (offer keys, a card's rendering) ever reads a faded basket.
+//
+// A spot buy can't be sold short, so its other side is a short of the same asset's Phoenix perp
+// (spotPerpSymbol), one lot at the fresh mark. A spot token with no such perp, or one Phoenix isn't
+// quoting, is left out; a part left with no legs at all means there's no other side to offer.
 import { config } from "./config.ts";
 import { isOpenEvent, quoteClaim, rulesHash } from "./event.ts";
 import { isEligiblePerp, quotePerp } from "./perp.ts";
+import { spotPerpSymbol } from "./spot.ts";
+import { partOf } from "./thesis.ts";
 import type { Basket, Belief, Catalog, Leg, RequoteDecision } from "./types.ts";
 
 function flipBelief(belief: Belief): Belief {
@@ -22,6 +28,13 @@ export function fadeBasket(basket: Basket, freshCatalog: Catalog, now: number): 
   if (now - freshCatalog.asOf > config.maxCatalogAgeMs) return { kind: "none", reason: "stale_prices" };
   const legs: Leg[] = [];
   for (const leg of basket.legs) {
+    if (leg.kind === "spot") {
+      const symbol = spotPerpSymbol(leg.symbol);
+      const market = symbol === undefined ? undefined : freshCatalog.perps.find((candidate) => candidate.symbol === symbol);
+      const short = market && isEligiblePerp(market) ? quotePerp(market, "down") : null;
+      if (short) legs.push(leg.beliefId === undefined ? short : { ...short, beliefId: leg.beliefId });
+      continue;
+    }
     if (leg.kind === "perp") {
       const market = freshCatalog.perps.find((candidate) => candidate.symbol === leg.symbol);
       if (!market || !isEligiblePerp(market)) return { kind: "none", reason: "market_closed" };
@@ -43,6 +56,9 @@ export function fadeBasket(basket: Basket, freshCatalog: Catalog, now: number): 
     const worded: Leg = { ...quoted, condition: leg.condition, strike: leg.strike, description: leg.description };
     legs.push(leg.beliefId === undefined ? worded : { ...worded, beliefId: leg.beliefId });
   }
+  // Every part keeps at least one leg, or the fade has nothing to say for it.
+  const backed = new Set(legs.map((leg) => partOf(basket, leg).belief.id));
+  if (basket.legs.some((leg) => !backed.has(partOf(basket, leg).belief.id))) return { kind: "none", reason: "market_closed" };
   const also = basket.also?.map(({ belief }) => ({ belief: flipBelief(belief), instrument: null }));
   return {
     kind: "basket",

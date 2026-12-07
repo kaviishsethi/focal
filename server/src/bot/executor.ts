@@ -3,10 +3,10 @@
 // closes the member's own positions, in their own wallet.
 import type { DatabaseSync } from "node:sqlite";
 import { config as basketConfig, sizeBasket } from "../basket/index.ts";
-import type { Basket, PerpMarket } from "../basket/index.ts";
-import { encodeLegs, paperLegs, spendOf } from "../tracking/holdings.ts";
+import type { Basket, PerpMarket, SpotMarket } from "../basket/index.ts";
+import { encodeLegs, heldBigints, paperLegs, spendOf } from "../tracking/holdings.ts";
 import type { HeldLeg } from "../tracking/holdings.ts";
-import { eventValue, perpValue } from "../tracking/value.ts";
+import { eventValue, perpValue, spotValue } from "../tracking/value.ts";
 import { readBasket } from "./storage.ts";
 import { legWhat } from "./voice.ts";
 
@@ -64,6 +64,8 @@ export interface BasketClose {
   markPrices?: ReadonlyMap<string, bigint>;
   /** By Jupiter market ID: the held side's best bid, or the side the market resolved to. */
   eventPrices?: ReadonlyMap<string, { bidMicros: bigint; resolved?: "yes" | "no" }>;
+  /** Spot prices by allowlisted mint, micro-USD per whole token; a spot leg without one is priced from the catalog. */
+  spotPrices?: ReadonlyMap<string, bigint>;
 }
 
 /**
@@ -90,8 +92,8 @@ export const paperLabel = "paper mode. no real money moves.";
 
 /**
  * The paper record of each confirmed call. A basket's row keeps what it would have bought,
- * for tracking: the card's legs sized for the called amount, perps at the card's mark and events at
- * its quoted ask.
+ * for tracking: the card's legs sized for the called amount, perps at the card's mark, spot buys at
+ * its quoted price and events at its quoted ask.
  */
 export function paperTable(db: DatabaseSync): void {
   db.exec(`
@@ -151,19 +153,26 @@ export function paperCloses(db: DatabaseSync, handle?: string): PaperClose[] {
   return (handle === undefined ? select.all() : select.all(handle)).map(paperClose);
 }
 
-const legBigints = new Set(["numBaseLots", "entry", "collateral", "contractsMicro", "deposit"]);
-const decodePaperLegs = (text: string): HeldLeg[] => JSON.parse(text, (key, value) => (legBigints.has(key) ? BigInt(value) : value));
+const decodePaperLegs = (text: string): HeldLeg[] => JSON.parse(text, (key, value) => (heldBigints.has(key) ? BigInt(value) : value));
 
 /** Records each confirmed call and says it went through. No money moves. */
 export class PaperExecutor implements Executor {
   readonly label = paperLabel;
   private readonly db: DatabaseSync;
   private readonly perps: (now: number) => readonly PerpMarket[];
+  private readonly spots: (now: number) => readonly SpotMarket[];
 
-  /** `perps`: the catalog's Phoenix markets, for a perp's lot size (and its mark, when a close names none). */
-  constructor(db: DatabaseSync, options: { perps?: (now: number) => readonly PerpMarket[] } = {}) {
+  /**
+   * `perps`: the catalog's Phoenix markets, for a perp's lot size (and its mark, when a close names none). `spots`: the
+   * catalog's spot tokens, for a spot leg's price when a close names none.
+   */
+  constructor(db: DatabaseSync, options: {
+    perps?: (now: number) => readonly PerpMarket[];
+    spots?: (now: number) => readonly SpotMarket[];
+  } = {}) {
     this.db = db;
     this.perps = options.perps ?? (() => []);
+    this.spots = options.spots ?? (() => []);
     paperTable(db);
   }
 
@@ -186,15 +195,16 @@ export class PaperExecutor implements Executor {
     const legs = held.flatMap((leg, index) => {
       const offered = basket.legs[index];
       const same = offered?.kind === "perp" ? leg.kind === "perp" && leg.symbol === offered.symbol && leg.side === offered.side
-        : offered?.kind === "event" && leg.kind === "event" && leg.marketId === offered.marketId && leg.outcome === offered.outcome;
+        : offered?.kind === "spot" ? leg.kind === "spot" && leg.mint === offered.mint
+          : offered?.kind === "event" && leg.kind === "event" && leg.marketId === offered.marketId && leg.outcome === offered.outcome;
       return offered && same ? [{ name: legWhat(offered), spentMicros: spendOf(leg) }] : [];
     });
     return legs.length && legs.length === held.length ? { legs, gasMicros: 0n } : undefined;
   }
 
   /**
-   * Folds a paper call at the close's prices, valued the way tracking values a held leg but with an
-   * open event leg sold at its bid. All legs or none: a leg with no price closes nothing. Keyed by the
+   * Folds a paper call at the close's prices, valued the way tracking values a held leg (a spot holding
+   * at its token's price) but with an open event leg sold at its bid. All legs or none: a leg with no price closes nothing. Keyed by the
    * opening confirmation, so a repeated close reports the first one.
    */
   async closeBasket(close: BasketClose): Promise<CloseOutcome> {
@@ -210,6 +220,7 @@ export class PaperExecutor implements Executor {
 
     const now = Date.now();
     const perps = new Map(this.perps(now).map((market) => [market.symbol, market]));
+    const spots = new Map(this.spots(now).map((market) => [market.mint, market]));
     const { contractScale } = basketConfig.event;
     let spentMicros = 0n;
     let proceedsMicros = 0n;
@@ -219,6 +230,9 @@ export class PaperExecutor implements Executor {
         const market = perps.get(leg.symbol);
         const mark = close.markPrices?.get(leg.symbol) ?? market?.mark ?? null;
         worth = market && mark !== null ? perpValue(leg, { mark, baseLotsDecimals: market.baseLotsDecimals }) : undefined;
+      } else if (leg.kind === "spot") {
+        const given = close.spotPrices?.get(leg.mint);
+        worth = spotValue(leg, given === undefined ? spots.get(leg.mint) : { mint: leg.mint, decimals: leg.decimals, priceMicros: given });
       } else {
         const price = close.eventPrices?.get(leg.marketId);
         worth = price?.resolved ? eventValue(leg, { kind: "resolved", result: price.resolved })

@@ -41,7 +41,7 @@ export interface BeliefSnapshot {
 /** What one leg of a basket put in: a perp's symbol and side, or an event's market and outcome. */
 export interface LegSpend {
   market: string;
-  side: "long" | "short" | "yes" | "no";
+  side: "long" | "short" | "yes" | "no" | "buy";
   spentMicros: bigint;
 }
 

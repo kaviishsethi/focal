@@ -14,7 +14,7 @@ async function basketOf(text: string) {
     history: () => [],
   });
   const { offer, beliefs } = await intake.evaluate(text, { source: "web", authorHandle: "web:a", authorName: "a", at: Date.now() });
-  return { beliefs, legs: offer?.basket.legs.map((leg) => (leg.kind === "perp" ? `${leg.side} ${leg.symbol}` : `${leg.outcome} ${leg.marketId}`)) };
+  return { beliefs, legs: offer?.basket.legs.map((leg) => (leg.kind === "event" ? `${leg.outcome} ${leg.marketId}` : `${leg.side} ${leg.symbol}`)) };
 }
 
 describe("the demo's venues and reader", () => {
