@@ -134,7 +134,7 @@ describe("Ember deposit", () => {
 
 describe("route_v2", () => {
   const taker = address(swap.swapInstruction.accounts[0].pubkey as string);
-  /** The recorded build compiled as Bluff compiles it (gas.ts): the taker pays, `keepStatic` stays out of the lookup table. */
+  /** The recorded build compiled as focal compiles it (gas.ts): the taker pays, `keepStatic` stays out of the lookup table. */
   function compiled(keepStatic: readonly string[]): Uint8Array {
     const instructions = [...computeBudget(400_000, 10_000n), ...[...swap.setupInstructions, swap.swapInstruction, swap.cleanupInstruction].map(toInstruction)];
     const transaction = compile({

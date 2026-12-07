@@ -1,7 +1,7 @@
 // Spot buys and sells of the allowlisted SPL tokens (venues/spot.ts), through the same Jupiter
 // GET /swap/v2/build the gas swap uses (gas.ts): USDC into the token for a call's spot leg, the token
 // back into USDC for its close. Jupiter returns the instructions (create the member's account for the
-// output, route_v2); Bluff compiles them with the member as fee payer for a sponsored send. Wrapped
+// output, route_v2); focal compiles them with the member as fee payer for a sponsored send. Wrapped
 // SOL stays wrapped (wrapAndUnwrapSol=false), so a SOL holding is a token account a sale can swap
 // back, and nothing is cleaned up after the route. The guard pins the rest (sign.ts jupiter_spot_buy
 // and jupiter_spot_sell). Build-only here.

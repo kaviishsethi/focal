@@ -3,7 +3,7 @@
 // wallet signed: the engine reads these in and hands them back filled in.
 import type { Horizon } from "../basket/types.ts";
 
-/** A member as Bluff names them: the handle the chat knows and the name Bluff showed. */
+/** A member as focal names them: the handle the chat knows and the name focal showed. */
 export interface MemberIdentity {
   handle: string;
   name: string;
@@ -129,7 +129,7 @@ export interface Rivalry {
   settled: boolean;
 }
 
-/** A belief that is due to be settled, with the line Bluff would post about it. */
+/** A belief that is due to be settled, with the line focal would post about it. */
 export interface RoastEvent {
   beliefId: string;
   groupId: string;

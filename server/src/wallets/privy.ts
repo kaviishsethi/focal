@@ -1,4 +1,4 @@
-// Bluff's Privy client: the app ID and secret come from env, the authorization key from
+// focal's Privy client: the app ID and secret come from env, the authorization key from
 // data/keys/. Nothing here logs a key, a token or a transaction.
 import { readFileSync } from "node:fs";
 import { PrivyClient } from "@privy-io/node";
@@ -7,7 +7,7 @@ import { phoneHandle } from "../imessage/handle.ts";
 import { walletConfig } from "./config.ts";
 import type { MemberWallet, SignerState, WalletStorage } from "./storage.ts";
 
-/** The part of `PrivyClient` Bluff uses, so tests can stand in for it. */
+/** The part of `PrivyClient` focal uses, so tests can stand in for it. */
 export interface PrivySdk {
   utils(): { auth(): { verifyAccessToken(token: string): PromiseLike<{ user_id: string }> } };
   users(): { _get(userId: string): PromiseLike<{ linked_accounts: readonly unknown[] }> };
@@ -132,14 +132,14 @@ export function readSignerIdsFile(path: string = walletConfig.signerIdsPath): Si
   return signerIdsFile.parse(JSON.parse(text));
 }
 
-/** Bluff's key quorum and policy IDs, or null until `npm run privy:init` has finished. */
+/** focal's key quorum and policy IDs, or null until `npm run privy:init` has finished. */
 export function loadSignerIds(path: string = walletConfig.signerIdsPath): SignerIds | null {
   const ids = readSignerIdsFile(path);
   return ids?.policyId ? { keyQuorumId: ids.keyQuorumId, policyId: ids.policyId } : null;
 }
 
 /**
- * Bluff's signer IDs at startup: null, with a warning saying why, when the file is unreadable or
+ * focal's signer IDs at startup: null, with a warning saying why, when the file is unreadable or
  * malformed, the way a missing authorization key leaves the server in paper mode. Never its contents.
  */
 export function signerIdsAtStartup(path: string = walletConfig.signerIdsPath, warn: (line: string) => void = console.warn): SignerIds | null {
@@ -227,7 +227,7 @@ export async function verifiedPrivyProfile(privy: PrivySdk, userId: string): Pro
   };
 }
 
-/** Resolve the same embedded (or imported) wallet recorded during Bluff setup. */
+/** Resolve the same embedded (or imported) wallet recorded during focal setup. */
 export async function verifiedMemberWallet(privy: PrivySdk, storage: WalletStorage, handle: string): Promise<MemberWallet | null> {
   const stored = storage.member(handle);
   if (!stored) return null;
@@ -239,7 +239,7 @@ export async function verifiedMemberWallet(privy: PrivySdk, storage: WalletStora
 }
 
 /**
- * Whether the wallet carries Bluff's signer under exactly Bluff's one policy. Any entry for our key
+ * Whether the wallet carries focal's signer under exactly focal's one policy. Any entry for our key
  * quorum with another policy set, or none (which Privy treats as unlimited), is a mismatch.
  */
 export async function verifySigner(privy: PrivySdk, ids: SignerIds, walletId: string): Promise<SignerState> {

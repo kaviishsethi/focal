@@ -1,6 +1,6 @@
-// Who is in each group, what Bluff calls them, and each call's progress.
+// Who is in each group, what focal calls them, and each call's progress.
 //
-// A member's name comes from Bluff's own record, never from the model. The first of:
+// A member's name comes from focal's own record, never from the model. The first of:
 //   1. the name they chose at setup, on the wallet of the member their chat identity is bound to
 //   2. the name they gave with "call me sam"
 //   3. the chat app's own name for them, kept per group and refreshed whenever they speak or react:
@@ -22,7 +22,7 @@ import { handleFallback } from "./transport.ts";
 export type CallOutcome =
   | "done" | "ambiguous" | "insufficient_funds" | "below_minimum" | "failed"
   | "already_in" | "expired" | "too_big" | "no_wallet" | "paused"
-  /** A plain call, fade or 👍: Bluff asked how much. */
+  /** A plain call, fade or 👍: focal asked how much. */
   | "no_amount";
 
 /** A call claimed under a confirmation but never finished, because the process stopped in between. */
@@ -36,20 +36,20 @@ export interface UnfinishedCall {
 
 const holding = "(outcome IN ('done', 'ambiguous') OR (outcome IS NULL AND confirmation_id IS NOT NULL))";
 
-/** A member of one group, named from Bluff's own record, never from the model. */
+/** A member of one group, named from focal's own record, never from the model. */
 export interface GroupMember {
   handle: string;
   name: string;
 }
 
-/** A person in a group, named as Bluff names them before any two alike are told apart. */
+/** A person in a group, named as focal names them before any two alike are told apart. */
 export interface RosterPerson {
   /** Who they are (Person.key): a handle, so it's only ever a key, never shown. */
   key: string;
   name: string;
 }
 
-/** One person as Bluff names them. */
+/** One person as focal names them. */
 interface Person {
   /** Who they are: their member (phone handle) once their chat identity is bound, else that chat handle. */
   key: string;
@@ -120,7 +120,7 @@ export class ChatMembers {
   }
 
   /**
-   * What Bluff calls each member in this group, looked up by their chat handle or by their member
+   * What focal calls each member in this group, looked up by their chat handle or by their member
    * (phone) handle. Read when called: a name given later isn't in it. `app` is the group's chat app;
    * without it no chat identity is resolved to its member.
    */
@@ -137,7 +137,7 @@ export class ChatMembers {
 
   /**
    * The group's people, each once, named as names() names them but with no two alike told apart: whoever `first` lists
-   * (handles, in that order), then the group's other members in the order Bluff first saw them there. `of` finds
+   * (handles, in that order), then the group's other members in the order focal first saw them there. `of` finds
    * anyone, in the group or not, by either of their handles, as names() does.
    */
   roster(app: ChatApp | undefined, groupId: string, first: Iterable<string>): { people: RosterPerson[]; of(handle: string): RosterPerson } {
@@ -200,7 +200,7 @@ export class ChatMembers {
     return people;
   }
 
-  /** A chat identity as Bluff names it, with `fallback` from its chat_members row. */
+  /** A chat identity as focal names it, with `fallback` from its chat_members row. */
   private person(app: ChatApp | undefined, handle: string, fallback: string | undefined): Person {
     const member = (app && this.identities.member(app, handle)) || (this.wallets.member(handle) ? handle : undefined);
     const chosen = this.db.prepare("SELECT name FROM member_names WHERE handle = ?").get(handle);

@@ -34,7 +34,7 @@ import type { WebTrade } from "./web-trade.ts";
 export interface DashboardActionResponse {
   /** The new position's ID, for a later fold. */
   positionId: string;
-  /** What Bluff said about it, as the chat would. */
+  /** What focal said about it, as the chat would. */
   message: string;
   summary: DashboardSummaryResponse;
 }
@@ -74,7 +74,7 @@ export type DashboardApi = (request: IncomingMessage, response: ServerResponse, 
 export const dashboardApiPrefix = "/api/dashboard/";
 
 export interface DashboardApiDeps {
-  /** Bluff's own database, read as the boards read it. */
+  /** focal's own database, read as the boards read it. */
   source: DashboardSource;
   trade: WebTrade;
   wallets: Pick<WalletStorage, "member">;

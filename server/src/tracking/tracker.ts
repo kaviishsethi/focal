@@ -1,4 +1,4 @@
-// Tracking: Bluff posts in the group how members' baskets are doing.
+// Tracking: focal posts in the group how members' baskets are doing.
 //
 // - A move: a basket's value is 10% or more of what went in away from its reference, and its last
 //   update was a day or more ago, or it never had one. The reference starts at what went in, its open
@@ -67,7 +67,7 @@ export const trackingConfig = {
 export interface Poster {
   readonly stopped: boolean;
   update(groupId: string, replyTo: string, text: string): Promise<boolean>;
-  /** A line Bluff starts in the group, a reply when `replyTo` is given; resolves to its message ID once posted. */
+  /** A line focal starts in the group, a reply when `replyTo` is given; resolves to its message ID once posted. */
   announce?(groupId: string, text: string, replyTo?: string): Promise<string | undefined>;
   /** For the frozen-call outbox: throws its typed ChatSendError, so only a proved miss is tried again. */
   deliver?(groupId: string, text: string, options: { replyTo?: string; topicId?: number }): Promise<string>;
@@ -307,7 +307,7 @@ export function createTracker({
     return poster && !poster.stopped && !stopped ? poster : undefined;
   }
 
-  /** Posts a line Bluff starts; resolves to its message ID when the poster can say it. */
+  /** Posts a line focal starts; resolves to its message ID when the poster can say it. */
   async function announce(poster: Poster, groupId: string, text: string, replyTo: string | undefined): Promise<string | undefined> {
     if (poster.announce) return poster.announce(groupId, text, replyTo);
     if (replyTo !== undefined) await poster.update(groupId, replyTo, text);

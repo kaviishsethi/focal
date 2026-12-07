@@ -134,7 +134,7 @@ function closeExpiry(found: CloseAttempt): bigint | undefined {
 async function proveCloseReservation(deps: ReconcileDeps, reservation: Reservation, found: CloseAttempt): Promise<Proof> {
   const { chain } = deps;
   if (!sponsoredCloses.has(found.detail.step)) {
-    // signTransaction broadcasts nothing, and Bluff submits it itself; a copy signed while this
+    // signTransaction broadcasts nothing, and focal submits it itself; a copy signed while this
     // process stopped reached no one, and can never land once its blockhash is past its height.
     const expiry = closeExpiry(found);
     if (reservation.state !== "signing" || expiry === undefined) return null;

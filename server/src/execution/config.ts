@@ -38,7 +38,7 @@ export const executionConfig = {
   sponsorPaysRent: false,
   phoenix: {
     api: "https://perp-api.phoenix.trade",
-    /** The cross account's size, which the guard pins too; Bluff only holds isolated positions. */
+    /** The cross account's size, which the guard pins too; focal only holds isolated positions. */
     maxPositions: Number(walletConfig.phoenixCrossMaxPositions),
     /** Phoenix's own lookup table, which its app compiles against (§A1). */
     lookupTable: "BnouXqk6UVhXXESoMY6UxHXrSzXYaqP7xokguFaCfJXu",

@@ -113,7 +113,7 @@ function harness(options: {
     wallets.setSigner(handle, "active", start);
     if (name) wallets.setDisplayName(handle, name, start);
   };
-  /** Posts the take, lets Bluff read it, and returns the card. */
+  /** Posts the take, lets focal read it, and returns the card. */
   const offer = async (handle = sam) => {
     const take = await message(handle, quote);
     await vi.advanceTimersByTimeAsync(60_000);
@@ -210,7 +210,7 @@ describe("bare amounts", () => {
     expect(parseAmount(text)).toBeUndefined();
   });
 
-  /** Bluff's last line, and its ID. */
+  /** focal's last line, and its ID. */
   const last = (posted: Posted[]) => {
     const line = posted.filter((item) => item.kind === "send").at(-1);
     if (line?.kind !== "send") throw new Error("Bluff said nothing");
@@ -284,7 +284,7 @@ describe("bare amounts", () => {
     const loose = await h.message(maya, "200$");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(last(h.posted)).toMatchObject({ text: labelled("say call 200 to back it."), replyTo: loose.messageId });
-    // A reply to one of Bluff's other lines ("card's below.") is loose too.
+    // A reply to one of focal's other lines ("card's below.") is loose too.
     const chatLine = h.posted.find((item) => item.kind === "send" && item.text.endsWith("card's below."));
     const threaded = await h.message(maya, "7.50", { replyTo: chatLine?.kind === "send" ? chatLine.id : "", directed: true });
     await vi.advanceTimersByTimeAsync(5_000);
@@ -342,7 +342,7 @@ describe("bare amounts", () => {
     await h.message(maya, "call");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(h.db.prepare("SELECT count(*) AS count FROM asks").get()).toEqual({ count: 0 });
-    // It may have posted, under an ID Bluff never learned.
+    // It may have posted, under an ID focal never learned.
     const reply = await h.message(maya, "20", { replyTo: "unknown", directed: true });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(last(h.posted)).toMatchObject({ text: labelled("say call 20 to back it."), replyTo: reply.messageId });
@@ -924,7 +924,7 @@ describe("calls", () => {
 });
 
 describe("setup nudge after a card", () => {
-  /** Bluff's lines after the card, in order. */
+  /** focal's lines after the card, in order. */
   const afterCard = (posted: Posted[], cardId: string) =>
     posted.slice(posted.findIndex((item) => item.kind === "send" && item.id === cardId) + 1);
   const nudges = (target: ReturnType<typeof harness>) =>
@@ -941,7 +941,7 @@ describe("setup nudge after a card", () => {
     ]);
     expect(h.confirmations()).toEqual([]);
     expect(h.db.prepare("SELECT count(*) AS count FROM chat_calls").get()).toEqual({ count: 0 });
-    // A wallet without Bluff's signer isn't set up either.
+    // A wallet without focal's signer isn't set up either.
     h.wallets.saveMember({ handle: maya, privyUserId: "p", walletId: "w", address: "a" }, start);
     const { cardId: mayaCard } = await h.offer(maya);
     expect(afterCard(h.posted, mayaCard)).toEqual([
@@ -1194,7 +1194,7 @@ describe("names", () => {
 });
 
 describe("explicit triggers", () => {
-  /** Bluff's posts that are cards, with what they reply to. */
+  /** focal's posts that are cards, with what they reply to. */
   const cards = (posted: readonly Posted[]) => posted.flatMap((item) => item.kind === "send" && isCard(item.text) ? [item] : []);
 
   it("prices the take a \"bluff that\" replies to at once, without waiting for the lull, and only once", async () => {

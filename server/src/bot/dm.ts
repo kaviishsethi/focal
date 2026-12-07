@@ -1,8 +1,8 @@
-// A member's 1:1 chat with Bluff: their own investing line. What's here is what a DM decides differently from a group;
+// A member's 1:1 chat with focal: their own investing line. What's here is what a DM decides differently from a group;
 // the loop (loop.ts) does the rest with the group's own call, fold and setup paths.
 //
-// The daily cap. A group's cap (config.dailyCap) keeps Bluff from flooding a group with cards. In a DM the member is
-// asking Bluff to price their takes, so a DM has its own, larger cap, and neither kind of chat's offers count toward
+// The daily cap. A group's cap (config.dailyCap) keeps focal from flooding a group with cards. In a DM the member is
+// asking focal to price their takes, so a DM has its own, larger cap, and neither kind of chat's offers count toward
 // the other's: a DM never uses up a member's cards in their groups, or a group's in their DM. Repeats are unchanged
 // across both, because a member has one wallet and an opposite leg on the same asset would net against theirs.
 //
@@ -53,7 +53,7 @@ export function cappedHistory(history: readonly (PastOffer & { groupId: string }
   });
 }
 
-/** What a PortfolioBuilder is asked to price: one DM message, said to Bluff. */
+/** What a PortfolioBuilder is asked to price: one DM message, said to focal. */
 export interface PortfolioRequest {
   /** The member's message last, after a few of their DM's messages before it. `window.groupId` is the DM's scope. */
   window: ChatWindow;
@@ -84,7 +84,7 @@ export type PortfolioBuilder = (request: PortfolioRequest) => Promise<PortfolioP
 /**
  * The DM portfolio builder: broad investing beliefs ("AI infra + Solana DeFi, no TSLA") go through the researched
  * Solana portfolio engine (spot + 1x perps + prediction markets) with plain-English reasoning and left-out items;
- * single-asset takes fall back cleanly to Bluff's standard belief pipeline (beliefPortfolio).
+ * single-asset takes fall back cleanly to focal's standard belief pipeline (beliefPortfolio).
  */
 const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%`;
 

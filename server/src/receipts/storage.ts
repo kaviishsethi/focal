@@ -1,8 +1,8 @@
-// Belief receipts as Bluff keeps them: the belief's fields, its canonical payload and commitment,
+// Belief receipts as focal keeps them: the belief's fields, its canonical payload and commitment,
 // the memo, and whether it's on-chain yet. "local": committed here only; "stamped": confirmed
 // on-chain; "failed": a stamp was tried and didn't confirm (a signature, when there is one, stays
 // so it can be checked again). No key is ever stored. A v2 receipt's salt is kept beside its payload
-// (never inside it), so Bluff can re-derive the payload's group and member hashes and nobody reading
+// (never inside it), so focal can re-derive the payload's group and member hashes and nobody reading
 // the payload can.
 import type { DatabaseSync } from "node:sqlite";
 import type { Belief } from "../basket/types.ts";

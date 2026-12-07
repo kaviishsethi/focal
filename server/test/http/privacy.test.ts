@@ -122,7 +122,7 @@ describe("two members named sam", () => {
   it("skip a number another member's name already has, and number members known only by their digits as member", () => {
     const world = stack();
     const at = Date.now();
-    // Nobody here is on the record yet, so they're numbered in the order Bluff first saw them.
+    // Nobody here is on the record yet, so they're numbered in the order focal first saw them.
     const members: [string, string | null][] = [
       ["+15555550105", "sam"], ["+15555550104", "sam 2"], ["+15555550103", "sam"], ["+15555550102", null], ["+15555550101", null],
     ];
@@ -168,7 +168,7 @@ describe("an old (v1) receipt", () => {
     expect([rivalry.receiptHash, rivalry.onChainSignature]).toEqual([null, null]);
     expect((await get("GET", `/api/rivalries/${card}/card.png`)).status).toBe(200);
 
-    // The v2 receipt beside it is served, and Bluff itself still keeps and checks the v1 one.
+    // The v2 receipt beside it is served, and focal itself still keeps and checks the v1 one.
     expect((await get("GET", `/api/receipts/${shortHash(v2)}`)).body.memberName).toBe("sam 2");
     expect(title((await get("GET", `/r/${shortHash(v2)}`)).text)).toBe("sam 2 said “sol mooning to 300”");
     expect(await world.receipts.verify(v1)).toMatchObject({ found: true, commitment: true, receipt: { payload: { version: 1 } } });

@@ -1,4 +1,4 @@
-// One Bluff process per database (`npm run start -w server`): a lock file next to it, created
+// One focal process per database (`npm run start -w server`): a lock file next to it, created
 // exclusively, holding the PID. A lock whose process is gone is taken over; one whose process is
 // alive refuses the start. `npm run reconcile` and `npm run live:test` settle only on proof, so they
 // take no lock and may run alongside.

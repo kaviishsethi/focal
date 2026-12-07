@@ -2,7 +2,7 @@ import { Resvg } from "@resvg/resvg-js";
 
 import type { BoardCardData, CardStanding, CardVerdict, ReceiptCardData, RivalryCardData, TakeCardData } from "./types.ts";
 
-// focal's Night Graphite (docs/brand/REBRAND_EXPLORATION.md §04): a graphite card raised on a darker canvas, warm ink
+// focal's Night Graphite: a graphite card raised on a darker canvas, warm ink
 // for words, and colour only where it means something: sage is up, clay is down, pale sage is the pupil and the one
 // action. Panels sink back to the canvas behind a hairline, so resvg draws every edge the same everywhere.
 const CANVAS = "#111312";

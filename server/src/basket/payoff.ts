@@ -28,7 +28,7 @@ import { spendOf } from "./size.ts";
 import type { Basket, Direction, EventLeg, PerpLeg, SpotLeg } from "./types.ts";
 
 export const payoffConfig = {
-  /** How far a scenario moves an underlying, in basis points: 10%, the same move that makes Bluff post an update. */
+  /** How far a scenario moves an underlying, in basis points: 10%, the same move that makes focal post an update. */
   scenarioMoveBps: 1_000n,
   /** The curve's moves, in percent along the take's axis. */
   curvePct: [-40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60],

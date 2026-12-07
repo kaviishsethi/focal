@@ -55,7 +55,7 @@ export interface MemberWallet {
   address: string;
   signer: SignerState;
   paused: boolean;
-  /** What Bluff calls the member in the chat, from setup; lowercase. */
+  /** What focal calls the member in the chat, from setup; lowercase. */
   displayName: string | null;
   updatedAt: number;
 }
@@ -263,7 +263,7 @@ export class WalletStorage {
 
   /**
    * The Privy user's verified phone is now `handle`. Every other row of that user (an old number,
-   * which may be reassigned to someone else) loses Bluff's signer, and `retired`, which joins this
+   * which may be reassigned to someone else) loses focal's signer, and `retired`, which joins this
    * transaction, drops what pointed at those handles. Returns the retired handles.
    */
   retireOtherHandles(privyUserId: string, handle: string, at: number, retired: (handles: string[]) => void): string[] {

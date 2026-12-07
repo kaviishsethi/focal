@@ -43,7 +43,7 @@ function belongs(snap: BeliefSnapshot, trade: TradeRecord): boolean {
 }
 
 /**
- * The receipt check Bluff posts about a belief: who called what, what happened since, and the money only when they put
+ * The receipt check focal posts about a belief: who called what, what happened since, and the money only when they put
  * some down. Right on paper: "receipt check — dev called "fed cuts rates in december" (resolved yes, tracked on
  * paper)." Wrong on paper: "receipt check — sam called tsla down; it's up 12% since (unfunded)." With money down:
  * "receipt check — sam called nvda up; it's up 12% since (+$0.60).", or an event's "(resolved no, -$5)." A price take

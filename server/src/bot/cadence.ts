@@ -67,7 +67,7 @@ export class Cadence {
   }
 
   /**
-   * Whether a member message that came in at or after `at` (Bluff's clock) is still waiting for a read
+   * Whether a member message that came in at or after `at` (focal's clock) is still waiting for a read
    * or being read: until its read is done, nobody knows whether it was a take.
    */
   hasPendingSince(groupId: string, at: number): boolean {

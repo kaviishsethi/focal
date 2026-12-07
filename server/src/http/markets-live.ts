@@ -1,4 +1,4 @@
-// GET /api/markets/live: what Bluff can put a call into right now. It lists the Phoenix perps, Jupiter markets and
+// GET /api/markets/live: what focal can put a call into right now. It lists the Phoenix perps, Jupiter markets and
 // curated Solana spot tokens the Take Studio prices with (and /dashboard buys by hand), and the signing policy's own facts. That catalog is the live venues while their marks are
 // fresh, else the demo's seeded venues, and `source` says which. Every policy figure is read from buildPolicy() and
 // the basket config, never typed in here, so the page can't drift from the code.
@@ -15,7 +15,7 @@ import {
 
 // The JSON contract, copied verbatim into web/src/public-api.ts: change both together.
 export interface PolicySummary {
-  /** Every program a Bluff-signed transaction may call at the top level. */
+  /** Every program a focal-signed transaction may call at the top level. */
   allowedPrograms: { name: string; programId: string }[];
   /** Rules that allow an SPL Token Transfer or TransferChecked: none, so no token can be sent anywhere. */
   transferRulesCount: number;
@@ -129,7 +129,7 @@ export function buildLiveMarkets(catalog: Catalog, source: LiveMarketsResponse["
     });
   const open = catalog.events.filter((market) => isOpenEvent(market, now));
   const priced = open.filter((market) => market.buyYesPriceUsd !== null && market.buyNoPriceUsd !== null);
-  // Prefer markets inside Bluff's tradable odds band (15¢–85¢) so 1¢ novelty markets never crowd out real ones.
+  // Prefer markets inside focal's tradable odds band (15¢–85¢) so 1¢ novelty markets never crowd out real ones.
   const inBand = priced.filter(
     (m) => m.buyYesPriceUsd! >= basketConfig.event.minPrice && m.buyYesPriceUsd! <= basketConfig.event.maxPrice,
   );

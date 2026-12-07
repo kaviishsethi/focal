@@ -1,5 +1,5 @@
-// Bluff's one Privy policy, shared by every member's signer. Privy caps each checked USDC transfer
-// at $500. Bluff's server (storage.ts reserve, sign.ts) enforces the amount confirmed in chat.
+// focal's one Privy policy, shared by every member's signer. Privy caps each checked USDC transfer
+// at $500. focal's server (storage.ts reserve, sign.ts) enforces the amount confirmed in chat.
 //
 // Every top-level instruction must hit an ALLOW rule:
 //   1. the instruction's program is in PROGRAMS (both signing methods), or
@@ -30,7 +30,7 @@ export const EMBER_PROGRAM = "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy";
 /** Jupiter's swap program (route_v2), for the gas swap only. */
 export const JUPITER_SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 
-/** The programs a Bluff-signed transaction may call at the top level, with either signing method. */
+/** The programs a focal-signed transaction may call at the top level, with either signing method. */
 export const PROGRAMS = [
   JUPITER_PREDICTION_PROGRAM,
   PHOENIX_PROGRAM,

@@ -19,7 +19,7 @@ export interface Card {
   postedAt?: number;
 }
 
-/** What one of Bluff's "how much?" lines asked about: a bare amount in reply to it is that call. */
+/** What one of focal's "how much?" lines asked about: a bare amount in reply to it is that call. */
 export interface Ask {
   card: Card;
   verb: "call" | "fade";
@@ -237,7 +237,7 @@ function initializeSchema(db: DatabaseSync): void {
           AND CASE WHEN json_valid(basket) THEN json_type(basket, '$.budget') IS NOT NULL ELSE 1 END;
         PRAGMA user_version = 6;
       `);
-      // v7: Bluff's "how much?" lines, each under its posted message, so a bare amount in reply to one is its call.
+      // v7: focal's "how much?" lines, each under its posted message, so a bare amount in reply to one is its call.
       if (schema < 7) db.exec(`
         CREATE TABLE asks (
           groupId TEXT NOT NULL, messageId TEXT NOT NULL, offerId TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
@@ -247,7 +247,7 @@ function initializeSchema(db: DatabaseSync): void {
         CREATE INDEX asks_retention ON asks (postedAt);
         PRAGMA user_version = 7;
       `);
-      // v8: when Bluff last sent each take's author to setup right after their card, per group, so it's once a day.
+      // v8: when focal last sent each take's author to setup right after their card, per group, so it's once a day.
       if (schema < 8) db.exec(`
         CREATE TABLE nudges (
           groupId TEXT NOT NULL, memberId TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (groupId, memberId)
@@ -436,7 +436,7 @@ export class BotStorage {
     return readBasket(this.db, id);
   }
 
-  /** Records a card's message once it's posted, at `postedAt` by Bluff's clock after the send returned. */
+  /** Records a card's message once it's posted, at `postedAt` by focal's clock after the send returned. */
   recordCard(id: string, messageId: string, postedAt: number): void {
     this.db.prepare("UPDATE offers SET messageId = ?, postedAt = ? WHERE id = ?").run(messageId, postedAt, id);
   }

@@ -1,4 +1,4 @@
-// Bluff's chat loop, the same on every chat app: read the group, offer a card, take calls. The transport (Telegram or iMessage through messages.dev) only moves messages.
+// focal's chat loop, the same on every chat app: read the group, offer a card, take calls. The transport (Telegram or iMessage through messages.dev) only moves messages.
 //
 // What survives a restart: stored messages (a group with any newer than its last read is read again
 // on start), each card and when it was posted, and each call. A call's claim and its confirmation are
@@ -6,17 +6,17 @@
 // What doesn't, and fails closed: a queued line (a reply or a card not yet sent) is never resent, and
 // a card whose send was ambiguous has no message to look up, so calls on it do nothing.
 //
-// Takes are read on a lull, a whole window at a time, and the newest that gets a basket gets a card. "bluff that",
-// "price this", "bet on that" or "@bluff <take>" skips the lull: the take it names is read and priced at once, and
+// Takes are read on a lull, a whole window at a time, and the newest that gets a basket gets a card. "focal that",
+// "price this", "bet on that" or "@focal <take>" skips the lull: the take it names is read and priced at once, and
 // always answered (priceNow). One message saying several things gets one thesis card (sources/intake.ts).
 //
 // Besides "call": "call perp" / "call 20 without event" / "drop event" (one kind of a card's legs), "fade" (the
 // card's other side), "fold" (close an open basket), the boards ("bags", "board", "all talk",
 // "rivalries", "recap", "receipts", every number from group-state.ts) and "dashboard" (the web link). Commands never
-// reach the belief reader, and "bluff board" or "@bluff bags" is the command itself. A take its author walks back in the same
+// reach the belief reader, and "focal board" or "@focal bags" is the command itself. A take its author walks back in the same
 // window ("lmao jk") that the reader then drops has its uncalled card withdrawn: no call lands on it.
 // An unthreaded call or fade after a take that got no card is answered, never put on an older card.
-// A bare amount ("200", "$7.50") is a call only in reply to a card or to Bluff's "how much?" line on
+// A bare amount ("200", "$7.50") is a call only in reply to a card or to focal's "how much?" line on
 // it; loose right after a card it gets a hint, and it never buys. A take's author who isn't set up is sent to setup
 // right after their card, once a day per group, so their first call goes through.
 //
@@ -94,7 +94,7 @@ import {
 import type { SetupLines } from "./voice.ts";
 
 /**
- * The group's tab: Bluff keeps who owes whom, members pay each other. Optional; without it tab lines are only kept out
+ * The group's tab: focal keeps who owes whom, members pay each other. Optional; without it tab lines are only kept out
  * of the reader. It never touches the trading boards or the belief receipts.
  */
 export interface TabLoopDeps {
@@ -106,7 +106,7 @@ export interface TabLoopDeps {
   /** The debtor's newest call in this group since `sinceMs`, for the nudge's roast. Read from the bot's calls when absent. */
   recentTradeOf?: (groupId: string, memberHandle: string, sinceMs: number) => { asset: string; amountUsd: number; dayLabel: string } | null;
   /**
-   * A payment readback Bluff posted, waiting on its payer's 👍, so the web can show it (the demo's one-tap confirm).
+   * A payment readback focal posted, waiting on its payer's 👍, so the web can show it (the demo's one-tap confirm).
    * `payUrl` is the payment's receipt page when the server has one, never a page to sign on.
    */
   onPayMessage?: (info: {
@@ -124,7 +124,7 @@ export interface TabLoopDeps {
   onGroupVerified?: (groupId: string) => Promise<boolean>;
 }
 
-/** Messages before a triggered take ("bluff that") that the reader sees with it. */
+/** Messages before a triggered take ("focal that") that the reader sees with it. */
 const triggerContext = 4;
 
 export interface LoopDeps {
@@ -161,7 +161,7 @@ export interface LoopDeps {
   publicUrl?: string;
   /** A group's board key (groupShareToken), carried on its board link as `?k=`: the board is a 404 without it. */
   shareToken?: (groupId: string) => string;
-  /** Optional neutral catalyst lookup (e.g. web search) for "@bluff why is X dumping?" asks. */
+  /** Optional neutral catalyst lookup (e.g. web search) for "@focal why is X dumping?" asks. */
   lookupCatalyst?: CatalystLookup;
   /** Optional conversational 1:1 DM assistant & intent router (greetings, follow-ups, research, take routing). */
   dmChat?: DmChatResponder;
@@ -541,7 +541,7 @@ export function createChatLoop({
   }
 
   /**
-   * "bluff that", "price this", "@bluff …": the take read and priced now, not on the next lull. The take is the
+   * "focal that", "price this", "@focal …": the take read and priced now, not on the next lull. The take is the
    * trigger's own words after it when there are any, else the message it replies to, else the last message before
    * it; the reader sees it with up to four messages before it, and only beliefs from it count. Always answered: a
    * card, or one line saying why not.
@@ -592,7 +592,7 @@ export function createChatLoop({
   }
 
   /**
-   * Neutral factual lookup ("@bluff why is nvda dumping?", "@bluff nvda price"): every price and odd comes from
+   * Neutral factual lookup ("@focal why is nvda dumping?", "@focal nvda price"): every price and odd comes from
    * `catalog`; an optional neutral catalyst search adds one factual sentence. Never gives opinions or creates a card.
    */
   async function lookupNow(event: InboundMessage, query: LookupQuery): Promise<string[]> {
@@ -746,7 +746,7 @@ export function createChatLoop({
    *   - a Telegram user: the setup line, then a deep link that opens a private chat with the bot, where
    *     only that user's /start gets the tokened web link (start)
    *   - an iMessage email: the tokened link in a 1:1 iMessage to that handle; the group hears "sent you
-   *     the link." One that has never texted Bluff's line can't be sent to: the group hears "text me
+   *     the link." One that has never texted focal's line can't be sent to: the group hears "text me
    *     first." instead, and the private send is never retried.
    * `say` is what the group hears: a call's lines (sendSetup), or the nudge's after a card (nudge).
    */
@@ -857,7 +857,7 @@ export function createChatLoop({
   }
 
   /**
-   * The wallet Bluff calls from for a chat identity: its bound member's, with Bluff's signer active. Undefined means
+   * The wallet focal calls from for a chat identity: its bound member's, with focal's signer active. Undefined means
    * they set up first. A paused wallet is set up.
    */
   function activeWallet(handle: string): MemberWallet | undefined {
@@ -946,7 +946,7 @@ export function createChatLoop({
    * A call on a card: by reply or 👍 on that card, or with no reply, the newest card posted before the
    * call by the chat's own order. Each event is handled once, and each member gets one basket per card
    * (the card itself, its fade, or one of its legs). Before anything is confirmed: a live card, not
-   * already in, a sane amount, a wallet with Bluff's signer, not paused, an amount (a plain "call" or a
+   * already in, a sane amount, a wallet with focal's signer, not paused, an amount (a plain "call" or a
    * 👍 is asked how much, and nothing is reserved), and at least the basket's minimum. A redelivered
    * event is looked up by its claim first, so a call a stop interrupted is finished under its stored
    * confirmation and card even once the card has expired.
@@ -1108,8 +1108,8 @@ export function createChatLoop({
   }
 
   /**
-   * A line the group's tab takes, or null for chat. "said to Bluff" counts a Telegram mention (`mentioned`). Without a
-   * tab, every tab line is still kept out of the reader. With one, a line not said to Bluff whose names aren't in the
+   * A line the group's tab takes, or null for chat. "said to focal" counts a Telegram mention (`mentioned`). Without a
+   * tab, every tab line is still kept out of the reader. With one, a line not said to focal whose names aren't in the
    * group ("pay lee") stays chat.
    */
   function tabLine(groupId: string, handle: string, text: string, replyTo: string | undefined, mentioned: boolean): ParsedTab | null {
@@ -1141,7 +1141,7 @@ export function createChatLoop({
 
   /**
    * A bare amount ("200", "$7.50", "200$"). In reply to a card it's "call 200" on that card, by whoever sent it; in reply
-   * to Bluff's "how much?" line it's the call that line asked about. Loose (or in reply to another of Bluff's lines)
+   * to focal's "how much?" line it's the call that line asked about. Loose (or in reply to another of focal's lines)
    * within hintWindowMs of the card an unthreaded call would be on, it gets "say call 200 to back it." and buys nothing.
    * In reply to anyone else's message it's chat.
    */
@@ -1350,7 +1350,7 @@ export function createChatLoop({
     const { groupId, handle, replyTo } = event;
     const now = Date.now();
     // Only the member's own typed words are commands; a forward or a photo caption is chatter.
-    // "bluff board" and "@bluff bags" are the command after Bluff's name.
+    // "focal board" and "@focal bags" are the command after focal's name.
     const words = event.original ? commandText(event.directed ? event.directedText : event.text) : "";
     const call = parseCall(words);
     const callOption = call ? undefined : parseCallOption(words);
@@ -1358,7 +1358,7 @@ export function createChatLoop({
     const folding = executor.closeBasket ? parseFold(words) : undefined;
     const command = parseSocialCommand(words);
     const callMe = parseCallMe(words);
-    // "bluff that" or "@bluff …" (Telegram takes its own @mention out of directedText, so what's left was said to Bluff).
+    // "focal that" or "@focal …" (Telegram takes its own @mention out of directedText, so what's left was said to focal).
     const said = event.directed ? event.directedText : event.text;
     const mentioned = event.directed && said !== event.text;
     // The group's tab, after the card and board words and before any lookup, trigger or read: a bill is never a take.
@@ -1369,8 +1369,8 @@ export function createChatLoop({
       : parseTrigger(said) ?? (mentioned ? { take: said.trim() } : undefined);
     const stockTarget = trigger?.take || event.directedText;
     const isStock = event.directed && stockLine(stockTarget) !== undefined;
-    // Neutral factual lookups ("@bluff why is nvda dumping?", "@bluff nvda price") run only when Bluff is directly
-    // addressed, never on explicit pricing triggers ("bluff that") and never ahead of deadpan opinion refusals.
+    // Neutral factual lookups ("@focal why is nvda dumping?", "@focal nvda price") run only when focal is directly
+    // addressed, never on explicit pricing triggers ("focal that") and never ahead of deadpan opinion refusals.
     const lookup = !event.original || !event.directed || isExplicitPriceTrigger(said) || isStock
       || call || callOption || fade || folding || command || callMe || amount || tab
       ? undefined
@@ -1380,7 +1380,7 @@ export function createChatLoop({
     // trigger or directed lookup is handled on its own, now.
     const forReader = recent && !call && !callOption && !fade && !folding && !command && !callMe && !trigger && !lookup
       && !tab && !(amount && isTypedCommand(groupId, { ...event, memberId: handle, text: words }));
-    // A tab line is kept as it was said to Bluff (tabText), so reading it back from storage still finds it a tab line.
+    // A tab line is kept as it was said to focal (tabText), so reading it back from storage still finds it a tab line.
     const fresh = event.text !== "" && event.at >= now - botConfig.retentionMs && storage.addMessage(groupId, {
       messageId: event.messageId, memberId: handle, memberName: event.fallbackName, text: tab ? tabText(said, replyTo, mentioned) : event.text,
       at: event.at,
@@ -1394,7 +1394,7 @@ export function createChatLoop({
       if (fresh) await transport.react(groupId, event.messageId, "👍").catch(() => {});
       return;
     }
-    // A reply to Bluff's "how much?" line is on the card it asked about.
+    // A reply to focal's "how much?" line is on the card it asked about.
     const findCard = () => replyTo === undefined
       ? storage.newestCard(app, groupId, event)
       : storage.cardForReply(app, groupId, replyTo, event) ?? storage.ask(groupId, replyTo)?.card;
@@ -1427,7 +1427,7 @@ export function createChatLoop({
       if (fresh && recent) post(groupId, [["set alerts in a dm with me.", { replyTo: event.messageId, topicId: event.topicId }]]);
       return;
     }
-    // "@bluff are you a bot" or "@bluff is nvda bullish or bearish?" is a stock line, never a take.
+    // "@focal are you a bot" or "@focal is nvda bullish or bearish?" is a stock line, never a take.
     if (trigger && !(trigger.take && stockLine(trigger.take) !== undefined)) {
       if (fresh && recent) {
         // Bare @focal mentions without an explicit price trigger shouldn't respond with "i don't see a take in that."
@@ -1463,15 +1463,15 @@ export function createChatLoop({
 
   async function reaction(event: InboundReaction): Promise<void> {
     if (!event.added || !isThumbsUp(event.emoji)) return;
-    // A 👍 on a tab line Bluff is waiting on: a payer's split readback, or a payment claim.
+    // A 👍 on a tab line focal is waiting on: a payer's split readback, or a payment claim.
     if (tabFlow && await tabFlow.reaction(event)) return;
     await takeCall(event, { kind: "plain" }, () => storage.card(event.groupId, event.messageId), true);
   }
 
-  // ── A member's 1:1 chat with Bluff ─────────────────────────────────────────────────────────────────────────────────
+  // ── A member's 1:1 chat with focal ─────────────────────────────────────────────────────────────────────────────────
 
   /**
-   * A DM message, all of it said to Bluff and answered at once. In order: "call me sam"; a call on the DM's card
+   * A DM message, all of it said to focal and answered at once. In order: "call me sam"; a call on the DM's card
    * ("invest 50", "buy", "call 20 perp", "drop event", or a bare "50"), through takeCall like any group's; "fold";
    * the DM's own words (dmAnswer); a lookup or a stock line; and anything else is a take, priced now (dmPrice). Only the
    * member's own typed words are any of these; the rest is kept and never answered.
@@ -1975,7 +1975,7 @@ export function createChatLoop({
     },
 
     /**
-     * Posts a line Bluff starts itself in the group (a roast), paced, as a reply to
+     * Posts a line focal starts itself in the group (a roast), paced, as a reply to
      * `replyTo` when given. Resolves to the posted message's ID, or undefined when it wasn't posted.
      */
     async announce(groupId: string, text: string, replyTo?: string): Promise<string | undefined> {
@@ -2008,8 +2008,8 @@ export function createChatLoop({
 export type ChatLoop = ReturnType<typeof createChatLoop>;
 
 // ── The group's tab ──────────────────────────────────────────────────────────────────────────────────────────────────
-// Bluff keeps who owes whom in the group, pairwise. Money on chain moves only from the payer's own Bluff wallet, the
-// same one their calls trade from, and only after the payer's own 👍 (or "confirm") on Bluff's readback of exactly who
+// focal keeps who owes whom in the group, pairwise. Money on chain moves only from the payer's own focal wallet, the
+// same one their calls trade from, and only after the payer's own 👍 (or "confirm") on focal's readback of exactly who
 // and how much: "pay sam" settles a tab, "send sam $20" is money owed or not. One paid any other way is settled by the
 // creditor's word (their "x paid me", or their 👍 on the debtor's claim). Names are resolved only against the group's own roster and fail closed: an
 // unknown or ambiguous name is answered, never guessed, and someone who never spoke there is never on a bill. An "@name"
@@ -2037,7 +2037,7 @@ interface TabFlowDeps {
 /** One person in the group, as the tab resolves names against them. */
 interface RosterEntry {
   handle: string;
-  /** How Bluff names them in this chat: "maya", or "maya …1234" when two read alike. */
+  /** How focal names them in this chat: "maya", or "maya …1234" when two read alike. */
   name: string;
   /** Lowercased, without the digits that tell two alike apart. */
   base: string;
@@ -2152,8 +2152,8 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
   }
 
   /**
-   * Whether the tab takes a line: anything said to Bluff, and any line whose one named person is in the group. A line
-   * not said to Bluff naming nobody here ("pay lee", "pay attention") is chat, so it goes on to the reader. A bare
+   * Whether the tab takes a line: anything said to focal, and any line whose one named person is in the group. A line
+   * not said to focal naming nobody here ("pay lee", "pay attention") is chat, so it goes on to the reader. A bare
    * "confirm" or "send it" is taken only in reply to a payment waiting on its payer: anywhere else it's chat.
    */
   function claims(groupId: string, actor: string, { command, addressed }: ParsedTab, replyTo?: string): boolean {
@@ -2186,7 +2186,7 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
 
   /**
    * A tab command, already known to be fresh and recent. Every answer is a reply to it; an unknown name in a line not
-   * said to Bluff ("pay attention") stays chat.
+   * said to focal ("pay attention") stays chat.
    */
   async function message(event: InboundMessage, { command, addressed }: ParsedTab): Promise<void> {
     const { groupId, topicId, handle: actor } = event;
@@ -2439,7 +2439,7 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
 
   /**
    * A payment kept and read back for its payer's 👍, never sent on the asking alone. Live, everything the send needs is
-   * checked first, so none is left waiting that can't go: on-chain sends on, the payer's own Bluff wallet (else the
+   * checked first, so none is left waiting that can't go: on-chain sends on, the payer's own focal wallet (else the
    * setup link) and the payee's, neither paused, and the single-send cap. In the demo it's paper. No link to sign on: the 👍 is the go.
    */
   async function requestPayment(
@@ -2485,7 +2485,7 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
     });
   }
 
-  /** The payer has no Bluff wallet: the setup line and, where there is one, the link. Never throws. */
+  /** The payer has no focal wallet: the setup line and, where there is one, the link. Never throws. */
   async function sendToSetup(groupId: string, topicId: number | undefined, replyTo: string, handle: string): Promise<void> {
     const texts = await setup(groupId, topicId, replyTo, handle, tabLines.walletSetup).catch(() => []);
     if (texts.length) void answer(groupId, topicId, texts).catch(() => logger.warn("tab reply failed", { groupId }));
@@ -2513,7 +2513,7 @@ function createTabFlow({ tabs, chatApp, members, logger, answer, recentTrade, se
   const sending = new Set<string>();
 
   /**
-   * The payer's go on a readback (a 👍, "confirm", "send it" or "confirm <code>"): the payment leaves their own Bluff
+   * The payer's go on a readback (a 👍, "confirm", "send it" or "confirm <code>"): the payment leaves their own focal
    * wallet, or moves on paper in the demo. Only the payer's go counts; anyone else's is quiet.
    */
   async function confirmPayment(event: InboundMessage | InboundReaction, settlement: TabSettlement, nameOf: (handle: string) => string): Promise<void> {

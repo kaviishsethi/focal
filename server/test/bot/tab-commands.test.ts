@@ -113,7 +113,7 @@ describe("tab lines", () => {
     // Market takes and stock splits
     "nvda split 3:1", "aapl split", "stock split", "split 3:1", "split the difference", "i paid $120 for nvda",
     "i paid 120 for dinner with my parents",
-    // Bluff's own words
+    // focal's own words
     "call 20", "fade 15", "fold", "board", "bags", "bets", "score", "receipts", "recap", "call me sam", "sol at 200",
     "@bluff nvda price", "@bluff why is sol down?", "settle", "settle it",
     // Chat that looks close

@@ -1,4 +1,4 @@
-// Stamping and reading belief receipts on Solana with SPL Memo v2. Bluff's receipt key pays the fee
+// Stamping and reading belief receipts on Solana with SPL Memo v2. focal's receipt key pays the fee
 // and signs the memo, and nothing else: it never appears in a member's transaction or touches funds.
 // RPC goes over plain JSON-RPC through `fetchImpl`, so tests can stand in for the network.
 import { readFileSync } from "node:fs";
@@ -164,8 +164,8 @@ interface ParsedTransaction {
 
 /**
  * Whether `signature` landed without error carrying exactly `expectedMemo` through Memo v2 and,
- * when `expectedSigner` is given, signed by it (anyone can post the same text; only Bluff's key
- * makes it a Bluff receipt). Throws when the RPC can't answer.
+ * when `expectedSigner` is given, signed by it (anyone can post the same text; only focal's key
+ * makes it a focal receipt). Throws when the RPC can't answer.
  */
 export async function verifyOnChainMemo(options: {
   rpcUrl: string;

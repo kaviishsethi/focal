@@ -256,7 +256,7 @@ export interface DashboardSummaryResponse {
 export interface DashboardActionResponse {
   /** The new position's ID, for a later fold. */
   positionId: string;
-  /** What Bluff said about it, as the chat would. */
+  /** What focal said about it, as the chat would. */
   message: string;
   summary: DashboardSummaryResponse;
 }
@@ -327,7 +327,7 @@ export interface PublicTakeResponse {
   createdAt: number;
   /** Why there's no basket (no take in the words, no market for it); absent with one. */
   noOfferReason?: string;
-  /** One of Bluff's curated opening takes. */
+  /** One of focal's curated opening takes. */
   demo?: true;
   /** Researched portfolio when the take reads as a broad belief or came from /api/portfolio/build. */
   portfolio?: PublicPortfolio;
@@ -401,7 +401,7 @@ export interface PortfolioBuildResponse {
 // --- Live markets, guard preview and wallet reads (markets-live.ts, guard-preview.ts, wallet-read.ts) ------------
 
 export interface PolicySummary {
-  /** Every program a Bluff-signed transaction may call at the top level. */
+  /** Every program a focal-signed transaction may call at the top level. */
   allowedPrograms: { name: string; programId: string }[];
   /** Rules that allow an SPL Token Transfer or TransferChecked: none, so no token can be sent anywhere. */
   transferRulesCount: number;
@@ -564,7 +564,7 @@ export interface DashboardAgentMutationResponse {
 }
 
 // --- Read-only payment receipt & status (the server's /api/payments routes) -------------------------
-// Payments are confirmed and executed directly in chat from the member's Bluff Privy wallet.
+// Payments are confirmed and executed directly in chat from the member's focal Privy wallet.
 // Cents come as decimal strings ("2100"), exact past a JS number's range; the page shows only the labels.
 
 /** One payment receipt, as the signed-in payer or payee sees it. Anyone else gets a 403. */
@@ -736,7 +736,7 @@ export const fetchPublicTakes = () => request<PublicTakesResponse>("GET", "/api/
 
 export const fetchPublicTake = (id: string) => request<PublicTakeResponse>("GET", `/api/takes/${encodeURIComponent(id)}`);
 
-/** The live markets strip: what Bluff can put a call into now, and the signing policy's facts. */
+/** The live markets strip: what focal can put a call into now, and the signing policy's facts. */
 export const fetchLiveMarkets = () => request<LiveMarketsResponse>("GET", "/api/markets/live");
 
 export const fetchMarketChart = (symbol: string, range: ChartRange = "1M") =>
@@ -749,7 +749,7 @@ export const fetchMarketSparklines = (symbols: readonly string[]) =>
 export const fetchWalletBalance = (address: string) =>
   request<WalletBalanceResponse>("GET", `/api/wallet/balance?address=${encodeURIComponent(address)}`);
 
-/** What a call or fade on a public take would put where, checked against Bluff's guards. Nothing is signed. */
+/** What a call or fade on a public take would put where, checked against focal's guards. Nothing is signed. */
 export const verifyTakePlan = (id: string, input: GuardVerificationInput) =>
   request<GuardVerificationResponse>("POST", `/api/takes/${encodeURIComponent(id)}/verify`, input);
 

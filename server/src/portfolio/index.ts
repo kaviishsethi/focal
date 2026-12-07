@@ -50,7 +50,7 @@ export interface BuildFromBeliefInput {
   now?: number;
   /** Hold a crypto asset as a spot token rather than a perp when `spot` lists it as tradable. */
   preferSpot?: boolean;
-  /** Spot tokens Bluff can swap into (Workstream A's catalog). */
+  /** Spot tokens focal can swap into (Workstream A's catalog). */
   spot?: readonly SpotToken[];
   /** Optional orderbook refresh for candidate prediction markets before quoting event legs. */
   refreshEvents?: (marketIds: readonly string[], candidates: readonly EventMarket[]) => Promise<Map<string, { market: EventMarket; asOf: number }>>;

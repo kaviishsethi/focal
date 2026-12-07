@@ -136,7 +136,7 @@ const mention = new RegExp(`^[\\p{Zs}\\t]*@${names}\\w*(?![\\p{L}\\p{N}])([\\s\\
 /**
  * An ask to price a take now: "focal that", "focal this", "price this", "bet on that" (alone, or with the take after
  * a colon or dash: "price this: nvda to 200", never "price this out later"), or "@focal" before anything else.
- * "bluff that" and "@bluff" read the same. `take` is the words after the trigger, empty when the take is the message
+ * "focal that" and "@focal" read the same. `take` is the words after the trigger, empty when the take is the message
  * it replies to or the one before. Commands are parsed first: "@focal board" is "board".
  */
 export function parseTrigger(text: string): { take: string } | undefined {

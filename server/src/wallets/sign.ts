@@ -1,4 +1,4 @@
-// Signs a transaction from a member's wallet with Bluff's signer, against a pending reservation.
+// Signs a transaction from a member's wallet with focal's signer, against a pending reservation.
 // The wallet is the reservation's member, never an argument. Before Privy sees the transaction,
 // the reservation is claimed (pending to signing, once), then its top-level instructions are checked
 // against the one step it's for, which the caller names:
@@ -268,7 +268,7 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
                 : undefined;
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
       const tokenProgram = at(5);
-      // Bluff-compiled steps keep the token program static; externally compiled Jupiter prediction steps always use SPL USDC
+      // focal-compiled steps keep the token program static; externally compiled Jupiter prediction steps always use SPL USDC
       // (whose PDA `at(1) === own.usdc` already binds the token program on-chain) and may reference TOKEN_PROGRAM via a lookup table.
       const allowLookupTokenProgram = step.kind === "jupiter_sell" || step.kind === "jupiter_claim";
       if (at(1) !== expected.account || at(2) !== expected.owner) return "token_account";

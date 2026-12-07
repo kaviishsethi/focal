@@ -94,7 +94,7 @@ export interface PublicTakeResponse {
   createdAt: number;
   /** Why there's no basket (no take in the words, no market for it); absent with one. */
   noOfferReason?: string;
-  /** One of Bluff's curated opening takes: its call and fade counts start from seeded demo numbers. */
+  /** One of focal's curated opening takes: its call and fade counts start from seeded demo numbers. */
   demo?: true;
   /** The researched portfolio, when the take reads as a broad investing belief or one was asked for. */
   portfolio?: PublicPortfolio;

@@ -1,6 +1,6 @@
 // The one-time USDC-to-SOL swap that pays for what Privy can't sponsor: Phoenix onboarding and
 // Jupiter's order accounts. Jupiter's GET /swap/v2/build returns the instructions (create the
-// member's wSOL account, route_v2, close it back to the member); Bluff compiles them with the
+// member's wSOL account, route_v2, close it back to the member); focal compiles them with the
 // member as fee payer for a sponsored send. The guard pins the rest (sign.ts). Build-only here.
 import { z } from "zod";
 import { walletConfig } from "../wallets/config.ts";

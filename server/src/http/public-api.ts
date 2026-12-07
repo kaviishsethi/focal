@@ -3,16 +3,16 @@
 // ever carries a phone number, a raw member ID or a hash anyone could rebuild from one: members
 // appear by display name and group-scoped HMAC ID only, two alike told apart by number and never by
 // digits (publicNames). Only a v2 or v3 receipt is ever served, its group and member hashes salted
-// with a salt that never leaves Bluff. A v1 receipt is missing on every route: its fields and its
+// with a salt that never leaves focal. A v1 receipt is missing on every route: its fields and its
 // commitment would let a sweep of phone numbers find who said it.
 //
 // A real group's board is a capability: its link carries `?k=`, an HMAC of the group ID under
 // FOCAL_SHARE_SECRET, and without it the board and its card are a 404, so group IDs can't be walked.
-// A member's 1:1 chat with Bluff (isDmGroup) has no board at all, and its
+// A member's 1:1 chat with focal (isDmGroup) has no board at all, and its
 // receipts never name its scope, which can carry their phone number.
 //
 // Every figure comes from the same code the chat answers from (readGroupState), so a number on a
-// page is the number Bluff says in the group. The shapes are web/src/public-api.ts, verbatim.
+// page is the number focal says in the group. The shapes are web/src/public-api.ts, verbatim.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
@@ -155,7 +155,7 @@ export interface PublicBoardResponse {
   }[];
 }
 
-/** Everything a group's public pages are read from: Bluff's database. */
+/** Everything a group's public pages are read from: focal's database. */
 export interface GroupSource {
   db: DatabaseSync;
   members: Pick<ChatMembers, "names" | "list" | "roster">;
@@ -229,7 +229,7 @@ const displayHash = (hash: string) => `${hash.slice(0, 6)}...${hash.slice(-4)}`;
 
 /**
  * Everyone on a group's record, by handle, in the order they got there: each one's first take in the group (its
- * belief) or first call or fade on one of its cards, whichever came first, by Bluff's clock, then by which was stored
+ * belief) or first call or fade on one of its cards, whichever came first, by focal's clock, then by which was stored
  * first. Neither is ever deleted, so a place, once taken, holds.
  */
 function recordOrder(db: DatabaseSync, groupId: string): string[] {
@@ -287,7 +287,7 @@ function publicPeople(
  * What the public pages call each member of a group, by either of their handles: the name the group knows them by,
  * never a handle or its digits ("member" when the digits are all the name there is). Members whose names read the
  * same are "sam", "sam 2", "sam 3", numbered in the order they went on the group's record (recordOrder; anyone not on
- * it comes after, in the order Bluff first saw them there), skipping a number another member's name already has, so
+ * it comes after, in the order focal first saw them there), skipping a number another member's name already has, so
  * each keeps their label on every page, card and refresh. Every member's name on a page or card comes from here.
  */
 export function publicNames(
@@ -328,7 +328,7 @@ function stateOf(source: GroupSource, groupId: string, now = nowOf(source)): Gro
   });
 }
 
-/** A group Bluff has read, or one with receipts or frozen forecasts. Anything else, and every DM, is a 404. */
+/** A group focal has read, or one with receipts or frozen forecasts. Anything else, and every DM, is a 404. */
 function knownGroup(source: GroupSource, groupId: string): boolean {
   if (isDmGroup(groupId)) return false;
   try {
@@ -572,7 +572,7 @@ export function publicRivalry(rivalry: Rivalry, name: (handle: string) => string
   };
 }
 
-/** The board as /g/:groupId shows it. Undefined for a group Bluff doesn't know. */
+/** The board as /g/:groupId shows it. Undefined for a group focal doesn't know. */
 export function buildBoard(source: GroupSource, groupId: string, profileId?: string): PublicBoardResponse | undefined {
   if (!knownGroup(source, groupId)) return undefined;
   const now = nowOf(source);
@@ -703,7 +703,7 @@ const verifyBody = z.object({
   side: z.enum(["call", "fade"]), amountUsd: z.number(), dropLeg: z.enum(["perp", "event"]).optional(),
   walletAddress: z.string().min(1).max(64).optional(),
 }).strict();
-/** Solana RPC reads a minute, across everyone: the RPC's quota is Bluff's own. */
+/** Solana RPC reads a minute, across everyone: the RPC's quota is focal's own. */
 const rpcReadsPerMinute = 60;
 
 export interface PublicApiDeps extends GroupSource {
@@ -755,7 +755,7 @@ export function createPublicApi({
 
   /**
    * /api/takes: POST a take, GET the arena, GET one, GET /:id/card.png, and POST /:id/verify to check a call or fade
-   * against Bluff's guards. A member's money only moves from their group chat.
+   * against focal's guards. A member's money only moves from their group chat.
    */
   async function takesRoute(request: IncomingMessage, response: ServerResponse, rest: readonly string[]): Promise<void> {
     if (!takes) return fail(response, 404);

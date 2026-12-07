@@ -1,12 +1,12 @@
 // `npm run live:test -w server -- T3` (T0, T2 to T7): the execution design's live tests (§8), one at
 // a time, each the smallest that settles one unknown. Every test but T0 prints what it costs and signs
 // nothing until you type "yes". T0 is build-only: it changes nothing and needs no keys. T1 and T8, the
-// USDC transfer tests, are gone with transfers themselves: Bluff's signer can't send USDC to anyone.
+// USDC transfer tests, are gone with transfers themselves: focal's signer can't send USDC to anyone.
 //
 // T3–T7 use the test member set up through the setup page (FOCAL_TEST_HANDLE, signer active).
 // T2, the policy probe, goes past the guard, so it
 // runs only on a wallet kept for it alone (FOCAL_POLICY_PROBE_HANDLE), which its prompt names. They
-// need Privy's app ID and secret, Bluff's signer from `npm run privy:init`, and SOLANA_RPC_URL. Run
+// need Privy's app ID and secret, focal's signer from `npm run privy:init`, and SOLANA_RPC_URL. Run
 // T2 right after privy:init.
 // Nothing here prints a key, a secret or a transaction body.
 import { randomBytes, randomUUID } from "node:crypto";

@@ -1,7 +1,7 @@
 // One member's portfolio across every group they're in: their open calls and fades, the cards they could still call,
 // what settled, and their rivalries. Every account is built by the same code from the same readers the chat and
 // the boards use (readGroupState), so a number on /dashboard is the
-// number Bluff says in the group and shows on /g/:groupId. Money is integer micro-USD until the last step, where it's
+// number focal says in the group and shows on /g/:groupId. Money is integer micro-USD until the last step, where it's
 // rounded to cents exactly the way the boards round it (centsRounded), then sent as a plain number of dollars.
 import { config, formatMoney, formatPrice, marksOf, minimumOf, payoff, previewAmount, sizeBasket } from "../basket/index.ts";
 import type { Basket, Catalog, EventLeg, Leg, Payoff } from "../basket/index.ts";
@@ -376,7 +376,7 @@ export function buildDashboard(
       beliefsRight += row.beliefsRight;
     }
     const phone = (handle: string) => (state.app && source.identities?.member(state.app, handle)) || handle;
-    // A scored take's verdict is the receipt check Bluff posted on it, when and as it said it; else the plain line, as of now.
+    // A scored take's verdict is the receipt check focal posted on it, when and as it said it; else the plain line, as of now.
     const roasts = new Map((source.social?.recentRoasts(state.groupId, 1_000) ?? []).map((roast) => [roast.beliefId, roast]));
     for (const snap of source.social?.snapshotsForGroup(state.groupId) ?? []) {
       if (phone(snap.memberId) !== me && !chatHandles.has(snap.memberId)) continue;

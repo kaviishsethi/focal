@@ -1,14 +1,14 @@
 // A belief-to-portfolio build: a broad investing belief ("AI infrastructure dominates the next 12 months") read into a
 // researched multi-asset Solana portfolio. The model only reads and proposes (portfolio/model.ts); code parses the ask
 // (constraints.ts), grounds the candidates in the live catalog (themes.ts) and decides the rest (builder.ts): what can
-// be held, the allocation, what was left out and why, and the executable Bluff Basket.
+// be held, the allocation, what was left out and why, and the executable focal Basket.
 import type { Basket, Leg } from "../basket/types.ts";
 
 export type VenueKind = "perp" | "event" | "spot";
 export type HoldingSide = "long" | "short" | "yes" | "no";
 
 /**
- * A spot token Bluff could swap into (Workstream A's catalog): code reads only these fields. A token that can't be
+ * A spot token focal could swap into (Workstream A's catalog): code reads only these fields. A token that can't be
  * swapped right now says why in `reason`.
  */
 export interface SpotToken {
@@ -31,7 +31,7 @@ export interface PortfolioConstraints {
   exclusions: string[];
   /** The canonical symbols those exclusions resolve to: never a holding, whatever a model proposes. */
   excludedSymbols: string[];
-  /** The exclusion terms that named nothing Bluff knows. */
+  /** The exclusion terms that named nothing focal knows. */
   unresolvedExclusions: string[];
   /** "no prediction markets", "no bets": no event legs. */
   excludeEvents: boolean;

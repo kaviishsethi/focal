@@ -62,13 +62,13 @@ export type ChatEvent =
       messageId: string; reactionId: string; reactionType: string; senderHandle: string; added: boolean;
       sentAt: number };
 
-/** A message on Bluff's line, from either side: what maps a GUID, and one of Bluff's outbox items, to its msg_ ID. */
+/** A message on focal's line, from either side: what maps a GUID, and one of focal's outbox items, to its msg_ ID. */
 export interface LineMessage {
   messageId: string;
   guid: string;
   chatId: string;
   fromMe: boolean;
-  /** The obx_ item it was sent from, on Bluff's own messages. */
+  /** The obx_ item it was sent from, on focal's own messages. */
   outboxId?: string;
   sentAt: number;
 }
@@ -76,13 +76,13 @@ export interface LineMessage {
 export interface ParsedEvent {
   /** The object's own ID: a message's msg_ ID, or a reaction's rxn_ ID with whether it was added. */
   eventId: string;
-  /** Bluff's own message or reaction (is_from_me): recorded, never processed. */
+  /** focal's own message or reaction (is_from_me): recorded, never processed. */
   event?: ChatEvent;
   message?: LineMessage;
   memberHandle?: string;
 }
 
-/** A supported delivery as the inbox stores it, or undefined for an event Bluff doesn't take. Throws on a malformed one. */
+/** A supported delivery as the inbox stores it, or undefined for an event focal doesn't take. Throws on a malformed one. */
 export function parseEvent({ event: type, data }: z.infer<typeof envelope>): ParsedEvent | undefined {
   switch (type) {
     case "message.received":

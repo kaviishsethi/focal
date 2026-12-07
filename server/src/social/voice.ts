@@ -1,4 +1,4 @@
-// Every social game message, in Bluff's voice: lowercase, calm, no exclamation marks, no bullets,
+// Every social game message, in focal's voice: lowercase, calm, no exclamation marks, no bullets,
 // a handful of lines a chat can take. Every number comes from the deterministic rows passed in: a
 // gain rounded down to the cent, a loss rounded up, a move as a whole percent.
 import { MICRO_PER_CENT } from "../basket/config.ts";

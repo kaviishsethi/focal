@@ -1,4 +1,4 @@
-// Bluff's lines about the group's tab, by CHARACTER.md: lowercase, short, no exclamation marks, no bullets, one emoji at
+// focal's lines about the group's tab, by CHARACTER.md: lowercase, short, no exclamation marks, no bullets, one emoji at
 // most (👍), and every dollar amount from formatCents. Names come in already resolved; nothing here does math beyond
 // days since a date.
 import { formatCents } from "../ledger/index.ts";
@@ -7,7 +7,7 @@ const day = 24 * 3_600_000;
 const countWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const count = (n: number) => countWords[n] ?? String(n);
 
-/** "a, b and c" reads as a list; Bluff's are plain commas: "maya, dev, jo". */
+/** "a, b and c" reads as a list; focal's are plain commas: "maya, dev, jo". */
 const list = (names: readonly string[]) => names.join(", ");
 /** "$84 for dinner" or "$84". */
 const bill = (totalCents: bigint, label: string | undefined) => `${formatCents(totalCents)}${label ? ` for ${label}` : ""}`;
@@ -157,7 +157,7 @@ export const tabLines = {
   /** Signed and sent, not final yet: "sent. $21 usdc, maya to sam. waiting on solana to finalize." */
   finalizing: (payer: string, payee: string, amountCents: bigint) =>
     `sent. ${formatCents(amountCents)} usdc, ${payer} to ${payee}. waiting on solana to finalize.`,
-  /** The payer has no Bluff wallet: the setup line, then the link the loop gives them. */
+  /** The payer has no focal wallet: the setup line, then the link the loop gives them. */
   walletSetup: {
     setup: "you need a focal wallet first. fund it once for trades, splits, and sending.",
     sentLink: "you need a focal wallet first. sent you the link.",
@@ -169,7 +169,7 @@ export const tabLines = {
   payeePaused: (payee: string) => `${payee}'s focal wallet is paused. they need to unpause it first.`,
   /** The payee has no USDC account yet, and the payer's wallet can't cover the account's rent. */
   notEnoughSol: "not enough sol in your focal wallet for the recipient account.",
-  /** The payee has no Bluff wallet: a tab can still be paid off-app; a send can't go anywhere. */
+  /** The payee has no focal wallet: a tab can still be paid off-app; a send can't go anywhere. */
   payeeNoWallet: (payee: string, send: boolean) => send
     ? `${payee}'s got no focal wallet yet. tell ${payee} to set up first.`
     : `${payee}'s got no focal wallet yet. pay ${payee} off-app, then say paid ${payee}.`,

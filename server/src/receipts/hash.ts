@@ -3,7 +3,7 @@
 // payload can recompute the hash.
 //
 // Version 2 (plain receipts) and version 3 (frozen-forecast receipts) name the group and member by
-// hashes salted with 16 random bytes per receipt. The salt stays with Bluff, never in the payload: a
+// hashes salted with 16 random bytes per receipt. The salt stays with focal, never in the payload: a
 // published salt would let anyone try every phone number against memberHash in seconds. So a v2 or v3
 // payload can be shown on /r/:id and hashed in the viewer's browser. Version 3 additionally anchors
 // the forecast's safe grading terms (market, title, side, cutoff, rule version, lock time) with no

@@ -33,7 +33,7 @@ const sentGuid = (n: number) => `SENT-GUID-${n}`;
 
 let db: DatabaseSync;
 let requests: { method: string; path: string; body: Record<string, unknown> | undefined; at: number }[];
-/** Bluff's sends whose message.sent is held back, by outbox item. */
+/** focal's sends whose message.sent is held back, by outbox item. */
 let held: Map<string, () => void>;
 let hold: ((body: Record<string, unknown>) => boolean) | undefined;
 let failMessage: ((body: Record<string, unknown>) => Response | Error | undefined) | undefined;
@@ -174,7 +174,7 @@ describe("iMessage through messages.dev", () => {
 
     await h.receive("reaction.added", { id: "rxn_maya1", message_id: sentId(3), type: "like", sender: maya, sent_at: Date.now() });
     await vi.advanceTimersByTimeAsync(10_000);
-    // The 👍 lands on the card: Bluff asks how much there, and buys nothing.
+    // The 👍 lands on the card: focal asks how much there, and buys nothing.
     expect(requests.filter(({ path }) => path === "/reactions")).toEqual([]);
     expect(messageSends().at(-1)!.body).toMatchObject({
       to: chatId, reply_to: sentId(3), text: "how much? say call 20. min $5.16.\npaper mode. no real money moves.",
@@ -292,7 +292,7 @@ describe("iMessage through messages.dev", () => {
     // A reaction naming its message by GUID resolves to the msg_ ID.
     await h.inbound("message.received", { id: "msg_seen", guid: "GUID-seen" });
     expect(await reaction({ id: "rxn_e", message_id: "GUID-seen", type: "like" })).toMatchObject({ messageId: "msg_seen" });
-    // Bluff's own message is recorded, never handed to the loop.
+    // focal's own message is recorded, never handed to the loop.
     expect(await h.inbound("message.sent", { id: "msg_own", guid: "GUID-own", outbox_id: "obx_own" })).toBeUndefined();
 
     // One lookup per chat, kept: the group's above, the 1:1 chat's here.

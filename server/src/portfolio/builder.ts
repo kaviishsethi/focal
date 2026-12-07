@@ -1,7 +1,7 @@
 // The deterministic half of a belief-to-portfolio build: whatever proposed the picks (the model or the offline theme
 // engine), code alone decides what goes in. Each pick is checked against the live catalog (and spot tokens, when
 // given) and the person's exclusions; what can't be held is left out with the reason in plain words; the weights are an
-// equal split summing to 10,000 bps; and the perp and event holdings become one executable Bluff Basket, each holding
+// equal split summing to 10,000 bps; and the perp and event holdings become one executable focal Basket, each holding
 // its own thesis part, so sizeBasket gives each part an equal share and payoff reads every leg.
 import { createHash } from "node:crypto";
 import { MICRO_PER_CENT } from "../basket/config.ts";

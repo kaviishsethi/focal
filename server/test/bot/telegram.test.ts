@@ -228,7 +228,7 @@ describe("group reading", () => {
   });
 
   it("names a member who finished setup by their setup name, through their identity's binding", async () => {
-    // The founder's live test, 3 Dec: Telegram first name "Kaviish", set up as "kav", and Bluff still said "…6665".
+    // The founder's live test, 3 Dec: Telegram first name "Kaviish", set up as "kav", and focal still said "…6665".
     const founder = { id: 1234566665, first_name: "Kaviish", is_bot: false };
     const phone = "+14155550042";
     await testBot.message("first", { from: founder });
@@ -601,7 +601,7 @@ describe("calls in the chat", () => {
     testBot.wallets.setSigner(phone, "active", start);
   };
   const confirmations = () => testBot.db.prepare("SELECT handle, ref, kind, event_id FROM money_confirmations ORDER BY id").all();
-  /** The start token in the last deep link Bluff posted in the group. */
+  /** The start token in the last deep link focal posted in the group. */
   const lastStart = () => {
     const links = (testBot.sends() as { text: string }[]).filter(({ text }) => text.startsWith("https://t.me/"));
     return new URL(links.at(-1)!.text).searchParams.get("start")!;
@@ -609,7 +609,7 @@ describe("calls in the chat", () => {
   const privateChat = (user: typeof sam) => ({ id: user.id, type: "private", first_name: user.first_name }) as const;
   /** The user opens the deep link: Telegram sends "/start <token>" in their private chat with the bot. */
   const openLink = (user: typeof sam, token: string) => testBot.message(`/start ${token}`, { chat: privateChat(user), from: user });
-  /** The web token in the last private message Bluff sent this user. */
+  /** The web token in the last private message focal sent this user. */
   const privateToken = (user: typeof sam) => {
     const sent = (testBot.sends() as { chat_id: unknown; text: string }[]).filter(({ chat_id }) => String(chat_id) === String(user.id));
     return sent.length ? new URL(sent.at(-1)!.text).searchParams.get("t")! : undefined;
@@ -624,7 +624,7 @@ describe("calls in the chat", () => {
     await testBot.message("call", { reply_to_message: cardMessage });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(confirmations()).toEqual([]);
-    // sam opens the deep link; Bluff answers in private with the web link, which the setup page uses
+    // sam opens the deep link; focal answers in private with the web link, which the setup page uses
     // after sam signs in with their phone and confirms.
     const samStart = lastStart();
     await openLink(sam, samStart);

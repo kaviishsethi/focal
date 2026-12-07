@@ -1,4 +1,4 @@
-// A member's 1:1 chat with Bluff: their own investing line, beside the group they're in, on one loop and one database.
+// A member's 1:1 chat with focal: their own investing line, beside the group they're in, on one loop and one database.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Belief } from "../../src/basket/index.ts";
@@ -114,7 +114,7 @@ function harness(options: { app?: "imessage" | "telegram"; deps?: Partial<LoopDe
     wallets.setDisplayName(who, "sam", start);
   };
   let seen = 0;
-  /** What Bluff posted since the last look, as [chat, text]. */
+  /** What focal posted since the last look, as [chat, text]. */
   const fresh = () => {
     const lines = posted.slice(seen).map(({ groupId, text }) => [groupId, text] as const);
     seen = posted.length;

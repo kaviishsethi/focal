@@ -227,7 +227,7 @@ describe("createPhotonIMessage", () => {
     const dmChat = "iMessage;-;+15551234567";
     const dm = (overrides: Partial<Message>) => fakeMessage({ chatId: dmChat, chatKind: "dm", ...overrides });
 
-    // No "bluff" in it, and still said to Bluff.
+    // No "bluff" in it, and still said to focal.
     await h.emitDirect(dm({ id: "DM-1", text: "sol rips this week" }));
     expect(events).toEqual([expect.objectContaining({
       kind: "message", groupId: "dm:imessage:+15551234567", chatKind: "dm", handle: "+15551234567",

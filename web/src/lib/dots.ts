@@ -1,4 +1,4 @@
-// focal's one graphic primitive is the dot (docs/brand/REBRAND_EXPLORATION.md §3.04): the phyllotaxis iris behind
+// focal's one graphic primitive is the dot: the phyllotaxis iris behind
 // the mark and the landing hero, and the horizon of dot columns behind the dashboard's chart.
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // 137.5°

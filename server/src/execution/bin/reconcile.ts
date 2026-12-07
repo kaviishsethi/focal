@@ -1,5 +1,5 @@
 // `npm run reconcile -w server`: settles what live runs left open (execution/reconcile.ts), on proof
-// only. It reads the chain, Jupiter and Privy, and writes nothing but Bluff's own database.
+// only. It reads the chain, Jupiter and Privy, and writes nothing but focal's own database.
 import { DatabaseSync } from "node:sqlite";
 import { botConfig } from "../../bot/config.ts";
 import { JupiterClient } from "../../venues/jupiter.ts";

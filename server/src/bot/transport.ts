@@ -3,14 +3,14 @@
 import type { ChatApp } from "../wallets/identities.ts";
 
 /**
- * A group chat, or a member's own 1:1 chat with Bluff. An event that leaves it out is a group's: every transport
+ * A group chat, or a member's own 1:1 chat with focal. An event that leaves it out is a group's: every transport
  * before DMs, and every test, says nothing.
  */
 export type ChatKind = "group" | "dm";
 
 /**
  * A 1:1 chat's private scope: "dm:<app>:<target>", where the target is what the transport sends to (a Telegram
- * private chat's ID, an iMessage handle or chat). Everything Bluff keeps for a DM (its cards, beliefs, positions) is
+ * private chat's ID, an iMessage handle or chat). Everything focal keeps for a DM (its cards, beliefs, positions) is
  * under this group ID, so no group's board, roast or recap ever reads it, and the public pages refuse it (isDmGroup).
  */
 export function dmGroupId(app: ChatApp, target: string): string {
@@ -41,7 +41,7 @@ export interface InboundMessage {
   messageId: string;
   /** The member's handle: their phone number on iMessage, their user ID on Telegram. */
   handle: string;
-  /** What the transport knows to call the member until Bluff's record has a name. */
+  /** What the transport knows to call the member until focal's record has a name. */
   fallbackName: string;
   text: string;
   media: readonly InboundMedia[];
@@ -54,7 +54,7 @@ export interface InboundMessage {
   at: number;
   replyTo?: string;
   topicId?: number;
-  /** A mention of Bluff or a reply to one of its messages, with the mention removed from `directedText`. */
+  /** A mention of focal or a reply to one of its messages, with the mention removed from `directedText`. */
   directed: boolean;
   directedText: string;
   /**
@@ -62,7 +62,7 @@ export interface InboundMessage {
    * tab resolves only against these, never against a display name. Undefined where the app has no usernames.
    */
   username?: string | null;
-  /** "dm" for a member's 1:1 chat with Bluff, whose `groupId` is its private scope (dmGroupId). Group when absent. */
+  /** "dm" for a member's 1:1 chat with focal, whose `groupId` is its private scope (dmGroupId). Group when absent. */
   chatKind?: ChatKind;
 }
 
@@ -91,7 +91,7 @@ export interface InboundMembership {
   at: number;
 }
 
-/** A Telegram user opened Bluff's deep link: "/start <token>" in their own private chat with the bot. */
+/** A Telegram user opened focal's deep link: "/start <token>" in their own private chat with the bot. */
 export interface InboundStart {
   kind: "start";
   eventId: string;
@@ -138,9 +138,9 @@ export interface ChatTransport {
   /** Best effort. */
   typing(groupId: string, topicId: number | undefined, signal: AbortSignal): Promise<void>;
   /**
-   * One private message to a chat identity, never in a group: a 1:1 iMessage from Bluff's line, or
+   * One private message to a chat identity, never in a group: a 1:1 iMessage from focal's line, or
    * the private chat a Telegram user opened with the bot. Throws ChatSendError: `contactFirst` when
-   * the handle has never messaged Bluff's line, which iMessage requires first.
+   * the handle has never messaged focal's line, which iMessage requires first.
    */
   direct?(handle: string, text: string): Promise<void>;
   /** Telegram's deep link that opens a private chat with the bot, carrying `token` as its start parameter. */
@@ -148,9 +148,9 @@ export interface ChatTransport {
 }
 
 /**
- * Whether an event came after Bluff posted a message, by the chat's own order. On Telegram that is
+ * Whether an event came after focal posted a message, by the chat's own order. On Telegram that is
  * the message ID, which only grows within a chat (its timestamps are whole seconds). On iMessage it is
- * the member's sent time (messages.dev's sent_at) against when Bluff's send returned. Undefined when the order can't be told; then
+ * the member's sent time (messages.dev's sent_at) against when focal's send returned. Undefined when the order can't be told; then
  * nothing is matched.
  */
 export function sentAfter(
@@ -168,7 +168,7 @@ export function sentAfter(
 
 /**
  * A failed send. Ambiguous means it may have been posted, so it's never retried and its offer is kept.
- * `contactFirst`: refused because the recipient has never messaged Bluff's iMessage line.
+ * `contactFirst`: refused because the recipient has never messaged focal's iMessage line.
  */
 export class ChatSendError extends Error {
   readonly ambiguous: boolean;

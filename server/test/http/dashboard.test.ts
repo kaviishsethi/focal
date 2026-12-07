@@ -138,7 +138,7 @@ describe("a manual buy from the dashboard", () => {
     return { world, catalog, visitor: (await open(world, catalog)).visitor() };
   }
 
-  /** An open event market both sides of which Bluff buys, closing inside a window it trades. */
+  /** An open event market both sides of which focal buys, closing inside a window it trades. */
   function tradableEvent(catalog: CatalogProvider): string {
     const now = Date.now();
     const market = catalog.forTime(now).events.find((event) => isOpenEvent(event, now) && quoteClaim(event, "yes") && quoteClaim(event, "no")

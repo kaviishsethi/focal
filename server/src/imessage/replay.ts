@@ -1,12 +1,12 @@
 // `npm run imessage:replay -w server <fixture-dir>`: the demo rehearsal without a messages.dev account.
 // Feeds recorded messages.dev webhooks through the inbox and the whole chat loop on a virtual clock, with
-// messages.dev's API, the belief reader and Privy mocked, and prints the thread with what Bluff would send.
-// Each of Bluff's sends comes back as a message.sent delivery, the way messages.dev reports it.
+// messages.dev's API, the belief reader and Privy mocked, and prints the thread with what focal would send.
+// Each of focal's sends comes back as a message.sent delivery, the way messages.dev reports it.
 //
 // The directory holds the webhook deliveries as *.json, delivered in file-name order at each one's
 // timestamp, and scenario.json:
-//   line     Bluff's number
-//   members  [{ handle, name?, wallet }]: wallet true gives the member a wallet with Bluff's signer on
+//   line     focal's number
+//   members  [{ handle, name?, wallet }]: wallet true gives the member a wallet with focal's signer on
 //   beliefs  [{ messageId, subject, assetClass, direction, horizon, confidence, tell? }]: what the
 //            reader would find in that message
 // Prices are the recorded test prices, and calls go to the paper executor, or to
@@ -57,7 +57,7 @@ export const replayAddress = (handle: string) => getBase58Decoder().decode(creat
 /** Moves time forward to `at`, running every timer due on the way. */
 export type AdvanceTo = (at: number) => Promise<void>;
 
-/** Bluff's sends get these IDs and GUIDs, in order, so a fixture can react to the card and reply to it. */
+/** focal's sends get these IDs and GUIDs, in order, so a fixture can react to the card and reply to it. */
 export const replayMessageId = (n: number) => `msg_bluff${String(n).padStart(4, "0")}`;
 export const replayGuid = (n: number) => `B1000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tailMs = 10 * 60_000;

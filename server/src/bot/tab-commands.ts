@@ -28,12 +28,12 @@ export type TabCommand =
   | { kind: "iou"; debtor: string[]; amountCents: bigint; label?: string }
   | { kind: "group_tabs" }
   | { kind: "my_tab" }
-  /** "pay sam 21": what the member owes, in USDC from their own Bluff wallet, or paper in the demo. */
+  /** "pay sam 21": what the member owes, in USDC from their own focal wallet, or paper in the demo. */
   | { kind: "pay"; to: string[]; amountCents?: bigint }
-  /** "send sam $20 for coffee" or "send $20 to sam": money from the member's own Bluff wallet, owed or not. */
+  /** "send sam $20 for coffee" or "send $20 to sam": money from the member's own focal wallet, owed or not. */
   | { kind: "send"; to: string[]; amountCents: bigint; label?: string }
   /**
-   * The payer's go on Bluff's readback: "confirm <id>" anywhere, or "confirm" / "send it" in reply to it (no id). The
+   * The payer's go on focal's readback: "confirm <id>" anywhere, or "confirm" / "send it" in reply to it (no id). The
    * loop takes a reply only when it's to a payment waiting on its payer, so "send it" stays chat everywhere else.
    */
   | { kind: "confirm"; id?: string }
@@ -60,7 +60,7 @@ export interface ParsedTab {
 const lineBreak = /[\n\r\v\f\u0085\u2028\u2029]/;
 /** "focal, …" or "@focal …" (or the old "bluff" forms): the name itself, never "@focalhelper" or "@bluff_other", who are someone else. */
 const addressPrefix = /^@?(?:focal|bluff)[:,]?\s+/iu;
-/** "/tab …" or "tab …". A transport takes Bluff's own "@BluffBot" off its command, so "/tab@anyone" is another bot's. */
+/** "/tab …" or "tab …". A transport takes focal's own "@BluffBot" off its command, so "/tab@anyone" is another bot's. */
 const tabPrefix = /^\/tab(?:\s+|$)|^tab\s+/iu;
 const addressedCommand = /^\/[a-z0-9_]+@/iu;
 
@@ -302,7 +302,7 @@ const railOf = (raw: string | undefined) => (raw === undefined ? {} : { rail: ra
 
 /**
  * A tab command, or null for chat. One line only. "focal, …", "@focal …" (or "bluff" for either), "/tab …" and "tab …" lead in and mark it
- * addressed. "/tab@AnyBot …" is null: a transport takes Bluff's own name off its command, so what's left is another's. `hasReply`: the message replies to another, which "not me" and "got it" need.
+ * addressed. "/tab@AnyBot …" is null: a transport takes focal's own name off its command, so what's left is another's. `hasReply`: the message replies to another, which "not me" and "got it" need.
  */
 export function parseTabCommand(text: string, { hasReply = false }: { hasReply?: boolean } = {}): ParsedTab | null {
   if (lineBreak.test(text)) return null;

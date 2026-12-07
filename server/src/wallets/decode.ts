@@ -77,7 +77,7 @@ export function routeV2InAmount(data: Bytes): bigint | null {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phoenix: what each instruction a Bluff step builds is, by discriminator and exact data. Accounts
+// Phoenix: what each instruction a focal step builds is, by discriminator and exact data. Accounts
 // are checked by the guard (sign.ts), which knows the member's own trader and token accounts.
 
 const phoenixDiscriminator = (name: keyof typeof DISCRIMINANTS) => {
@@ -112,7 +112,7 @@ export type PhoenixCall =
 
 const equal = (a: Bytes, b: ArrayLike<number>) => a.length === b.length && Array.from(b).every((byte, i) => a[i] === byte);
 
-/** One of the Phoenix instructions Bluff builds, or null for anything else (any other instruction, or extra bytes). */
+/** One of the Phoenix instructions focal builds, or null for anything else (any other instruction, or extra bytes). */
 export function phoenixCall(data: Bytes): PhoenixCall | null {
   if (data.length === 18 && startsWith(data, PHOENIX.registerTrader)) {
     return { name: "register_trader", maxPositions: view(data).getBigUint64(8, true), pdaIndex: data[16]!, subaccount: data[17]! };

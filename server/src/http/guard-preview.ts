@@ -1,4 +1,4 @@
-// POST /api/takes/:id/verify: what a call on a take would put where, and whether Bluff's guards would sign it, without
+// POST /api/takes/:id/verify: what a call on a take would put where, and whether focal's guards would sign it, without
 // signing anything. It sizes the take's own card the way a chat call does (sizeBasket), so the legs, the spend and the
 // max loss are the numbers execution would start from. Each policy check is read from the policy Privy holds
 // (markets-live.ts policySummary and wallets/policy.ts buildPolicy), so a check here passes only while the code still
@@ -135,7 +135,7 @@ function isScopedUsdcTransferChecked(method: string, conditions: readonly Policy
     && hasEq(conditions, "TransferChecked.authority", "{{wallet.address}}");
 }
 
-/** Reads Bluff's live Privy policy directly so transfer and program checks reflect the exact rules Privy holds. */
+/** Reads focal's live Privy policy directly so transfer and program checks reflect the exact rules Privy holds. */
 function inspectTransferPolicy(): TransferPolicySummary {
   const { rules } = buildPolicy();
   let usdcTransferRulesCount = 0;

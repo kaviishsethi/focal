@@ -2,7 +2,7 @@
 // events to the loop's inbound events. A message's canonical ID is its msg_ ID; a reply names its
 // parent by GUID, which storage maps back. messages.dev gives no display names, so the fallback
 // name is "…1234". A chat messages.dev says is a 1:1 is a DM, under its private scope dm:imessage:<chat> (dmGroupId):
-// everything said in it is said to Bluff.
+// everything said in it is said to focal.
 import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent } from "../bot/transport.ts";
 import { MessagesDevError, tapbackTypes } from "./client.ts";
@@ -18,10 +18,10 @@ export const tapbacks: Record<Tapback, string> = {
   love: "❤️", like: "👍", dislike: "👎", laugh: "😂", emphasize: "‼️", question: "❓",
 };
 
-/** Bluff's 👀 ("on it") has no tapback, so it goes out as this one. */
+/** focal's 👀 ("on it") has no tapback, so it goes out as this one. */
 export const eyesTapback: Tapback = "like";
 
-/** The tapback Bluff sends for an emoji. Throws for one with no tapback. */
+/** The tapback focal sends for an emoji. Throws for one with no tapback. */
 export function tapbackFor(emoji: string): Tapback {
   if (emoji === "👀") return eyesTapback;
   const type = tapbackTypes.find((candidate) => tapbacks[candidate] === emoji);
@@ -96,7 +96,7 @@ export function createIMessageTransport(
     async typing(groupId) {
       await client.typing(chatTarget(groupId));
     },
-    // A 1:1 message from Bluff's line to this handle: what reaches an Apple ID privately. It must have
+    // A 1:1 message from focal's line to this handle: what reaches an Apple ID privately. It must have
     // messaged the line first (contactFirst otherwise).
     async direct(handle, text) {
       await sendTo(handle, text, undefined);

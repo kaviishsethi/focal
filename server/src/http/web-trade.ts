@@ -2,7 +2,7 @@
 // (bot/loop.ts takeCall, takeFade, fold and finishFold), in the same order, on the same storage:
 //   - a posted card in a group the member is in, not expired or withdrawn
 //   - one basket per member per card (the card, its fade, or one of its legs)
-//   - Bluff's signer active on their wallet, not paused
+//   - focal's signer active on their wallet, not paused
 //   - at least the basket's minimum; the amount named is the cap
 //   - the claim and its single-use confirmation recorded together, then the executor, never retried when ambiguous
 // Each web action is its own event (web:<uuid>), the way each chat message is. Nothing is posted in the group: the
@@ -93,7 +93,7 @@ export function createWebTrade(deps: WebTradeDeps) {
       .get(groupId, ...handles) !== undefined;
   }
 
-  /** A call or fade on a card; resolves to the opening confirmation and what Bluff would say. */
+  /** A call or fade on a card; resolves to the opening confirmation and what focal would say. */
   async function act(member: string, chatHandles: readonly string[], { offerId, side, amountMicros, dropLeg }: WebAction) {
     const row = db.prepare("SELECT groupId, offeredAt, messageId FROM offers WHERE id = ? AND instr(id, ':') = 0").get(offerId);
     if (!row || row.messageId === null) throw new TradeRefusal(404, "no such card.");

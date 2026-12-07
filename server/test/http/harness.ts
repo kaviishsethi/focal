@@ -61,7 +61,7 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-/** Bluff's own stores on one in-memory database, priced by the fixture venues and paper-executed, as main.ts wires them. */
+/** focal's own stores on one in-memory database, priced by the fixture venues and paper-executed, as main.ts wires them. */
 export function stack(now = Date.now()) {
   const db = new DatabaseSync(":memory:");
   const wallets = new WalletStorage(db);

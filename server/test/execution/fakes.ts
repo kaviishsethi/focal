@@ -1,4 +1,4 @@
-// Stand-ins for everything outside Bluff in the execution tests: the chain, Phoenix's API,
+// Stand-ins for everything outside focal in the execution tests: the chain, Phoenix's API,
 // Jupiter (prediction and swap) and Privy. The guard, the signer and every instruction builder are
 // the real ones, so each transaction a test signs passes the same checks a live one would.
 // Nothing here reaches Privy, an RPC or a venue.

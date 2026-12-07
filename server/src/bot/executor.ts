@@ -12,7 +12,7 @@ import { legWhat } from "./voice.ts";
 
 /** What a call that fully went in bought, from the executor's own record of it, never its plan. */
 export interface Bought {
-  /** Each leg in the card's order, as Bluff names it ("short btc"), with what it actually put in. */
+  /** Each leg in the card's order, as focal names it ("short btc"), with what it actually put in. */
   legs: readonly { name: string; spentMicros: bigint }[];
   /** The USDC a first trade's gas swap took out of the amount, or 0. */
   gasMicros: bigint;
@@ -27,7 +27,7 @@ export type ExecutorOutcome = (
   | { kind: "ambiguous" }
 ) & {
   /**
-   * What Bluff says about it, one message each, in place of the outcome's usual line (after the 👀
+   * What focal says about it, one message each, in place of the outcome's usual line (after the 👀
    * for "done"): the gas swap, or which legs of a partial basket went in.
    */
   lines?: readonly string[];

@@ -1,4 +1,4 @@
-// Neutral, deadpan factual lookups when Bluff is tagged ("@bluff why is nvda dumping?", "@bluff nvda price").
+// Neutral, deadpan factual lookups when focal is tagged ("@focal why is nvda dumping?", "@focal nvda price").
 // Every price and probability comes deterministically from the live venue catalog; optional web search supplies only
 // a single neutral factual sentence, never advice or a directional take, and nothing after the facts.
 import OpenAI from "openai";

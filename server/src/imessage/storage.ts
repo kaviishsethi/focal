@@ -1,5 +1,5 @@
 // What iMessage through messages.dev keeps in SQLite: the deduped, durable webhook inbox; every
-// message's GUID against its msg_ ID (and Bluff's own against the outbox item they were sent from);
+// message's GUID against its msg_ ID (and focal's own against the outbox item they were sent from);
 // whether each chat is a group (and whether messages.dev said so, or it was only assumed); and the API requests made
 // in the last hour.
 import type { DatabaseSync } from "node:sqlite";
@@ -65,7 +65,7 @@ export class IMessageStorage {
 
   /**
    * Records a verified delivery and, in the same transaction, stores its event in the inbox to be
-   * processed after the 200. A message's IDs are kept even for Bluff's own, which are deduped but never
+   * processed after the 200. A message's IDs are kept even for focal's own, which are deduped but never
    * stored for processing. False for a repeat.
    */
   acceptEvent({ eventId, event, message, memberHandle }: ParsedEvent, now = Date.now()): boolean {
@@ -152,7 +152,7 @@ export class IMessageStorage {
     this.db.prepare("DELETE FROM imessage_message_aliases WHERE received_at <= ?").run(now - retentionMs);
   }
 
-  /** The message Bluff's outbox item became, once messages.dev's message.sent has arrived. */
+  /** The message focal's outbox item became, once messages.dev's message.sent has arrived. */
   sentMessage(outboxId: string): LineMessage | undefined {
     const row = this.db.prepare(`
       SELECT message_id, guid, chat_id, outbox_id, sent_at FROM imessage_messages WHERE outbox_id = ? AND from_me = 1

@@ -111,7 +111,7 @@ export function openHoldings(db: DatabaseSync, execution: Pick<ExecutionStorage,
     holdings.push({ ...holding, basket, amountMicros: holding.legs.reduce((sum, leg) => sum + spendOf(leg), 0n) });
   };
 
-  // Only a posted card in a group Bluff has read has somewhere to reply. A variant offer (a fade, one
+  // Only a posted card in a group focal has read has somewhere to reply. A variant offer (a fade, one
   // leg of a card) carries its card's message, so it replies there too. A folded paper call holds nothing.
   const folded = paperClosedIds(db);
   const paper = db.prepare(`

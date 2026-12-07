@@ -108,7 +108,7 @@ function harness(options: {
   const join = async (...handles: string[]) => {
     for (const handle of handles) await message(handle, "hey");
   };
-  /** What Bluff said since the last call. */
+  /** What focal said since the last call. */
   let seen = 0;
   const said = () => {
     const out = sent.slice(seen).map((item) => item.text);

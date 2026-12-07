@@ -2,7 +2,7 @@
 // (requiring Full Disk Access) and sends through AppleScript. Plugs into the same ChatLoop as
 // messages.dev (transport.ts) with real group messages, reply threading, 👍 tapback reactions,
 // attachment handling (including the WAL attachment-join race), and 1:1 setup link DMs. A member's own 1:1 chat with
-// Bluff's line is a DM (chatKind "dm"): every text in it is said to Bluff, under its private scope dm:imessage:<handle>.
+// focal's line is a DM (chatKind "dm"): every text in it is said to focal, under its private scope dm:imessage:<handle>.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ import { handle } from "./handle.ts";
 import type { IMessageStorage } from "./storage.ts";
 import { tapbacks } from "./transport.ts";
 
-/** Narrow SDK surface used by Bluff, so tests can drive Photon without macOS chat.db or AppleScript. */
+/** Narrow SDK surface used by focal, so tests can drive Photon without macOS chat.db or AppleScript. */
 export interface PhotonSdk {
   send(request: SendRequest): Promise<void>;
   startWatching(events?: DispatchEvents): Promise<void>;
@@ -146,7 +146,7 @@ export function normalizeGuid(raw: string): string {
 }
 
 /**
- * Group ID safe for Bluff's /g/:groupId URLs: Photon's coreIdentifier drops "iMessage;+;" / "any;+;"
+ * Group ID safe for focal's /g/:groupId URLs: Photon's coreIdentifier drops "iMessage;+;" / "any;+;"
  * so a group becomes "chat1234...", while Photon's raw chatId is kept separately for sending back.
  */
 export function groupIdOf(chatId: string): string {
@@ -180,7 +180,7 @@ function expandHome(filePath: string): string {
   return filePath;
 }
 
-/** Converts Photon attachments with local files into Bluff's InboundMedia shape. */
+/** Converts Photon attachments with local files into focal's InboundMedia shape. */
 export function toMedia(attachments: readonly Attachment[]): InboundMedia[] {
   return attachments.flatMap((attachment) => {
     if (!attachment.localPath || !attachment.mimeType) return [];
@@ -188,14 +188,14 @@ export function toMedia(attachments: readonly Attachment[]): InboundMedia[] {
   });
 }
 
-/** Maps a Photon Reaction (classic Tapback or custom emoji) to Bluff's emoji string, or undefined. */
+/** Maps a Photon Reaction (classic Tapback or custom emoji) to focal's emoji string, or undefined. */
 export function reactionEmoji(reaction: Reaction): string | undefined {
   if (reaction.kind === "emoji") return reaction.emoji ?? undefined;
   if (Object.hasOwn(tapbacks, reaction.kind)) return tapbacks[reaction.kind as Tapback];
   return undefined;
 }
 
-/** Normalizes a chat.db participant handle into Bluff's lowercase phone/email handle, or undefined. */
+/** Normalizes a chat.db participant handle into focal's lowercase phone/email handle, or undefined. */
 export function parseParticipant(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();

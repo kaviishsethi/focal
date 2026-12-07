@@ -1,4 +1,4 @@
-// A Solana wallet's SOL and USDC, read from the RPC Bluff stamps receipts through (SOLANA_RPC_URL), else public
+// A Solana wallet's SOL and USDC, read from the RPC focal stamps receipts through (SOLANA_RPC_URL), else public
 // mainnet. Read-only: two JSON-RPC reads and nothing signed. The RPC's URL may carry an API key, so a reply names only
 // its host, never the URL.
 import { isAddress } from "@solana/kit";

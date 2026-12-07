@@ -1,4 +1,4 @@
-// Where a take comes from. Every source (a group chat, the web, a post on X) hands Bluff the same thing:
+// Where a take comes from. Every source (a group chat, the web, a post on X) hands focal the same thing:
 // the take's raw words and its origin. The read, the basket and the payoff are the same for all of them
 // (intake.ts), so a new source is only a new SourceKind and whatever delivers its text.
 import type { Basket, Belief, NoOfferReason, OfferText, Payoff } from "../basket/index.ts";

@@ -105,7 +105,7 @@ const subjectOf = (basket: Basket) => {
   return "ticker" in subject ? subject.ticker : subject.bet;
 };
 
-/** The chat app a group is on, from Bluff's record of its reads. */
+/** The chat app a group is on, from focal's record of its reads. */
 export function groupApp(db: DatabaseSync, groupId: string): ChatApp | undefined {
   const row = db.prepare("SELECT app FROM reads WHERE groupId = ?").get(groupId);
   return row ? (String(row.app) as ChatApp) : undefined;

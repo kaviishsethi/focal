@@ -1,6 +1,6 @@
-// What Bluff says about a card's baskets. Every number comes from here: whole percent (rounded half
+// What focal says about a card's baskets. Every number comes from here: whole percent (rounded half
 // up), dollars to the cent with a gain rounded down and a loss rounded up, so neither is flattered.
-// Names come from Bluff's member record and the basket's name from the card, never the model.
+// Names come from focal's member record and the basket's name from the card, never the model.
 import { MICRO_PER_CENT } from "../basket/config.ts";
 import { abs, divideUp, formatMoney } from "../basket/money.ts";
 import { claimStatement, cleanChatText } from "../basket/render.ts";

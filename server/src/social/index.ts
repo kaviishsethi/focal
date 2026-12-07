@@ -1,5 +1,5 @@
 // The social game, as one module: the board, the all talk board, rivalries, the belief check and the
-// lines Bluff says. Everything here is deterministic; the caller brings the marks, the resolutions
+// lines focal says. Everything here is deterministic; the caller brings the marks, the resolutions
 // and the trades, and gets messages with every number already decided.
 export type * from "./types.ts";
 export { horizonDeadline, SocialStorage } from "./storage.ts";

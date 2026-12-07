@@ -1,8 +1,8 @@
-// One-time setup of Bluff's signer in the Privy app: `npm run privy:init -w server`. Each step is
+// One-time setup of focal's signer in the Privy app: `npm run privy:init -w server`. Each step is
 // written down before the next one starts, so a run that stops part-way picks up where it stopped:
 //   1. a P-256 authorization key, saved to data/keys/privy-authorization.pem (600)
 //   2. that key registered as a 1-of-1 key quorum; its ID goes into privy.json at once
-//   3. the one shared policy from buildPolicy(), owned by that quorum so only Bluff's key can change
+//   3. the one shared policy from buildPolicy(), owned by that quorum so only focal's key can change
 //      it; its ID is added to privy.json
 // privy.json is only ever replaced whole (a temp file, then rename). A re-run with the key and the
 // quorum but no policy creates only the policy; with all three it refuses. A privy.json whose key

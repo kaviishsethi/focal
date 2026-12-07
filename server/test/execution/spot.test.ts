@@ -395,7 +395,7 @@ describe("a live spot fold", () => {
 });
 
 describe("a database made before spot", () => {
-  /** Puts back a table's pre-spot CHECKs, as an older Bluff created it. */
+  /** Puts back a table's pre-spot CHECKs, as an older focal created it. */
   function downgrade(table: string) {
     const sql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)!.sql);
     const old = sql

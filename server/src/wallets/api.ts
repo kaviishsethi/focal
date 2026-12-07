@@ -2,10 +2,10 @@
 // member is their Privy user's verified phone number, which is also their iMessage handle.
 //
 //   GET  /api/setup/state     what the page needs to pick its step
-//   POST /api/setup/name      {"name": "sam"}: what Bluff calls the member in the chat
-//   POST /api/setup/signer    checks Bluff's signer on the wallet through Privy and records it;
-//                             approving Bluff again also turns it back on if it was paused
-//   POST /api/setup/pause     Bluff stops reserving money for this member
+//   POST /api/setup/name      {"name": "sam"}: what focal calls the member in the chat
+//   POST /api/setup/signer    checks focal's signer on the wallet through Privy and records it;
+//                             approving focal again also turns it back on if it was paused
+//   POST /api/setup/pause     focal stops reserving money for this member
 //   POST /api/setup/resume
 //   POST /api/setup/revoked   after the page's removeSigners, checks the signer is gone
 //   POST /api/setup/link/preview  {"token": "…"} from the setup link's ?t=: whose chat identity it

@@ -9,7 +9,7 @@ import { displayTicker } from "./lookup.ts";
 
 const assetNames = Object.values(assets).flatMap(({ aliases }) => [...aliases]);
 
-/** The line before a group's card: Bluff priced the take, and anyone may join or take the other side. */
+/** The line before a group's card: focal priced the take, and anyone may join or take the other side. */
 export const offerLine = "priced that on solana if anyone wants in.";
 
 export function stockLine(text: string): string | undefined {
@@ -71,7 +71,7 @@ export const lines = {
   setup: "one link, once. then it's all in here.",
   /** To an iMessage email: its setup link went to them in a 1:1 message, never the group. */
   sentLink: "sent you the link.",
-  /** To an iMessage email that has never texted Bluff's line, which it must before Bluff can send it the link. */
+  /** To an iMessage email that has never texted focal's line, which it must before focal can send it the link. */
   textFirst: "text me first. then call again.",
   paused: "you paused me. /access to turn me back on.",
   gone: "that one's gone.",
@@ -117,7 +117,7 @@ export function dmCard(text: OfferText, labels: readonly string[], html: boolean
   return [...body.map(escapeHtml), "", ...bold.map((line) => `<b>${escapeHtml(line)}</b>`)].join("\n");
 }
 
-/** What Bluff says in a member's 1:1 chat where a group's line wouldn't fit. Everything else is `lines`. */
+/** What focal says in a member's 1:1 chat where a group's line wouldn't fit. Everything else is `lines`. */
 export const dmLines = {
   help: [
     "text me what you think moves: \"nvda rips this month.\"",
@@ -157,13 +157,13 @@ export function noOfferLine(reason: NoOfferReason): string {
   }
 }
 
-/** What the group hears when Bluff sends a member to setup (the loop's setupTexts). */
+/** What the group hears when focal sends a member to setup (the loop's setupTexts). */
 export interface SetupLines {
   /** Before the link: an iMessage phone's plain link, or a Telegram deep link. */
   setup: string;
   /** An iMessage email's link went to them privately. */
   sentLink: string;
-  /** An iMessage email Bluff can't text until they text it. */
+  /** An iMessage email focal can't text until they text it. */
   textFirst: string;
 }
 
@@ -230,7 +230,7 @@ export function belowMinimumLine(amountMicros: bigint, minimumMicros: bigint, ve
   return `${formatMoney(amountMicros)} is under the minimum for this one. ${verb} ${dollars} or more.`;
 }
 
-/** What Bluff says when a call or payment didn't plainly go through. "done" is a 👀 reaction and boughtLine instead. */
+/** What focal says when a call or payment didn't plainly go through. "done" is a 👀 reaction and boughtLine instead. */
 export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): string | undefined {
   switch (outcome.kind) {
     case "done": return undefined;
@@ -241,7 +241,7 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
   }
 }
 
-/** A leg's side and instrument as Bluff names them: "long sol", "buy nvda", "yes on fed cuts in december". */
+/** A leg's side and instrument as focal names them: "long sol", "buy nvda", "yes on fed cuts in december". */
 export function legWhat(leg: Leg): string {
   if (leg.kind === "perp") return `${leg.side} ${displayTicker(leg.symbol).toLowerCase()}`;
   if (leg.kind === "spot") return `buy ${displayTicker(leg.symbol).toLowerCase()}`;
@@ -249,7 +249,7 @@ export function legWhat(leg: Leg): string {
 }
 
 /**
- * A leg as Bluff names it in a report: "long sol $3.90", "yes on fed cuts in december $5". `spentMicros`: what its step
+ * A leg as focal names it in a report: "long sol $3.90", "yes on fed cuts in december $5". `spentMicros`: what its step
  * actually put in, when there is one; otherwise the leg's own amount.
  */
 export function legName(leg: Leg, spentMicros = spendOf(leg)): string {
@@ -280,7 +280,7 @@ const joined = (names: readonly string[]) =>
   names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /**
- * What Bluff says after a live call that didn't plainly go in (boughtLine says one that did), one
+ * What focal says after a live call that didn't plainly go in (boughtLine says one that did), one
  * message each. gasMicros is the swap that landed, or 0.
  */
 export function basketLines(gasMicros: bigint, legs: readonly { name: string; result: LegResult }[]): string[] {

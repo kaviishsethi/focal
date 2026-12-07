@@ -1,4 +1,4 @@
-// Turns chat text into beliefs, instruments and the offer Bluff would post, against the recorded catalog.
+// Turns chat text into beliefs, instruments and the offer focal would post, against the recorded catalog.
 // Usage: npm run convert -w server -- "<text>"   (several messages: one "name: text" per line)
 import { decideOffer, formatMoney, formatPrice, minimumOf, renderDate, resolveInstrument, retrieveMarkets } from "./basket/index.ts";
 import type { Catalog, EventBelief, Leg, MarketRelation, PriceBelief } from "./basket/index.ts";

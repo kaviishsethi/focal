@@ -4,7 +4,7 @@
 //   GET  /api/payments/:id           participant-only (payer or payee) receipt & status
 //   GET  /api/payments/:id/verify    participant-only; live on-chain / provenance verification
 //
-// Payments are confirmed and executed directly in chat from the member's Bluff Privy wallet.
+// Payments are confirmed and executed directly in chat from the member's focal Privy wallet.
 // Every route requires a verified Privy access token (bearer), answers with Cache-Control: no-store
 // (respond.ts), and never returns raw phone numbers, emails, wallet addresses, or handle digits.
 import type { IncomingMessage, ServerResponse } from "node:http";

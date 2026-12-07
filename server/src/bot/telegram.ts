@@ -1,9 +1,9 @@
 // Telegram through grammY: the chat loop's transport, and the updates it receives. Members call by
 // replying to a card or giving it a 👍. Reactions only reach a bot that is a group admin. In a private chat,
 // "/start <token>" from the setup deep link is that link's own event; anything else a user types there is a DM
-// (chatKind "dm", under the private scope dm:telegram:<chat>), all of it said to Bluff. In a group, "/tab" and "/tab@BluffBot" are
-// the tab's command, said to Bluff; a command for another bot is chat. A member's Telegram first
-// name is what the transport calls them (fallbackName) until Bluff's record has a name.
+// (chatKind "dm", under the private scope dm:telegram:<chat>), all of it said to focal. In a group, "/tab" and "/tab@BluffBot" are
+// the tab's command, said to focal; a command for another bot is chat. A member's Telegram first
+// name is what the transport calls them (fallbackName) until focal's record has a name.
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError } from "grammy";
 import type { Api } from "grammy";
@@ -22,7 +22,7 @@ const refused = (error: unknown): error is GrammyError => error instanceof Gramm
 const emojiParts = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D\u{E0020}-\u{E007F}]/gu;
 
 /**
- * A Telegram first name as Bluff says it, by the setup page's rules (displayName): the whole name with its emoji
+ * A Telegram first name as focal says it, by the setup page's rules (displayName): the whole name with its emoji
  * left out ("Mary Jane 🌸" is "mary jane"), else its first word ("Kav (work)" is "kav"), else undefined.
  */
 export function telegramName(firstName: string): string | undefined {
@@ -30,7 +30,7 @@ export function telegramName(firstName: string): string | undefined {
   return displayName(bare) ?? displayName(bare.split(" ")[0]) ?? undefined;
 }
 
-/** What the transport calls a Telegram user until Bluff's record has a name: their first name, else their ID's digits. */
+/** What the transport calls a Telegram user until focal's record has a name: their first name, else their ID's digits. */
 const fallbackName = (user: { id: number; first_name: string }) => telegramName(user.first_name) ?? handleFallback(String(user.id));
 
 export function createTelegram(
@@ -139,7 +139,7 @@ export function createTelegram(
       const photo = message.photo?.at(-1);
       const text = message.text ?? message.caption;
       if (text === undefined) return;
-      // "/tab" or "/tab@BluffBot …" is Bluff's own command; "/tab@OtherBot" is another bot's, so it's chat. Leading
+      // "/tab" or "/tab@BluffBot …" is focal's own command; "/tab@OtherBot" is another bot's, so it's chat. Leading
       // whitespace changes neither: the tab's parser trims it too.
       const username = (ctx.me.username ?? "").toLowerCase();
       const botCommand = /^\s*\/([a-z0-9_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i.exec(text);

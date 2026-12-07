@@ -1,4 +1,4 @@
-// messages.dev's REST API, the parts Bluff uses. Writes are asynchronous: a send or a reaction returns
+// messages.dev's REST API, the parts focal uses. Writes are asynchronous: a send or a reaction returns
 // an obx_ outbox item, and the message it becomes arrives later as message.sent (transport.ts waits
 // for it). Every request counts against the key's 1,000 an hour, and the line sends at most one
 // message (or tapback) a second.
@@ -57,7 +57,7 @@ function retryDelay(header: string | null): number | undefined {
 
 export class MessagesDevClient {
   readonly #key: string;
-  /** Bluff's line, as `from` on every request: its phone number or Apple ID. */
+  /** focal's line, as `from` on every request: its phone number or Apple ID. */
   readonly line: string;
   private readonly storage: IMessageStorage;
   private readonly fetch: typeof fetch;
