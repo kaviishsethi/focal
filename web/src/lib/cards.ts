@@ -1,5 +1,5 @@
 // How a card reads in words, shared by the landing studio, the arena, /t/:id and /dashboard.
-import type { CardLeg, PublicTakeResponse } from "../public-api.ts";
+import type { CardLeg, PublicTakeResponse, SourceKind } from "../public-api.ts";
 
 const VENUE: Record<CardLeg["kind"], string> = { perp: "phoenix · 1x", event: "jupiter prediction", spot: "jupiter · spot" };
 
@@ -16,6 +16,17 @@ export function legTicker(leg: { kind: CardLeg["kind"]; symbol: string; side: Ca
   if (leg.kind === "perp") return `${symbol}→1X${leg.side === "short" ? " S" : ""}`;
   return `${symbol}→${leg.side.toUpperCase()}`;
 }
+
+/** A leg as a holding: "SOL · Spot", "NVDA · 1x Long", "TSLA · 1x Short", "FED · Yes". */
+export function legName(leg: { kind: CardLeg["kind"]; symbol: string; side: string }): string {
+  const symbol = (leg.kind === "event" ? leg.symbol.split(/[-_:]/)[0] || leg.symbol : leg.symbol).toUpperCase();
+  if (leg.kind === "spot") return `${symbol} · Spot`;
+  if (leg.kind === "perp") return `${symbol} · 1x ${leg.side === "short" ? "Short" : "Long"}`;
+  return `${symbol} · ${leg.side === "no" ? "No" : "Yes"}`;
+}
+
+/** Where a take was said, as a name: "iMessage", "Telegram", "Web", "X". */
+export const SOURCE_NAME: Record<SourceKind, string> = { imessage: "iMessage", telegram: "Telegram", web: "Web", x: "X" };
 
 /** "bullish nvda · by dec 31 · medium" */
 export function readOf(take: Pick<PublicTakeResponse, "beliefs">): string | undefined {

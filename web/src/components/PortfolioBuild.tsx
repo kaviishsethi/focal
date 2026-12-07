@@ -1,9 +1,15 @@
-// Belief → portfolio, shared by the landing's studio and the dashboard's builder: the request (one at a time, the
-// newest answer wins) and the holdings it came back with. Each page lays these out on its own sheet.
-import { useRef, useState } from "react";
-import { usd } from "../lib/payoff.ts";
-import { buildPortfolio, PublicApiError, type PortfolioBuildResponse, type PortfolioHolding } from "../public-api.ts";
+// Belief → portfolio, one studio for the landing and /dashboard: the request (one at a time, the newest answer wins),
+// an amount, and the holdings it came back with as hairline rows, what was left out, the payoff and the receipt.
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { describeFor } from "../lib/cards.ts";
+import { curveAt, pnlAt, usd } from "../lib/payoff.ts";
+import { buildPortfolio, PublicApiError, type PayoffView, type PortfolioBuildResponse, type PortfolioHolding } from "../public-api.ts";
+import { PayoffScrubber } from "./PayoffScrubber.tsx";
+import { Segmented } from "./Segmented.tsx";
 import "./portfolio.css";
+
+const AMOUNTS = [20, 50, 100] as const;
+const EXAMPLES = ["AI infrastructure and Solana DeFi rip this year, no TSLA", "fed cuts rates in december", "btc rips to 110k by new year"];
 
 export interface PortfolioBuild {
   result: PortfolioBuildResponse | null;
@@ -88,5 +94,105 @@ export function LeftOut({ result }: { result: PortfolioBuildResponse }) {
       )}
       <p className="pf-coverage">{result.coverage}</p>
     </div>
+  );
+}
+
+/** Where a move curve first pays, so the scrubber opens on an upside. */
+function positiveRestMove(curve: PayoffView["curve"]) {
+  if (curve.kind === "binary") return undefined;
+  return [20, 30, 40, 50, 60].find((move) => pnlAt(curve.points, move) >= 0.005) ?? 20;
+}
+
+/** The studio: a belief, an amount, Build; then the portfolio. Nothing here signs or moves money. */
+export function PortfolioStudio({ className }: { className?: string }) {
+  const build = usePortfolioBuild();
+  const fieldId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [belief, setBelief] = useState("");
+  const [amount, setAmount] = useState<number>(AMOUNTS[0]);
+  const { result } = build;
+  const take = result?.take ?? null;
+  const curve = take ? curveAt(take, amount) : null;
+  const minimum = result?.minCallUsd ?? 0;
+
+  // A result's minimum lifts the amount to the first preset that covers it.
+  useEffect(() => {
+    if (minimum > amount) setAmount(AMOUNTS.find((a) => a >= minimum) ?? amount);
+    // only a new minimum moves the amount
+  }, [minimum]);
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    void build.build(belief, amount);
+  }
+
+  return (
+    <section className={`pf-studio${className ? ` ${className}` : ""}`} aria-label="portfolio studio">
+      <form className="pf-form" onSubmit={onSubmit}>
+        <label className="calm-sr" htmlFor={fieldId}>your belief</label>
+        <textarea
+          ref={field}
+          id={fieldId}
+          className="pf-field"
+          rows={2}
+          maxLength={280}
+          value={belief}
+          placeholder="AI infra + Solana DeFi, no TSLA"
+          onChange={(e) => setBelief(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void build.build(belief, amount);
+          }}
+        />
+        <div className="pf-bar">
+          <Segmented label="amount" options={AMOUNTS.map((a) => ({ value: a, label: `$${a}`, disabled: a < minimum }))} value={amount} onChange={setAmount} />
+          <button type="submit" className="calm-btn calm-btn-ink" disabled={build.busy} aria-busy={build.busy}>
+            {build.busy ? "Building…" : "Build"}
+          </button>
+        </div>
+      </form>
+      <div className="pf-examples">
+        {EXAMPLES.map((example) => (
+          <button
+            key={example}
+            type="button"
+            className="pf-example"
+            onClick={() => {
+              setBelief(example);
+              field.current?.focus();
+            }}
+          >
+            {example}
+          </button>
+        ))}
+      </div>
+      {build.error && <p className="pf-error" role="alert">{build.error}</p>}
+      <div className="pf-result" aria-live="polite" aria-busy={build.busy}>
+        {result ? (
+          <>
+            <header className="pf-head">
+              <h3>{result.name}</h3>
+              {result.summary && <p>{result.summary}</p>}
+            </header>
+            {result.holdings.length > 0 && <HoldingTiles holdings={result.holdings} amountUsd={amount} />}
+            <LeftOut result={result} />
+            {curve && take && (
+              <div className="pf-payoff">
+                {minimum > amount && <p className="pf-note">Minimum for this one is ${minimum}.</p>}
+                <PayoffScrubber key={take.id} curve={curve} maxLossUsd={amount} describe={describeFor(take)} restMove={positiveRestMove(curve)} />
+              </div>
+            )}
+            <p className="pf-note">
+              Nothing moves until you confirm an amount in iMessage.
+              {take?.receiptId && <> <a className="calm-link" href={`/r/${encodeURIComponent(take.receiptId)}`}>Receipt</a></>}
+              {take && take.legs.length > 0 && <> <a className="calm-link" href={`/t/${encodeURIComponent(take.id)}`}>Open the card</a></>}
+            </p>
+          </>
+        ) : (
+          <p className="pf-empty">{build.busy ? "Checking Solana venues…" : "Holdings, weights, and what’s left out appear here."}</p>
+        )}
+      </div>
+    </section>
   );
 }
