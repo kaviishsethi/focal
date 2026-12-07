@@ -14,6 +14,7 @@ import { dmPortfolioBuilder } from "./bot/dm.ts";
 import type { Executor } from "./bot/executor.ts";
 import { createChatLoop } from "./bot/loop.ts";
 import type { ChatLoop, LoopDeps, TabLoopDeps } from "./bot/loop.ts";
+import { createDmChatResponder } from "./bot/dm-chat.ts";
 import { createCatalystSearcher } from "./bot/lookup.ts";
 import { ChatMembers } from "./bot/members.ts";
 import { BotStorage, UnknownBotSchemaError } from "./bot/storage.ts";
@@ -186,7 +187,7 @@ async function run(): Promise<void> {
     if (!rawShareSecret) console.warn("Board links last only until a restart: set FOCAL_SHARE_SECRET");
     const shareSecret = rawShareSecret || randomBytes(32).toString("hex");
     const shareToken = (groupId: string) => groupShareToken(groupId, shareSecret);
-    let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets" | "lookupCatalyst">;
+    let reader: Pick<LoopDeps, "readBeliefs" | "readMarkets" | "lookupCatalyst" | "dmChat">;
     // The model a web portfolio build reads with; without a key, the deterministic theme engine builds it.
     let portfolioClient: OpenAI | null = null;
     if (env.OPENAI_API_KEY) {
@@ -196,6 +197,7 @@ async function run(): Promise<void> {
         readBeliefs: (window, now) => readBeliefs(window, now, { client }),
         readMarkets: async (belief, candidates, now) => (await readMarkets(belief, candidates, now, { client })).relations,
         lookupCatalyst: createCatalystSearcher({ client }),
+        dmChat: createDmChatResponder({ client }),
       };
     } else {
       off("Reading the chat", "OPENAI_API_KEY");

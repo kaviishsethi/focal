@@ -50,7 +50,9 @@ import { basketSubject } from "../tracking/voice.ts";
 import { ChatIdentities } from "../wallets/identities.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
 import { Cadence } from "./cadence.ts";
+import { catalogWithFreshEvents } from "./catalog.ts";
 import type { CatalogProvider, ReadMarkets } from "./catalog.ts";
+import { isPortfolioPrompt } from "../portfolio/index.ts";
 import { decideTakes, prepareOffers } from "../sources/intake.ts";
 import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
@@ -61,6 +63,7 @@ import {
 import type { Call, DmCommand, LookupQuery, SocialCommand } from "./commands.ts";
 import { beliefPortfolio, cappedHistory } from "./dm.ts";
 import type { PortfolioBuilder } from "./dm.ts";
+import type { DmChatResponder, DmTurn } from "./dm-chat.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
@@ -159,6 +162,8 @@ export interface LoopDeps {
   shareToken?: (groupId: string) => string;
   /** Optional neutral catalyst lookup (e.g. web search) for "@bluff why is X dumping?" asks. */
   lookupCatalyst?: CatalystLookup;
+  /** Optional conversational 1:1 DM assistant & intent router (greetings, follow-ups, research, take routing). */
+  dmChat?: DmChatResponder;
   /** The demo sandbox: every read and every line at once, with no lull, delay or typing. Off in production. */
   instant?: boolean;
   /** The group's tab (TabLoopDeps). */
@@ -190,7 +195,7 @@ export function fundUrl(setupUrl: string | undefined, amountMicros?: bigint): st
 export function createChatLoop({
   transport, storage, members, identities, wallets, executor, catalog, readBeliefs, readMarkets,
   setupUrl, logger, random = Math.random, receipts, social, forecastScope, execution, publicUrl, shareToken,
-  lookupCatalyst, instant = false, tabs, portfolioBuilder, balance, agents,
+  lookupCatalyst, dmChat, instant = false, tabs, portfolioBuilder, balance, agents,
 }: LoopDeps) {
   const { app } = transport;
   const pacing = new Pacing(transport, random, { instant });
@@ -199,6 +204,25 @@ export function createChatLoop({
   const boardLink = (url: string, groupId: string) =>
     `${url}/g/${encodeURIComponent(groupId)}${shareToken ? `?k=${encodeURIComponent(shareToken(groupId))}` : ""}`;
   const pendingStock = new Set<string>();
+  /** Bounded per-DM recent conversation turns (user + assistant) for natural multi-turn follow-ups. */
+  const dmTurns = new Map<string, DmTurn[]>();
+  const maxDmTurns = 10;
+  const maxDmChatsTracked = 500;
+  function rememberDmTurn(groupId: string, role: DmTurn["role"], text: string): void {
+    const clean = text.trim();
+    if (!clean) return;
+    let turns = dmTurns.get(groupId);
+    if (!turns) {
+      if (dmTurns.size >= maxDmChatsTracked) {
+        const oldest = dmTurns.keys().next().value;
+        if (oldest !== undefined) dmTurns.delete(oldest);
+      }
+      turns = [];
+      dmTurns.set(groupId, turns);
+    }
+    turns.push({ role, text: clean.slice(0, 400) });
+    if (turns.length > maxDmTurns) turns.splice(0, turns.length - maxDmTurns);
+  }
   /** Calls this process is running, by event, so a redelivery while one runs never resumes it. */
   const running = new Set<string>();
   /** Cards reserved and not yet sent, by offer, to their group: an unthreaded call waits for them. */
@@ -529,12 +553,14 @@ export function createChatLoop({
    * Neutral factual lookup ("@bluff why is nvda dumping?", "@bluff nvda price"): every price and odd comes from
    * `catalog`; an optional neutral catalyst search adds one factual sentence. Never gives opinions or creates a card.
    */
-  async function lookupNow(event: InboundMessage, query: LookupQuery): Promise<void> {
+  async function lookupNow(event: InboundMessage, query: LookupQuery): Promise<string[]> {
     const { groupId, topicId } = event;
     const now = Date.now();
     const current = catalog.forTime(now);
     if (query.kind === "catalog") {
-      return post(groupId, [[formatCatalogSummary(current, now), { replyTo: event.messageId, topicId }]]);
+      const summary = formatCatalogSummary(current, now);
+      post(groupId, [[summary, { replyTo: event.messageId, topicId }]]);
+      return [summary];
     }
     const snapshot = snapshotForSubject(query.subject, current, now);
     let catalyst: string | null = null;
@@ -546,9 +572,10 @@ export function createChatLoop({
         logger.warn("catalyst lookup failed", { groupId, subject: query.subject });
       }
     }
-    if (pacing.stopped) return;
+    if (pacing.stopped) return [];
     const replyLines = formatLookupReply(query, snapshot, catalyst);
     post(groupId, replyLines.map((text, index) => [text, index === 0 ? { replyTo: event.messageId, topicId } : { topicId }] as const));
+    return replyLines;
   }
 
   /** Words that walk a take back. "still bullish on msft" or "sidelines" never do. */
@@ -948,7 +975,8 @@ export function createChatLoop({
       return void sendSetup(groupId, topicId, replyTo, event.handle, true);
     }
     if (wallet.paused) return refuse("paused", lines.paused);
-    const faded = fadeBasket(offered, catalog.forTime(now), now);
+    const freshFade = await catalogWithFreshEvents(catalog, offered, now);
+    const faded = fadeBasket(offered, freshFade.catalog, freshFade.now);
     if (faded.kind !== "basket") return refuse("failed", lines.cantFade);
     if (call.kind === "plain") return askHowMuch(event, { card, verb: "fade" }, caller, now, minimumOf(faded.basket));
     const { amountMicros } = call;
@@ -1416,7 +1444,10 @@ export function createChatLoop({
     if (agents && agentCommand) {
       const member = identities.member(app, handle) ?? handle;
       try {
-        reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+        const agentReply = agentChatReply(agents, member, agentCommand, catalog.forTime(now), now);
+        reply(agentReply);
+        rememberDmTurn(groupId, "user", words);
+        rememberDmTurn(groupId, "assistant", agentReply);
         void maybeNudgeDmSetup(event);
         return;
       } catch {
@@ -1425,26 +1456,89 @@ export function createChatLoop({
       }
     }
     const lookup = parseLookup(words);
-    if (lookup) {
-      await lookupNow(event, lookup);
+    if (lookup && (lookup.kind === "quote" || !dmChat)) {
+      const sent = await lookupNow(event, lookup);
+      rememberDmTurn(groupId, "user", words);
+      if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
       void maybeNudgeDmSetup(event);
       return;
     }
     const line = stockLine(words);
     if (line !== undefined) {
       reply(line);
+      rememberDmTurn(groupId, "user", words);
+      rememberDmTurn(groupId, "assistant", line);
       void maybeNudgeDmSetup(event);
       return;
     }
     const research = parseDmResearch(words);
-    if (research) {
-      if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
-      await lookupNow(event, research);
+    if (research && (research.kind === "quote" || research.kind === "catalog" || !dmChat)) {
+      if (research.kind !== "quote" && research.kind !== "catalog" && !checkDmRateLimit(handle, now)) {
+        return reply("slow down a sec — try again in a minute.");
+      }
+      const sent = await lookupNow(event, research);
+      rememberDmTurn(groupId, "user", words);
+      if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
       void maybeNudgeDmSetup(event);
       return;
     }
     if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
+    const currentCatalog = catalog.forTime(now);
+    if (dmChat && !isPortfolioPrompt(words, currentCatalog)) {
+      let decision = null;
+      try {
+        decision = await dmChat({
+          message: words,
+          history: [...(dmTurns.get(groupId) ?? [])],
+          catalog: currentCatalog,
+          walletReady: Boolean(activeWallet(handle)),
+          now,
+        });
+      } catch {
+        logger.warn("dm chat failed", { groupId });
+      }
+      if (pacing.stopped) return;
+      if (decision?.action === "reply") {
+        reply(decision.reply);
+        rememberDmTurn(groupId, "user", words);
+        rememberDmTurn(groupId, "assistant", decision.reply);
+        void maybeNudgeDmSetup(event);
+        return;
+      }
+      if (decision?.action === "create_agent" && agents) {
+        const parsed = parseAgentCommand(decision.agentAsk);
+        if (parsed) {
+          const member = identities.member(app, handle) ?? handle;
+          try {
+            const agentReply = agentChatReply(agents, member, parsed, catalog.forTime(Date.now()), Date.now());
+            reply(agentReply);
+            rememberDmTurn(groupId, "user", words);
+            rememberDmTurn(groupId, "assistant", agentReply);
+            void maybeNudgeDmSetup(event);
+            return;
+          } catch {
+            logger.warn("agent command failed", { groupId });
+          }
+        }
+      }
+      if (decision?.action === "price_take") {
+        rememberDmTurn(groupId, "user", words);
+        const postedCard = await dmPrice(event, decision.thesis);
+        if (postedCard) rememberDmTurn(groupId, "assistant", `priced a basket for: ${decision.thesis}`);
+        if (!postedCard) void maybeNudgeDmSetup(event);
+        return;
+      }
+      if (research) {
+        const sent = await lookupNow(event, research);
+        rememberDmTurn(groupId, "user", words);
+        if (sent.length) rememberDmTurn(groupId, "assistant", sent.join(" "));
+        void maybeNudgeDmSetup(event);
+        return;
+      }
+    }
+    rememberDmTurn(groupId, "user", words);
     const postedCard = await dmPrice(event, words);
+    if (postedCard) rememberDmTurn(groupId, "assistant", `priced a basket for: ${words}`);
     if (!postedCard) void maybeNudgeDmSetup(event);
   }
 
