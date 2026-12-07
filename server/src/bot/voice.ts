@@ -131,6 +131,8 @@ export const dmLines = {
   noCard: "no card for that one. reply to a card with an amount.",
   /** Right after a card, to a member with no wallet: the link follows. */
   nudge: "one link and you're set. then say invest 20.",
+  /** After a few DM messages (research, quotes, agents) from a member with no wallet: the link follows. */
+  chatNudge: "ready to put money behind a take? one link to set up your wallet:",
   setUp: "you're set up.",
   balanceUnknown: "couldn't read your balance. it's on your dashboard.",
   addFunds: "add funds here:",

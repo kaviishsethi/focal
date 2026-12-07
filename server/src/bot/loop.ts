@@ -738,6 +738,30 @@ export function createChatLoop({
     }
   }
 
+  const dmSetupNudgeAt = 3;
+
+  /**
+   * After a few DM messages from a member without a wallet (e.g. research questions, quotes, or agent asks before
+   * any card), send one calm setup prompt + link. Shares claimNudge so a member is nudged at most once per nudgeGapMs.
+   */
+  async function maybeNudgeDmSetup(event: InboundMessage): Promise<void> {
+    if (!setupUrl || activeWallet(event.handle)) return;
+    const row = storage.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE groupId = ? AND memberId = ?")
+      .get(event.groupId, event.handle) as { n?: number } | undefined;
+    if ((row?.n ?? 0) < dmSetupNudgeAt) return;
+    if (!storage.claimNudge(event.groupId, event.handle, Date.now())) return;
+    try {
+      const texts = await setupTexts(event.groupId, undefined, event.messageId, event.handle, {
+        setup: dmLines.chatNudge, sentLink: lines.sentLink, textFirst: lines.textFirst,
+      });
+      if (texts.length) void answer(event.groupId, undefined, texts).catch(() => {
+        if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: event.groupId });
+      });
+    } catch {
+      if (!pacing.stopped) logger.warn("setup nudge failed", { groupId: event.groupId });
+    }
+  }
+
   /**
    * The wallet Bluff calls from for a chat identity: its bound member's, with Bluff's signer active. Undefined means
    * they set up first. A paused wallet is set up.
@@ -1392,23 +1416,36 @@ export function createChatLoop({
     if (agents && agentCommand) {
       const member = identities.member(app, handle) ?? handle;
       try {
-        return reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+        reply(agentChatReply(agents, member, agentCommand, catalog.forTime(now), now));
+        void maybeNudgeDmSetup(event);
+        return;
       } catch {
         logger.warn("agent command failed", { groupId });
         return reply(lines.readFailed);
       }
     }
     const lookup = parseLookup(words);
-    if (lookup) return lookupNow(event, lookup);
+    if (lookup) {
+      await lookupNow(event, lookup);
+      void maybeNudgeDmSetup(event);
+      return;
+    }
     const line = stockLine(words);
-    if (line !== undefined) return reply(line);
+    if (line !== undefined) {
+      reply(line);
+      void maybeNudgeDmSetup(event);
+      return;
+    }
     const research = parseDmResearch(words);
     if (research) {
       if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
-      return lookupNow(event, research);
+      await lookupNow(event, research);
+      void maybeNudgeDmSetup(event);
+      return;
     }
     if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
-    await dmPrice(event, words);
+    const postedCard = await dmPrice(event, words);
+    if (!postedCard) void maybeNudgeDmSetup(event);
   }
 
   /**
@@ -1417,7 +1454,7 @@ export function createChatLoop({
    * between, then posted as the DM's card (postOffer). Always answered: the card, or one line saying why not. Only a
    * belief from this message, in this DM, by this member counts, and only an offer on those.
    */
-  async function dmPrice(event: InboundMessage, take: string): Promise<void> {
+  async function dmPrice(event: InboundMessage, take: string): Promise<boolean> {
     const { groupId, handle } = event;
     const reply = (text: string) => post(groupId, [[text, { replyTo: event.messageId }]]);
     const now = Date.now();
@@ -1435,19 +1472,24 @@ export function createChatLoop({
       plan = await buildPortfolio({ window, messageId: event.messageId, memberId: handle, now, history: dmHistory });
     } catch {
       logger.warn("portfolio build failed", { groupId });
-      return reply(lines.readFailed);
+      reply(lines.readFailed);
+      return false;
     }
-    if (pacing.stopped) return;
+    if (pacing.stopped) return false;
     const beliefs = plan.beliefs.filter((belief) =>
       belief.groupId === groupId && belief.memberId === handle && belief.messageIds[0] === event.messageId);
     if (!beliefs.length) {
       try {
         const check = plan.decide(now);
-        if (check.reply) return reply(check.reply);
+        if (check.reply) {
+          reply(check.reply);
+          return false;
+        }
       } catch {
         // Fall through to standard noTake reply.
       }
-      return reply(dmLines.noTake);
+      reply(dmLines.noTake);
+      return false;
     }
     // A DM's beliefs are receipts only: never logged for the social game, so no board, roast or frozen call has them.
     stampBeliefs(beliefs.filter((belief) => storage.addBelief(belief, now)));
@@ -1457,18 +1499,27 @@ export function createChatLoop({
       decided = plan.decide(catalog.prepareBelief ? Date.now() : now);
     } catch {
       logger.warn("portfolio build failed", { groupId });
-      return reply(lines.readFailed);
+      reply(lines.readFailed);
+      return false;
     }
     const { offer, reason } = decided;
     const ours = new Set(beliefs.map((belief) => belief.id));
-    if (!offer) return reply(decided.reply ?? noOfferLine(reason ?? "no_market"));
+    if (!offer) {
+      reply(decided.reply ?? noOfferLine(reason ?? "no_market"));
+      return false;
+    }
     if (!offer.beliefs.every((belief) => ours.has(belief.id)) || !ours.has(offer.basket.belief.id)) {
       logger.warn("portfolio offer outside its take", { groupId });
-      return reply(lines.noMarket);
+      reply(lines.noMarket);
+      return false;
     }
     const card = dmCard(offer.text, labels, transport.cardFormat === "html");
-    if (card === undefined) return reply(lines.noMarket);
+    if (card === undefined) {
+      reply(lines.noMarket);
+      return false;
+    }
     postOffer(groupId, self, offer, card, true);
+    return true;
   }
 
   /** A DM's own words: the member's account, or a line saying a group's boards, fades and tabs are for a group. */

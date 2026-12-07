@@ -281,6 +281,23 @@ describe("investing in a DM", () => {
     expect(h.confirmations()).toEqual([]);
   });
 
+  it("nudges an unfunded DM member to set up after 3 messages, once per day", async () => {
+    h = harness();
+    await h.message("nvda price");
+    expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^nvda's at \$/)]);
+    await h.message("sol price");
+    expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^sol's at \$/)]);
+    await h.message("what stocks can i trade?");
+    expect(h.fresh().map(([, text]) => text)).toEqual([
+      expect.stringContaining("perps on phoenix"),
+      dmLines.chatNudge,
+      "https://bluff.example/setup",
+    ]);
+    // 4th message does not double-nudge within the daily window.
+    await h.message("btc price");
+    expect(h.fresh().map(([, text]) => text)).toEqual([expect.stringMatching(/^btc's at \$/)]);
+  });
+
   it("puts a Telegram user's tokened setup link right in their own DM", async () => {
     h = harness({ app: "telegram" });
     await h.message(quote);
