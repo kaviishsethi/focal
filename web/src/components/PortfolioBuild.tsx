@@ -1,7 +1,7 @@
 // Belief → portfolio, the Build ticket in the dashboard's right rail: the request (one at a time, the newest answer
 // wins), an amount, and the holdings it came back with: one hairline row each, by share, never grouped by venue;
 // then what was left out, the payoff and the receipt. With nothing built yet, the empty state is a few beliefs you could text, one tap from
-// the field.
+// the field. A page can hand it a belief (an idea picked on Explore), which lands in the field ready to build.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFor } from "../lib/cards.ts";
 import { curveAt, pnlAt, usd } from "../lib/payoff.ts";
@@ -110,7 +110,7 @@ function positiveRestMove(curve: PayoffView["curve"]) {
 }
 
 /** The studio: a belief, an amount, Build; then the portfolio. Nothing here signs or moves money. */
-export function PortfolioStudio({ className }: { className?: string }) {
+export function PortfolioStudio({ className, seed }: { className?: string; seed?: { belief: string } | null }) {
   const build = usePortfolioBuild();
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -126,6 +126,13 @@ export function PortfolioStudio({ className }: { className?: string }) {
     if (minimum > amount) setAmount(AMOUNTS.find((a) => a >= minimum) ?? amount);
     // only a new minimum moves the amount
   }, [minimum]);
+
+  // A belief handed in from a page fills the field and takes the cursor; each hand-off is a new object.
+  useEffect(() => {
+    if (!seed) return;
+    setBelief(seed.belief);
+    field.current?.focus({ preventScroll: true });
+  }, [seed]);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();

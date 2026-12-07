@@ -1,19 +1,79 @@
-/* /dashboard: a two-column workspace on the 1280 grid. The left column (a container, so its tables reflow by its own
-   width) holds net equity, the 240px horizon, the hairline KPI bar, then underline tabs over one hairline holdings
-   table, cash its quiet last row. The 380px right rail sticks beside it: the Trade | Build ticket, then the wallets;
-   surface modules, one hairline, radius 16, nothing nested in a second cage. Below 1040px the rail stacks under the
-   column. Nothing is grouped by venue. No glow, no type under 13px. */
+/* /dashboard: an investing app shell, 1440px fluid. A 228px sidebar (the lockup, the pages, the member's status,
+   wallet and Add money at its foot) beside the page; Home, Explore and Portfolio keep a 368px Trade | Build rail at the
+   right, sticky; Agents, Activity and Ideas take a 980px canvas. 768–1079px: a 200px sidebar and the rail stacked
+   under the page. Under 768px: a top bar and a fixed bottom tab bar. Surface modules, one hairline, radius 16, nothing
+   nested in a second cage. Nothing is grouped by venue. No glow, no type under 13px. */
 
+/* Signed out: the shared nav, the sign-in card and the footer. */
 .db-wrap { width: 100%; max-width: calc(var(--wrap) + 2 * var(--pad)); margin-inline: auto; padding-inline: var(--pad); }
 .db-main { padding-bottom: 112px; }
 
-.db-work {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  align-items: start;
-  gap: 36px;
-  padding-top: 24px;
+/* --- The shell ------------------------------------------------------------------------------------------------- */
+
+.ws { position: relative; display: grid; grid-template-columns: 228px minmax(0, 1fr); align-content: start; max-width: 1440px; margin-inline: auto; }
+.ws .nav-skip { z-index: 40; }
+
+.ws-side {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  height: 100vh;
+  height: 100dvh;
+  padding: 18px 14px 20px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
 }
+.ws-brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 8px; }
+.ws-brand .lockup { min-height: 40px; font-size: 1.125rem; }
+
+.ws-nav ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ws .ws-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--ink-2);
+  font: 500 0.875rem/1 var(--font-ui);
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.ws .ws-link:hover { background: var(--press); color: var(--ink); }
+.ws .ws-link[aria-current="page"] { background: var(--surface); color: var(--ink); }
+/* The page you're on: a short pale-sage bar at the pill's left edge. */
+.ws-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--action);
+}
+.ws-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ws-icon { flex: none; width: 16px; height: 16px; }
+.ws-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-count { margin-left: auto; color: var(--ink-2); font: 500 0.8125rem/1 var(--font-num); }
+
+/* The foot: who, the focal wallet, Add money and Text focal, under one hairline. */
+.ws-foot { display: grid; gap: 12px; margin-top: auto; padding: 16px 8px 0; border-top: 1px solid var(--line); }
+.ws-foot .db-status { justify-self: start; max-width: 100%; }
+.db-status-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-addr { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; color: var(--ink-2); font: 400 0.8125rem/1.4 var(--font-num); }
+.ws-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-text { white-space: nowrap; }
+
+.ws-main { min-width: 0; padding: 28px clamp(20px, 2.6vw, 40px) 96px; }
+.ws-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 32px; max-width: 980px; container: body / inline-size; }
+.ws-railed .ws-body { grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 368px); max-width: 1180px; }
 .db-col { container: col / inline-size; min-width: 0; }
 
 .db-label { margin: 0; color: var(--ink-2); font: 500 0.875rem/1.4 var(--font-ui); }
@@ -91,33 +151,78 @@ p.db-meta { margin: 0; }
 .db-kpi .db-kpi-sub.tone-gain { color: var(--gain); }
 .db-kpi .db-kpi-sub.tone-loss { color: var(--loss); }
 
-/* --- Tabs ------------------------------------------------------------------------------------------------------ */
+/* --- Pages: a title, one line of what it's for, then its tools; sections under a hairline head --------------- */
 
-.db-workspace { margin-top: 36px; }
-.db-tabbar { display: flex; align-items: flex-end; gap: 16px; border-bottom: 1px solid var(--line); }
-.db-tabs { display: flex; flex: 1; gap: 28px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.db-tabs::-webkit-scrollbar { display: none; }
-.db-tab {
-  flex: none;
-  margin-bottom: -1px;
-  padding: 12px 0 13px;
-  border-bottom: 2px solid transparent;
-  color: var(--ink-2);
-  font: 500 0.9375rem/1 var(--font-ui);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
-}
-.db-tab:hover { color: var(--ink); }
-.db-tab[aria-selected="true"] { border-bottom-color: var(--ink); color: var(--ink); }
-.db-count { color: var(--ink-2); font: 400 0.8125rem/1 var(--font-num); }
-/* The rail sits beside the tabs on desktop; only a stacked layout needs the jump to Build. */
-.db-jump { display: none; }
+.db-page-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 20px; }
+.db-title { margin: 0; font: 600 clamp(1.5rem, 2.2vw, 1.875rem)/1.15 var(--font-ui); letter-spacing: -0.03em; }
+.db-page-sub { max-width: 62ch; margin: 0; color: var(--ink-2); font: var(--t-small); }
+.db-page-head > .seg, .db-page-head > .db-tools { margin-top: 10px; }
+.db-page-count { color: var(--ink); }
 
-.db-panel { padding-top: 16px; }
-.db-notice { margin: 16px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--raised); font: 400 0.875rem/1.45 var(--font-ui); }
+.db-section { margin-top: 40px; }
+.db-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.db-h2 { margin: 0; font: 600 1rem/1.3 var(--font-ui); letter-spacing: -0.01em; }
+.db-section-note { padding-top: 12px; }
+.db-go { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--ink-2); font: 500 0.8125rem/1 var(--font-ui); white-space: nowrap; transition: color var(--fast) var(--ease); }
+.db-go:hover { color: var(--ink); }
+.db-go:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+.db-notice { margin: 0 0 20px; padding: 10px 14px; border-radius: 10px; background: var(--raised); font: 400 0.875rem/1.45 var(--font-ui); }
 .db-filter { margin-bottom: 12px; }
-.db-summary { margin: 0 0 12px; color: var(--ink-2); font: 400 0.875rem/1.4 var(--font-ui); }
+.db-page-head > .db-filter { justify-self: start; margin-bottom: 0; }
+.db-summary { color: var(--ink-2); font: 400 0.875rem/1.4 var(--font-ui); }
+
+/* Home: the two overview strips side by side while the column is wide. */
+.db-strips { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; }
+.db-strips > .db-section { min-width: 0; }
+
+.db-snap-grid { display: grid; grid-template-columns: minmax(0, 1fr) 112px 112px; align-items: center; gap: 16px; padding: 14px 12px; }
+.db-snap-main { display: grid; gap: 4px; min-width: 0; text-align: left; }
+
+.db-trend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--fast) var(--ease);
+}
+.db-trend:hover { background: var(--surface); }
+.db-trend:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.db-trend-go { color: var(--ink-2); font: 500 0.8125rem/1 var(--font-ui); transition: color var(--fast) var(--ease); }
+.db-trend:hover .db-trend-go { color: var(--gain); }
+
+.db-strip-agent { display: grid; gap: 4px; padding: 14px 0; }
+.db-strip-agent .db-agent-read { color: var(--ink-2); }
+
+/* Explore: search and the asset classes, then one hairline market table; ideas under it. */
+.db-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.db-tools-search { flex: 1 1 240px; }
+/* Five classes can outrun a phone: the pills scroll inside themselves, never the page. */
+.db-classes { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.db-classes::-webkit-scrollbar { display: none; }
+.db-classes .seg-option { flex: none; }
+
+.db-mkt-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 64px 132px; align-items: center; gap: 16px; padding-inline: 12px; }
+.db-thead.db-mkt-grid { padding-block: 0 10px; border-bottom: 1px solid var(--line); }
+.db-mkt { position: relative; min-height: 64px; padding-block: 10px; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
+.db-mkt:hover { background: var(--surface); }
+/* The asset is the row's button; its box stretches over the row, so any cell picks it. The sides sit above it. */
+.db-mkt-main { display: grid; gap: 4px; min-width: 0; text-align: left; }
+.db-mkt-main::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.db-mkt-main:focus-visible { outline: none; }
+.db-mkt-main:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.db-mkt-act { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 6px; }
+.db-mkt-act .calm-btn { min-width: 56px; padding-inline: 10px; }
+
+.db-beliefs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.db-belief { display: grid; grid-template-rows: auto 1fr auto; justify-items: start; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.db-belief .db-quote { font-weight: 500; }
 
 .db-rows { margin: 0; padding: 0; list-style: none; }
 .db-rows > li { border-bottom: 1px solid var(--line); }
@@ -285,12 +390,13 @@ p.db-meta { margin: 0; }
 
 /* --- Rail ------------------------------------------------------------------------------------------------------ */
 
-/* Sticky under the nav; --rail-top goes negative when the rail is taller than the window, so it sticks by its bottom. */
-.db-rail { position: sticky; top: var(--rail-top, 84px); display: grid; align-content: start; gap: 16px; }
-.db-module { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); scroll-margin-top: 84px; }
+/* Sticky at the top; --rail-top goes negative when the rail is taller than the window, so it sticks by its bottom. */
+.db-rail { position: sticky; top: var(--rail-top, 24px); display: grid; align-content: start; gap: 16px; min-width: 0; }
+.db-rail[hidden] { display: none; }
+.db-module { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); scroll-margin-top: 72px; }
+.db-ticket:focus { outline: none; }
 .db-module-title { margin: 0; font: 600 0.9375rem/1.3 var(--font-ui); letter-spacing: -0.01em; }
 
-.db-power { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .db-power-figure { margin: 0; font: 500 1.75rem/1.1 var(--font-num); letter-spacing: -0.04em; }
 .db-unit { color: var(--ink-2); font: 500 0.8125rem/1 var(--font-ui); letter-spacing: 0; }
 
@@ -299,7 +405,6 @@ p.db-meta { margin: 0; }
 .db-acct > div:last-child { padding-bottom: 0; border-bottom: 0; }
 .db-acct dt { color: var(--ink-2); font: 500 0.8125rem/1.3 var(--font-ui); }
 .db-acct dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0; font: 400 0.875rem/1.45 var(--font-ui); }
-.db-signer { display: inline-flex; align-items: center; gap: 8px; }
 .db-mainnet { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .db .wc-btn { font: 500 0.875rem/1.4 var(--font-ui); }
 .db .wc { font: 400 0.875rem/1.45 var(--font-ui); }
@@ -438,45 +543,85 @@ p.db-meta { margin: 0; }
   .db-card { grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; }
 }
 
-@media (max-width: 1039px) {
-  .db-work { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+@container col (min-width: 640px) {
+  .db-strips { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+@container col (max-width: 639px) {
+  .db-snap-grid { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
+  .db-snap-grid > :last-child { grid-column: 2; }
+  .db-mkt-grid { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main price" "main act"; gap: 6px 12px; }
+  .db-mkt-main { grid-area: main; }
+  .db-mkt > .db-figure { grid-area: price; }
+  .db-mkt-act { grid-area: act; }
+  .db-mkt-class, .db-mkt-lev { display: none; }
+}
+
+@container col (min-width: 720px) {
+  .db-beliefs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Under 1080px the rail stacks under the page; wide enough, the ticket and buying power sit side by side. */
+@media (max-width: 1079px) {
+  .ws { grid-template-columns: 200px minmax(0, 1fr); }
+  .ws-side { padding-inline: 10px; }
+  .ws-foot { padding-inline: 4px; }
+  .ws-railed .ws-body { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
   .db-rail { position: static; }
-  .db-jump {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    min-height: 32px;
-    margin-bottom: 8px;
-    padding: 0 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: 8px;
-    color: var(--ink);
-    font: 500 0.8125rem/1 var(--font-ui);
-    text-decoration: none;
+  @container body (min-width: 720px) {
+    .db-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   }
 }
 
-/* Stacked on a tablet: the ticket on the left, the account beside it. */
-@media (min-width: 720px) and (max-width: 1039px) {
-  .db-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+/* Phones: the sidebar becomes a top bar (the lockup, the member's status, Add money) and its pages a bottom tab bar. */
+@media (max-width: 767px) {
+  .ws { grid-template-columns: minmax(0, 1fr); }
+  .ws-side {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    height: auto;
+    padding: 8px 16px;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ws-brand { flex: 1; min-width: 0; justify-content: flex-start; padding: 0; }
+  .ws-foot { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .ws-foot .db-status { max-width: 150px; }
+  .ws-addr, .ws-text { display: none; }
+
+  .ws-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .ws-nav ul { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0; }
+  .ws .ws-link { flex-direction: column; justify-content: center; gap: 4px; min-height: 56px; padding: 6px 2px; font-size: 0.8125rem; }
+  .ws .ws-link:hover, .ws .ws-link[aria-current="page"] { background: transparent; }
+  .ws-link[aria-current="page"]::before { top: -4px; bottom: auto; left: calc(50% - 10px); width: 20px; height: 2px; }
+  .ws-icon { width: 18px; height: 18px; }
+  .ws-label { max-width: 100%; }
+  .ws-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; padding: 2px 5px; border-radius: 999px; background: var(--raised); color: var(--ink); }
+
+  .ws-main { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
+  .db .db-chart { height: 180px; }
+  .db-sources { display: none; }
+  .db-module { padding: 18px 16px; }
+  .db-rival-sides { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .db-rival-side + .db-rival-side { padding: 12px 0 0; border-top: 1px solid var(--line); border-left: 0; }
 }
 
 @media (max-width: 640px) {
-  .db-work { padding-top: 12px; }
-  .db .db-chart { height: 180px; }
-  .db-sources { display: none; }
-  /* Five tabs need the whole width: the jump to the ticket steps up to its own row, at the right. */
-  .db-tabbar { flex-wrap: wrap; gap: 4px 10px; }
-  .db-tabs { flex-basis: 100%; gap: 16px; }
-  .db-tab { font-size: 0.875rem; }
-  .db-jump { order: -1; margin: 0 0 0 auto; padding: 0 10px; }
   .db-signin { grid-template-columns: minmax(0, 1fr); }
   .db-signin-iris { order: -1; width: 140px; }
-  .db-rival-sides { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .db-rival-side + .db-rival-side { padding: 12px 0 0; border-top: 1px solid var(--line); border-left: 0; }
-  .db-module { padding: 18px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .db-step-go, .db-pos-row, .db-switch-tab, .db-search, .db-chip, .db-result-sym { transition: none; }
+  .db-step-go, .db-pos-row, .db-switch-tab, .db-search, .db-chip, .db-result-sym, .ws .ws-link, .db-go, .db-trend, .db-trend-go, .db-mkt { transition: none; }
 }

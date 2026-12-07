@@ -1,13 +1,15 @@
-// The member's dashboard: a two-column investing workspace under the shared nav. The left column is the portfolio —
-// its value in mono figures, a horizon of net P&L you can scrub, a hairline KPI bar, then underline tabs: Portfolio
-// (every holding named by what it holds, its share of the whole, and idle cash as the last row; each row opens into
-// its legs, where the venue and receipt live, and closes only after the dollar figure is read back), Agents (the
-// analysts and triggers focal runs), Activity (the closed-trade ledger), and Ideas, only while a group chat has an
-// idea open or money on both sides of one. The right rail sticks beside it: one ticket that trades any single asset
-// by hand or builds a portfolio from a belief, then buying power and wallets. Nothing on the page is grouped by
-// venue. Below 1040px the rail stacks under the column and a Trade link jumps to it.
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+// The member's dashboard: an investing app shell. A left sidebar names the pages (Home, Explore, Portfolio, Agents,
+// Activity, and Ideas only while a group chat has one open or money on both sides of one) and pins the member's
+// status, wallet and Add money at its foot. Home is the overview: equity over a horizon you can scrub, the KPI bar, a
+// holdings snapshot, trending markets and active agents. Explore lists every live market by asset class, never by
+// venue, with one-tap Buy / Short / Yes / No, then belief ideas that open Build. Portfolio is the full holdings table,
+// each row opening into its legs and closing only after the dollar figure is read back. Agents runs the analysts and
+// triggers; Activity is the closed-trade ledger. Home, Explore and Portfolio keep a Trade | Build rail beside them;
+// the other pages take the width. Below 1080px the rail stacks under the page; below 768px the sidebar becomes a
+// top bar and a bottom tab bar.
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import focalMark from "../../../docs/brand/focal-mark-mid.svg";
 import { BrandFooter } from "../components/BrandFooter.tsx";
 import { ConvictionSplit } from "../components/ConvictionTicket.tsx";
 import { apportion, DotRow } from "../components/Dots.tsx";
@@ -50,66 +52,141 @@ import { SessionContext, type Session } from "../session.ts";
 import { AddFunds } from "./AddFunds.tsx";
 import "../sheet.css";
 
-type Tab = "portfolio" | "agents" | "activity" | "ideas";
+export type View = "home" | "explore" | "portfolio" | "agents" | "activity" | "ideas";
 type Rivalry = DashboardSummaryResponse["rivalries"][number];
 type Source = "all" | SourceKind;
 type Token = () => Promise<string>;
-type Landed = (next: DashboardSummaryResponse, message: string, then?: Tab) => void;
+type Landed = (next: DashboardSummaryResponse, message: string, then?: View) => void;
 type Ticket = "trade" | "build";
 /** The member's agents: never in the way of the dashboard, so a server without them just reads as offline. */
 type Agents = { state: "loading" } | { state: "ready"; list: DashboardAgent[] } | { state: "offline" };
+/** The live feed, shared by Home, Explore and the ticket; offline never holds up the rest of the page. */
+type Markets = { state: "loading" } | { state: "ready"; assets: Asset[] } | { state: "offline" };
+/** An asset and side picked on a page, for the ticket to load. A new object each time, so the same pick re-applies. */
+type Order = { key: string; side: TradeSide };
 
+const VIEWS: readonly View[] = ["home", "explore", "portfolio", "agents", "activity", "ideas"];
+/** The pages the Trade | Build rail stays beside. */
+const RAILED: ReadonlySet<View> = new Set(["home", "explore", "portfolio"]);
 const SOURCES: readonly SourceKind[] = ["imessage", "telegram", "web", "x"];
 const PRESETS = [10, 20, 50, 100] as const;
 /** The server's ceiling for one trade on an idea (CardActionInput). */
 const MAX_CALL_USD = 10_000;
-/** The rail's ticket, for the jump link and the empty account's last step. */
+/** The rail's ticket, which picks on a page scroll to when the rail is stacked. */
 const TICKET_ID = "ticket";
-/** Where the rail sticks: under the 68px nav, with a 16px breath. */
-const RAIL_TOP = 84;
+/** Where the rail sticks: 24px under the top of the window. */
+const RAIL_TOP = 24;
+/** The longest the live feed may take before the ticket says it's offline and offers a retry. */
+const MARKETS_WAIT_MS = 8_000;
+/** Below this width the rail stacks under the page (sheet.css says the same). */
+const STACKED = "(max-width: 1079px)";
 
 export function Dashboard() {
   const session = useContext(SessionContext);
   if (session?.ready && session.address) return <DashboardAccount key={session.address} session={session} />;
   return (
-    <Shell>
-      <section className="db-signin db-wrap" aria-labelledby="db-signin-title">
-        <div className="db-signin-copy">
-          <h1 id="db-signin-title" className="db-signin-title">Your focal portfolio</h1>
-          {session && !session.ready ? (
-            <p className="db-quiet" role="status">Loading your account…</p>
-          ) : (
-            <>
-              <p className="db-lead">Every belief you text focal becomes a live position here: what it’s worth, what it holds, and the receipt.</p>
-              {session ? (
-                <button type="button" className="btn-primary" onClick={() => void session.signIn()}>
-                  Sign in with phone
-                </button>
-              ) : (
-                <a className="btn-primary" href="/setup">
-                  Sign in with phone
-                </a>
-              )}
-            </>
-          )}
-        </div>
-        <FocalIris className="db-signin-iris" />
-      </section>
-    </Shell>
-  );
-}
-
-/** The nav, the page every state shares, and the footer. */
-function Shell({ children }: { children: ReactNode }) {
-  return (
     <div className="db brand brand-calm">
       <SiteNav current="/dashboard" />
       <main id="main" className="db-main">
-        {children}
+        <section className="db-signin db-wrap" aria-labelledby="db-signin-title">
+          <div className="db-signin-copy">
+            <h1 id="db-signin-title" className="db-signin-title">Your focal portfolio</h1>
+            {session && !session.ready ? (
+              <p className="db-quiet" role="status">Loading your account…</p>
+            ) : (
+              <>
+                <p className="db-lead">Every belief you text focal becomes a live position here: what it’s worth, what it holds, and the receipt.</p>
+                {session ? (
+                  <button type="button" className="btn-primary" onClick={() => void session.signIn()}>
+                    Sign in with phone
+                  </button>
+                ) : (
+                  <a className="btn-primary" href="/setup">
+                    Sign in with phone
+                  </a>
+                )}
+              </>
+            )}
+          </div>
+          <FocalIris className="db-signin-iris" />
+        </section>
       </main>
       <BrandFooter />
     </div>
   );
+}
+
+// --- Pages and the URL -------------------------------------------------------------------------------------------
+
+/** The page a URL names, `?view=explore` or `/dashboard/explore`; Home for anything else. */
+export function viewOf(pathname: string, search = ""): View {
+  const named = new URLSearchParams(search).get("view") ?? pathname.replace(/^\/dashboard\/?/, "").split("/")[0] ?? "";
+  return (VIEWS as readonly string[]).includes(named) ? (named as View) : "home";
+}
+
+/** Where a page lives: `/dashboard` for Home, `/dashboard/<view>` for the rest. */
+const pathOf = (view: View) => (view === "home" ? "/dashboard" : `/dashboard/${view}`);
+
+/** The page to open on: the one the address bar names when it's a dashboard address. */
+function firstView(): View {
+  if (typeof window === "undefined" || !window.location.pathname.startsWith("/dashboard")) return "home";
+  return viewOf(window.location.pathname, window.location.search);
+}
+
+/** Says the page in the address bar without a new history entry, and only on a dashboard address. */
+function writeView(view: View) {
+  if (typeof window === "undefined" || typeof window.history?.replaceState !== "function") return;
+  const { pathname, search, hash } = window.location;
+  if (!pathname.startsWith("/dashboard")) return;
+  const rest = new URLSearchParams(search);
+  rest.delete("view");
+  const query = rest.toString();
+  const next = `${pathOf(view)}${query ? `?${query}` : ""}${hash}`;
+  if (next !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, "", next);
+}
+
+const matchesMedia = (query: string) => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+
+/** On a stacked layout the ticket sits under the page: bring it up, and put focus on it. */
+function revealTicket() {
+  if (!matchesMedia(STACKED)) return;
+  const el = document.getElementById(TICKET_ID);
+  el?.scrollIntoView?.({ block: "start", behavior: matchesMedia("(prefers-reduced-motion: reduce)") ? "auto" : "smooth" });
+  el?.focus({ preventScroll: true });
+}
+
+// --- The account ---------------------------------------------------------------------------------------------------
+
+/** The live feed, read once the summary is in. A slow, failed or half-shaped answer settles as offline, never hangs. */
+function useMarkets(enabled: boolean): { markets: Markets; retry: () => void } {
+  const [markets, setMarkets] = useState<Markets>({ state: "loading" });
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setMarkets({ state: "loading" });
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("live markets took too long")), MARKETS_WAIT_MS);
+    });
+    // assetsOf runs inside the chain, so a response it can't read lands in the offline branch too.
+    Promise.race([fetchLiveMarkets(), late])
+      .then((feed) => assetsOf(feed))
+      .then(
+        (assets) => {
+          if (live) setMarkets({ state: "ready", assets });
+        },
+        () => {
+          if (live) setMarkets({ state: "offline" });
+        },
+      )
+      .finally(() => clearTimeout(timer));
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [enabled, reads]);
+  return { markets, retry: () => setReads((n) => n + 1) };
 }
 
 function DashboardAccount({ session }: { session: Session }) {
@@ -122,13 +199,17 @@ function DashboardAccount({ session }: { session: Session }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("portfolio");
+  const [view, setView] = useState<View>(firstView);
   const [funding, setFunding] = useState(false);
   const [ticket, setTicket] = useState<Ticket>("trade");
+  const [order, setOrder] = useState<Order | null>(null);
+  const [seed, setSeed] = useState<{ belief: string } | null>(null);
   // A browser wallet, connected read-only: its mainnet balance, without a Privy sign-in.
   const wallet = useSolanaWallet();
   const [agents, setAgents] = useState<Agents>({ state: "loading" });
   const [agentReads, setAgentReads] = useState(0);
+  const loaded = data !== null;
+  const { markets, retry: retryMarkets } = useMarkets(loaded);
 
   useEffect(() => {
     let live = true;
@@ -179,10 +260,14 @@ function DashboardAccount({ session }: { session: Session }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [funding]);
 
-  // The rail sticks under the nav while it fits the window; taller, it scrolls with the page and then sticks by its
-  // bottom edge, so every module stays reachable without a scroll box of its own.
+  // Ideas exists only while a group chat has one open or money on both sides of one; a solo investor never sees it.
+  const group = data !== null && (data.openCards.length > 0 || data.rivalries.length > 0);
+  const page: View = view === "ideas" && data !== null && !group ? "home" : view;
+  const railed = RAILED.has(page);
+
+  // The rail sticks while it fits the window; taller, it scrolls with the page and then sticks by its bottom edge,
+  // so every module stays reachable without a scroll box of its own.
   const rail = useRef<HTMLElement>(null);
-  const loaded = data !== null;
   useLayoutEffect(() => {
     const el = rail.current;
     if (!el) return;
@@ -197,10 +282,15 @@ function DashboardAccount({ session }: { session: Session }) {
     };
   }, [loaded]);
 
+  const go = (next: View) => {
+    setView(next);
+    writeView(next);
+    if (typeof window !== "undefined" && window.scrollY > 0) window.scrollTo({ top: 0 });
+  };
   const landed: Landed = (next, message, then) => {
     setData(next);
     setNotice(message);
-    if (then) setTab(then);
+    if (then) go(then);
   };
   const fund = () => setFunding(true);
   // The empty account's last step: open Build, then put the cursor in its field (it must be visible to take focus).
@@ -210,54 +300,101 @@ function DashboardAccount({ session }: { session: Session }) {
     field?.scrollIntoView?.({ block: "center", behavior: "smooth" });
     field?.focus({ preventScroll: true });
   };
+  const trade = (asset: Asset, side: TradeSide) => {
+    flushSync(() => {
+      setTicket("trade");
+      setOrder({ key: asset.key, side });
+    });
+    revealTicket();
+  };
+  const buildFrom = (belief: string) => {
+    flushSync(() => {
+      setTicket("build");
+      setSeed({ belief });
+    });
+    revealTicket();
+  };
   const traded = (next: DashboardSummaryResponse) => {
     setData(next);
     setNotice(null);
-    setTab("portfolio");
+    go("portfolio");
   };
 
   return (
-    <Shell>
-      {failure && !data && (
-        <section className="db-state db-wrap">
-          <p className="db-quiet">{failure}</p>
-          <button type="button" className="calm-btn" onClick={() => setLoads((n) => n + 1)}>
-            Try again
-          </button>
-        </section>
-      )}
-      {!data && !failure && (
-        <section className="db-state db-wrap" aria-busy="true">
-          <p className="db-quiet">Loading your numbers…</p>
-        </section>
-      )}
-      {data && (
-        <div className="db-wrap db-work">
-          <div className="db-col">
-            <Performance data={data} />
-            <Tabs
-              data={data}
-              agents={agents}
-              onAgents={(list) => setAgents({ state: "ready", list })}
-              onAgentsRetry={() => {
-                setAgents({ state: "loading" });
-                setAgentReads((n) => n + 1);
-              }}
-              tab={tab}
-              setTab={setTab}
-              notice={notice}
-              token={token}
-              landed={landed}
-              onFund={fund}
-              onBuild={startBuild}
-            />
+    <div className="db brand brand-calm ws">
+      <a className="nav-skip" href="#main">
+        Skip to content
+      </a>
+      <Sidebar
+        view={page}
+        data={data}
+        group={group}
+        agents={agents}
+        onFund={fund}
+        go={(next) => {
+          setNotice(null);
+          go(next);
+        }}
+      />
+      <main id="main" className={`ws-main${railed ? " ws-railed" : ""}`}>
+        {failure && !data && (
+          <section className="db-state">
+            <p className="db-quiet">{failure}</p>
+            <button type="button" className="calm-btn" onClick={() => setLoads((n) => n + 1)}>
+              Try again
+            </button>
+          </section>
+        )}
+        {!data && !failure && (
+          <section className="db-state" aria-busy="true">
+            <p className="db-quiet">Loading your numbers…</p>
+          </section>
+        )}
+        {data && (
+          <div className="ws-body">
+            <div className="db-col">
+              {notice && (
+                <p className="db-notice" role="status">
+                  {notice}
+                </p>
+              )}
+              {page === "home" && (
+                <HomeView data={data} markets={markets} retryMarkets={retryMarkets} agents={agents} go={go} onTrade={trade} onFund={fund} onBuild={startBuild} />
+              )}
+              {page === "explore" && <ExploreView markets={markets} retry={retryMarkets} onTrade={trade} onBuild={buildFrom} />}
+              {page === "portfolio" && <PortfolioView data={data} token={token} landed={landed} onFund={fund} onBuild={startBuild} />}
+              {page === "agents" && (
+                <AgentsView
+                  agents={agents}
+                  token={token}
+                  onList={(list) => setAgents({ state: "ready", list })}
+                  retry={() => {
+                    setAgents({ state: "loading" });
+                    setAgentReads((n) => n + 1);
+                  }}
+                />
+              )}
+              {page === "activity" && <ActivityView data={data} />}
+              {page === "ideas" && <IdeasView data={data} token={token} landed={landed} />}
+            </div>
+            {/* Mounted on every page, so the ticket keeps its work; shown beside the pages that trade. */}
+            <aside ref={rail} className="db-rail" aria-label="account" hidden={!railed}>
+              <TicketModule
+                ticket={ticket}
+                setTicket={setTicket}
+                member={data.member}
+                token={token}
+                traded={traded}
+                markets={markets}
+                retry={retryMarkets}
+                order={order}
+                seed={seed}
+              />
+              <Wallets data={data} wallet={wallet} />
+            </aside>
           </div>
-          <aside ref={rail} className="db-rail" aria-label="account">
-            <TicketModule ticket={ticket} setTicket={setTicket} member={data.member} token={token} traded={traded} />
-            <Wallets data={data} wallet={wallet} onFund={fund} />
-          </aside>
-        </div>
-      )}
+        )}
+      </main>
       {funding && (
         <AddFunds
           initialAmount="25"
@@ -267,7 +404,143 @@ function DashboardAccount({ session }: { session: Session }) {
           }}
         />
       )}
-    </Shell>
+    </div>
+  );
+}
+
+// --- Sidebar -------------------------------------------------------------------------------------------------------
+
+const NAV_LABEL: Record<View, string> = { home: "Home", explore: "Explore", portfolio: "Portfolio", agents: "Agents", activity: "Activity", ideas: "Ideas" };
+
+/** 24-unit stroke glyphs, drawn at 16px in the sidebar and 18px in the bottom bar. */
+const NAV_ICON: Record<View, ReactNode> = {
+  home: <path d="M4 10.4 12 4l8 6.4V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />,
+  explore: (
+    <>
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="m15.4 8.6-2.1 4.7-4.7 2.1 2.1-4.7z" />
+    </>
+  ),
+  portfolio: (
+    <>
+      <path d="M11 4.05A8 8 0 1 0 19.95 13H11z" />
+      <path d="M14 3.5a7 7 0 0 1 6.5 6.5H14z" />
+    </>
+  ),
+  agents: (
+    <>
+      <circle cx="12" cy="12" r="8.25" />
+      <circle cx="12" cy="12" r="3.75" />
+      <path d="m12 12 5.6-5.6" />
+    </>
+  ),
+  activity: <path d="M3.75 12h3.5l2.5-6.25 4.5 12.5 2.5-6.25h3.5" />,
+  ideas: <path d="M4.75 5.25h14.5v10h-7.5l-4 3.5v-3.5h-3z" />,
+};
+
+function NavIcon({ view }: { view: View }) {
+  return (
+    <svg className="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {NAV_ICON[view]}
+    </svg>
+  );
+}
+
+function Sidebar(props: { view: View; data: DashboardSummaryResponse | null; group: boolean; agents: Agents; onFund: () => void; go: (view: View) => void }) {
+  const { data } = props;
+  // A count shows only when there's something to count: never a page that reads 0.
+  const some = (n: number) => (n > 0 ? n : null);
+  const liveAgents = props.agents.state === "ready" ? props.agents.list.filter((a) => a.status === "live").length : 0;
+  const items: { key: View; count: number | null }[] = [
+    { key: "home", count: null },
+    { key: "explore", count: null },
+    { key: "portfolio", count: some(data?.positions.length ?? 0) },
+    { key: "agents", count: some(liveAgents) },
+    { key: "activity", count: null },
+    ...(props.group ? [{ key: "ideas" as const, count: some(data?.openCards.length ?? 0) }] : []),
+  ];
+
+  function follow(e: MouseEvent<HTMLAnchorElement>, view: View) {
+    // A modified click opens the page in a new tab, as a link should.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    props.go(view);
+  }
+
+  return (
+    <header className="ws-side">
+      <div className="ws-brand">
+        <a className="lockup" href="/" aria-label="focal home">
+          <img src={focalMark} alt="" width={24} height={24} />
+          <span>focal</span>
+        </a>
+        {data?.mode === "paper" && <span className="db-tag">Paper</span>}
+      </div>
+      <nav className="ws-nav" aria-label="Workspace">
+        <ul>
+          {items.map((item) => (
+            <li key={item.key}>
+              <a className="ws-link" href={pathOf(item.key)} aria-current={props.view === item.key ? "page" : undefined} onClick={(e) => follow(e, item.key)}>
+                <NavIcon view={item.key} />
+                <span className="ws-label">{NAV_LABEL[item.key]}</span>
+                {item.count !== null && <> <span className="ws-count num">{item.count}</span></>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {data && <Account member={data.member} onFund={props.onFund} />}
+    </header>
+  );
+}
+
+/** The sidebar's foot: who's signed in and whether focal can trade, the focal wallet, Add money, Text focal. */
+function Account({ member, onFund }: { member: DashboardSummaryResponse["member"]; onFund: () => void }) {
+  const signer = signerOf(member);
+  const address = member.walletAddress;
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  async function copy() {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+    } catch {
+      // The address stays on screen to select by hand.
+    }
+  }
+
+  return (
+    <div className="ws-foot" aria-label="wallet and access" role="group">
+      <a className="db-status" href={signer.href}>
+        <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
+        <span className="db-status-name">{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
+      </a>
+      {address && (
+        <p className="ws-addr">
+          <span className="addr num" title={address}>
+            {shortAddress(address)}
+          </span>
+          <button type="button" className="calm-link" aria-label={copied ? "Address copied" : "Copy address"} onClick={() => void copy()}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </p>
+      )}
+      <div className="ws-actions">
+        <button type="button" className="calm-btn calm-btn-sm" onClick={onFund}>
+          Add money
+        </button>
+        <a className="calm-link ws-text" href="/setup">
+          Text focal
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -297,7 +570,6 @@ function Performance({ data }: { data: DashboardSummaryResponse }) {
   const { metrics, member } = data;
   const [whole, cents] = equityParts(metrics.totalEquityUsd);
   const net = signedUsd(metrics.netPnlUsd);
-  const signer = signerOf(member);
   const path = pnlPath(data);
   const labels = pathLabels(data);
   const [at, setAt] = useState<number | null>(null);
@@ -337,11 +609,6 @@ function Performance({ data }: { data: DashboardSummaryResponse }) {
         <h1 id="db-perf-title" className="db-label">
           Portfolio value
         </h1>
-        <a className="db-status" href={signer.href}>
-          <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
-          <span>{member.displayName}</span> <span className="db-status-state">· {signer.label}</span>
-        </a>
-        {data.mode === "paper" && <span className="db-tag">Paper</span>}
         {member.connectedSources.length > 0 && (
           <span className="db-sources" title="Where you text focal">
             {member.connectedSources.map((s) => SOURCE_NAME[s]).join(" · ")}
@@ -431,93 +698,364 @@ function signedPct(value: number): string {
   return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded)}%`;
 }
 
-// --- Tabs --------------------------------------------------------------------------------------------------------
+// --- Pages ---------------------------------------------------------------------------------------------------------
 
-function Tabs(props: {
+/** Every page but Home opens on its name, one line of what it's for, and its tools. */
+function PageHead(props: { title: string; sub: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="db-page-head">
+      <h1 className="db-title">{props.title}</h1>
+      <p className="db-page-sub">{props.sub}</p>
+      {props.children}
+    </header>
+  );
+}
+
+/** A section under a page: its title, and an action at the right. */
+function SectionHead(props: { id: string; title: string; action?: ReactNode }) {
+  return (
+    <div className="db-section-head">
+      <h2 id={props.id} className="db-h2">
+        {props.title}
+      </h2>
+      {props.action}
+    </div>
+  );
+}
+
+/** A quiet "go there" button: "View all →". */
+function GoLink({ children, onClick }: { children: string; onClick: () => void }) {
+  return (
+    <button type="button" className="db-go" onClick={onClick}>
+      {children}
+      <span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
+/** Home: the portfolio at a glance, what's moving, and who's watching. */
+function HomeView(props: {
   data: DashboardSummaryResponse;
+  markets: Markets;
+  retryMarkets: () => void;
   agents: Agents;
-  onAgents: (list: DashboardAgent[]) => void;
-  onAgentsRetry: () => void;
-  tab: Tab;
-  setTab: (t: Tab) => void;
-  notice: string | null;
-  token: Token;
-  landed: Landed;
+  go: (view: View) => void;
+  onTrade: (asset: Asset, side: TradeSide) => void;
   onFund: () => void;
   onBuild: () => void;
 }) {
   const { data } = props;
   const base = useId();
-  const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  // A count shows only when there's something to count: never a tab that reads 0.
-  const some = (n: number) => (n > 0 ? n : null);
-  const liveAgents = props.agents.state === "ready" ? props.agents.list.filter((a) => a.status === "live").length : 0;
-  // Ideas exists only while a group chat has one open or money on both sides of one; a solo investor never sees it.
-  const group = data.openCards.length > 0 || data.rivalries.length > 0;
-  const tabs: { key: Tab; label: string; count: number | null }[] = [
-    { key: "portfolio", label: "Portfolio", count: some(data.positions.length) },
-    { key: "agents", label: "Agents", count: some(liveAgents) },
-    { key: "activity", label: "Activity", count: some(data.settled.length) },
-    ...(group ? [{ key: "ideas" as const, label: "Ideas", count: some(data.openCards.length) }] : []),
-  ];
-  // The last idea taken away takes its tab with it: land back on the portfolio.
-  const tab = tabs.some((t) => t.key === props.tab) ? props.tab : "portfolio";
+  return (
+    <>
+      <Performance data={data} />
+      <section className="db-section" aria-labelledby={`${base}-holdings`}>
+        <SectionHead id={`${base}-holdings`} title="Holdings" action={data.positions.length > 0 && <GoLink onClick={() => props.go("portfolio")}>View all</GoLink>} />
+        {data.positions.length === 0 ? <GetStarted data={data} onFund={props.onFund} onBuild={props.onBuild} /> : <Snapshot data={data} />}
+      </section>
+      <div className="db-strips">
+        <section className="db-section" aria-labelledby={`${base}-trending`}>
+          <SectionHead id={`${base}-trending`} title="Trending markets" action={<GoLink onClick={() => props.go("explore")}>Explore</GoLink>} />
+          <Trending markets={props.markets} retry={props.retryMarkets} onTrade={props.onTrade} />
+        </section>
+        <section className="db-section" aria-labelledby={`${base}-agents`}>
+          <SectionHead
+            id={`${base}-agents`}
+            title="Active agents"
+            action={props.agents.state === "ready" && props.agents.list.length > 0 && <GoLink onClick={() => props.go("agents")}>Manage agents</GoLink>}
+          />
+          <AgentStrip agents={props.agents} onAgents={() => props.go("agents")} />
+        </section>
+      </div>
+    </>
+  );
+}
 
-  function onKey(e: KeyboardEvent<HTMLDivElement>) {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    const at = tabs.findIndex((t) => t.key === tab);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : step ? (at + step + tabs.length) % tabs.length : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    const key = tabs[next]!.key;
-    props.setTab(key);
-    refs.current[key]?.focus();
-  }
+/** How many holdings Home shows before View all. */
+const SNAPSHOT = 4;
 
-  const panel = (key: Tab, body: ReactNode) => (
-    <div key={key} role="tabpanel" id={`${base}-${key}-panel`} aria-labelledby={`${base}-${key}-tab`} hidden={tab !== key} className="db-panel">
-      {body}
+/** The biggest holdings by value, then cash: name, value, and return. Each opens in Portfolio. */
+function Snapshot({ data }: { data: DashboardSummaryResponse }) {
+  const top = [...data.positions].sort((a, b) => b.currentValueUsd - a.currentValueUsd).slice(0, SNAPSHOT);
+  const cash = data.member.balanceUsd;
+  return (
+    <ul className="db-rows" aria-label="top holdings">
+      {top.map((pos) => {
+        const pnl = signedUsd(pos.pnlUsd);
+        return (
+          <li key={pos.id} className="db-snap-grid db-snap">
+            <span className="db-snap-main">
+              <span className="db-asset">{holdingName(pos.legs, pos.quote)}</span>
+              <span className="db-meta">{SOURCE_NAME[pos.source]}</span>
+            </span>
+            <span className="db-figure db-end num">{usd(pos.currentValueUsd, true)}</span>
+            <span className={`db-end num tone-${pnl.tone}`}>
+              <span className="db-figure">{pnl.text}</span>
+            </span>
+          </li>
+        );
+      })}
+      <li className="db-snap-grid db-snap">
+        <span className="db-snap-main">
+          <span className="db-asset">Cash</span>
+          <span className="db-meta">USDC</span>
+        </span>
+        <span className="db-figure db-end num">{cash === null ? "—" : usd(cash, true)}</span>
+        <span />
+      </li>
+    </ul>
+  );
+}
+
+/** How many live markets Home shows. */
+const TRENDING = 5;
+
+/** The feed's lead names on Home: each one tap from the ticket. */
+function Trending(props: { markets: Markets; retry: () => void; onTrade: (asset: Asset, side: TradeSide) => void }) {
+  if (props.markets.state !== "ready") return <MarketsState markets={props.markets} retry={props.retry} />;
+  const lead = featured(props.markets.assets).slice(0, TRENDING);
+  if (lead.length === 0) return <p className="db-empty">No markets are open right now.</p>;
+  return (
+    <ul className="db-rows" aria-label="trending">
+      {lead.map((asset) => (
+        <li key={asset.key}>
+          <button type="button" className="db-trend" aria-label={`Trade ${titleOf(asset)}`} onClick={() => props.onTrade(asset, sideFor(asset, "buy"))}>
+            <span className="db-snap-main">
+              <span className="db-asset">{titleOf(asset)}</span>
+              <span className="db-meta">{subOf(asset)}</span>
+            </span>
+            <span className="db-figure num">{quoteOf(asset)}</span>
+            <span className="db-trend-go">Trade</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Loading, or offline with a retry; Home and Explore say it the same way as the ticket. */
+function MarketsState({ markets, retry }: { markets: Markets; retry: () => void }) {
+  if (markets.state === "loading") return <p className="db-empty">Loading live markets…</p>;
+  return (
+    <div className="db-agents-off">
+      <p className="db-quiet">Live markets are offline right now. Your portfolio is unaffected.</p>
+      <button type="button" className="calm-link" onClick={retry}>
+        Try again
+      </button>
     </div>
   );
+}
+
+/** How many agents Home shows. */
+const AGENT_STRIP = 3;
+
+/** Up to three agents, live first, each with its readout; or a way to make the first one. */
+function AgentStrip({ agents, onAgents }: { agents: Agents; onAgents: () => void }) {
+  if (agents.state === "loading") return <p className="db-empty">Loading your agents…</p>;
+  if (agents.state === "offline") return <p className="db-empty">Agents are offline right now.</p>;
+  const order = { live: 0, triggered: 1, paused: 2 } as const;
+  const shown = [...agents.list].sort((a, b) => order[a.status] - order[b.status]).slice(0, AGENT_STRIP);
+  if (shown.length === 0) {
+    return (
+      <div className="db-agents-off">
+        <p className="db-quiet">Make focal your analyst, or have it text you when a price or the odds cross a line.</p>
+        <button type="button" className="calm-btn calm-btn-sm" onClick={onAgents}>
+          New agent
+        </button>
+      </div>
+    );
+  }
+  return (
+    <ul className="db-rows" aria-label="active agents">
+      {shown.map((agent) => {
+        const readout = agentReadout(agent);
+        return (
+          <li key={agent.id} className="db-strip-agent">
+            <span className="db-agent-head">
+              <span className="db-asset">{agent.name}</span>
+              <span className={`db-agent-state db-agent-${agent.status}`}>
+                <span className="db-dot" aria-hidden="true" />
+                {AGENT_STATUS[agent.status]}
+              </span>
+            </span>
+            {readout && <span className="db-agent-read num">{readout}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Explore's asset classes, in this order; each shows only while it has a market. */
+const SHELVES: readonly { key: Shelf; label: string }[] = [
+  { key: "stocks", label: "Stocks" },
+  { key: "crypto", label: "Crypto" },
+  { key: "macro", label: "Commodities & FX" },
+  { key: "events", label: "Events" },
+];
+const SHELF_NAME: Record<Shelf, string> = { stocks: "Stocks", crypto: "Crypto", macro: "Commodities & FX", events: "Event" };
+
+/** Beliefs to build from: one tap opens Build with the words in its field. */
+const BELIEFS = [
+  { belief: "Rate cuts send money back into AI and crypto, no memes", note: "Majors and AI names that gain from cheaper money, with memecoins left out." },
+  { belief: "Hedge a tech pullback with gold and a TSLA short", note: "A safe haven paired with a short on a high-beta name." },
+  { belief: "Solana DeFi and liquid staking", note: "The tokens that run Solana's on-chain markets and staking." },
+];
+
+/** Explore: every live market by asset class, one tap from the ticket, then beliefs to build a portfolio from. */
+function ExploreView(props: { markets: Markets; retry: () => void; onTrade: (asset: Asset, side: TradeSide) => void; onBuild: (belief: string) => void }) {
+  const base = useId();
+  const [query, setQuery] = useState("");
+  const [shelf, setShelf] = useState<Shelf | "all">("all");
+  const assets = props.markets.state === "ready" ? props.markets.assets : [];
+  const stocked = SHELVES.filter((s) => s.key === shelf || assets.some((a) => shelfOf(a) === s.key));
+  const q = query.trim().toLowerCase();
+  const shown = featured(assets).filter((a) => (shelf === "all" || shelfOf(a) === shelf) && (!q || matches(a, q)));
 
   return (
-    <section className="db-workspace" aria-label="holdings">
-      <div className="db-tabbar">
-        <div role="tablist" aria-label="dashboard" className="db-tabs" onKeyDown={onKey}>
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              ref={(el) => {
-                refs.current[t.key] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`${base}-${t.key}-tab`}
-              aria-controls={`${base}-${t.key}-panel`}
-              aria-selected={tab === t.key}
-              tabIndex={tab === t.key ? 0 : -1}
-              className="db-tab"
-              onClick={() => props.setTab(t.key)}
-            >
-              {t.label}
-              {t.count !== null && <> <span className="db-count num">{t.count}</span></>}
-            </button>
-          ))}
+    <>
+      <PageHead
+        title="Explore markets"
+        sub={props.markets.state === "ready" && assets.length > 0 ? `${assets.length} live markets: stocks, crypto, commodities and event odds.` : "Stocks, crypto, commodities, and live event odds."}
+      >
+        <div className="db-tools">
+          <label className="db-search db-tools-search">
+            <span className="calm-sr">search markets</span>
+            <input type="search" value={query} placeholder="Search NVDA, gold, the Fed…" autoComplete="off" onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          {stocked.length > 0 && (
+            <Segmented
+              className="db-classes"
+              label="asset class"
+              options={[{ value: "all" as const, label: "All" }, ...stocked.map((s) => ({ value: s.key, label: s.label }))]}
+              value={shelf}
+              onChange={setShelf}
+            />
+          )}
         </div>
-        <a className="db-jump" href={`#${TICKET_ID}`}>
-          Trade
-        </a>
-      </div>
-      {props.notice && (
-        <p className="db-notice" role="status">
-          {props.notice}
-        </p>
+      </PageHead>
+      {props.markets.state !== "ready" ? (
+        <MarketsState markets={props.markets} retry={props.retry} />
+      ) : shown.length === 0 ? (
+        <p className="db-empty">{q ? `Nothing live matches “${query.trim()}”.` : "No markets are open right now."}</p>
+      ) : (
+        <>
+          <div className="db-thead db-mkt-grid" aria-hidden="true">
+            <span>Asset</span>
+            <span className="db-mkt-class">Class</span>
+            <span className="db-end">Price / Odds</span>
+            <span className="db-end db-mkt-lev">Max lev</span>
+            <span />
+          </div>
+          <ul className="db-rows" aria-label="markets">
+            {shown.map((asset) => (
+              <MarketRow key={asset.key} asset={asset} onTrade={props.onTrade} />
+            ))}
+          </ul>
+        </>
       )}
-      {panel("portfolio", <Positions data={data} token={props.token} landed={props.landed} onFund={props.onFund} onBuild={props.onBuild} />)}
-      {panel("agents", <AgentsPanel agents={props.agents} token={props.token} onList={props.onAgents} retry={props.onAgentsRetry} />)}
-      {panel("activity", <History data={data} />)}
-      {group && panel("ideas", <Ideas data={data} token={props.token} landed={props.landed} />)}
-    </section>
+      <section className="db-section" aria-labelledby={`${base}-ideas`}>
+        <SectionHead id={`${base}-ideas`} title="Portfolio ideas" />
+        <p className="db-meta db-section-note">Say a belief and focal builds the portfolio. Nothing moves until you confirm.</p>
+        <ul className="db-beliefs" aria-label="portfolio ideas">
+          {BELIEFS.map((b) => (
+            <li key={b.belief} className="db-belief">
+              <p className="db-quote">{b.belief}</p>
+              <p className="db-meta">{b.note}</p>
+              <button type="button" className="calm-btn calm-btn-sm" aria-label={`Build portfolio: ${b.belief}`} onClick={() => props.onBuild(b.belief)}>
+                Build portfolio
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+/** One market: what it is, its class, its price or odds, its leverage cap, and the two sides it trades. */
+function MarketRow({ asset, onTrade }: { asset: Asset; onTrade: (asset: Asset, side: TradeSide) => void }) {
+  const title = titleOf(asset);
+  const sides: { side: TradeSide; label: string; disabled?: boolean }[] =
+    asset.kind === "event"
+      ? [
+          { side: "yes", label: "Yes" },
+          { side: "no", label: "No" },
+        ]
+      : [
+          { side: "buy", label: "Buy" },
+          { side: "short", label: "Short", disabled: !asset.perp },
+        ];
+  return (
+    <li className="db-mkt-grid db-mkt">
+      <button type="button" className="db-mkt-main" aria-label={`Trade ${title}`} onClick={() => onTrade(asset, sideFor(asset, "buy"))}>
+        <span className="db-asset">{title}</span>
+        <span className="db-meta">{subOf(asset)}</span>
+      </button>
+      <span className="db-mkt-class db-meta">{SHELF_NAME[shelfOf(asset)]}</span>
+      <span className="db-figure db-end num">{quoteOf(asset)}</span>
+      <span className="db-mkt-lev db-end db-meta num">{asset.kind === "price" && asset.perp ? `${asset.perp.maxLeverage}x` : "—"}</span>
+      <span className="db-mkt-act">
+        {sides.map((s) => (
+          <button
+            key={s.side}
+            type="button"
+            className="calm-btn calm-btn-sm"
+            aria-label={`${s.label} ${title}`}
+            disabled={s.disabled}
+            title={s.disabled ? "Only held spot, so it can't be shorted" : undefined}
+            onClick={() => onTrade(asset, s.side)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </span>
+    </li>
+  );
+}
+
+/** Portfolio: the whole holdings table, cash its last row. */
+function PortfolioView(props: { data: DashboardSummaryResponse; token: Token; landed: Landed; onFund: () => void; onBuild: () => void }) {
+  const { metrics, member } = props.data;
+  return (
+    <>
+      <PageHead
+        title="Portfolio"
+        sub={
+          <span className="num">
+            {usd(metrics.totalEquityUsd, true)} total · {member.balanceUsd === null ? "—" : usd(member.balanceUsd, true)} cash to invest
+          </span>
+        }
+      />
+      <Positions data={props.data} token={props.token} landed={props.landed} onFund={props.onFund} onBuild={props.onBuild} />
+    </>
+  );
+}
+
+function AgentsView(props: { agents: Agents; token: Token; onList: (list: DashboardAgent[]) => void; retry: () => void }) {
+  const live = props.agents.state === "ready" ? props.agents.list.filter((a) => a.status === "live").length : 0;
+  return (
+    <>
+      <PageHead
+        title="Agents"
+        sub={
+          <>
+            {live > 0 && <span className="db-page-count">{live} live · </span>}
+            Make focal your analyst or set live price and odds triggers. Texts you in iMessage — nothing trades until you confirm.
+          </>
+        }
+      />
+      <AgentsPanel agents={props.agents} token={props.token} onList={props.onList} retry={props.retry} />
+    </>
+  );
+}
+
+function IdeasView({ data, token, landed }: { data: DashboardSummaryResponse; token: Token; landed: Landed }) {
+  return (
+    <>
+      <PageHead title="Ideas" sub="Ideas open in your group chats, and who's ahead on the ones with money on both sides." />
+      <Ideas data={data} token={token} landed={landed} />
+    </>
   );
 }
 
@@ -1121,12 +1659,10 @@ function AgentsPanel(props: { agents: Agents; token: Token; onList: (list: Dashb
             </li>
           ))}
         </ul>
-        {error ? (
+        {error && (
           <p className="db-error" role="alert">
             {error}
           </p>
-        ) : (
-          <p className="db-meta">Texts you in iMessage — nothing trades until you confirm.</p>
         )}
       </form>
       {list.length === 0 ? (
@@ -1285,15 +1821,44 @@ const STATUS: Record<DashboardSettledItem["outcome"], string> = { right: "Right"
 /** Which way the money went: with the idea (long) or against it (short); an idea said with no money on it, Idea. */
 const DIRECTION = { call: "Long", fade: "Short" } as const;
 
-function History({ data }: { data: DashboardSummaryResponse }) {
+type Ledger = "all" | "closed" | "settled";
+/** "Closed" is what the member closed early; "Settled" is what played out, right or wrong. */
+const ledgerOf = (item: DashboardSettledItem): Exclude<Ledger, "all"> => (item.outcome === "closed" ? "closed" : "settled");
+const LEDGERS = [
+  { value: "closed", label: "Closed" },
+  { value: "settled", label: "Settled" },
+] as const;
+
+/** Activity: realized P&L, then the closed-trade ledger, filtered by how each one ended. */
+function ActivityView({ data }: { data: DashboardSummaryResponse }) {
   const { metrics, settled } = data;
-  if (settled.length === 0) return <p className="db-empty">No closed trades yet. Everything you close or that settles lands here.</p>;
+  const [ledger, setLedger] = useState<Ledger>("all");
   const realized = signedUsd(metrics.realizedPnlUsd);
+  // Only kinds with something in them (and the one picked); no filter at all when one kind has it all.
+  const filled = LEDGERS.filter((l) => l.value === ledger || settled.some((item) => ledgerOf(item) === l.value));
+  const shown = ledger === "all" ? settled : settled.filter((item) => ledgerOf(item) === ledger);
   return (
     <>
-      <p className="db-summary num">
-        <span className={`tone-${realized.tone}`}>{realized.text}</span> realized · {metrics.closedCount} closed
-      </p>
+      <PageHead
+        title="Activity"
+        sub={
+          <span className="db-summary num">
+            <span className={`tone-${realized.tone}`}>{realized.text}</span> realized · {metrics.closedCount} closed
+          </span>
+        }
+      >
+        {(filled.length > 1 || ledger !== "all") && (
+          <Segmented className="db-filter" label="ledger" options={[{ value: "all" as Ledger, label: "All" }, ...filled]} value={ledger} onChange={setLedger} />
+        )}
+      </PageHead>
+      {settled.length === 0 ? <p className="db-empty">No closed trades yet. Everything you close or that settles lands here.</p> : <History items={shown} />}
+    </>
+  );
+}
+
+function History({ items }: { items: readonly DashboardSettledItem[] }) {
+  return (
+    <>
       <div className="db-thead db-hist-grid" aria-hidden="true">
         <span>Date</span>
         <span>Asset</span>
@@ -1302,8 +1867,8 @@ function History({ data }: { data: DashboardSummaryResponse }) {
         <span className="db-end">Realized P&amp;L</span>
         <span className="db-end">Receipt</span>
       </div>
-      <ul className="db-rows">
-        {settled.map((item) => {
+      <ul className="db-rows" aria-label="ledger">
+        {items.map((item) => {
           const pnl = item.pnlUsd === null ? null : signedUsd(item.pnlUsd);
           return (
             <li key={item.id} className="db-hist-grid db-hist">
@@ -1334,70 +1899,21 @@ function History({ data }: { data: DashboardSummaryResponse }) {
 /** "Dec 2". */
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-// --- Rail: wallets ----------------------------------------------------------------------------------------------
+// --- Rail: buying power ---------------------------------------------------------------------------------------------
 
-function Wallets({ data, wallet, onFund }: { data: DashboardSummaryResponse; wallet: WalletState; onFund: () => void }) {
+/** What the ticket spends, and a browser wallet read from mainnet. The focal wallet and Add money live in the sidebar. */
+function Wallets({ data, wallet }: { data: DashboardSummaryResponse; wallet: WalletState }) {
   const { member } = data;
-  const address = member.walletAddress;
-  const signer = signerOf(member);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const t = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(t);
-  }, [copied]);
-
-  async function copy() {
-    if (!address) return;
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-    } catch {
-      // The address stays on screen to select by hand.
-    }
-  }
-
   const [whole, cents] = member.balanceUsd === null ? ["—", ""] : equityParts(member.balanceUsd);
   return (
     <section className="db-module" aria-label="wallets">
       <h2 className="db-module-title">Buying power</h2>
-      <div className="db-power">
-        <p className="db-power-figure num">
-          {whole}
-          <span className="db-cents">{cents}</span> <span className="db-unit">USDC</span>
-        </p>
-        <button type="button" className="calm-btn" onClick={onFund}>
-          Add money
-        </button>
-      </div>
+      <p className="db-power-figure num">
+        {whole}
+        <span className="db-cents">{cents}</span> <span className="db-unit">USDC</span>
+      </p>
       {member.balanceUsd === null && <p className="db-meta">Couldn’t read the wallet balance just now.</p>}
       <dl className="db-acct">
-        {address && (
-          <div>
-            <dt>focal wallet</dt>
-            <dd>
-              <span className="addr num" title={address}>
-                {shortAddress(address)}
-              </span>
-              <button type="button" className="calm-link" aria-label={copied ? "Address copied" : "Copy address"} onClick={() => void copy()}>
-                {copied ? "Copied" : "Copy"}
-              </button>
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>Signer</dt>
-          <dd>
-            <span className="db-signer">
-              <span className={`db-dot${signer.on ? " db-dot-on" : ""}`} aria-hidden="true" />
-              {signer.on ? "focal can trade" : member.paused ? "Paused" : "Not set up"}
-            </span>
-            <a className="calm-link" href={signer.href}>
-              {member.paused || signer.on ? "Manage access" : "Set up signer"}
-            </a>
-          </dd>
-        </div>
         <div>
           <dt>External wallet</dt>
           <dd>{wallet.address ? <Mainnet address={wallet.address} onDisconnect={() => void wallet.disconnect()} /> : <WalletConnect wallet={wallet} label="Connect wallet" />}</dd>
@@ -1445,12 +1961,16 @@ function Mainnet({ address, onDisconnect }: { address: string; onDisconnect: () 
 
 // --- Rail: the ticket --------------------------------------------------------------------------------------------
 
+/** The human asset classes Explore groups by: never the venue. */
+export type Shelf = "stocks" | "crypto" | "macro" | "events";
+
 /** A price asset is one entry however many venues quote it; the route is picked from the side and the leverage. */
 export interface PriceAsset {
   kind: "price";
   key: string;
   symbol: string;
   name: string;
+  shelf: Exclude<Shelf, "events">;
   spot: { markUsd: number } | null;
   perp: { markUsd: number; maxLeverage: number } | null;
 }
@@ -1471,25 +1991,68 @@ type TradeSide = "buy" | "short" | "yes" | "no";
 const POPULAR = ["NVDA", "SOL", "BTC", "ETH", "TSLA"];
 const LEVERAGES = [1, 2, 3, 5, 10, 20] as const;
 const RESULTS = 6;
+/** The cap a perp is read with when the server doesn't say one: the policy's ceiling. */
+const DEFAULT_MAX_LEVERAGE = 20;
 
-/** The live feed as one list: spot and perp quotes for a symbol merged into one asset, then events by volume. */
-export function assetsOf(live: Pick<LiveMarketsResponse, "featuredSpots" | "featuredPerps" | "featuredEvents">): Asset[] {
+/** A perp's class as the server names it ("equity", "commodity", "fx", "crypto"), as Explore groups it. */
+const SHELF_OF_CLASS: Record<string, PriceAsset["shelf"]> = { equity: "stocks", stock: "stocks", commodity: "macro", fx: "macro", crypto: "crypto" };
+
+/** A feed from any server version: a list may be missing, and an entry may be missing a field. */
+type Feed = { [K in "featuredSpots" | "featuredPerps" | "featuredEvents"]?: Partial<LiveMarketsResponse[K][number]>[] | null } | null | undefined;
+
+const listOf = <T,>(value: readonly T[] | null | undefined): readonly T[] => (Array.isArray(value) ? value : []);
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const text = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/**
+ * The live feed as one list: spot and perp quotes for a symbol merged into one asset, then events by volume. Reads any
+ * server version: a missing list is empty, a missing leverage cap is the policy's, and an entry without a symbol or a
+ * price is left out rather than shown wrong.
+ */
+export function assetsOf(live: Feed): Asset[] {
   const prices = new Map<string, PriceAsset>();
-  for (const s of live.featuredSpots) {
+  for (const s of listOf(live?.featuredSpots)) {
+    if (!s || !text(s.symbol) || !finite(s.markUsd) || s.markUsd <= 0) continue;
     const symbol = s.symbol.toUpperCase();
-    prices.set(symbol, { kind: "price", key: symbol, symbol, name: s.name, spot: { markUsd: s.markUsd }, perp: null });
+    prices.set(symbol, { kind: "price", key: symbol, symbol, name: text(s.name) ? s.name : symbol, shelf: "crypto", spot: { markUsd: s.markUsd }, perp: null });
   }
-  for (const p of live.featuredPerps) {
+  for (const p of listOf(live?.featuredPerps)) {
+    if (!p || !text(p.symbol) || !finite(p.markUsd) || p.markUsd <= 0) continue;
     const symbol = p.symbol.toUpperCase();
-    const perp = { markUsd: p.markUsd, maxLeverage: Math.max(1, Math.floor(p.maxLeverage)) };
+    const perp = { markUsd: p.markUsd, maxLeverage: Math.max(1, Math.floor(finite(p.maxLeverage) ? p.maxLeverage : DEFAULT_MAX_LEVERAGE)) };
+    const shelf = SHELF_OF_CLASS[String(p.assetClass ?? "").toLowerCase()];
     const had = prices.get(symbol);
-    prices.set(symbol, had ? { ...had, perp } : { kind: "price", key: symbol, symbol, name: p.name, spot: null, perp });
+    prices.set(
+      symbol,
+      had
+        ? { ...had, shelf: shelf ?? had.shelf, perp }
+        : { kind: "price", key: symbol, symbol, name: text(p.name) ? p.name : symbol, shelf: shelf ?? "crypto", spot: null, perp },
+    );
   }
-  const events: EventAsset[] = [...live.featuredEvents]
-    .sort((a, b) => b.volumeUsd - a.volumeUsd)
-    .map((e) => ({ kind: "event", key: `event:${e.marketId}`, symbol: e.marketId, name: e.title, eventTitle: e.eventTitle, yesCents: e.yesCents, noCents: e.noCents }));
+  const events: EventAsset[] = listOf(live?.featuredEvents)
+    .filter((e) => e && text(e.marketId) && finite(e.yesCents) && finite(e.noCents))
+    .map((e) => ({ e, volume: finite(e.volumeUsd) ? e.volumeUsd : 0 }))
+    .sort((a, b) => b.volume - a.volume)
+    .map(({ e }) => {
+      const title = text(e.title) ? e.title : text(e.eventTitle) ? e.eventTitle : e.marketId!;
+      return { kind: "event", key: `event:${e.marketId}`, symbol: e.marketId!, name: title, eventTitle: text(e.eventTitle) ? e.eventTitle : title, yesCents: e.yesCents!, noCents: e.noCents! };
+    });
   return [...prices.values(), ...events];
 }
+
+/** The feed in the order people look for it: the popular names, the rest of the prices, then events by volume. */
+export function featured(assets: readonly Asset[]): Asset[] {
+  const lead = POPULAR.flatMap((symbol) => assets.filter((a) => a.kind === "price" && a.symbol === symbol));
+  return [...lead, ...assets.filter((a) => a.kind === "price" && !lead.includes(a)), ...assets.filter((a) => a.kind === "event")];
+}
+
+const shelfOf = (asset: Asset): Shelf => (asset.kind === "event" ? "events" : asset.shelf);
+/** An asset by its ticker, or an event by its claim. */
+const titleOf = (asset: Asset) => (asset.kind === "event" ? asset.name : asset.symbol);
+/** The quiet line under it: the company or token, or the event. */
+const subOf = (asset: Asset) => (asset.kind === "event" ? asset.eventTitle : asset.name);
+/** Its price, or an event's Yes odds. */
+const quoteOf = (asset: Asset) => (asset.kind === "event" ? `Yes ${asset.yesCents}¢` : price(markOf(asset)));
 
 /** The side a ticket can take on `asset`: an event's Yes or No, else Buy, or Short where there's a perp. */
 function sideFor(asset: Asset, wanted: TradeSide): TradeSide {
@@ -1523,7 +2086,17 @@ const markOf = (asset: PriceAsset) => (asset.spot ?? asset.perp)!.markUsd;
 const matches = (asset: Asset, q: string) =>
   asset.symbol.toLowerCase().startsWith(q) || asset.name.toLowerCase().includes(q) || (asset.kind === "event" && asset.eventTitle.toLowerCase().includes(q));
 
-function TicketModule(props: { ticket: Ticket; setTicket: (t: Ticket) => void; member: DashboardSummaryResponse["member"]; token: Token; traded: (next: DashboardSummaryResponse) => void }) {
+function TicketModule(props: {
+  ticket: Ticket;
+  setTicket: (t: Ticket) => void;
+  member: DashboardSummaryResponse["member"];
+  token: Token;
+  traded: (next: DashboardSummaryResponse) => void;
+  markets: Markets;
+  retry: () => void;
+  order: Order | null;
+  seed: { belief: string } | null;
+}) {
   const base = useId();
   const refs = useRef<Partial<Record<Ticket, HTMLButtonElement | null>>>({});
   const tabs: { key: Ticket; label: string }[] = [
@@ -1538,7 +2111,7 @@ function TicketModule(props: { ticket: Ticket; setTicket: (t: Ticket) => void; m
     refs.current[next]?.focus();
   }
   return (
-    <section id={TICKET_ID} className="db-module db-ticket" aria-label="ticket">
+    <section id={TICKET_ID} className="db-module db-ticket" aria-label="ticket" tabIndex={-1}>
       <div role="tablist" aria-label="ticket" className="db-switch" onKeyDown={onKey}>
         {tabs.map((t) => (
           <button
@@ -1561,20 +2134,24 @@ function TicketModule(props: { ticket: Ticket; setTicket: (t: Ticket) => void; m
       </div>
       {/* Both stay mounted, so each keeps its work while the other is open. */}
       <div role="tabpanel" id={`${base}-trade-panel`} aria-labelledby={`${base}-trade-tab`} hidden={props.ticket !== "trade"}>
-        <TradeTicket member={props.member} token={props.token} traded={props.traded} />
+        <TradeTicket member={props.member} token={props.token} traded={props.traded} markets={props.markets} retry={props.retry} order={props.order} />
       </div>
       <div role="tabpanel" id={`${base}-build-panel`} aria-labelledby={`${base}-build-tab`} hidden={props.ticket !== "build"}>
-        <PortfolioStudio />
+        <PortfolioStudio seed={props.seed} />
       </div>
     </section>
   );
 }
 
-type Markets = { state: "loading" } | { state: "ready"; assets: Asset[] } | { state: "offline" };
-
-function TradeTicket(props: { member: DashboardSummaryResponse["member"]; token: Token; traded: (next: DashboardSummaryResponse) => void }) {
-  const [markets, setMarkets] = useState<Markets>({ state: "loading" });
-  const [reads, setReads] = useState(0);
+function TradeTicket(props: {
+  member: DashboardSummaryResponse["member"];
+  token: Token;
+  traded: (next: DashboardSummaryResponse) => void;
+  markets: Markets;
+  retry: () => void;
+  order: Order | null;
+}) {
+  const { markets } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [wanted, setWanted] = useState<TradeSide>("buy");
@@ -1585,17 +2162,15 @@ function TradeTicket(props: { member: DashboardSummaryResponse["member"]; token:
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  // A pick on Home or Explore loads that asset and side here.
   useEffect(() => {
-    let live = true;
-    setMarkets({ state: "loading" });
-    fetchLiveMarkets().then(
-      (feed) => live && setMarkets({ state: "ready", assets: assetsOf(feed) }),
-      () => live && setMarkets({ state: "offline" }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [reads]);
+    if (!props.order) return;
+    setPicked(props.order.key);
+    setWanted(props.order.side);
+    setQuery("");
+    setError(null);
+    setDone(null);
+  }, [props.order]);
 
   const assets = markets.state === "ready" ? markets.assets : [];
   const popular = useMemo(() => {
@@ -1611,7 +2186,7 @@ function TradeTicket(props: { member: DashboardSummaryResponse["member"]; token:
     return (
       <div className="db-tk-state">
         <p className="db-quiet">{markets.state === "offline" ? "Live markets are offline right now. Your portfolio is unaffected." : "No markets are open right now."}</p>
-        <button type="button" className="calm-link" onClick={() => setReads((n) => n + 1)}>
+        <button type="button" className="calm-link" onClick={props.retry}>
           Try again
         </button>
       </div>
