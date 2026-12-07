@@ -23,6 +23,7 @@ export interface VenueSnapshot {
 
 const catalystTimeoutMs = 15_000;
 const maxCatalystChars = 150;
+const maxResearchChars = 280;
 
 const catalystSchema = z.object({
   reason: z.string().nullable(),
@@ -41,6 +42,19 @@ const catalystInstructions = [
   "- If there is no clear recent reported catalyst, return null.",
 ].join("\n");
 
+const researchInstructions = [
+  "You answer a user's quick market, macro, or asset research question in a 1:1 investing chat.",
+  "Use web search to find accurate, up-to-date facts.",
+  "Return JSON matching the schema: { \"reason\": string | null }.",
+  "Rules for `reason`:",
+  "- 1 to 2 short, neutral, factual sentences, lowercase, max 250 characters.",
+  "- Give the direct factual answer (what is moving markets today, earnings/macro dates, what an asset/company/ETF/protocol is, recent catalysts, or key differences in a comparison).",
+  "- NEVER give opinions, price targets, predictions, or financial advice. Never use words like bullish, bearish, buy, sell, undervalued, overvalued, opportunity.",
+  "- NEVER invent live asset prices or prediction market odds (deterministic venue numbers are added by code).",
+  "- NEVER include URLs, markdown, citations, bullet points, or exclamation marks.",
+  "- If you cannot verify a factual answer, return null.",
+].join("\n");
+
 function normalizeWord(text: string): string {
   return text.replace(/^[\p{P}\s$]+|[\p{P}\s$]+$/gu, "").toLowerCase();
 }
@@ -52,26 +66,34 @@ function tokenize(text: string): string[] {
 /** Resolves a live Phoenix perp and/or top active Jupiter event market for a lookup subject, deterministically. */
 export function snapshotForSubject(subject: string, catalog: Catalog, now: number): VenueSnapshot {
   const normalized = normalizeWord(subject);
-  const curated = findAsset(subject);
+  if (!normalized || normalized === "markets" || normalized === "market") return {};
+  const words = tokenize(subject);
+  const candidates = [normalized, ...words.filter((word) => word !== normalized)];
+  const curated = findAsset(subject) ?? words.map((word) => findAsset(word)).find((symbol) => symbol !== undefined);
   const thousands = (symbol: string) => (/^k[A-Z]/.test(symbol) ? symbol.slice(1).toLowerCase() : undefined);
+  const stripTrailingX = (symbol: string) => (symbol.endsWith("x") && symbol.length >= 3 ? symbol.slice(0, -1).toLowerCase() : undefined);
 
   const instrument = catalog.instruments.find(({ symbol, name }) =>
-    symbol.toLowerCase() === normalized
-    || thousands(symbol) === normalized
+    candidates.includes(symbol.toLowerCase())
+    || (thousands(symbol) !== undefined && candidates.includes(thousands(symbol)!))
     || (curated !== undefined && symbol === curated)
-    || (name !== null && name.toLowerCase() === normalized),
+    || (name !== null && candidates.includes(name.toLowerCase())),
   );
   const perpMarket: PerpMarket | undefined = instrument
     ? catalog.perps.find((market) => market.symbol === instrument.symbol && market.mark !== null && market.mark > 0n)
     : catalog.perps.find((market) =>
-      (market.symbol.toLowerCase() === normalized || thousands(market.symbol) === normalized)
+      (candidates.includes(market.symbol.toLowerCase()) || (thousands(market.symbol) !== undefined && candidates.includes(thousands(market.symbol)!)))
       && market.mark !== null && market.mark > 0n,
     );
   const spotMarket = perpMarket
     ? undefined
     : (catalog.spots ?? []).find((spot) =>
       spot.priceMicros !== null && spot.priceMicros > 0n
-      && (spot.symbol.toLowerCase() === normalized || spot.name.toLowerCase() === normalized || spot.aliases.includes(normalized)),
+      && (candidates.includes(spot.symbol.toLowerCase())
+        || (stripTrailingX(spot.symbol) !== undefined && candidates.includes(stripTrailingX(spot.symbol)!))
+        || (curated !== undefined && (spot.symbol === curated || stripTrailingX(spot.symbol) === curated.toLowerCase()))
+        || candidates.includes(spot.name.toLowerCase())
+        || spot.aliases.some((alias) => candidates.includes(alias))),
     );
 
   // Match active Jupiter event markets by subject tokens (or resolved symbol/name).
@@ -115,8 +137,8 @@ export function snapshotForSubject(subject: string, catalog: Catalog, now: numbe
   return snapshot;
 }
 
-/** Cleans model catalyst text into Bluff's deadpan lowercase single-line voice. */
-export function sanitizeCatalyst(raw: string | null | undefined): string | null {
+/** Cleans model catalyst or basic research text into focal's deadpan lowercase voice. */
+export function sanitizeCatalyst(raw: string | null | undefined, maxChars = maxCatalystChars): string | null {
   if (!raw) return null;
   const stripped = raw
     .replace(/\(\s*\[[^\]]+\]\([^)]+\)\s*\)/g, "")
@@ -134,10 +156,22 @@ export function sanitizeCatalyst(raw: string | null | undefined): string | null 
   if (/\b(?:bullish|bearish|buy the dip|strong buy|strong sell|price target|financial advice|should buy|should sell)\b/i.test(cleaned)) {
     return null;
   }
-  const clipped = cleaned.length > maxCatalystChars
-    ? `${cleaned.slice(0, maxCatalystChars - 1).replace(/\s+\S*$/, "")}…`
+  const clipped = cleaned.length > maxChars
+    ? `${cleaned.slice(0, maxChars - 1).replace(/\s+\S*$/, "")}…`
     : cleaned;
   return /[.…]$/.test(clipped) ? clipped : `${clipped}.`;
+}
+
+/** Deterministic summary of what is currently tradable across Phoenix perps, Jupiter spot/RWAs, and prediction events. */
+export function formatCatalogSummary(catalog: Catalog, now: number): string {
+  const perps = catalog.perps.filter((m) => m.mark !== null && m.mark > 0n);
+  const spots = (catalog.spots ?? []).filter((s) => s.priceMicros !== null && s.priceMicros > 0n);
+  const events = catalog.events.filter((e) => e.status === "open" && e.closesAt > now && e.buyYesPriceUsd !== null);
+  const equities = spots.filter((s) => s.assetClass === "equity").slice(0, 5).map((s) => s.symbol.toLowerCase());
+  const commodities = spots.filter((s) => s.assetClass === "commodity").slice(0, 2).map((s) => s.symbol.toLowerCase());
+  const sample = [...equities, ...commodities];
+  const samplePart = sample.length ? ` (incl. ${sample.join(", ")})` : "";
+  return `${perps.length} perps on phoenix, ${spots.length} spot & rwa tokens on jupiter${samplePart}, and ${events.length.toLocaleString("en-US")} live prediction markets. tell me your view on any of them to price it.`;
 }
 
 /**
@@ -161,6 +195,9 @@ export function formatLookupReply(query: LookupQuery, snapshot: VenueSnapshot, c
     facts.push(catalyst);
   }
   if (!facts.length) {
+    if (query.kind === "research" && query.subject === "markets") {
+      return ["nothing clear on that right now."];
+    }
     const subject = cleanChatText(query.subject).toLowerCase();
     return [`nothing clear on the tape for ${subject}.`];
   }
@@ -172,14 +209,17 @@ export interface CatalystSearcherDeps {
   model?: string;
 }
 
-/** Uses the OpenAI Responses API web_search tool to fetch a single neutral factual catalyst sentence. */
+/** Uses the OpenAI Responses API web_search tool to fetch a concise neutral factual catalyst or basic research answer. */
 export function createCatalystSearcher({ client, model = readerConfig.model }: CatalystSearcherDeps): CatalystLookup {
   return async (query, now) => {
     const date = newYorkDate(now);
-    const input = `Today is ${date} (America/New_York). Group chat question: "${query.question}" (subject: ${query.subject}).`;
+    const isResearch = query.kind === "research";
+    const input = isResearch
+      ? `Today is ${date} (America/New_York). User question: "${query.question}" (subject: ${query.subject}).`
+      : `Today is ${date} (America/New_York). Group chat question: "${query.question}" (subject: ${query.subject}).`;
     const response = await client.responses.create({
       model,
-      instructions: catalystInstructions,
+      instructions: isResearch ? researchInstructions : catalystInstructions,
       input,
       tools: [{ type: "web_search" }],
       reasoning: { effort: "low" },
@@ -190,7 +230,7 @@ export function createCatalystSearcher({ client, model = readerConfig.model }: C
     if (response.status !== "completed") return null;
     try {
       const parsed = catalystSchema.safeParse(JSON.parse(response.output_text));
-      return parsed.success ? sanitizeCatalyst(parsed.data.reason) : null;
+      return parsed.success ? sanitizeCatalyst(parsed.data.reason, isResearch ? maxResearchChars : maxCatalystChars) : null;
     } catch {
       return null;
     }

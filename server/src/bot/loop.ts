@@ -56,7 +56,7 @@ import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
 import {
   commandText, isCommand, isExplicitPriceTrigger, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption,
-  parseDmCommand, parseFade, parseFold, parseInvest, parseLookup, parseSocialCommand, parseTrigger,
+  parseDmCommand, parseDmResearch, parseFade, parseFold, parseInvest, parseLookup, parseSocialCommand, parseTrigger,
 } from "./commands.ts";
 import type { Call, DmCommand, LookupQuery, SocialCommand } from "./commands.ts";
 import { beliefPortfolio, cappedHistory } from "./dm.ts";
@@ -64,7 +64,7 @@ import type { PortfolioBuilder } from "./dm.ts";
 import { botConfig } from "./config.ts";
 import type { Bought, CloseOutcome, Executor, ExecutorOutcome } from "./executor.ts";
 import { knownResolutions, readGroupState, readOpenPositions } from "./group-state.ts";
-import { formatLookupReply, sanitizeCatalyst, snapshotForSubject } from "./lookup.ts";
+import { formatCatalogSummary, formatLookupReply, sanitizeCatalyst, snapshotForSubject } from "./lookup.ts";
 import type { CatalystLookup } from "./lookup.ts";
 import type { CallOutcome, ChatMembers, UnfinishedCall } from "./members.ts";
 import { Pacing } from "./pacing.ts";
@@ -532,11 +532,16 @@ export function createChatLoop({
   async function lookupNow(event: InboundMessage, query: LookupQuery): Promise<void> {
     const { groupId, topicId } = event;
     const now = Date.now();
-    const snapshot = snapshotForSubject(query.subject, catalog.forTime(now), now);
+    const current = catalog.forTime(now);
+    if (query.kind === "catalog") {
+      return post(groupId, [[formatCatalogSummary(current, now), { replyTo: event.messageId, topicId }]]);
+    }
+    const snapshot = snapshotForSubject(query.subject, current, now);
     let catalyst: string | null = null;
-    if (query.kind === "catalyst" && lookupCatalyst) {
+    if ((query.kind === "catalyst" || query.kind === "research") && lookupCatalyst) {
       try {
-        catalyst = sanitizeCatalyst(await lookupCatalyst(query, now));
+        const maxChars = query.kind === "research" ? 280 : undefined;
+        catalyst = sanitizeCatalyst(await lookupCatalyst(query, now), maxChars);
       } catch {
         logger.warn("catalyst lookup failed", { groupId, subject: query.subject });
       }
@@ -1397,6 +1402,11 @@ export function createChatLoop({
     if (lookup) return lookupNow(event, lookup);
     const line = stockLine(words);
     if (line !== undefined) return reply(line);
+    const research = parseDmResearch(words);
+    if (research) {
+      if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
+      return lookupNow(event, research);
+    }
     if (!checkDmRateLimit(handle, now)) return reply("slow down a sec — try again in a minute.");
     await dmPrice(event, words);
   }

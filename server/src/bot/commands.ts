@@ -192,7 +192,7 @@ export function parseDmCommand(text: string): DmCommand | undefined {
   return Object.hasOwn(dmWords, said) ? dmWords[said] : undefined;
 }
 
-export type LookupKind = "catalyst" | "quote";
+export type LookupKind = "catalyst" | "quote" | "research" | "catalog";
 export type LookupMove = "down" | "up";
 
 export interface LookupQuery {
@@ -266,6 +266,62 @@ export function parseLookup(text: string): LookupQuery | undefined {
     const raw = quoteAsk[1] ?? quoteAsk[2] ?? quoteAsk[3] ?? quoteAsk[4] ?? quoteAsk[5];
     const subject = raw ? cleanSubject(raw) : undefined;
     if (subject) return { kind: "quote", subject, question: trimmed };
+  }
+}
+
+const dmGreeting = /^(?:hey|hi|hello|yo|sup|gm|gn|what(?:'s|s)?\s+up|how\s+are\s+you|how(?:'s|s)\s+it\s+going|who\s+are\s+you|what\s+(?:are\s+you|can\s+you\s+do))$/i;
+const researchLead = /^(?:research|look\s+up|lookup|tell\s+me\s+(?:about|more\s+about)|explain|summarize|summary\s+(?:of|on)|overview\s+(?:of|on)|info\s+(?:on|about)|compare|check\s+(?:on\s+)?)(.+)$/i;
+const marketOverviewAsk = /^(?:what(?:'s|s| is)\s+(?:moving|happening|going\s+on)(?:\s+(?:in\s+(?:the\s+)?)?(?:markets?|crypto|stocks?|equities|today|rn|right\s+now))?|market\s+(?:update|summary|recap|brief)|macro\s+(?:update|calendar|events?)(?:\s+this\s+week)?|any\s+(?:big\s+)?news(?:\s+today)?)$/i;
+const catalogAsk = /^(?:what\s+(?:stocks?|rwas?|equities|commodities|tokens?|markets?|perps?|coins?|assets?)\s+(?:can\s+i\s+(?:trade|buy|short|long)|do\s+you\s+(?:have|support|offer)|are\s+(?:available|live|on\s+here))|what\s+can\s+i\s+(?:trade|buy|invest\s+in)(?:\s+(?:on\s+here|here))?)$/i;
+const tradableAsk = /^(?:can\s+i\s+(?:buy|short|long|trade|invest\s+in)\s+(.+)|do\s+you\s+(?:have|support|offer)\s+(.+)|is\s+(.+?)\s+(?:tradable|available|supported|on\s+(?:here|focal|solana)))$/i;
+const questionStart = /^(?:what(?:'s|s|\b)|who(?:'s|s|\b)|when(?:'s|s|\b)|where(?:'s|s|\b)|why(?:'s|s|\b)|how(?:'s|s|\b)|which\b|is\b|are\b|did\b|does\b|do\b|will\b|has\b|have\b|can\b)/i;
+
+function extractResearchSubject(raw: string): string {
+  const cleaned = raw
+    .replace(/\b(?:earnings|revenue|guidance|catalyst|news|stock|coin|token|etf|price|today|right now|rn|now|work|works|working|mean|means|happen|happening|next|latest|recent|this week|this month)\b/gi, "")
+    .replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")
+    .replace(/^(?:is|are|was|were|did|does|do|the|a|an|about|on|for|with|to|in|of|between)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length > 48 || /^(?:it|this|that|everything|stuff|things|they|them|you|me|i|we)$/i.test(cleaned)) {
+    return "markets";
+  }
+  return cleaned;
+}
+
+/**
+ * Basic research & factual questions in a 1:1 DM ("what's moving?", "research nvda", "when is nvda earnings?",
+ * "tell me about xstocks", "can i trade gold?", "what stocks can i trade?"). Runs after commands, agent asks,
+ * strict lookups and stockLine opinion refusals, and never swallows greetings or directional takes.
+ */
+export function parseDmResearch(text: string): LookupQuery | undefined {
+  if (lineBreak.test(text)) return;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 220) return;
+  const body = trimmed.replace(/[?!.\s]+$/u, "").trim();
+  if (!body || dmGreeting.test(body)) return;
+
+  if (catalogAsk.test(body)) {
+    return { kind: "catalog", subject: "markets", question: trimmed };
+  }
+  const tradable = tradableAsk.exec(body);
+  if (tradable) {
+    const raw = tradable[1] ?? tradable[2] ?? tradable[3] ?? "";
+    const subject = extractResearchSubject(raw);
+    if (subject !== "markets") return { kind: "quote", subject, question: trimmed };
+  }
+  if (marketOverviewAsk.test(body)) {
+    return { kind: "research", subject: "markets", question: trimmed };
+  }
+  const lead = researchLead.exec(body);
+  if (lead) {
+    const subject = extractResearchSubject(lead[1]!);
+    return { kind: "research", subject, question: trimmed };
+  }
+  const wordCount = body.split(/\s+/).length;
+  if (wordCount >= 3 && questionStart.test(body)) {
+    const stripped = body.replace(questionStart, "").trim();
+    return { kind: "research", subject: extractResearchSubject(stripped), question: trimmed };
   }
 }
 

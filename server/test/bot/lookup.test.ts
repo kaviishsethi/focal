@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordedCatalog } from "../../src/bot/catalog.ts";
-import { parseLookup } from "../../src/bot/commands.ts";
+import { parseDmResearch, parseLookup } from "../../src/bot/commands.ts";
 import { PaperExecutor } from "../../src/bot/executor.ts";
 import { createChatLoop } from "../../src/bot/loop.ts";
 import { formatLookupReply, sanitizeCatalyst, snapshotForSubject } from "../../src/bot/lookup.ts";
 import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
+import { dmGroupId } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage } from "../../src/bot/transport.ts";
 import { stockLine } from "../../src/bot/voice.ts";
 import { ChatIdentities } from "../../src/wallets/identities.ts";
@@ -216,5 +217,56 @@ describe("chat loop integration for lookups and opinion refusals", () => {
     expect(h.logger.warn).toHaveBeenCalled();
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]!.text).toMatch(/^nvda's at \$[0-9,.]+ on phoenix\.$/);
+  });
+
+  it("answers basic DM research questions, market movers, and catalog queries without falling back to noTake", async () => {
+    expect(parseDmResearch("what's moving today?")).toMatchObject({ kind: "research", subject: "markets" });
+    expect(parseDmResearch("research nvda")).toMatchObject({ kind: "research", subject: "nvda" });
+    expect(parseDmResearch("when is nvda earnings?")).toMatchObject({ kind: "research", subject: "nvda" });
+    expect(parseDmResearch("what stocks can i trade?")).toMatchObject({ kind: "catalog", subject: "markets" });
+    expect(parseDmResearch("can i buy nvda?")).toMatchObject({ kind: "quote", subject: "nvda" });
+    expect(parseDmResearch("hey")).toBeUndefined();
+    expect(parseDmResearch("nvda rips to 200 this month")).toBeUndefined();
+
+    const lookupCatalyst = vi.fn(async (q) => q.subject === "markets"
+      ? "semis and gold are leading today ahead of cpi."
+      : "next earnings report is scheduled for february 26 after the close.");
+    const h = createHarness({ lookupCatalyst });
+    cleanups.push(h.stop);
+
+    const dm = dmGroupId("imessage", sam);
+    const sendDm = async (text: string, id: string) => {
+      await h.loop.receive({
+        kind: "message",
+        eventId: `${id}:event`,
+        groupId: dm,
+        messageId: id,
+        handle: sam,
+        fallbackName: "sam",
+        text,
+        media: [],
+        original: true,
+        at: Date.now(),
+        directed: true,
+        directedText: text,
+        chatKind: "dm",
+      });
+      await h.loop.flush();
+    };
+
+    await sendDm("what's moving today?", "dm-1");
+    expect(h.sent.at(-1)?.text).toBe("semis and gold are leading today ahead of cpi.");
+
+    await sendDm("when is nvda earnings?", "dm-2");
+    expect(h.sent.at(-1)?.text).toMatch(/^nvda's at \$[0-9,.]+\. next earnings report is scheduled for february 26 after the close\.$/);
+
+    await sendDm("what stocks can i trade?", "dm-3");
+    expect(h.sent.at(-1)?.text).toContain("perps on phoenix");
+    expect(h.sent.at(-1)?.text).toContain("spot & rwa tokens on jupiter");
+
+    // Opinion asks in DM still hit stockLine, never research.
+    await sendDm("should i buy nvda?", "dm-4");
+    expect(h.sent.at(-1)?.text).toBe("i don't make picks. tell me what you believe and i'll build the solana side.");
+    expect(h.readBeliefs).not.toHaveBeenCalled();
   });
 });
