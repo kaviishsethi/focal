@@ -41,7 +41,7 @@ function Hero() {
     <section className="lp-hero wrap" aria-labelledby="lp-title">
       <div className="lp-hero-copy">
         <h1 id="lp-title" className="lp-display">
-          <span>Invest and manage</span> <span className="lp-quiet">money by text.</span>
+          <span>One contact for</span> <span className="lp-quiet">all your money.</span>
         </h1>
         <p className="lp-lead">Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.</p>
         <div className="lp-actions">

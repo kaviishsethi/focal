@@ -85,7 +85,7 @@ const words = (el: Element) => el.textContent!.trim().split(/\s+/).length;
 describe("landing page", () => {
   it("lays out six bands under the shared nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Invest and manage money by text.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("One contact for all your money.");
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
       "Turn beliefs into portfolios, buy or short stocks and crypto, run 24/7 analyst agents, and split bills—right in iMessage.",
     );
@@ -93,7 +93,7 @@ describe("landing page", () => {
     expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["focal", "/"], ["Dashboard", "/dashboard"], ["Access", "/access"], ["Text focal", "/setup"],
     ]);
-    const hero = screen.getByRole("region", { name: "Invest and manage money by text." });
+    const hero = screen.getByRole("region", { name: "One contact for all your money." });
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");
     // The dashboard is already in the nav and the footer; the hero's second action explains instead.
     expect(within(hero).getByRole("link", { name: "See how it works ↓" }).getAttribute("href")).toBe("#how");

@@ -29,7 +29,7 @@ export function App({ path = window.location.pathname + window.location.search }
   // A link sent to a Telegram member or an iMessage email carries ?t=, to tie that chat to them.
   if (route === "/setup") return <Flow page="/setup"><Setup linkToken={url.searchParams.get("t")} /></Flow>;
   if (route === "/access") return <Flow page="/access"><Access /></Flow>;
-  if (route === "/dashboard") return <Dashboard />;
+  if (route === "/dashboard" || route.startsWith("/dashboard/")) return <Dashboard />;
   const takeId = takeRoute.exec(route)?.[1];
   if (takeId) return <Take id={decode(takeId)} />;
   const receiptId = receiptRoute.exec(route)?.[1];
