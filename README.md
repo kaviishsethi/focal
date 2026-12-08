@@ -2,6 +2,9 @@
 
 **focal is one contact in iMessage for all your money.**
 
+**Website:** [focal-production-82a15b54.up.railway.app](https://focal-production-82a15b54.up.railway.app) ·
+**Proof:** every trade from the demo is [linked on Solscan](#live-on-mainnet).
+
 focal is a financial companion that lives in iMessage. Text it like a friend to keep up with the market, say what you
 think will happen, hold a portfolio across Solana spot, perps and prediction markets, and pay friends back, all from
 one conversation and one non-custodial wallet. There is no app to download and no seed phrase: a phone number and
