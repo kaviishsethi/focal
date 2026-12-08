@@ -458,6 +458,15 @@ describe("keys and options", () => {
     expect(loadAuthorizationKey(join(dir, "missing.pem"))).toBeNull();
     writeFileSync(join(dir, "key.pem"), "-----BEGIN PRIVATE KEY-----\nMIGHAgEA\nMBMGByqG\n-----END PRIVATE KEY-----\n");
     expect(loadAuthorizationKey(join(dir, "key.pem"))).toBe("MIGHAgEAMBMGByqG");
+    expect(loadAuthorizationKey(undefined, { PRIVY_AUTHORIZATION_PRIVATE_KEY: "MIGHAgEAMBMGByqG" })).toBe("MIGHAgEAMBMGByqG");
+    expect(loadAuthorizationKey(undefined, {
+      PRIVY_AUTHORIZATION_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nMIGHAgEA\nMBMGByqG\n-----END PRIVATE KEY-----\n",
+    })).toBe("MIGHAgEAMBMGByqG");
+    expect(() => loadAuthorizationKey(undefined, { PRIVY_AUTHORIZATION_PRIVATE_KEY: "not valid!" })).toThrow();
+  });
+
+  it("loads signer IDs from env when no path is given", () => {
+    expect(loadSignerIds(undefined, { PRIVY_KEY_QUORUM_ID: IDS.keyQuorumId, PRIVY_POLICY_ID: IDS.policyId })).toEqual(IDS);
   });
 
   it("configures Privy from env with automatic retries off", () => {

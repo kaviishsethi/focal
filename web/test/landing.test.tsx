@@ -86,10 +86,10 @@ describe("landing page", () => {
   it("lays out seven bands under the glass nav, and asks the network for nothing", () => {
     const { fetch } = openLanding();
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1.textContent).toBe("Text a hunch. Own the portfolio.");
+    expect(h1.textContent).toBe("One contact. All your money.");
     // The accent half is the serif italic, and every word rises on its own.
-    expect(h1.querySelector("em.serif-accent")!.textContent).toBe("Own the portfolio.");
-    expect(h1.querySelectorAll(".kw")).toHaveLength(6);
+    expect(h1.querySelector("em.serif-accent")!.textContent).toBe("All your money.");
+    expect(h1.querySelectorAll(".kw")).toHaveLength(5);
     // The lead states what focal does in one clear line.
     expect(document.querySelector(".lp-lead")!.textContent).toBe(
       "A financial companion in your contacts. It researches, invests, trades and pays friends, all by text.",
@@ -100,7 +100,7 @@ describe("landing page", () => {
     ]);
     // While the hero's key is on screen, the nav's rests as dark glass: one lit key in view.
     expect(within(nav).getByRole("link", { name: "Text focal" }).classList.contains("btn-nav-quiet")).toBe(true);
-    const hero = screen.getByRole("region", { name: "Text a hunch. Own the portfolio." });
+    const hero = screen.getByRole("region", { name: "One contact. All your money." });
     // One primary action above the fold, one label site-wide.
     expect(within(hero).getAllByRole("link", { name: "Text focal" })).toHaveLength(1);
     expect(within(hero).getByRole("link", { name: "Text focal" }).getAttribute("href")).toBe("/setup");

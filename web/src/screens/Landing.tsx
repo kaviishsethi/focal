@@ -166,9 +166,9 @@ function Hero({
       <div className="lp-hero-inner wrap">
         <div className="lp-hero-copy" data-aperture-calm>
           <h1 id="lp-title" className="lp-display">
-            <Words text="Text a hunch." />{" "}
+            <Words text="One contact." />{" "}
             <em className="serif-accent">
-              <Words text="Own the portfolio." from={3} />
+              <Words text="All your money." from={2} />
             </em>
           </h1>
           <p className="lp-lead">

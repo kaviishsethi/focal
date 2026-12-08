@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { photonBridgePrefix } from "../imessage/bridge.ts";
+import type { PhotonBridge } from "../imessage/bridge.ts";
 import { envelope, parseEvent } from "../imessage/events.ts";
 import { verifySignature } from "../imessage/signature.ts";
 import type { IMessageStorage } from "../imessage/storage.ts";
@@ -41,6 +43,8 @@ interface HttpOptions {
   dashboardApi?: DashboardApi;
   /** /api/tabs/ and /api/payments/: live authenticated group tabs and USDC settlement. */
   paymentsApi?: PaymentsApi;
+  /** /api/photon-bridge/: authenticated relay for a remote Mac running Photon iMessage. */
+  photonBridge?: PhotonBridge;
   /** Each page's title and link-preview tags, put into index.html; `publicUrl` makes their links absolute. */
   pageMeta?: PageMetaResolver;
   publicUrl?: string;
@@ -50,7 +54,7 @@ interface HttpOptions {
 }
 
 export function createHttpServer({
-  storage, webhookSecret: secret, onAccepted, setupApi, publicApi, dashboardApi, paymentsApi, pageMeta, publicUrl, webRoot, logger = console,
+  storage, webhookSecret: secret, onAccepted, setupApi, publicApi, dashboardApi, paymentsApi, photonBridge, pageMeta, publicUrl, webRoot, logger = console,
 }: HttpOptions) {
   const server = createServer({
     requestTimeout: httpConfig.requestTimeoutMs,
@@ -84,6 +88,10 @@ export function createHttpServer({
     }
     if (paymentsApi && path && paymentsApiPrefixes.some((prefix) => path.startsWith(prefix))) {
       await paymentsApi(request, response, path);
+      return;
+    }
+    if (photonBridge && path?.startsWith(photonBridgePrefix)) {
+      await photonBridge.handleHttp(request, response, path);
       return;
     }
     if (request.method === "POST" && path === "/messages-dev/webhook" && secret) {

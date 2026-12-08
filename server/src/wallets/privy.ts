@@ -132,9 +132,14 @@ export function readSignerIdsFile(path: string = walletConfig.signerIdsPath): Si
   return signerIdsFile.parse(JSON.parse(text));
 }
 
-/** focal's key quorum and policy IDs, or null until `npm run privy:init` has finished. */
-export function loadSignerIds(path: string = walletConfig.signerIdsPath): SignerIds | null {
-  const ids = readSignerIdsFile(path);
+/** focal's key quorum and policy IDs, from env or privy.json, or null until `npm run privy:init` has finished. */
+export function loadSignerIds(path?: string, env: NodeJS.ProcessEnv = process.env): SignerIds | null {
+  if (path === undefined) {
+    const keyQuorumId = env.PRIVY_KEY_QUORUM_ID?.trim();
+    const policyId = env.PRIVY_POLICY_ID?.trim();
+    if (keyQuorumId && policyId) return { keyQuorumId, policyId };
+  }
+  const ids = readSignerIdsFile(path ?? walletConfig.signerIdsPath);
   return ids?.policyId ? { keyQuorumId: ids.keyQuorumId, policyId: ids.policyId } : null;
 }
 
@@ -142,9 +147,13 @@ export function loadSignerIds(path: string = walletConfig.signerIdsPath): Signer
  * focal's signer IDs at startup: null, with a warning saying why, when the file is unreadable or
  * malformed, the way a missing authorization key leaves the server in paper mode. Never its contents.
  */
-export function signerIdsAtStartup(path: string = walletConfig.signerIdsPath, warn: (line: string) => void = console.warn): SignerIds | null {
+export function signerIdsAtStartup(
+  path?: string,
+  warn: (line: string) => void = console.warn,
+  env: NodeJS.ProcessEnv = process.env,
+): SignerIds | null {
   try {
-    return loadSignerIds(path);
+    return loadSignerIds(path, env);
   } catch {
     warn("focal's signer IDs file is unreadable or malformed; run npm run privy:init again");
     return null;
@@ -152,10 +161,25 @@ export function signerIdsAtStartup(path: string = walletConfig.signerIdsPath, wa
 }
 
 /** The authorization key as the SDK takes it: base64 PKCS#8 without the PEM lines. */
-export function loadAuthorizationKey(path: string = walletConfig.authorizationKeyPath): string | null {
+export function loadAuthorizationKey(path?: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (path === undefined) {
+    const fromEnv = env.PRIVY_AUTHORIZATION_PRIVATE_KEY?.trim();
+    if (fromEnv) {
+      if (fromEnv.includes("-----BEGIN PRIVATE KEY-----")) {
+        const body = /-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----/.exec(fromEnv)?.[1];
+        if (!body) throw new Error("PRIVY_AUTHORIZATION_PRIVATE_KEY is not a PKCS#8 PEM");
+        return body.replace(/\s/g, "");
+      }
+      const compact = fromEnv.replace(/\s/g, "");
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+        throw new Error("PRIVY_AUTHORIZATION_PRIVATE_KEY is not valid base64 or PKCS#8 PEM");
+      }
+      return compact;
+    }
+  }
   let pem: string;
   try {
-    pem = readFileSync(path, "utf8");
+    pem = readFileSync(path ?? walletConfig.authorizationKeyPath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;

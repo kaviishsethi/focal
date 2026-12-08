@@ -1,11 +1,13 @@
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const second = 1_000;
 const minute = 60 * second;
 const hour = 60 * minute;
+const dataDir = process.env.FOCAL_DATA_DIR?.trim() || fileURLToPath(new URL("../../../data", import.meta.url));
 
 export const botConfig = {
-  databasePath: fileURLToPath(new URL("../../../data/focal.sqlite", import.meta.url)),
+  databasePath: join(dataDir, "focal.sqlite"),
   retentionMs: 48 * hour,
   sweepMs: hour,
   telegramFallbackTimeoutMs: 10 * second,

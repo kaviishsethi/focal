@@ -30,6 +30,8 @@ import { createHttpServer } from "./http/server.ts";
 import { createTakeStudio } from "./http/takes.ts";
 import { createWebTrade } from "./http/web-trade.ts";
 import { IMessageStorage } from "./imessage/storage.ts";
+import { createPhotonBridge } from "./imessage/bridge.ts";
+import type { PhotonBridge } from "./imessage/bridge.ts";
 import { createPhotonIMessage } from "./imessage/photon.ts";
 import { chooseExecutor, createLiveExecution } from "./execution/live.ts";
 import { ExecutionStorage } from "./execution/storage.ts";
@@ -219,10 +221,13 @@ async function run(): Promise<void> {
       agents,
     });
 
-    // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1). Hosted messages.dev is deprecated.
+    // iMessage: local macOS chat.db via Photon (PHOTON_IMESSAGE=1), or a remote Mac Photon bridge
+    // (PHOTON_BRIDGE_SECRET) when hosted on Linux/Railway. Hosted messages.dev is deprecated.
     let startPhoton: (() => Promise<void>) | undefined;
+    let photonBridge: PhotonBridge | undefined;
     const loops = new Map<ChatApp, ChatLoop>();
     const usePhoton = env.PHOTON_IMESSAGE === "1" || env.IMESSAGE_PROVIDER?.trim().toLowerCase() === "photon";
+    const photonBridgeSecret = env.PHOTON_BRIDGE_SECRET?.trim();
     if (env.MESSAGES_DEV_API_KEY?.trim() || env.MESSAGES_DEV_WEBHOOK_SECRET?.trim() || env.MESSAGES_DEV_LINE?.trim()) {
       console.warn("messages.dev is deprecated and no longer started at runtime; use PHOTON_IMESSAGE=1 (local macOS Photon iMessage) instead.");
     }
@@ -247,8 +252,15 @@ async function run(): Promise<void> {
         const message = error instanceof Error ? error.message : "unknown error";
         console.warn(`Photon iMessage unavailable (check macOS Full Disk Access for chat.db): ${message}`);
       }
+    } else if (photonBridgeSecret) {
+      photonBridge = createPhotonBridge({ secret: photonBridgeSecret, logger: console });
+      const loop: ChatLoop = createChatLoop(loopDeps(photonBridge.transport, undefined, { onGroupVerified: photonBridge.verifyGroup }));
+      photonBridge.attach((event) => loop.receive(event));
+      loops.set("imessage", loop);
+      stops.push(() => photonBridge!.stop(), () => loop.stop());
+      console.info("iMessage bridge is ready (waiting for Mac Photon relay)");
     } else {
-      off("iMessage", "PHOTON_IMESSAGE=1");
+      off("iMessage", "PHOTON_IMESSAGE=1 or PHOTON_BRIDGE_SECRET");
     }
 
     const takesDb = new DatabaseSync(join(dataDir, "takes.sqlite"));
@@ -283,7 +295,7 @@ async function run(): Promise<void> {
         privy,
         ids,
         contact: () => ({
-          imessage: { enabled: loops.has("imessage"), handle: imessageHandle },
+          imessage: { enabled: loops.has("imessage") && (!photonBridge || photonBridge.connected()), handle: imessageHandle },
           telegram: { enabled: loops.has("telegram"), username: telegramUsername },
         }),
         suggestedName: (handle) => members.knownName(handle),
@@ -291,6 +303,7 @@ async function run(): Promise<void> {
       publicApi,
       dashboardApi,
       paymentsApi,
+      photonBridge,
       pageMeta: createPageMeta({ source: groupSource, takes }),
       publicUrl,
       webRoot: httpConfig.webRoot,
