@@ -19,6 +19,7 @@ const discriminator = (name: string) => createHash("sha256").update(`global:${na
 const hex = (text: string) => Uint8Array.from(Buffer.from(text, "hex"));
 
 export const EMBER_DEPOSIT = discriminator("deposit");
+export const EMBER_WITHDRAW = discriminator("withdraw");
 export const CREATE_ORDER_2 = hex("96ed113d3bc07c34");
 export const ROUTE_V2 = discriminator("route_v2");
 
@@ -29,6 +30,12 @@ const view = (data: Bytes) => new DataView(data.buffer, data.byteOffset, data.by
 export function emberDepositAmount(data: Bytes): bigint | null {
   if (data.length !== 16 || !startsWith(data, EMBER_DEPOSIT)) return null;
   return view(data).getBigUint64(8, true);
+}
+
+/** Ember withdraw's PhUsd-to-USDC amount: discriminator, Some(1) tag, and amount u64. */
+export function emberWithdrawAmount(data: Bytes): bigint | null {
+  if (data.length !== 17 || !startsWith(data, EMBER_WITHDRAW) || data[8] !== 1) return null;
+  return view(data).getBigUint64(9, true);
 }
 
 export interface CreateOrder2 {
@@ -89,6 +96,7 @@ const PHOENIX = {
   registerTrader: phoenixDiscriminator("REGISTER_TRADER"),
   sync: phoenixDiscriminator("SYNC_PARENT_TO_CHILD"),
   depositFunds: phoenixDiscriminator("DEPOSIT_FUNDS"),
+  withdrawFunds: phoenixDiscriminator("WITHDRAW_FUNDS"),
   placeMarketOrder: phoenixDiscriminator("PLACE_MARKET_ORDER"),
   sweep: phoenixDiscriminator("TRANSFER_COLLATERAL_CHILD_TO_PARENT"),
 } as const;
@@ -107,6 +115,7 @@ export type PhoenixCall =
   | { name: "onboard" }
   | { name: "sync" }
   | { name: "deposit_funds"; amount: bigint }
+  | { name: "withdraw_funds"; amount: bigint }
   | { name: "place_market_order"; reduceOnly: boolean }
   | { name: "sweep" };
 
@@ -120,6 +129,7 @@ export function phoenixCall(data: Bytes): PhoenixCall | null {
   if (equal(data, ONBOARD_DATA)) return { name: "onboard" };
   if (data.length === 8 && startsWith(data, PHOENIX.sync)) return { name: "sync" };
   if (data.length === 16 && startsWith(data, PHOENIX.depositFunds)) return { name: "deposit_funds", amount: view(data).getBigUint64(8, true) };
+  if (data.length === 16 && startsWith(data, PHOENIX.withdrawFunds)) return { name: "withdraw_funds", amount: view(data).getBigUint64(8, true) };
   if (data.length === 8 && startsWith(data, PHOENIX.sweep)) return { name: "sweep" };
   if (startsWith(data, PHOENIX.placeMarketOrder)) {
     try {

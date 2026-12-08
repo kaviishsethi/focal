@@ -14,7 +14,7 @@ import { ChatMembers } from "../../src/bot/members.ts";
 import { BotStorage } from "../../src/bot/storage.ts";
 import { ChatSendError, chatTarget, dmGroupId, handleFallback, isDmGroup } from "../../src/bot/transport.ts";
 import type { ChatTransport, InboundMessage, InboundReaction } from "../../src/bot/transport.ts";
-import { dmLines } from "../../src/bot/voice.ts";
+import { dmLines, receiptsLine } from "../../src/bot/voice.ts";
 import { ExecutionStorage } from "../../src/execution/storage.ts";
 import { buildBoard, buildReceipt } from "../../src/http/public-api.ts";
 import { createReceiptService } from "../../src/receipts/index.ts";
@@ -221,8 +221,8 @@ describe("investing in a DM", () => {
       [samDm, "https://focal.example/dashboard"],
     ]);
 
-    await h.message("fold");
-    expect(h.fresh()).toEqual([[samDm, expect.stringMatching(/^folded nvda\. you're (?:up|down|flat|even)/)]]);
+    await h.message("close");
+    expect(h.fresh()).toEqual([[samDm, expect.stringMatching(/^closed nvda\. you're (?:up|down|flat|even)/)]]);
     await h.message("bags");
     expect(h.fresh()[0]![1]).toMatch(/^you\. 0 open, 1 closed\./);
   });
@@ -509,5 +509,20 @@ describe("the portfolio builder", () => {
     // Repeating the exact same active portfolio still returns "already priced that one."
     await h.message("short big tech");
     expect(h.fresh()).toEqual([[samDm, "already priced that one."]]);
+  });
+});
+
+describe("receipts", () => {
+  it("shows a thesis stamped once per holding as one line, with its newest receipt's link", () => {
+    const receipt = (hash: string, quote: string) => ({ memberId: "+1", quote, commitmentHash: hash.padEnd(64, "0"), status: "stamped" });
+    const text = receiptsLine(
+      [receipt("aaaa", "gold rips"), receipt("bbbb", "ai power"), receipt("cccc", "ai power"), receipt("dddd", "ai power")],
+      () => "kav", "https://focal.test",
+    );
+    expect(text).toBe([
+      "receipts",
+      'kav: "gold rips" on chain. https://focal.test/r/aaaa00000000',
+      'kav: "ai power" on chain. https://focal.test/r/bbbb00000000',
+    ].join("\n"));
   });
 });

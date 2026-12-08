@@ -184,7 +184,7 @@ export function createDashboardApi({
       return json(response, 200, { positionId: done.positionId, message: done.message, summary: await summary(handle) } satisfies DashboardActionResponse);
     }
     const input = foldBody.safeParse(body);
-    if (!input.success) return fail(response, 400, "confirm the fold.");
+    if (!input.success) return fail(response, 400, "confirm the close.");
     const folded = await trade.fold(handle, input.data.positionId);
     json(response, 200, {
       realizedPnlUsd: usd(folded.realizedPnlMicros), pnlDirection: pnlDirection(folded.realizedPnlMicros), message: folded.message,

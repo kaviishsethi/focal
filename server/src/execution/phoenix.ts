@@ -17,6 +17,7 @@ import {
   buildRegisterTraderIx,
   buildSyncParentToChildIx,
   buildTransferCollateralChildToParentIx,
+  buildWithdrawIxsResolved,
   decodeTrader,
   EMBER_STATE_ADDRESS,
   getEmberVaultAddress,
@@ -46,6 +47,7 @@ const keysSchema = z.object({
   perpAssetMap: z.string(),
   globalTraderIndex: z.array(z.string()).min(1),
   activeTraderBuffer: z.array(z.string()).min(1),
+  withdrawQueue: z.string().optional(),
 });
 export type PhoenixKeys = z.infer<typeof keysSchema>;
 
@@ -271,5 +273,63 @@ export async function closeInstructions(options: {
   return [order, buildTransferCollateralChildToParentIx({
     trader: authority, childTraderAccount: as(childAccount), parentTraderAccount: as(cross), perpAssetMap: as(address(keys.perpAssetMap)), ...arrays,
   }) as Instruction];
+}
+
+/** Free collateral sitting in the member's Phoenix cross account (subaccount 0), or 0 when unreadable or holding positions. */
+export function crossCollateral(data: Uint8Array | null): bigint {
+  if (!data) return 0n;
+  try {
+    const trader = decodeTrader(data);
+    if (trader.positions.entries.some(({ value }) => BigInt(value.baseLotPosition) !== 0n)) return 0n;
+    return trader.state.quoteLotCollateral > 0n ? trader.state.quoteLotCollateral : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
+/**
+ * Withdraws `amount` micro-USD from the member's Phoenix cross account straight back to USDC in
+ * their wallet (withdrawFunds -> PhUsd ATA -> Ember withdraw -> USDC ATA). Skips SPL Approve since
+ * the member signs Ember withdraw directly.
+ */
+export async function withdrawInstructions(options: {
+  member: string;
+  keys: PhoenixKeys;
+  amount: bigint;
+}): Promise<Instruction[]> {
+  const { member, keys, amount } = options;
+  if (amount <= 0n) throw new Error("Nothing to withdraw");
+  if (!keys.withdrawQueue) throw new Error("Phoenix withdrawQueue missing");
+  const { programAddress, logAuthorityAddress, globalConfigurationAddress } = getPhoenixInstructionAddresses({});
+  const authority = address(member) as never;
+  const as = <T>(value: unknown) => value as T;
+  const [cross, usdcAccount, phusdAccount, emberVault] = await Promise.all([
+    traderAccount(member, 0),
+    getPhoenixTraderTokenAccountAddress(authority, address(USDC_MINT) as never),
+    getPhoenixTraderTokenAccountAddress(authority, address(PHUSD_MINT) as never),
+    getEmberVaultAddress(),
+  ]);
+  const built = buildWithdrawIxsResolved({
+    feePayer: authority,
+    exchange: {
+      phoenixProgramAddress: as(programAddress), logAuthorityAddress: as(logAuthorityAddress),
+      globalConfigurationAddress: as(globalConfigurationAddress), canonicalMint: as(address(PHUSD_MINT)), usdcMint: as(address(USDC_MINT)),
+      perpAssetMap: as(address(keys.perpAssetMap)), globalVault: as(address(keys.globalVault)),
+      withdrawQueue: as(address(keys.withdrawQueue)),
+      globalTraderIndex: as(keys.globalTraderIndex.map((a) => address(a))),
+      activeTraderBuffer: as(keys.activeTraderBuffer.map((a) => address(a))),
+      emberState: as(address(EMBER_STATE_ADDRESS)), emberVault: as(emberVault),
+    },
+    trader: {
+      authority, traderAccount: as(cross), phoenixTokenAccount: as(phusdAccount), usdcTokenAccount: as(usdcAccount),
+    },
+    amount,
+  });
+  return [
+    built.named.createPhoenixAta,
+    built.named.createUsdcAta,
+    built.named.withdrawFunds,
+    built.named.emberWithdraw,
+  ] as Instruction[];
 }
 

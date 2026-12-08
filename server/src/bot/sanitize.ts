@@ -35,10 +35,11 @@ export function sanitizeModelChatText(
 ): string | null {
   if (!raw) return null;
   const normalized = normalizeQuotes(raw);
-  if (htmlTag.test(normalized) || solanaAddress.test(normalized)) return null;
+  if (htmlTag.test(normalized)) return null;
   const stripped = normalized
-    .replace(/\(\s*\[[^\]]+\]\([^)]+\)\s*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\(\s*\[[^\]]+\]\([^)]+\)(?:\s*[,;]\s*\[[^\]]+\]\([^)]+\))*\s*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, (_, label: string) =>
+      bareLink.test(label) || bareDomain.test(label) ? "" : label)
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*_`#]+/g, "")
     .replace(/!+/g, ".");

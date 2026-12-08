@@ -5,7 +5,8 @@
 import { z } from "zod";
 import { walletConfig } from "../wallets/config.ts";
 import { ASSOCIATED_TOKEN_PROGRAM, JUPITER_SWAP_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from "../wallets/policy.ts";
-import { associatedTokenAccount } from "../wallets/sign.ts";
+import { associatedTokenAccount, refusal, stepAccounts } from "../wallets/sign.ts";
+import type { SignStep } from "../wallets/sign.ts";
 import { compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
@@ -33,18 +34,25 @@ export type SwapBuild = z.infer<typeof swapBuild>;
 
 export type SwapApi = (usdcMicros: bigint, taker: string) => Promise<SwapBuild>;
 
-/** Jupiter's swap build API, keyed when JUPITER_API_KEY is set. */
+/** Jupiter's swap build API, keyed when JUPITER_API_KEY is set. Retries 429s on the real network. */
 export function jupiterSwapApi(fetchImpl: typeof fetch = fetch, apiKey = process.env.JUPITER_API_KEY): SwapApi {
+  const retryDelays = fetchImpl === fetch ? [2_500, 4_000, 6_000] : [];
   return async (usdcMicros, taker) => {
     const query = new URLSearchParams({
       inputMint: USDC_MINT, outputMint: WSOL_MINT, amount: String(usdcMicros),
       slippageBps: String(executionConfig.swapSlippageBps), taker,
     });
-    const response = await fetchImpl(`${executionConfig.jupiter.swapBuild}?${query}`, {
-      headers: apiKey ? { "x-api-key": apiKey } : {}, redirect: "error", signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Jupiter swap build failed with ${response.status}`);
-    return swapBuild.parse(await response.json());
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetchImpl(`${executionConfig.jupiter.swapBuild}?${query}`, {
+        headers: apiKey ? { "x-api-key": apiKey } : {}, redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 429 && attempt < retryDelays.length) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]!));
+        continue;
+      }
+      if (!response.ok) throw new Error(`Jupiter swap build failed with ${response.status}`);
+      return swapBuild.parse(await response.json());
+    }
   };
 }
 
@@ -56,6 +64,35 @@ export async function solQuote(api: SwapApi, taker: string): Promise<{ usdcMicro
 
 /** The member's swap of exactly `usdcMicros`, unsigned, ready for a sponsored send. */
 export async function buildGasSwap(options: { api: SwapApi; chain: Chain; member: string; usdcMicros: bigint }): Promise<{
+  transaction: string;
+  lastValidBlockHeight: bigint;
+  lamportsOut: bigint;
+}> {
+  return untilGuardAllows(() => buildGasSwapOnce(options), { step: { kind: "gas" }, amountMicros: options.usdcMicros, member: options.member });
+}
+
+const BUILD_ATTEMPTS = 4;
+
+/**
+ * Jupiter's router picks a different route per call, and some (a multi-hop through a lookup-table mint,
+ * shared_accounts_route_v2) are shapes the guard refuses. Builds until one passes the guard the signer runs,
+ * so a refusable route is asked for again instead of failing the call. The guard itself is unchanged.
+ */
+export async function untilGuardAllows<T extends { transaction: string }>(
+  build: () => Promise<T>, allowance: { step: SignStep; amountMicros: bigint; member: string },
+): Promise<T> {
+  const accounts = await stepAccounts(allowance.member, allowance.step);
+  let refused = "";
+  for (let attempt = 0; attempt < BUILD_ATTEMPTS; attempt++) {
+    const built = await build();
+    const reason = refusal(Buffer.from(built.transaction, "base64"), { ...allowance, accounts });
+    if (reason === null) return built;
+    refused = reason;
+  }
+  throw new Error(`Jupiter gave no route the guard allows (${refused})`);
+}
+
+async function buildGasSwapOnce(options: { api: SwapApi; chain: Chain; member: string; usdcMicros: bigint }): Promise<{
   transaction: string;
   lastValidBlockHeight: bigint;
   lamportsOut: bigint;

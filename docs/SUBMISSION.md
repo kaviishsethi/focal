@@ -30,17 +30,18 @@ One contact, four jobs, all by text:
    analyst" starts a beat that texts real news on what it watches. "if sol drops below $190, text me" sets a price or
    odds alert. focal checks back in when an open position moves or settles.
 2. **Say what you think will happen, in financial terms.** "fed cuts in december" becomes a Jupiter prediction market
-   position; "nvda rips this month" becomes a Phoenix perp. Saying a view and holding it are one step apart.
+   position; "gold rips this month" becomes a Phoenix perp plus a matching prediction market, and replying `2x` reprices
+   the perp with leverage. Saying a view and holding it are one step apart.
 3. **Invest.**
    > **You:** AI infrastructure + Solana DeFi, no TSLA
    >
-   > **focal:** one portfolio across Jupiter spot, a Phoenix 1x perp and a Jupiter prediction market, with a reason for
+   > **focal:** one portfolio across Jupiter spot, a Phoenix perp and a Jupiter prediction market, with a reason for
    > every holding, equal weights, the minimum, and *TSLA: excluded by your rule*.
    >
    > **You:** invest 100
 
-   Code splits the amount across the holdings and floors every share. `portfolio`, `balance` and `fold` manage it in
-   the same thread.
+   Code splits the amount across the holdings and floors every share. `portfolio`, `balance` and `close` manage it in
+   the same thread, and `close` returns the proceeds as USDC.
 4. **Move money with friends.** In a group chat: "split 84 with sam maya", "pay sam", "send jo $15 for coffee". USDC
    from the same wallet, on the payer's own 👍.
 
@@ -72,13 +73,15 @@ focal before they ever put money down, and their private DM is one text away.
 
 The first fear about a bot in your iMessage is that it can touch your money. focal is limited by construction:
 
-- **Confirm-only.** Nothing moves until the member confirms, and the confirmed amount is the ceiling. Every leg is a 1x
-  spot long, a 1x isolated perp or a fully funded prediction deposit, so the most anyone can lose is what they confirmed.
+- **Confirm-only.** Nothing moves until the member confirms, and the confirmed amount is the ceiling. Every leg is a
+  spot long, a perp in its own isolated account (1x unless leverage is asked for) or a fully funded prediction deposit,
+  so the most anyone can lose is what they confirmed.
 - **The signer can't take funds.** focal's signer on each member's non-custodial Privy wallet is bound by a policy that
   allows only the trading venues, Jupiter's swap, closing the member's own token account, and one USDC transfer of at
   most $500 for a payment the member confirmed. No SOL transfer, no open token transfer.
 - **The server checks before signing.** `sign.ts` binds every instruction to the confirmed plan and refuses anything
-  else, including any spot token outside the ten-token allowlist.
+  else, including any spot token outside the allowlist. A
+  Jupiter route the guard refuses is rebuilt, never signed.
 - **Agents watch; they never trade.** Alerts and analyst beats only text the member.
 - **Private stays private.** Nothing from a DM reaches a group.
 - **One tap to stop.** Pause or remove focal on `/access`; positions stay in the member's own wallet.
@@ -99,7 +102,7 @@ Third-party components are the venues' public APIs and SDKs, Privy, and the npm 
    Solana, every primitive has its own site."
 2. **0:20–0:40 · One contact.** Open iMessage, text focal "why is sol moving?" and get a live answer. "make focal my
    sol analyst."
-3. **0:40–1:15 · A view becomes a portfolio.** "AI infra + Solana DeFi, no TSLA". The card: spot, a 1x perp and a
+3. **0:40–1:15 · A view becomes a portfolio.** "AI infra + Solana DeFi, no TSLA". The card: spot, a perp and a
    prediction leg, a reason each, equal weights, *TSLA: excluded by your rule*. `invest 100`, the fill, `portfolio`.
 4. **1:15–1:35 · Setup, once.** Phone sign-in and Apple Pay. No seed phrase, no wallet app.
 5. **1:35–2:05 · The group chat.** A friend says "fed cuts in december, lock it". focal stamps it, prices it, one friend
@@ -112,7 +115,7 @@ Third-party components are the venues' public APIs and SDKs, Privy, and the npm 
 1. **0:00–0:35 · The model reads; code decides.** `server/src/portfolio/` and `server/src/basket/`: the model proposes,
    code grounds candidates in the live catalog, sets equal basis-point weights and writes the left-out list.
 2. **0:35–1:15 · Three venues, one wallet.** `server/src/venues/` and `server/src/execution/`: Jupiter spot swaps,
-   Phoenix isolated 1x perps and Jupiter prediction orders from the same USDC balance, each requoted and reconciled on
+   Phoenix isolated perps and Jupiter prediction orders from the same USDC balance, each requoted and reconciled on
    proof.
 3. **1:15–1:50 · Signing policy and refusals.** `server/src/wallets/policy.ts` (no open transfers; the one confirmed
    USDC payment) and `sign.ts` (per-instruction guard, spot allowlist, amount ceiling).

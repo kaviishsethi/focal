@@ -3,7 +3,7 @@ import { buildOnboardTraderDelegatedIx, buildRegisterTraderIx, DISCRIMINANTS } f
 import { AccountRole, address, type Instruction } from "@solana/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PerpLeg } from "../../src/basket/index.ts";
-import { closeInstructions, openInstructions } from "../../src/execution/phoenix.ts";
+import { closeInstructions, openInstructions, withdrawInstructions } from "../../src/execution/phoenix.ts";
 import { buildUsdcTransaction } from "../../src/ledger/solana.ts";
 import { MEMO_V2_PROGRAM } from "../../src/receipts/memo.ts";
 import { associatedTokenAccount, createSigner, SignError, type SignErrorCode, type SignStep } from "../../src/wallets/sign.ts";
@@ -40,7 +40,7 @@ const stepOf = (kind: SignStep["kind"], mint = SPOT_MINT): SignStep =>
   (kind === "jupiter_spot_buy" || kind === "jupiter_spot_sell" ? { kind, mint } : { kind });
 const as = (kind: SignStep["kind"], mint?: string) => ({ sponsor: true, step: stepOf(kind, mint) });
 const stepKinds: SignStep["kind"][] = [
-  "gas", "phoenix_onboard", "phoenix_open", "phoenix_close", "jupiter_order", "jupiter_sell", "jupiter_claim", "jupiter_spot_buy", "jupiter_spot_sell",
+  "gas", "phoenix_onboard", "phoenix_open", "phoenix_close", "phoenix_withdraw", "jupiter_order", "jupiter_sell", "jupiter_claim", "jupiter_jupusd_sell", "jupiter_spot_buy", "jupiter_spot_sell",
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const perp = paired.legs.find((leg): leg is PerpLeg => leg.kind === "perp")!;
@@ -194,7 +194,7 @@ describe("signAndSend", () => {
     ["a compute unit price over the cap", "basket", 5_000_000n, () => [ix.computeUnitPrice(walletConfig.maxComputeUnitPriceMicroLamports + 1n), ix.createOrder2(5_000_000n)], "compute_unit_price"],
     ["an unknown ComputeBudget instruction", "basket", 5_000_000n, () => [{ ...ix.computeBudget(), data: new Uint8Array([9]) }, ix.createOrder2(5_000_000n)], "compute_budget_instruction"],
     ["two orders", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.createOrder2(5_000_000n)], "step_instructions"],
-    ["a swap inside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.routeV2(1_000_000n, OWN.wsol)], "instruction_for_step"],
+    ["a non-JupUSD swap inside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.routeV2(1_000_000n, OWN.wsol)], "swap_mints"],
     ["Phoenix inside an order", "basket", 10_000_000n, () => [ix.createOrder2(5_000_000n), ix.phoenix()], "phoenix_instruction"],
   ] as const)("refuses %s without calling Privy and gives the amount back", async (_name, kind, amount, build, reason) => {
     const id = reserve(kind, amount);
@@ -224,7 +224,7 @@ describe("signAndSend", () => {
       "refuses %s carrying a %s, without calling Privy",
       async (kind, _name, build) => {
         // Onboarding and closes run on a zero reservation; every other step on the amount.
-        const zero = ["phoenix_onboard", "phoenix_close", "jupiter_sell", "jupiter_claim", "jupiter_spot_sell"].includes(kind);
+        const zero = ["phoenix_onboard", "phoenix_close", "phoenix_withdraw", "jupiter_sell", "jupiter_claim", "jupiter_jupusd_sell", "jupiter_spot_sell"].includes(kind);
         const held = () => reserve("basket", 5_000_000n, zero ? 0n : 5_000_000n, `${zero ? "close:" : ""}${Math.random()}`);
         expect(await code(signer().signAndSend(held(), tx([ix.computeBudget(), build()]), as(kind)))).toBe("policy_denied");
         expect(lastReason()).toBe("token_instruction");
@@ -267,7 +267,7 @@ describe("signAndSend", () => {
       ["onboarding with Ember", "phoenix_onboard", 0n, async () => [...steps.onboard(), ix.emberDeposit(0n)], "instruction_for_step"],
       ["an open with a reduce-only order", "phoenix_open", perp.collateral, async () => [...(await steps.open()).slice(0, -1), (await steps.close())[0]!], "phoenix_layout"],
       ["an open with a sweep", "phoenix_open", perp.collateral, async () => [...await steps.open(), (await steps.close())[1]!], "phoenix_layout"],
-      ["an open that withdraws", "phoenix_open", perp.collateral, async () => [...await steps.open(2, false), await withdraw()], "phoenix_instruction"],
+      ["an open that withdraws", "phoenix_open", perp.collateral, async () => [...await steps.open(2, false), await withdraw()], "phoenix_layout"],
       ["an open with no order", "phoenix_open", perp.collateral, async () => (await steps.open()).slice(0, -1), "step_instructions"],
       ["an open whose order is on another child", "phoenix_open", perp.collateral, async () => [...(await steps.open(2, false)).slice(0, -1), (await steps.open(3, false)).at(-1)!], "phoenix_layout"],
       ["an open on someone else's account", "phoenix_open", perp.collateral, async () => (await steps.open(2, false)).map((i, n) => (n === 0 ? withAccount(i, 5, STRANGER) : i)), "phoenix_layout"],
@@ -618,5 +618,13 @@ describe("close steps", () => {
     expect(await code(signer().signOnly(reserve("basket", 5_000_000n), tx([ix.createOrder2(0n, { isBuy: false })]), { kind: "jupiter_sell" })))
       .toBe("policy_denied");
     expect(lastReason()).toBe("zero_reservation_step");
+  });
+
+  it("signs a Phoenix cross withdraw to USDC on a close's zero reservation", async () => {
+    const keys = { ...KEYS, withdrawQueue: "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K" };
+    const ixs = await withdrawInstructions({ member: MEMBER, keys, amount: 9_563_264n });
+    const id = closeReservation();
+    await signer().signAndSend(id, tx([ix.computeBudget(), ...ixs]), as("phoenix_withdraw"));
+    expect(storage.reservation(id)?.state).toBe("sent");
   });
 });

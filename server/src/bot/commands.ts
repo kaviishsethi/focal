@@ -92,12 +92,12 @@ export function parseFade(text: string): Call | undefined {
 
 const nonFoldTickers = new Set(["HALF", "ALL", "PART", "SOME", "IT", "THIS", "THAT", "ONE", "OUT", "UP", "NOW", "POSITION", "POSITIONS"]);
 
-/** "fold", "close", "cash out", or one of the first two with a ticker: "fold nvda", "close $nvda". */
+/** "fold", "close", "sell", "cash out", or the first three with a ticker: "close nvda", "sell $nvda". */
 export function parseFold(text: string): { kind: "fold"; symbol?: string } | undefined {
   if (lineBreak.test(text)) return;
   const said = text.trim();
   if (new RegExp(`^cash${space}out$`, "iu").test(said)) return { kind: "fold" };
-  const match = new RegExp(`^(?:fold|close)(?:${space}(\\$?)([a-z][a-z0-9]{0,9}))?$`, "iu").exec(said);
+  const match = new RegExp(`^(?:fold|close|sell)(?:${space}(\\$?)([a-z][a-z0-9]{0,9}))?$`, "iu").exec(said);
   if (!match) return;
   if (match[2] === undefined) return { kind: "fold" };
   const symbol = match[2].toUpperCase();
@@ -165,6 +165,13 @@ export function parseInvest(text: string): Call | undefined {
   if (lineBreak.test(text)) return;
   const match = new RegExp(`^(?:invest|buy|put|back|call)(?:${space}${amount})?$`, "iu").exec(text.trim());
   return match ? amountCall(match[1], match[2]) : undefined;
+}
+
+/** A DM leverage adjustment on the latest open perp card: "2x", "5x", "2x leverage", "make it 2x". */
+export function parseLeverage(text: string): number | undefined {
+  if (lineBreak.test(text)) return;
+  const match = /^(?:(?:make\s+it|set|use)\s+)?([1-9]|1\d|20)x(?:\s+(?:lev|leverage))?$/i.exec(text.trim());
+  return match ? Number(match[1]) : undefined;
 }
 
 /** What a member can ask for about their own account in a DM, or "group_only" for a group's boards, fades and tabs. */

@@ -501,10 +501,16 @@ export class ExecutionStorage {
 
 /** Each pre-spot CHECK and what replaces it. A table whose SQL still has the old one is rebuilt. */
 const spotChecks: Record<string, [string, string][]> = {
-  execution_steps: [[
-    "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order'))",
-    "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'jupiter_spot_buy'))",
-  ]],
+  execution_steps: [
+    [
+      "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order'))",
+      "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'jupiter_spot_buy'))",
+    ],
+    [
+      "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'share'))",
+      "CHECK (kind IN ('gas', 'phoenix_onboard', 'phoenix_open', 'jupiter_order', 'jupiter_spot_buy'))",
+    ],
+  ],
   execution_positions: [
     ["CHECK (venue IN ('phoenix', 'jupiter'))", "CHECK (venue IN ('phoenix', 'jupiter', 'jupiter_spot'))"],
     ["CHECK (side IN ('long', 'short', 'yes', 'no'))", "CHECK (side IN ('long', 'short', 'yes', 'no', 'buy'))"],

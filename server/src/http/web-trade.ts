@@ -238,7 +238,7 @@ export function createWebTrade(deps: WebTradeDeps) {
       if (!perp || !isEligiblePerp(perp)) throw new TradeRefusal(404, `${symbol.toLowerCase()} isn't trading right now.`);
       const ticker = perp.symbol.toLowerCase();
       if (holdsLike(member, at, (leg) => leg.kind === "perp" && leg.symbol === perp.symbol)) {
-        throw new TradeRefusal(409, `you already hold ${ticker}. fold it first.`);
+        throw new TradeRefusal(409, `you already hold ${ticker}. close it first.`);
       }
       const lev = leverage ?? config.perp.leverage;
       const maxLev = marketMaxLeverage(perp);
@@ -262,7 +262,7 @@ export function createWebTrade(deps: WebTradeDeps) {
       throw new TradeRefusal(404, "that market isn't open right now.");
     }
     if (holdsLike(member, at, (leg) => leg.kind === "event" && leg.marketId === event.marketId)) {
-      throw new TradeRefusal(409, "you already hold that market. fold it first.");
+      throw new TradeRefusal(409, "you already hold that market. close it first.");
     }
     const leg = quoteClaim(event, side);
     if (!leg) throw new TradeRefusal(409, `${side} is priced outside what i'll buy on that one.`);

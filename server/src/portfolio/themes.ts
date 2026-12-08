@@ -247,6 +247,14 @@ export const themes: readonly ThemeDef[] = [
     summary: "Nuclear power and uranium demand grows with data-center and grid power needs.",
   },
   {
+    // A power thesis is about who supplies the electricity, not the chips that draw it: "power demand from ai data
+    // centers" must not fall through to AI Infrastructure on "ai" and "datacenter".
+    id: "power", label: "Power & Grid",
+    keywords: ["power demand", "power needs", "power consumption", "power grid", "power grids", "electricity", "electricity demand", "electric demand", "energy demand", "grid", "the grid", "electrification", "utilities"],
+    members: long("URA COPPER"),
+    summary: "Electricity demand from data centers and electrification lifts nuclear fuel and grid metals.",
+  },
+  {
     id: "precious_metals", label: "Precious Metals",
     keywords: ["gold and silver", "silver and gold", "precious metals", "bullion"],
     members: long("GOLD SILVER"),
@@ -371,7 +379,10 @@ export const norm = (text: string) =>
 
 const has = (normalized: string, phrase: string) => normalized.includes(` ${phrase} `);
 
-/** The themes the words fit, the best first: most keyword hits, then the most specific hit, then the one said first. */
+/**
+ * The themes the words fit, the best first: the most matched words (a phrase counts each of its words, so "power demand"
+ * outweighs a bare "ai"), then the most specific hit, then the one said first.
+ */
 export function matchThemes(text: string): ThemeDef[] {
   const normalized = norm(text);
   return themes.flatMap((theme) => {
@@ -379,8 +390,9 @@ export function matchThemes(text: string): ThemeDef[] {
     if (!hits.length) return [];
     const first = Math.min(...hits.map((keyword) => normalized.indexOf(` ${keyword} `)));
     const longest = Math.max(...hits.map((keyword) => keyword.length));
-    return [{ theme, hits: hits.length, longest, first }];
-  }).sort((a, b) => b.hits - a.hits || b.longest - a.longest || a.first - b.first).map(({ theme }) => theme);
+    const words = hits.reduce((total, keyword) => total + keyword.split(" ").length, 0);
+    return [{ theme, words, longest, first }];
+  }).sort((a, b) => b.words - a.words || b.longest - a.longest || a.first - b.first).map(({ theme }) => theme);
 }
 
 /** Groups people leave out in a word ("no memecoins", "no crypto"), as canonical symbols or asset classes. */

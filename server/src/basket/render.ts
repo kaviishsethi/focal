@@ -19,7 +19,7 @@ export function spotLegDescription(leg: Pick<SpotLeg, "symbol">): string {
  * "yes 42¢ · NVDA hits $176 by dec 31".
  */
 function legLine(leg: Leg): string {
-  if (leg.kind === "perp") return `${leg.side} ${leg.symbol} perp · ${formatPrice(leg.mark)}`;
+  if (leg.kind === "perp") return `${leg.leverage > 1 ? `${leg.leverage}x ` : ""}${leg.side} ${leg.symbol} perp · ${formatPrice(leg.mark)}`;
   if (leg.kind === "spot") return `${spotLegDescription(leg)} · ${formatPrice(leg.entryPriceMicros)}`;
   return `${leg.outcome} ${(leg.averagePrice + MICRO_PER_CENT / 2n) / MICRO_PER_CENT}¢ · ${leg.description}`;
 }

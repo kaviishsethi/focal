@@ -32,7 +32,10 @@
 import { randomUUID } from "node:crypto";
 import { agentChatReply, extractSymbols, parseAgentCommand } from "../agents/index.ts";
 import type { AgentStore } from "../agents/index.ts";
-import { formatMoney, config, fadeBasket, keepOnly, minimumOf, resolveInstrument, sizeBasket, spotPricesOf } from "../basket/index.ts";
+import {
+  formatMoney, config, fadeBasket, isEligiblePerp, keepOnly, marketMaxLeverage, minimumOf, previewAmount, quotePerp,
+  resolveInstrument, sizeBasket, spotPricesOf,
+} from "../basket/index.ts";
 import type { Basket, Belief, EventLeg, OfferDecision, OfferText } from "../basket/index.ts";
 import { renderBasketChatCardPng, renderChatHoldingCardPng } from "../cards/chat-cards.ts";
 import { closeRef } from "../execution/close.ts";
@@ -58,10 +61,10 @@ import type { OfferDeps } from "../sources/intake.ts";
 import type { TakeOffer } from "../sources/types.ts";
 import {
   commandText, isCommand, isExplicitPriceTrigger, isThumbsUp, parseAmount, parseCall, parseCallMe, parseCallOption,
-  parseDmCommand, parseDmResearch, parseFade, parseFold, parseInvest, parseLookup, parseSocialCommand, parseTrigger,
+  parseDmCommand, parseDmResearch, parseFade, parseFold, parseInvest, parseLeverage, parseLookup, parseSocialCommand, parseTrigger,
 } from "./commands.ts";
 import type { Call, DmCommand, LookupQuery, SocialCommand } from "./commands.ts";
-import { beliefPortfolio, cappedHistory } from "./dm.ts";
+import { beliefPortfolio, cappedHistory, formatDmSingleCard } from "./dm.ts";
 import type { PortfolioBuilder } from "./dm.ts";
 import type { DmChatResponder, DmTurn } from "./dm-chat.ts";
 import { botConfig } from "./config.ts";
@@ -191,6 +194,12 @@ export function fundUrl(setupUrl: string | undefined, amountMicros?: bigint): st
   const rem = clamped % 100n;
   const amount = rem === 0n ? String(dollars) : `${dollars}.${String(rem).padStart(2, "0")}`;
   return `${base}?fund=${amount}`;
+}
+
+/** Whether a leg's symbol is the ticker a member typed: "nvda" names NVDA and the tokenized NVDAx alike. */
+function saysTicker(symbol: string, ticker: string): boolean {
+  const lower = symbol.toLowerCase();
+  return lower === ticker || (symbol.endsWith("x") && lower.slice(0, -1) === ticker);
 }
 
 export function createChatLoop({
@@ -532,6 +541,20 @@ export function createChatLoop({
         }
         // Inside the card's turn in the queue, so the nudge's lines are queued after the card and a flush waits for them.
         await nudge(groupId, topicId, posted, source);
+        if (dm && !executor.label) {
+          const perp = offer.basket.legs.find((leg) => leg.kind === "perp" && leg.leverage === 1);
+          if (perp && perp.kind === "perp") {
+            const perpMkt = catalog.forTime(Date.now()).perps.find((m) => m.symbol === perp.symbol);
+            const maxLev = perpMkt ? marketMaxLeverage(perpMkt) : config.perp.maxLeverage;
+            const investUsd = offer.text.card.amountMicros / 1_000_000n;
+            await transport.send(
+              groupId,
+              `want leverage on ${perp.symbol.toLowerCase()}? reply 2x (up to ${maxLev}x), or say invest ${investUsd}`,
+              { replyTo: posted },
+              signal,
+            ).catch(() => {});
+          }
+        }
       },
     ], () => {
       queuedCards.delete(offerId);
@@ -1244,7 +1267,7 @@ export function createChatLoop({
     const ticker = symbol?.toLowerCase();
     const matching = onCard ? open.filter((position) => onCard.has(position.offerId))
       : ticker ? open.filter((position) => position.subject === ticker
-        || position.legs.some((leg) => (leg.kind === "perp" || leg.kind === "spot") && leg.symbol.toLowerCase() === ticker))
+        || position.legs.some((leg) => (leg.kind === "perp" || leg.kind === "spot") && saysTicker(leg.symbol, ticker)))
         : open;
     const holding = matching.at(-1);
     if (!holding) {
@@ -1532,6 +1555,54 @@ export function createChatLoop({
       return takeCall(event, call, () => card, named !== undefined, callOption?.keep ?? asked?.keep);
     }
     if (folding) return fold(event, folding.symbol);
+    const leverage = parseLeverage(words);
+    if (leverage !== undefined && live) {
+      const card = storage.newestCard(app, groupId, event);
+      const existing = card && storage.basket(card.offerId);
+      if (!card || !existing || !existing.legs.some((leg) => leg.kind === "perp")) {
+        reply("no open perp card to set leverage on.");
+        return;
+      }
+      const current = catalog.forTime(now);
+      let applied = leverage;
+      const nextLegs = existing.legs.map((leg) => {
+        if (leg.kind !== "perp") return leg;
+        const market = current.perps.find((m) => m.symbol === leg.symbol && isEligiblePerp(m));
+        if (!market || !isEligiblePerp(market)) return leg;
+        const capped = Math.min(leverage, marketMaxLeverage(market));
+        applied = capped;
+        return quotePerp(market, leg.side === "long" ? "up" : "down", capped) ?? leg;
+      });
+      const updated: Basket = { ...existing, legs: nextLegs };
+      if (!storage.updateBasket(card.offerId, updated)) {
+        reply("that card's already filled — share a new take to adjust leverage.");
+        return;
+      }
+      const amountMicros = previewAmount(minimumOf(updated));
+      const lines = formatDmSingleCard(updated, amountMicros, current);
+      const kinds = new Set(updated.legs.map((leg) => leg.kind));
+      const updatedCard = dmCard(
+        {
+          chatLines: [],
+          card: {
+            lines,
+            amountMicros,
+            ...(kinds.has("perp") && kinds.has("event") && !kinds.has("spot") ? { drop: "event" as const } : {}),
+          },
+        },
+        labels,
+        transport.cardFormat === "html",
+      );
+      if (updatedCard) {
+        rememberDmCard(groupId, lines.join("\n"));
+        rememberDmTurn(groupId, "user", words);
+        rememberDmTurn(groupId, "assistant", lines.join("\n"));
+        post(groupId, [[updatedCard, { replyTo: event.messageId }]]);
+      } else {
+        reply(`set to ${applied}x. say invest ${amountMicros / 1_000_000n}.`);
+      }
+      return;
+    }
     if (!live || !event.original) return;
     if (dmTab?.command.kind === "raw_address_refusal") return reply(tabLines.rawAddress);
     if (command) return dmAnswer(event, command);

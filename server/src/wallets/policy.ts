@@ -12,6 +12,8 @@ import type { PolicyCreateParams } from "@privy-io/node/resources";
 import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+/** Jupiter's USD collateral mint, which Jupiter Prediction swaps USDC into inside CreateOrder2. */
+export const JUPUSD_MINT = "JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD";
 /** Phoenix's collateral token, which Ember mints from USDC inside a Phoenix deposit. */
 export const PHUSD_MINT = "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A";
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
@@ -60,14 +62,16 @@ export function buildPolicy() {
           ],
         },
       ]),
-      ({
-        name: "signAndSendTransaction jupiter swap",
-        method: "signAndSendTransaction",
-        action: "ALLOW",
-        conditions: [
-          { field_source: "solana_program_instruction", field: "programId", operator: "eq", value: JUPITER_SWAP_PROGRAM },
-        ],
-      }) satisfies Rule,
+      ...METHODS.flatMap((method): Rule[] => [
+        {
+          name: `${method} jupiter swap`,
+          method,
+          action: "ALLOW",
+          conditions: [
+            { field_source: "solana_program_instruction", field: "programId", operator: "eq", value: JUPITER_SWAP_PROGRAM },
+          ],
+        },
+      ]),
       ({
         name: "signAndSendTransaction close own token account",
         method: "signAndSendTransaction",

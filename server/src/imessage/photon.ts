@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { ChatId, IMessageSDK } from "@photon-ai/imessage-kit";
 import type { Attachment, Chat, DispatchEvents, Message, MessageQuery, Reaction, SendRequest } from "@photon-ai/imessage-kit";
-import { ChatSendError, chatTarget, dmGroupId, handleFallback } from "../bot/transport.ts";
+import { ChatSendError, chatTarget, dmGroupId, handleFallback, isDmGroup } from "../bot/transport.ts";
 import type { ChatTransport, InboundEvent, InboundMedia } from "../bot/transport.ts";
 import type { Tapback } from "./client.ts";
 import { handle } from "./handle.ts";
@@ -51,7 +51,7 @@ export interface PhotonOptions {
 const defaultLineSpacingMs = 1_000;
 const defaultSendAckTimeoutMs = 5_000;
 const defaultAttachmentRetryMs = 250;
-const defaultHeartbeatMs = 60_000;
+const defaultHeartbeatMs = 1_500;
 const defaultReconnectBaseMs = 2_000;
 const maxReconnectMs = 30_000;
 const pruneIntervalMs = 60 * 60_000;
@@ -339,22 +339,30 @@ export function createPhotonIMessage(options: PhotonOptions) {
       if (match !== -1) index = match;
       else if (groupPending.length === 1 && body.length > 0 && compactText(groupPending[0]!.text).startsWith(compactText(body))) {
         index = pendingSends.indexOf(groupPending[0]!);
+      } else if (message.chatKind === "dm" && body.length > 0) {
+        // On some macOS Messages setups, isFromMe DM echoes carry the local account handle in chatId instead of the recipient's.
+        const dmMatch = pendingSends.findIndex((pending) => isDmGroup(pending.groupId) && matchesPendingText(pending.text, body));
+        if (dmMatch !== -1) index = dmMatch;
       }
     }
     if (index !== -1) {
       const [matched] = pendingSends.splice(index, 1);
+      const resolvedGroupId = matched!.groupId;
       matched!.resolvedId = id;
       storage.acceptEvent({
         eventId: `photon:fromme:${id}`,
-        message: { messageId: id, guid: id, chatId: groupId, fromMe: true, sentAt },
+        message: { messageId: id, guid: id, chatId: resolvedGroupId, fromMe: true, sentAt },
       }, at);
-      if (matched!.hasImage) recentImageSends.push({ groupId, messageId: id, sentAt: at });
+      if (matched!.hasImage) recentImageSends.push({ groupId: resolvedGroupId, messageId: id, sentAt: at });
       matched!.resolve(id);
       return;
     }
 
     // 3. Late echo for a send that fell back to photon:sent:<uuid>: alias the real Apple GUID onto the fallback ID.
-    const fbIndex = recentFallbacks.findIndex((item) => item.groupId === groupId && matchesPendingText(item.text, body));
+    let fbIndex = recentFallbacks.findIndex((item) => item.groupId === groupId && matchesPendingText(item.text, body));
+    if (fbIndex === -1 && message.chatKind === "dm" && body.length > 0) {
+      fbIndex = recentFallbacks.findIndex((item) => isDmGroup(item.groupId) && matchesPendingText(item.text, body));
+    }
     if (fbIndex !== -1) {
       const [fb] = recentFallbacks.splice(fbIndex, 1);
       storage.aliasMessageGuid?.(id, fb!.messageId, at);
@@ -452,7 +460,9 @@ export function createPhotonIMessage(options: PhotonOptions) {
     }, now());
     if (!accepted) return;
 
-    const rawReply = message.replyToMessageId ?? message.threadRootMessageId;
+    // Apple's `message.reply_to_guid` (`replyToMessageId`) is populated on ordinary sequential messages in macOS chat.db;
+    // only `message.thread_originator_guid` (`threadRootMessageId`) indicates an explicit inline reply.
+    const rawReply = message.threadRootMessageId;
     const replyGuid = rawReply ? normalizeGuid(rawReply) : undefined;
     const parent = replyGuid === undefined ? undefined : storage.lineMessage(replyGuid);
     const replyTo = parent?.messageId ?? replyGuid;

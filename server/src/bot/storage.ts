@@ -441,6 +441,11 @@ export class BotStorage {
     this.db.prepare("UPDATE offers SET messageId = ?, postedAt = ? WHERE id = ?").run(messageId, postedAt, id);
   }
 
+  /** Replaces an open offer's stored basket (e.g. when a DM user adjusts perp leverage before investing). */
+  updateBasket(id: string, basket: Basket): boolean {
+    return this.db.prepare("UPDATE offers SET basket = ? WHERE id = ? AND status = 'open'").run(encodeBasket(basket), id).changes === 1;
+  }
+
   /**
    * Keeps `basket` (a card's basket changed for one member: faded, or down to one leg) as variant
    * offer `id` of the posted card `card`, under the member who called it. Its offeredAt is the

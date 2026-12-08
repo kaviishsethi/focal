@@ -410,12 +410,12 @@ describe("the game in chat", () => {
     const fold = await h.message(sam, "fold nvda");
     expect(h.reactions).toContainEqual({ messageId: fold, emoji: "👀" });
     // The yes leg sells at the bid, under what it cost.
-    expect(h.said(from)).toEqual([`folded nvda. you're down $0.90.\n${paper}`]);
+    expect(h.said(from)).toEqual([`closed nvda. you're down $0.90.\n${paper}`]);
     expect(openHoldings(h.db, h.execution)).toEqual([]);
     const after = h.since();
     await h.message(sam, "fold");
     await h.message(sam, "bags");
-    expect(h.said(after)).toEqual([`nothing open to fold.\n${paper}`, `sam. 0 open, 1 closed. $9.92 in, down $0.90.\nnvda -$0.90 (closed)\n${paper}`]);
+    expect(h.said(after)).toEqual([`nothing open to close.\n${paper}`, `sam. 0 open, 1 closed. $9.92 in, down $0.90.\nnvda -$0.90 (closed)\n${paper}`]);
   });
 });
 
@@ -786,7 +786,7 @@ describe("round 4 fixes", () => {
     await h.message(sam, "fold");
     const [recap, fold] = h.said(more);
     expect(recap).toBe("recap\n2 closed, down $0.87\ntop: sam +$4.13\nbottom: maya -$5");
-    expect(fold).toBe(`nothing open to fold.\n${paper}`);
+    expect(fold).toBe(`nothing open to close.\n${paper}`);
   });
 });
 

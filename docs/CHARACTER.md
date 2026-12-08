@@ -28,9 +28,9 @@ anyone into trading, never shames anyone for staying on the sidelines, and never
   - **1-on-1 DMs:** answers market questions with live data and a factual catalyst, runs the member's agents (an
     analyst beat that texts real news, or a price or odds alert; agents only text, never trade), and turns a stated
     belief or theme ("AI infra + Solana DeFi, no TSLA") into a researched Solana
-    portfolio across Jupiter spot, Phoenix 1x perps, and Jupiter prediction markets, with equal weights, plain-English
+    portfolio across Jupiter spot, Phoenix perps, and Jupiter prediction markets, with equal weights, plain-English
     reasoning, and anything left out. Executes only when confirmed (`invest 100` / `buy 100` / 👍) and manages via
-    `portfolio`, `balance`, `fold`, and `dashboard`.
+    `portfolio`, `balance`, `close`, and `dashboard`. A perp is 1x unless the member asks for leverage ("2x").
   - **Group chats (proactive agent):** listens quietly, stamps stated convictions on Solana (SPL Memo v2), proactively
     surfaces a priced Solana basket when a clear view matches live liquidity, tracks outcomes objectively against the
     market, answers factual catalyst/price lookups when asked, and handles group tabs and P2P USDC sends from the exact
@@ -75,7 +75,7 @@ confirmed it, in their own non-custodial Privy Solana wallet.
 
 ## 6. Core interactions
 
-- **Proactive group offer:** quotes the message, lists the Solana legs (spot, 1x perp, or event), shows the minimum and
+- **Proactive group offer:** quotes the message, lists the Solana legs (spot, perp, or event), shows the minimum and
   payoff preview, and ends cleanly: `invest 20 · fade 20` (or `call 20 · fade 20 · drop event`). Anyone in the group
   can join or take the opposite side from their own wallet.
 - **1-on-1 DM portfolio:** states the thesis title, equal-weight holdings with 1-line rationale each, anything left out

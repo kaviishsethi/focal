@@ -11,12 +11,12 @@ import { tokensFor } from "../basket/index.ts";
 import type { SpotLeg } from "../basket/index.ts";
 import { spotToken } from "../venues/spot.ts";
 import { walletConfig } from "../wallets/config.ts";
-import { ASSOCIATED_TOKEN_PROGRAM, JUPITER_SWAP_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, JUPITER_SWAP_PROGRAM, JUPUSD_MINT, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount } from "../wallets/sign.ts";
 import { compile, computeBudget, toInstruction } from "./chain.ts";
 import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
-import { swapBuild, unitsFor } from "./gas.ts";
+import { swapBuild, unitsFor, untilGuardAllows } from "./gas.ts";
 
 const spotBuild = swapBuild.extend({ inputMint: z.string(), outputMint: z.string() });
 export type SpotSwapBuild = z.infer<typeof spotBuild>;
@@ -31,17 +31,24 @@ export interface SpotSwapRequest {
 
 export type SpotSwapApi = (request: SpotSwapRequest) => Promise<SpotSwapBuild>;
 
-/** Jupiter's swap build API for a spot swap, keyed when JUPITER_API_KEY is set. */
+/** Jupiter's swap build API for a spot swap, keyed when JUPITER_API_KEY is set. Retries 429s on the real network. */
 export function jupiterSpotSwapApi(fetchImpl: typeof fetch = fetch, apiKey = process.env.JUPITER_API_KEY): SpotSwapApi {
+  const retryDelays = fetchImpl === fetch ? [2_500, 4_000, 6_000] : [];
   return async ({ inputMint, outputMint, amount, taker }) => {
     const query = new URLSearchParams({
       inputMint, outputMint, amount: String(amount), slippageBps: String(executionConfig.spot.slippageBps), taker, wrapAndUnwrapSol: "false",
     });
-    const response = await fetchImpl(`${executionConfig.jupiter.swapBuild}?${query}`, {
-      headers: apiKey ? { "x-api-key": apiKey } : {}, redirect: "error", signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Jupiter swap build failed with ${response.status}`);
-    return spotBuild.parse(await response.json());
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetchImpl(`${executionConfig.jupiter.swapBuild}?${query}`, {
+        headers: apiKey ? { "x-api-key": apiKey } : {}, redirect: "error", signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 429 && attempt < retryDelays.length) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]!));
+        continue;
+      }
+      if (!response.ok) throw new Error(`Jupiter swap build failed with ${response.status}`);
+      return spotBuild.parse(await response.json());
+    }
   };
 }
 
@@ -74,11 +81,13 @@ async function buildSwap(api: SpotSwapApi, chain: Chain, member: string, request
   const body = [...build.setupInstructions, build.swapInstruction].map(toInstruction);
   const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
   const mints = [request.inputMint, request.outputMint];
-  const tokenPrograms = [...new Set(mints.map((mint) => spotToken(mint)?.tokenProgram ?? TOKEN_PROGRAM))];
+  const tokenPrograms = [...new Set([TOKEN_PROGRAM, ...mints.map((mint) => spotToken(mint)?.tokenProgram ?? TOKEN_PROGRAM)])];
   const keepStatic = [
     ...mints,
+    WSOL_MINT,
     ...tokenPrograms,
     ...await Promise.all(mints.map((mint) => associatedTokenAccount(member, mint, spotToken(mint)?.tokenProgram))),
+    await associatedTokenAccount(member, WSOL_MINT, TOKEN_PROGRAM),
   ];
   const lookupTables = build.addressesByLookupTableAddress ?? {};
   const withUnits = (units: number) => compile({
@@ -93,7 +102,8 @@ export async function buildSpotBuy(options: { api: SpotSwapApi; chain: Chain; me
   const { api, chain, member, mint, usdcMicros } = options;
   allowlisted(mint);
   if (usdcMicros <= 0n) throw new Error("A spot buy spends something");
-  return buildSwap(api, chain, member, { inputMint: USDC_MINT, outputMint: mint, amount: usdcMicros });
+  return untilGuardAllows(() => buildSwap(api, chain, member, { inputMint: USDC_MINT, outputMint: mint, amount: usdcMicros }),
+    { step: { kind: "jupiter_spot_buy", mint }, amountMicros: usdcMicros, member });
 }
 
 /** The member's sale of exactly `tokensAtomic` of `mint` back to USDC, unsigned, ready for a sponsored send. */
@@ -101,7 +111,16 @@ export async function buildSpotSell(options: { api: SpotSwapApi; chain: Chain; m
   const { api, chain, member, mint, tokensAtomic } = options;
   allowlisted(mint);
   if (tokensAtomic <= 0n) throw new Error("A spot sale sells something");
-  return buildSwap(api, chain, member, { inputMint: mint, outputMint: USDC_MINT, amount: tokensAtomic });
+  return untilGuardAllows(() => buildSwap(api, chain, member, { inputMint: mint, outputMint: USDC_MINT, amount: tokensAtomic }),
+    { step: { kind: "jupiter_spot_sell", mint }, amountMicros: 0n, member });
+}
+
+/** Swaps Jupiter prediction's JupUSD payout back to USDC in the member's wallet. */
+export async function buildJupUsdToUsdc(options: { api: SpotSwapApi; chain: Chain; member: string; amount: bigint }): Promise<BuiltSpotSwap> {
+  const { api, chain, member, amount } = options;
+  if (amount <= 0n) throw new Error("Nothing to swap");
+  return untilGuardAllows(() => buildSwap(api, chain, member, { inputMint: JUPUSD_MINT, outputMint: USDC_MINT, amount }),
+    { step: { kind: "jupiter_jupusd_sell" }, amountMicros: 0n, member });
 }
 
 const short = (amount: bigint) => amount * (BPS - executionConfig.spot.quoteToleranceBps) / BPS;

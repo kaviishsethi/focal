@@ -29,6 +29,10 @@ describe("buildPolicy", () => {
           { name: `${method} listed programs`, method, action: "ALLOW", conditions: [programs] },
         ]),
         {
+          name: "signTransaction jupiter swap", method: "signTransaction", action: "ALLOW",
+          conditions: [{ field_source: "solana_program_instruction", field: "programId", operator: "eq", value: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+        },
+        {
           name: "signAndSendTransaction jupiter swap", method: "signAndSendTransaction", action: "ALLOW",
           conditions: [{ field_source: "solana_program_instruction", field: "programId", operator: "eq", value: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
         },
@@ -59,10 +63,11 @@ describe("buildPolicy", () => {
     });
   });
 
-  it("allows the swap program and CloseAccount only when Privy broadcasts, CloseAccount only back to the signing wallet", () => {
+  it("allows the swap program on both signing methods, and CloseAccount only when Privy broadcasts back to the signing wallet", () => {
     const swap = rules.filter((r) => JSON.stringify(r).includes(JUPITER_SWAP_PROGRAM));
     const close = rules.filter((r) => JSON.stringify(r).includes("CloseAccount"));
-    expect([...swap, ...close].map((r) => r.method)).toEqual(["signAndSendTransaction", "signAndSendTransaction"]);
+    expect(swap.map((r) => r.method)).toEqual(["signTransaction", "signAndSendTransaction"]);
+    expect(close.map((r) => r.method)).toEqual(["signAndSendTransaction"]);
     expect(close[0]!.conditions.filter((c) => c.field.startsWith("CloseAccount.")).map((c) => c.value)).toEqual(["{{wallet.address}}", "{{wallet.address}}"]);
   });
 

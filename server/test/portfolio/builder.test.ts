@@ -8,7 +8,7 @@ import type { Catalog } from "../../src/basket/index.ts";
 import { MICRO_PER_USD } from "../../src/basket/config.ts";
 import {
   basketShareBps, buildPortfolio, buildPortfolioFromBelief, buildShortlist, equalBps, formatPortfolioCard,
-  isPortfolioPrompt, parseConstraints, portfolioMinimum, sizePortfolio,
+  isPortfolioPrompt, matchThemes, parseConstraints, portfolioMinimum, sizePortfolio,
 } from "../../src/portfolio/index.ts";
 import type { PortfolioPick, PortfolioProposal, SpotToken } from "../../src/portfolio/index.ts";
 import { fedHold, liveCatalog, now } from "./catalog.ts";
@@ -55,6 +55,14 @@ describe("the shortlist", () => {
     const status = Object.fromEntries(shortlist.candidates.map(({ symbol, status }) => [symbol, status]));
     expect(status).toMatchObject({ WTIOIL: "eligible", GOLD: "eligible", COPPER: "eligible", XOM: "unlisted", CVX: "unlisted" });
     expect(shortlist.holdable).toBeLessThan(shortlist.matched);
+  });
+
+  it("reads a power-demand thesis as power, not as the chips that draw it", () => {
+    const theme = "Power demand from ai datacenter is going to explode";
+    expect(matchThemes(theme)[0]!.id).toBe("power");
+    const ranked = buildShortlist({ theme, named: [], excluded: new Set(), catalog }).candidates.map(({ symbol }) => symbol);
+    expect(ranked).toContain("COPPER");
+    expect(ranked.indexOf("COPPER")).toBeLessThan(ranked.includes("NVDA") ? ranked.indexOf("NVDA") : Infinity);
   });
 
   it("never lets a stray word add an asset outside the theme", () => {

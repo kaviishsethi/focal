@@ -2,13 +2,13 @@ import { config } from "./config.ts";
 import { claimWindow, matchClaim } from "./claims.ts";
 import { inWindow, isOpenEvent, matchEvent, parseEvent, quoteClaim, quoteEvent, rulesHash } from "./event.ts";
 import { resolveInstrument, resolveSpot } from "./instruments.ts";
-import { isEligiblePerp, quotePerp } from "./perp.ts";
+import { isEligiblePerp, marketMaxLeverage, quotePerp } from "./perp.ts";
 import { renderOffer } from "./render.ts";
 import { isPricedSpot, quoteSpot, spotPerpSymbol } from "./spot.ts";
 import { partOf, partsOf } from "./thesis.ts";
 import type {
   Basket, Belief, Catalog, EventBelief, EventLeg, Instrument, Leg, MarketRelation, NoOfferReason, OfferDecision, OfferKey,
-  PastOffer, PriceBelief, RequoteDecision, SpotMarket,
+  PastOffer, PerpMarket, PriceBelief, RequoteDecision, SpotMarket,
 } from "./types.ts";
 
 export interface OfferOptions {
@@ -82,6 +82,13 @@ export function eventBlock(
 /** A spot token as the instrument a basket names, for a token Phoenix doesn't list. */
 const spotInstrument = (spot: SpotMarket): Instrument => ({ symbol: spot.symbol, name: spot.name, assetClass: "crypto" });
 
+/** Explicit whole-number leverage asked for in the take ("2x", "5x"), clamped to the market's max, else default 1x. */
+function requestedLeverage(quote: string, market: PerpMarket): number {
+  const match = /\b([2-9]|1\d|20)x\b/i.exec(quote);
+  if (!match) return config.perp.leverage;
+  return Math.min(Number(match[1]), marketMaxLeverage(market));
+}
+
 // The eligible perp, if any, and the matched event leg, if any and not a repeat. A bullish belief on a curated spot
 // token with no eligible perp (or any, on a portfolio build) gets the spot buy in the perp's place. Money never decides
 // the legs.
@@ -105,8 +112,9 @@ function decidePrice(belief: PriceBelief, history: readonly PastOffer[], catalog
   if (now - catalog.asOf > config.maxCatalogAgeMs) return none("stale_prices");
 
   const perpMarket = listed && catalog.perps.find((market) => market.symbol === symbol && isEligiblePerp(market));
-  const quotedPerp = perpMarket && isEligiblePerp(perpMarket) ? quotePerp(perpMarket, belief.direction) : null;
-  const spot = spotMarket && isPricedSpot(spotMarket) && (!quotedPerp || options.preferSpot) ? quoteSpot(spotMarket) : null;
+  const leverage = perpMarket && isEligiblePerp(perpMarket) ? requestedLeverage(belief.quote, perpMarket) : config.perp.leverage;
+  const quotedPerp = perpMarket && isEligiblePerp(perpMarket) ? quotePerp(perpMarket, belief.direction, leverage) : null;
+  const spot = leverage === 1 && spotMarket && isPricedSpot(spotMarket) && (!quotedPerp || options.preferSpot) ? quoteSpot(spotMarket) : null;
   const perp = spot ? null : quotedPerp;
   // A market the member was already offered, by either kind of basket, gets no second leg.
   const mark = catalog.perps.find((market) => market.symbol === symbol && market.mark !== null && market.mark > 0n)?.mark;

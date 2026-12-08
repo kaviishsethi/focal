@@ -41,16 +41,17 @@ the social game.
 _Avoid_: take, call, prediction, signal (in the code)
 
 **Portfolio proposal**:
-The card focal posts in a DM for one belief: up to five holdings across Jupiter spot, Phoenix 1x perps and Jupiter
+The card focal posts in a DM for one belief: up to five holdings across Jupiter spot, Phoenix perps and Jupiter
 prediction markets, each at an equal weight (basis points summing to 100%), each with one plain-English reason, plus the
 minimum and the left-out list. Code decides every holding and weight. It chooses no amount for the member and is not
 advice.
 _Avoid_: recommendation, allocation advice, signal
 
 **Spot leg**:
-One 1x long position in an allowlisted Solana token, bought with USDC through Jupiter spot at the token's live price. It
-rises and falls with the token and can lose at most what went in. Only ten mints are allowed: SOL, JITOSOL, JUP, WBTC,
-WETH, BONK, WIF, PYTH, RAY, HNT. A spot token can't be shorted, so a fade uses the matching Phoenix perp's short or leaves
+One unleveraged long position in an allowlisted Solana token, bought with USDC through Jupiter spot at the token's live
+price. It rises and falls with the token and can lose at most what went in. The allowlist is ten pinned mints (SOL,
+JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT) plus Jupiter-verified tokenized stocks and commodities (NVDAx and
+the like). A spot token can't be shorted, so a fade uses the matching Phoenix perp's short or leaves
 it out.
 _Avoid_: altcoin pick, token shill
 
@@ -85,8 +86,8 @@ Calling a basket built from someone else's belief, for your own amount from your
 _Avoid_: copy, follow
 
 **Maximum loss**:
-The most one portfolio or basket can lose: the amount it was invested for, because every leg is a 1x spot long, a 1x
-isolated perp or a fully funded event deposit.
+The most one portfolio or basket can lose: the amount it was invested for, because every leg is a spot long, a perp in
+its own isolated account (at worst liquidated for its collateral, at any leverage) or a fully funded event deposit.
 _Avoid_: budget, stake
 
 **Setup**:
@@ -102,9 +103,14 @@ that on the portfolio or basket.
 _Avoid_: limit, allowance, budget
 
 **Confirm**:
-A member's "invest", "buy", "call", "fade", "fold" or 👍, or an amount on its own ("20") in reply to a card or its
+A member's "invest", "buy", "call", "fade", "close" or 👍, or an amount on its own ("20") in reply to a card or its
 "how much?". It's the only thing that lets focal move that member's money, and only for the amount it covers.
 _Avoid_: approve, sign (in anything a person reads)
+
+**Close**:
+A member's "close", "close nvda" or "sell nvda": sells or unwinds their open positions (or the one named; "nvda"
+names NVDAx too) and returns the proceeds to the wallet as USDC. "fold" and "cash out" still work.
+_Avoid_: fold (in anything a person reads), exit, liquidate
 
 ## Money in the group
 
@@ -123,11 +129,13 @@ _Avoid_: alert, notification, report
 
 **Phoenix**:
 Ellipsis Labs' on-chain perps order book on Solana (115 markets: crypto, US stocks, ETFs, commodities, FX). A focal perp
-leg is always 1x, in its own isolated child account.
+leg sits in its own isolated child account. It is 1x unless the member asks for leverage ("2x" in the take, or as a
+reply to the card), capped at the market's max and at 20x. Closing it sweeps the collateral back to the wallet as USDC.
 
 **Jupiter Prediction**:
-Jupiter's event markets with order books (beta). A leg can be YES or NO.
+Jupiter's event markets with order books (beta). A leg can be YES or NO. Jupiter may swap the USDC deposit into JupUSD
+inside the order; a sale or claim pays out in JupUSD, which focal swaps back to USDC.
 
 **Jupiter Spot**:
-Jupiter's swap into and out of the ten allowlisted Solana tokens. The token registry is the one allowlist; the signing
-guard refuses any other mint.
+Jupiter's swap into and out of the allowlisted Solana tokens: ten pinned mints plus Jupiter-verified tokenized assets.
+The token registry is the one allowlist; the signing guard refuses any other mint.

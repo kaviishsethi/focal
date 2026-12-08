@@ -81,7 +81,7 @@ export const lines = {
   /** A fade with no card to land on: unlike a bare "call", "fade" alone is never chat. */
   noCardToFade: "no card to fade.",
   cantFade: "can't fade that one right now.",
-  nothingToFold: "nothing open to fold.",
+  nothingToFold: "nothing open to close.",
   foldFailed: "didn't close. still yours.",
   foldUnsure: "not sure that closed. checking.",
   noReceipts: "no receipts yet.",
@@ -122,7 +122,7 @@ export const dmLines = {
   help: [
     "text me what you think moves: \"nvda rips this month.\"",
     "i build the basket. say invest 20, or any amount, to back it.",
-    "portfolio · balance · fold · dashboard",
+    "portfolio · balance · close · dashboard",
   ].join("\n"),
   /** A group's boards, fades and tabs, asked for in a DM. */
   groupOnly: "add me to a group chat for boards and splits. say focal that on a take there. here it's just your portfolio.",
@@ -186,18 +186,28 @@ export function noLegLine(keep: "perp" | "event"): string {
   return `no ${keep} on that one.`;
 }
 
-/** A fold that came off: "folded nvda. you're up $1.40." A bet has no ticker: "folded. you're down $0.80." */
+/** A close that came off: "closed nvda. you're up $1.40." A bet has no ticker: "closed. you're down $0.80." */
 export function foldLine(ticker: string | undefined, pnlMicros: bigint): string {
-  return `folded${ticker ? ` ${ticker}` : ""}. you're ${resultWords(pnlMicros)}.`;
+  return `closed${ticker ? ` ${ticker}` : ""}. you're ${resultWords(pnlMicros)}.`;
 }
 
-/** The group's newest receipts, one a line, each with its link when there's a public URL. */
+/**
+ * The group's newest receipts, one a line, each with its link when there's a public URL. A thesis that built several
+ * holdings stamps one receipt per holding, all the same words: it shows once, with its newest receipt's link.
+ */
 export function receiptsLine(
   receipts: readonly { memberId: string; quote: string; commitmentHash: string; status: string }[],
   nameOf: (handle: string) => string, publicUrl?: string, rows = 5,
 ): string {
   if (!receipts.length) return lines.noReceipts;
-  return ["receipts", ...receipts.slice(0, rows).map((receipt) => {
+  const said = new Set<string>();
+  const distinct = receipts.filter((receipt) => {
+    const key = `${receipt.memberId}\n${receipt.quote}\n${receipt.status}`;
+    if (said.has(key)) return false;
+    said.add(key);
+    return true;
+  });
+  return ["receipts", ...distinct.slice(0, rows).map((receipt) => {
     const where = receipt.status === "stamped" ? "on chain" : "kept here";
     const link = publicUrl ? ` ${publicUrl}/r/${receipt.commitmentHash.slice(0, 12)}` : "";
     return `${cleanChatText(nameOf(receipt.memberId))}: "${clip(cleanChatText(receipt.quote))}" ${where}.${link}`;
@@ -243,7 +253,7 @@ export function outcomeLine(outcome: ExecutorOutcome, amountMicros: bigint): str
 
 /** A leg's side and instrument as focal names them: "long sol", "buy nvda", "yes on fed cuts in december". */
 export function legWhat(leg: Leg): string {
-  if (leg.kind === "perp") return `${leg.side} ${displayTicker(leg.symbol).toLowerCase()}`;
+  if (leg.kind === "perp") return `${leg.leverage > 1 ? `${leg.leverage}x ` : ""}${leg.side} ${displayTicker(leg.symbol).toLowerCase()}`;
   if (leg.kind === "spot") return `buy ${displayTicker(leg.symbol).toLowerCase()}`;
   return `${leg.outcome} on ${leg.description.toLowerCase()}`;
 }

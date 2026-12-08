@@ -184,7 +184,7 @@ describe("a manual buy from the dashboard", () => {
     expect(confirmed(world, long.body.positionId)).toMatchObject({ kind: "basket", amount_micros: 20_000_000 });
     // A short beside the long would net against it on Phoenix.
     const short = await buy(visitor, { kind: "perp", symbol: "nvda", side: "short", amountUsd: 20 });
-    expect([short.status, short.body.error]).toEqual([409, "you already hold nvda. fold it first."]);
+    expect([short.status, short.body.error]).toEqual([409, "you already hold nvda. close it first."]);
 
     const folded = await visitor("POST", "/api/dashboard/fold", { positionId: long.body.positionId, confirm: true }, bearer("sam"));
     expect(folded.status).toBe(200);
@@ -224,7 +224,7 @@ describe("a manual buy from the dashboard", () => {
     expect(yes.body.summary.positions).toMatchObject([{ id: yes.body.positionId, legs: [{ kind: "event", side: "yes" }] }]);
     expect(confirmed(world, yes.body.positionId)).toMatchObject({ kind: "basket", amount_micros: 10_000_000 });
     const no = await buy(visitor, { kind: "event", symbol: marketId, side: "no", amountUsd: 10 });
-    expect([no.status, no.body.error]).toEqual([409, "you already hold that market. fold it first."]);
+    expect([no.status, no.body.error]).toEqual([409, "you already hold that market. close it first."]);
 
     const other = await member();
     const bought = await buy(other.visitor, { kind: "event", symbol: tradableEvent(other.catalog), side: "no", amountUsd: 10 });

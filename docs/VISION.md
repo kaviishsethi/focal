@@ -19,9 +19,10 @@ iMessage, backed by one non-custodial Privy Solana wallet per member. No app, no
 - **Say what you think will happen.** A view about an event becomes a Jupiter prediction market position; a view about
   a price becomes a Phoenix perp.
 - **Invest.** An idea — "AI infrastructure + Solana DeFi, no TSLA", "hedge a hawkish Fed with gold and rates" — becomes
-  one portfolio across **Jupiter spot**, **Phoenix 1x perps** and **Jupiter predictions**, with every holding's reason,
+  one portfolio across **Jupiter spot**, **Phoenix perps** and **Jupiter predictions**, with every holding's reason,
   equal weights, the minimum and anything left out. Confirm with `invest 100` (or `buy 100`, `call 100`, 👍); manage
-  with `portfolio`, `balance`, `fold` and `dashboard`.
+  with `portfolio`, `balance`, `close` and `dashboard`. A perp is 1x unless the member asks for leverage: "gold rips
+  this month", then `2x`, reprices the card.
 - **Move money with friends**, from the group chat (below), out of the same wallet.
 
 Private DM positions never appear on any group board.
@@ -99,7 +100,8 @@ The escalation. focal prices the take as a basket of real positions, and anyone 
    replying with their amount, "call 20", which code splits across the legs (a perp and its event kicker 75/25,
    anything else evenly); a plain "call" or a 👍 gets "how much?".
    - That amount is the limit. focal spends it from the member's wallet, rounded down to whole lots, and never more.
-   - For a 1x perp or an event deposit, it's also the most the member can lose.
+   - It's also the most the member can lose: an event deposit is fully funded, and a perp sits in its own isolated
+     account, so even with leverage it can at worst be liquidated for its collateral.
    - Anyone in the group can call the card too, for their own amount from their own wallet. Tailing a friend's take
      is copy trading inside the chat.
 3. **Fade and rivalries.** "fade" takes the other side of a card, and every card becomes a call vs. fade matchup.
@@ -132,7 +134,7 @@ researched Solana portfolio out, one confirm to fill it.
    - equal weights in basis points summing to 100%, never a model-chosen percentage;
    - at most five holdings, and at most one event hedge;
    - anything excluded, unpriced, closed or past the cap is left out with a plain reason;
-   - a spot holding is a separate 1x long swapped through Jupiter; the perp and event holdings form one executable
+   - a spot holding is a separate unleveraged long swapped through Jupiter; the perp and event holdings form one executable
      basket. A spot token can't be shorted, so a fade uses the matching perp's short or leaves it out.
 3. **The proposal card.** It shows a short name, the belief's exact quote, one sentence on the thesis, every holding
    with its venue, side, reason and share, the full left-out list, what the build checked, and the minimum. It never
@@ -140,12 +142,13 @@ researched Solana portfolio out, one confirm to fill it.
 4. **Confirm.** `invest 100` — or `buy 100`, `call 100`, or 👍 — is the only thing that moves money. The amount is the
    ceiling: below the minimum or above the wallet's balance it's refused in plain words; at or above it, code splits it
    across the holdings, floors every share, and keeps the leftover cents in USDC. Max loss is the amount confirmed,
-   because every leg is a 1x spot long, a 1x isolated perp or a fully funded event deposit.
-   - Jupiter spot swaps go through the already-allowed `JUPITER_SWAP_PROGRAM`, and the server's spot allowlist holds
-     every swap to the ten curated mints and the member's own token accounts. `policy.ts` is unchanged.
+   because every leg is a spot long, an isolated perp or a fully funded event deposit.
+   - Jupiter spot swaps go through the allowed `JUPITER_SWAP_PROGRAM`, and the server's spot allowlist holds every swap
+     to the allowlisted mints and the member's own token accounts. Jupiter returns a different route on each build;
+     one the guard refuses is rebuilt, never signed.
    - A confirmed fill posts a Solana receipt in the thread; nothing is signed ahead of the confirm.
 5. **Manage.** `portfolio` reads the open positions with their current marks, `balance` reads cash and positions,
-   `fold` closes them and returns the proceeds to the wallet, and `dashboard` points at the web view. A DM belief is a
+   `close` (or `sell nvda` for one) closes them and returns the proceeds to the wallet as USDC, and `dashboard` points at the web view. A DM belief is a
    receipt only: it is never logged for the social game, so no group board, verdict, rivalry or frozen call sees it.
 
 ## 5. Success criterion
@@ -170,8 +173,9 @@ holding a live basket.
 - **Jupiter Prediction API** (beta): event markets with order books. It lists
   sports, politics, crypto, economics, finance and tech events. Stock markets there are thin, so most stock takes become
   perp-only baskets.
-- **Jupiter spot**: ten curated SPL tokens on Solana — SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT — bought
-  and sold with USDC through Jupiter's swap. The registry is the one allowlist: code fixes the canonical mints, the
+- **Jupiter spot**: ten pinned SPL tokens on Solana — SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY, HNT — plus
+  Jupiter-verified tokenized stocks and commodities (xStocks, Ondo and the like, synced every 15 minutes), bought and
+  sold with USDC through Jupiter's swap. The registry is the one allowlist: code fixes the canonical mints, the
   signing guard refuses any other, and a frozen or unpriced token is left out of a build rather than quoted stale.
 
 **Why Solana:**
@@ -199,11 +203,12 @@ holding a live basket.
   their own wallet. focal never holds a position or runs a fund; it builds and tracks.
 - **focal acts only on a confirmation, for the amount confirmed.**
   - Each member authorises focal once, at setup. After that, focal moves their money only when they confirm in the chat
-    ("invest 100", "call", "call 20", "fade 20", "fold", or a 👍; for a payment, their own 👍 or "confirm" on focal's
+    ("invest 100", "call", "call 20", "fade 20", "close", or a 👍; for a payment, their own 👍 or "confirm" on focal's
     readback), and only for the amount that confirmation covers.
   - **What Privy's policy enforces** (`policy.ts`, on every member's wallet, whatever focal's server asks): focal's
     signer may call only the trading venues (Phoenix, Ember, Jupiter prediction, Jupiter spot), the Associated Token and
-    Compute Budget programs, Jupiter's swap for the gas swap and allowlisted spot swaps, a close of the member's own
+    Compute Budget programs, Jupiter's swap for the gas swap, allowlisted spot swaps and the swap of a prediction's JupUSD payout back
+    to USDC, a close of the member's own
     token account back to them, and one kind of token move: a legacy SPL Token USDC `TransferChecked` whose authority is
     the member's own wallet, at most $500, alongside a Memo instruction. No SOL transfers (the System program isn't
     allowed), no Token-2022, no other mint. The policy can't pin the recipient or the memo's text.
@@ -213,7 +218,7 @@ holding a live basket.
     whose focal wallet is verified; one memo carrying focal's commitment to that payment; and, only if the recipient has
     no USDC account yet, the instruction that creates it. Nothing else, and never to a typed address. focal's payment
     service also refuses any payment over the $500 single-send cap before it's read back and again at the 👍. A spot
-    swap must be on the ten-token allowlist, from or into the member's own accounts, and only for the confirmed amount.
+    swap must be on the token allowlist, from or into the member's own accounts, and only for the confirmed amount.
   - Members can pause focal or revoke it at any time.
 - **Private stays private.**
   - A DM belief is a receipt and a portfolio, not a group post. DM positions never enter a group board, the all-talk
@@ -256,9 +261,9 @@ holding a live basket.
 
 The companion first, then the group chat:
 1. In a **1-on-1 DM**, ask why a market is moving and get a live answer; make focal an analyst on it.
-2. Say an idea ("AI infra + Solana DeFi, no TSLA"). focal answers with one portfolio across Jupiter spot, a Phoenix 1x
+2. Say an idea ("AI infra + Solana DeFi, no TSLA"). focal answers with one portfolio across Jupiter spot, a Phoenix
    perp and a Jupiter prediction, equal weights, a reason for each, and the names it left out. `invest 100` fills it
-   and posts a Solana receipt; `portfolio` and `fold` manage it.
+   and posts a Solana receipt; `portfolio` and `close` manage it.
 3. In a **group chat**, someone says a take. focal stamps it on Solana, and the receipt opens on Solscan. focal prices
    it; a new friend sets up with one link and calls it within 60 seconds, and another fades it.
 4. The market answers. focal posts the receipt check by name, and the board shows who's up. The group splits dinner

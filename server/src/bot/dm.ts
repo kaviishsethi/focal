@@ -110,7 +110,8 @@ function dmHoldingLine(holding: PortfolioProposal["holdings"][number], catalog: 
 function dmSingleLegLine(leg: Leg): string {
   if (leg.kind === "perp") {
     const ticker = displayTicker(leg.symbol).toLowerCase();
-    return `${leg.side} ${ticker} · ${formatPrice(leg.mark)}`;
+    const lev = leg.leverage > 1 ? `${leg.leverage}x ` : "";
+    return `${lev}${leg.side} ${ticker} · ${formatPrice(leg.mark)}`;
   }
   if (leg.kind === "spot") {
     const ticker = displayTicker(leg.symbol).toLowerCase();

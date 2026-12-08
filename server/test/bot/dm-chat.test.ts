@@ -110,6 +110,9 @@ function harness(dmChat: DmChatResponder) {
 describe("sanitizeDmReply", () => {
   it("cleans markdown, URLs, curly apostrophes, and exclamations while blocking domains, addresses, HTML, advice, and fake fills", () => {
     expect(sanitizeDmReply("Hey! Check [Reuters](https://reuters.com/x) **today**.")).toBe("hey. check reuters today.");
+    expect(sanitizeDmReply("anthropic launched a new model. ([reuters.com](https://reuters.com/x), [bloomberg.com](https://bloomberg.com/y))")).toBe("anthropic launched a new model.");
+    expect(sanitizeDmReply("anthropic launched a new model [reuters.com](https://reuters.com/x).")).toBe("anthropic launched a new model.");
+    expect(sanitizeDmReply("anthropic and openai found encryption weaknesses. ([apnews.com](https://apnews.com/article/bd8ee8d5cfe695f147b2acd85f62b592?utm_source=openai))")).toBe("anthropic and openai found encryption weaknesses.");
     expect(sanitizeDmReply("that’s clean")).toBe("that's clean");
     expect(sanitizeDmReply("you should buy nvda right now")).toBeNull();
     expect(sanitizeDmReply("analysts set a price target of $200")).toBeNull();

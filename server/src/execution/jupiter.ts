@@ -34,7 +34,8 @@ import { BPS } from "../basket/config.ts";
 import { pathSegment } from "../venues/http.ts";
 import type { SendResult } from "../venues/http.ts";
 import { createOrder2 } from "../wallets/decode.ts";
-import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, JUPITER_PREDICTION_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import { ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
+import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
 
 /** Jupiter's co-signer on every recorded CreateOrder2. */
@@ -136,7 +137,9 @@ export async function checkOrder(build: OrderBuild, leg: EventLeg, member: strin
   const isYes = leg.outcome === "yes";
   if (build.executionModel !== null) return refuse("not_keeper_filled");
   const signers = new Set(build.requiredSigners);
-  if (signers.size !== 2 || !signers.has(member) || !signers.has(JUPITER_COSIGNER)) return refuse("signers");
+  const signersOk = (signers.size === 1 && signers.has(member))
+    || (signers.size === 2 && signers.has(member) && signers.has(JUPITER_COSIGNER));
+  if (!signersOk) return refuse("signers");
   if (!build.isBuy || build.isYes !== isYes) return refuse("side");
   if (build.marketId !== leg.marketId) return refuse("market");
   const limit = leg.averagePrice + basketConfig.event.maxSlippage;
@@ -162,7 +165,12 @@ export async function checkOrder(build: OrderBuild, leg: EventLeg, member: strin
   if (!instruction || !order) return refuse("order_mismatch");
   if (order.marketIdHash !== build.marketIdHash) return refuse("market");
   if (!order.isBuy || order.isYes !== isYes) return refuse("side");
-  if (order.depositMicros !== leg.deposit) return refuse("deposit");
+  const hasSwap = message.instructions.some((ix) => message.staticAccounts[ix.programAddressIndex] === JUPITER_SWAP_PROGRAM);
+  const minSwappedDeposit = leg.deposit * 9_800n / 10_000n;
+  const depositOk = hasSwap
+    ? order.depositMicros <= leg.deposit && order.depositMicros >= minSwappedDeposit
+    : order.depositMicros === leg.deposit;
+  if (!depositOk) return refuse("deposit");
   if (order.maxPriceMicro > limit) return refuse("price_worse");
   // Accounts 0 and 1 are the owner, 4 the position and 5 the order, each from the message itself.
   const at = (n: number) => {
@@ -178,6 +186,21 @@ export async function checkOrder(build: OrderBuild, leg: EventLeg, member: strin
   if (at(5) !== orderPubkey || build.orderPubkey !== orderPubkey) return refuse("order_account");
   if (at(4) !== positionPubkey || build.positionPubkey !== positionPubkey) return refuse("position_account");
   return { ok: true, orderPubkey, positionPubkey };
+}
+
+/** Resolves a v0 transaction's lookup-table accounts in message order (writable then readonly) for the signing guard. */
+export async function resolveLookupAccounts(chain: Pick<Chain, "lookupTable">, transaction: string): Promise<string[]> {
+  const decoded = decodeTransaction(transaction);
+  const message = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
+  if (message.version !== 0 || !message.addressTableLookups?.length) return [];
+  const tables = await Promise.all(message.addressTableLookups.map((lookup) => chain.lookupTable(lookup.lookupTableAddress)));
+  const resolved: string[] = [];
+  for (const [index, lookup] of message.addressTableLookups.entries()) {
+    const addresses = tables[index] ?? [];
+    for (const i of lookup.writableIndexes) resolved.push(addresses[i] ?? "");
+    for (const i of lookup.readonlyIndexes) resolved.push(addresses[i] ?? "");
+  }
+  return resolved;
 }
 
 /**
@@ -219,11 +242,13 @@ export async function orderStatus(jupiter: JupiterTrading, orderPubkey: string):
   if (!path) return "unknown";
   const sent = await jupiter.trade("GET", `/orders/status/${path}`);
   if (sent.kind !== "response" || sent.status !== 200) return "unknown";
-  const body = sent.body as { status?: unknown; data?: { status?: unknown } } | undefined;
+  const body = sent.body as { status?: unknown; latestEventType?: unknown; data?: { status?: unknown; latestEventType?: unknown } } | undefined;
   const status = String(body?.status ?? body?.data?.status ?? "").toLowerCase();
+  const latestEvent = String(body?.latestEventType ?? body?.data?.latestEventType ?? "").toLowerCase();
   if (status === "filled") return "filled";
+  if ((status === "partially_filled" || status === "partiallyfilled") && latestEvent === "order_closed") return "filled";
   if (status === "failed") return "failed";
-  return ["created", "partiallyfilled", "pending"].includes(status) ? "pending" : "unknown";
+  return ["created", "partiallyfilled", "partially_filled", "pending"].includes(status) ? "pending" : "unknown";
 }
 
 /**
@@ -244,6 +269,32 @@ export async function heldPositions(jupiter: JupiterTrading, member: string): Pr
   return held;
 }
 
+/** The member's live open contracts and position PDA for one side of one market, or null when Jupiter can't say. */
+export async function livePosition(
+  jupiter: JupiterTrading, member: string, marketId: string, outcome: "yes" | "no",
+): Promise<{ positionPubkey?: string; contractsMicro: bigint } | null> {
+  const sent = await jupiter.trade("GET", `/positions?${new URLSearchParams({ ownerPubkey: member })}`);
+  if (sent.kind !== "response" || sent.status !== 200) return null;
+  const body = sent.body as { data?: unknown } | unknown[] | undefined;
+  const rows = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown })?.data) ? (body as { data: unknown[] }).data : null;
+  if (!rows) return null;
+  const wantYes = outcome === "yes";
+  const found = rows.find((row) => {
+    const r = (row ?? {}) as { marketId?: unknown; isYes?: unknown };
+    return r.marketId === marketId && r.isYes === wantYes;
+  }) as { pubkey?: unknown; positionPubkey?: unknown; contractsMicro?: unknown; contracts?: unknown } | undefined;
+  if (!found) return { contractsMicro: 0n };
+  const rawMicro = found.contractsMicro;
+  const contractsMicro = typeof rawMicro === "string" && /^\d+$/.test(rawMicro)
+    ? BigInt(rawMicro)
+    : typeof rawMicro === "number" && Number.isInteger(rawMicro) && rawMicro >= 0
+      ? BigInt(rawMicro)
+      : null;
+  if (contractsMicro === null) return null;
+  const pubkey = typeof found.pubkey === "string" ? found.pubkey : typeof found.positionPubkey === "string" ? found.positionPubkey : undefined;
+  return { ...(pubkey ? { positionPubkey: pubkey } : {}), contractsMicro };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Closing an event leg.
 
@@ -253,6 +304,8 @@ export interface SellLeg {
   outcome: "yes" | "no";
   contractsMicro: bigint;
   minSellPriceUsd: bigint;
+  /** The member's on-chain position PDA, required by Jupiter's POST /orders for sells. */
+  positionPubkey?: string;
 }
 
 const sellSchema = orderSchema.extend({
@@ -272,7 +325,8 @@ export async function createSellOrder(jupiter: JupiterTrading, member: string, l
     marketId: leg.marketId,
     isYes: leg.outcome === "yes",
     isBuy: false,
-    contracts: String(leg.contractsMicro),
+    contractsMicro: String(leg.contractsMicro),
+    ...(leg.positionPubkey ? { positionPubkey: leg.positionPubkey } : {}),
     depositMint: USDC_MINT,
   });
   if (sent.kind !== "response") return { refused: sent.kind };
@@ -309,7 +363,9 @@ export async function checkSellOrder(build: SellBuild, leg: SellLeg, member: str
   const { contractScale } = basketConfig.event;
   if (build.executionModel !== null) return refuse("not_keeper_filled");
   const signers = new Set(build.requiredSigners);
-  if (signers.size !== 2 || !signers.has(member) || !signers.has(JUPITER_COSIGNER)) return refuse("signers");
+  const signersOk = (signers.size === 1 && signers.has(member))
+    || (signers.size === 2 && signers.has(member) && signers.has(JUPITER_COSIGNER));
+  if (!signersOk) return refuse("signers");
   if (build.isBuy || build.isYes !== isYes) return refuse("side");
   if (build.marketId !== leg.marketId) return refuse("market");
   if (build.contractsMicro !== null && build.contractsMicro !== leg.contractsMicro) return refuse("contracts");

@@ -44,7 +44,7 @@ import { readBasket } from "../bot/storage.ts";
 import { parseMarketState, perpValue } from "../tracking/value.ts";
 import { pathSegment } from "../venues/http.ts";
 import { spotToken } from "../venues/spot.ts";
-import { PHUSD_MINT, USDC_MINT } from "../wallets/policy.ts";
+import { JUPUSD_MINT, PHUSD_MINT, TOKEN_PROGRAM, USDC_MINT } from "../wallets/policy.ts";
 import { associatedTokenAccount } from "../wallets/sign.ts";
 import type { Signer } from "../wallets/sign.ts";
 import type { MemberWallet, WalletStorage } from "../wallets/storage.ts";
@@ -53,13 +53,13 @@ import type { Chain } from "./chain.ts";
 import { executionConfig } from "./config.ts";
 import { unitsFor } from "./gas.ts";
 import {
-  checkClaimOrder, checkSellOrder, createClaimOrder, createSellOrder, execute, memberSignature, orderStatus, withMemberSignature,
+  checkClaimOrder, checkSellOrder, createClaimOrder, createSellOrder, execute, livePosition, memberSignature, orderStatus, resolveLookupAccounts, withMemberSignature,
 } from "./jupiter.ts";
 import type { FillStatus, JupiterTrading } from "./jupiter.ts";
-import { childFacts, closeInstructions, traderAccount } from "./phoenix.ts";
+import { childFacts, closeInstructions, crossCollateral, traderAccount, withdrawInstructions } from "./phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
 import { settleCloseAttempts } from "./reconcile.ts";
-import { buildSpotSell, sellQuoteHolds } from "./spot.ts";
+import { buildJupUsdToUsdc, buildSpotSell, sellQuoteHolds } from "./spot.ts";
 import type { SpotSwapApi } from "./spot.ts";
 import type { ReconcileDeps } from "./reconcile.ts";
 import { atomically } from "./storage.ts";
@@ -376,7 +376,73 @@ async function closePerp(
   signedAs(run, id, sent.signature);
   // Our own blockhash, so its expiry is proof. Fill or kill: landed means every lot closed.
   const landed = await landing(run, sent.signature, lastValidBlockHeight);
-  return settled(run, id, landed === "landed" ? "closed" : landed === "unknown" ? "unsure" : "not_closed");
+  const end = settled(run, id, landed === "landed" ? "closed" : landed === "unknown" ? "unsure" : "not_closed");
+  // When the child swept back to cross, withdraw free cross collateral straight back to wallet USDC.
+  if (end === "closed" && sweep && keys.withdrawQueue) {
+    await withdrawCrossToUsdc(run, keys);
+  }
+  return end;
+}
+
+/** Best-effort post-close sweep of free Phoenix cross collateral straight back into the member's USDC wallet. */
+async function withdrawCrossToUsdc(run: Context, keys: PhoenixKeys): Promise<void> {
+  const { chain, wallets, signer } = run.deps;
+  const member = run.member.address;
+  let reservationId: number | null = null;
+  try {
+    const [raw] = await chain.accounts([await traderAccount(member, 0)]);
+    const amount = crossCollateral(raw ?? null);
+    if (amount <= 0n) return;
+    const instructions = await withdrawInstructions({ member, keys, amount });
+    const table = executionConfig.phoenix.lookupTable;
+    const lookupTables = { [table]: await chain.lookupTable(table) };
+    // The member's own token accounts stay static so the guard can check them; Phoenix's table holds them too.
+    const keepStatic = [USDC_MINT, PHUSD_MINT, TOKEN_PROGRAM,
+      await associatedTokenAccount(member, USDC_MINT), await associatedTokenAccount(member, PHUSD_MINT), await traderAccount(member, 0)];
+    const { blockhash, lastValidBlockHeight } = await chain.latestBlockhash();
+    const withUnits = (units: number) => compile({
+      feePayer: member, blockhash, lastValidBlockHeight, lookupTables, keepStatic,
+      instructions: [...computeBudget(units, executionConfig.phoenix.computeUnitPriceMicroLamports), ...instructions],
+    });
+    const units = await unitsFor(chain, withUnits(executionConfig.maxComputeUnits), executionConfig.phoenix.fallbackComputeUnits);
+    const reserved = wallets.reserve(run.close.confirmationId, 0n, run.now());
+    if (!reserved.ok) return;
+    reservationId = reserved.reservation.id;
+    const sent = await signer.signAndSend(reservationId, withUnits(units), { sponsor: true, step: { kind: "phoenix_withdraw" } });
+    if (sent.signature) await landing(run, sent.signature, lastValidBlockHeight);
+  } catch (error) {
+    if (reservationId !== null && wallets.reservation(reservationId)?.state === "pending" && wallets.claim(reservationId)) {
+      wallets.settle(reservationId, "rejected", run.now());
+    }
+    run.logger.warn("phoenix cross withdraw skipped", { confirmationId: run.close.confirmationId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/** Best-effort post-close swap of Jupiter prediction's JupUSD payout back into wallet USDC. */
+async function swapJupUsdToUsdc(run: Context): Promise<void> {
+  const { chain, wallets, signer, spotSwap } = run.deps;
+  if (!spotSwap) return;
+  const member = run.member.address;
+  let reservationId: number | null = null;
+  try {
+    const balance = await chain.tokenBalance(await associatedTokenAccount(member, JUPUSD_MINT));
+    if (balance === null || balance <= 0n) return;
+    const built = await buildJupUsdToUsdc({ api: spotSwap, chain, member, amount: balance });
+    const reserved = wallets.reserve(run.close.confirmationId, 0n, run.now());
+    if (!reserved.ok) return;
+    reservationId = reserved.reservation.id;
+    const sent = await signer.signAndSend(reservationId, built.transaction, { sponsor: true, step: { kind: "jupiter_jupusd_sell" } });
+    if (sent.signature) {
+      await awaitLanding(chain, sent.signature, {
+        timeoutMs: executionConfig.landingTimeoutMs, pollMs: executionConfig.pollMs, now: run.now, sleep: run.sleep,
+      });
+    }
+  } catch (error) {
+    if (reservationId !== null && wallets.reservation(reservationId)?.state === "pending" && wallets.claim(reservationId)) {
+      wallets.settle(reservationId, "rejected", run.now());
+    }
+    run.logger.warn("jupusd to usdc swap skipped", { confirmationId: run.close.confirmationId, error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /**
@@ -435,8 +501,10 @@ async function closeEvent(run: Context, position: BasketPosition, reserve: Reser
   const state = await eventState(run, position);
   if (!state) return "not_closed";
   if (state.resolved && state.resolved !== outcome) return record(run, position, 0n, 0n, "");
+  const stepPositionPubkey = run.deps.execution.steps(position.confirmationId).find((s) => s.signature === position.signature)?.detail.positionPubkey;
+  const live = await livePosition(run.deps.jupiter, run.member.address, position.market, outcome).catch(() => null);
+  const positionPubkey = live?.positionPubkey ?? stepPositionPubkey;
   if (state.resolved) {
-    const positionPubkey = run.deps.execution.steps(position.confirmationId).find((s) => s.signature === position.signature)?.detail.positionPubkey;
     if (!positionPubkey) return "not_closed";
     const build = await createClaimOrder(run.deps.jupiter, run.member.address, positionPubkey);
     if ("refused" in build || !checkClaimOrder(build, run.member.address, positionPubkey).ok) return "not_closed";
@@ -445,11 +513,22 @@ async function closeEvent(run: Context, position: BasketPosition, reserve: Reser
       detail: { step: "jupiter_claim", blockhash: build.blockhash, lastValidBlockHeight: String(build.lastValidBlockHeight) },
     }), "jupiter_claim");
     if (typeof sent === "string") return sent;
-    return settled(run, sent.id, "closed");
+    const end = settled(run, sent.id, "closed");
+    await swapJupUsdToUsdc(run);
+    return end;
   }
+  if (live && live.contractsMicro <= 0n) return "missing";
+  const selling = live && live.contractsMicro < position.size ? live.contractsMicro : position.size;
   const bid = state.bidMicros;
   if (bid === null || bid <= maxSlippage) return "not_closed";
-  const leg = { marketId: position.market, outcome, contractsMicro: position.size, minSellPriceUsd: bid - maxSlippage } as const;
+  // Jupiter sets its own sell floor up to 25% below bid (maxSlippageBps=2500); guard against extreme dumps without rejecting Jupiter's default bound.
+  const slippageFloor = bid - maxSlippage;
+  const pctFloor = bid * 70n / 100n;
+  const minSellPriceUsd = pctFloor < slippageFloor ? pctFloor : slippageFloor;
+  const leg = {
+    marketId: position.market, outcome, contractsMicro: selling, minSellPriceUsd,
+    ...(positionPubkey ? { positionPubkey } : {}),
+  } as const;
   const build = await createSellOrder(run.deps.jupiter, run.member.address, leg);
   const checked = "refused" in build ? null : await checkSellOrder(build, leg, run.member.address);
   if ("refused" in build || !checked?.ok) {
@@ -457,14 +536,16 @@ async function closeEvent(run: Context, position: BasketPosition, reserve: Reser
     return "not_closed";
   }
   const sent = await signAndExecute(run, build, () => reserve({
-    position, proceedsMicros: position.size * bid / contractScale, exitPriceMicros: bid,
+    position, proceedsMicros: selling * bid / contractScale, exitPriceMicros: bid,
     detail: { step: "jupiter_sell", blockhash: build.blockhash, lastValidBlockHeight: String(build.lastValidBlockHeight), orderPubkey: checked.orderPubkey },
   }), "jupiter_sell");
   if (typeof sent === "string") return sent;
   const fill = await awaitFill(run, checked.orderPubkey);
   if (fill === "filled") {
     run.deps.execution.updateCloseAttempt(sent.id, { detail: { fill } }, run.now());
-    return settled(run, sent.id, "closed");
+    const end = settled(run, sent.id, "closed");
+    await swapJupUsdToUsdc(run);
+    return end;
   }
   // Landed, but a keeper hasn't filled it (or it failed): the attempt says so, and no close is recorded.
   run.deps.execution.updateCloseAttempt(sent.id, { landing: "landed", detail: { fill: fill === "failed" ? "failed" : "pending" } }, run.now());
@@ -482,7 +563,8 @@ async function signAndExecute(
   const { signer, jupiter } = run.deps;
   const id = reserve();
   if (id === null) return "not_closed";
-  const sent = await signed(() => signer.signOnly(id, build.transaction, { kind: step }));
+  const resolved = await resolveLookupAccounts(run.deps.chain, build.transaction);
+  const sent = await signed(() => signer.signOnly(id, build.transaction, { kind: step }, resolved));
   if (typeof sent === "string") return settled(run, id, sent);
   let final: string;
   try {

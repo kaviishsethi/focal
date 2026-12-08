@@ -29,8 +29,8 @@ amount and order.
 | You want to… | You text | focal |
 | --- | --- | --- |
 | **Keep up with the market** | "why is nvda moving?" · "make focal my sol analyst" · "if sol drops below $190, text me" | Answers with live prices and a factual catalyst, runs an analyst beat that texts you real news, fires a price or odds alert, and checks in when your positions move or settle |
-| **Say what you think will happen** | "fed cuts in december" · "AI infra keeps winning" | Turns the view into positions you can hold: a Jupiter prediction market for an event, a Phoenix perp for a price |
-| **Invest** | "AI infrastructure + Solana DeFi, no TSLA", then `invest 100` | Builds one portfolio across Jupiter spot, Phoenix 1x perps and Jupiter prediction markets, with a reason for each holding, equal weights and everything it left out. `invest 100` fills it; `portfolio`, `balance` and `fold` manage it |
+| **Say what you think will happen** | "fed cuts in december" · "gold rips this month", then `2x` | Turns the view into positions you can hold: a Jupiter prediction market for an event, a Phoenix perp for a price. A perp is 1x unless you ask for leverage ("2x", up to the market's max), and the card reprices |
+| **Invest** | "AI infrastructure + Solana DeFi, no TSLA", then `invest 100` | Builds one portfolio across Jupiter spot, Phoenix perps and Jupiter prediction markets, with a reason for each holding, equal weights and everything it left out. `invest 100` fills it; `portfolio`, `balance` and `close` manage it |
 | **Move money with friends** | "split 84 with sam maya" · "pay sam" · "send jo $15 for coffee" | Keeps the group's tab and pays in USDC from the same wallet, on the payer's own 👍 |
 
 **The same contact in your group chat.** Add focal to a group and it stays quiet until it's useful. It stamps each
@@ -54,15 +54,18 @@ one reply away when someone wants in. Private DM positions never show up in a gr
 A bot in your iMessage that touches your money has to be provably limited.
 
 - **focal acts only on a confirmation, for the amount confirmed.** Nothing moves until you say `invest 100`, `call 20`,
-  `fold` or 👍 on a readback, and the amount you confirmed is the ceiling. Every leg is a 1x spot long, a 1x isolated
-  perp or a fully funded prediction deposit, so the most you can lose is what you confirmed.
+  `close` or 👍 on a readback, and the amount you confirmed is the ceiling. Every leg is a spot long, a perp in its own
+  isolated account (1x unless you ask for leverage) or a fully funded prediction deposit, so the most you can lose is
+  what you confirmed.
 - **The signer can't take your money.** Each member's wallet is a non-custodial Privy wallet. focal's signer works under
   a Privy policy that allows only the trading venues (Phoenix, Ember, Jupiter prediction, Jupiter spot), the Associated
   Token and Compute Budget programs, Jupiter's swap program, closing the member's own token account back to them, and
   one USDC `TransferChecked` of at most $500 for a payment the member confirmed. It has no SOL transfer, no open token
   transfer, no Token-2022 and no other mint.
 - **The server checks every transaction before signing.** `sign.ts` binds every instruction to the confirmed plan: a spot
-  swap must be one of ten allowlisted tokens, moving USDC from, or the token back to, the member's own accounts.
+  swap must be an allowlisted token, moving USDC from, or the token back to, the member's own accounts. Jupiter picks a
+  different route on each build, so a route the guard refuses is rebuilt (up to four tries) rather than signed; the
+  guard itself never loosens.
 - **Agents watch; they never trade.** An analyst beat or a price alert only texts you. Acting on it takes your own
   confirm, like everything else.
 - **Private stays private.** A DM view and portfolio never reach a group board, verdict, rivalry or recap.
@@ -79,7 +82,7 @@ A bot in your iMessage that touches your money has to be provably limited.
 | **Agents** | Analyst beats that text real news on what they watch, and one-shot price or odds triggers; up to ten per member, quiet overnight | `server/src/agents/` |
 | **Belief reader** | Turns a whole thread into a structured view with its exact quote | `server/src/reader/` |
 | **Venues** | Live Phoenix, Jupiter prediction and Jupiter spot catalogs, requoted before every offer and fill | `server/src/venues/` |
-| **Execution** | Phoenix 1x perps (one isolated child each), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL gas swap, each reconciled only on proof. `fold` closes and returns the proceeds | `server/src/execution/` |
+| **Execution** | Phoenix perps (one isolated child each, 1x unless leverage is asked for), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL gas swap, each reconciled only on proof. `close` (or `sell`) closes and returns the proceeds to the wallet as USDC: Phoenix collateral is withdrawn back through Ember, and a prediction's JupUSD payout is swapped back | `server/src/execution/` |
 | **Wallets and signer** | Privy wallets, the signer policy and the server's per-transaction guard | `server/src/wallets/` |
 | **Group game** | Receipts by name, the board, call vs. fade matchups and the recap | `server/src/social/` |
 | **Tabs** | Splits, IOUs and USDC payments between members | `server/src/ledger/` |
@@ -95,7 +98,8 @@ source of truth for what focal is, and [docs/CHARACTER.md](docs/CHARACTER.md) is
 - **No autonomous trading.** No DCA, recurring buys or trades an agent makes on its own. focal builds and trades only
   when a member asks and confirms.
 - **No investment advice.** focal holds only what the member's own words asked for and shows every name it left out.
-- **A curated spot list.** Spot is limited to ten tokens: SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY and HNT.
+- **A curated spot list.** Spot is limited to ten pinned tokens (SOL, JITOSOL, JUP, WBTC, WETH, BONK, WIF, PYTH, RAY,
+  HNT) plus Jupiter-verified tokenized stocks and commodities (xStocks, Ondo and the like), synced every 15 minutes.
 - **Prediction legs fill asynchronously.** A Jupiter prediction order is placed with the rest of the portfolio and filled
   by Jupiter shortly after; focal reports it as waiting until it fills.
 - **iMessage runs on a Mac.** The iMessage transport reads the local Messages database through Photon; Telegram needs no
@@ -109,7 +113,7 @@ npm ci && npm run build -w web && npm run start -w server
 open http://127.0.0.1:3000/
 ```
 
-`npm test` and `npm run typecheck` run from the repo root (1,692 tests: 1,525 server, 167 web).
+`npm test` and `npm run typecheck` run from the repo root (1,706 tests: 1,539 server, 167 web).
 
 Configuration is through environment variables. The server runs live on mainnet (execution, receipts and USDC payments)
 and refuses to start without Privy keys, signer IDs and a mainnet `SOLANA_RPC_URL`; `FOCAL_LIVE_PAYMENTS=0` turns off

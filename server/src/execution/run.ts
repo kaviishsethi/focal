@@ -40,7 +40,7 @@ import { executionConfig } from "./config.ts";
 import { closeLiveBasket, closeReport, resumeClose } from "./close.ts";
 import { buildGasSwap, solQuote, unitsFor } from "./gas.ts";
 import type { SwapApi } from "./gas.ts";
-import { checkOrder, createOrder, execute, heldPositions, memberSignature, orderStatus, withMemberSignature } from "./jupiter.ts";
+import { checkOrder, createOrder, execute, heldPositions, memberSignature, orderStatus, resolveLookupAccounts, withMemberSignature } from "./jupiter.ts";
 import type { FillStatus, JupiterTrading } from "./jupiter.ts";
 import { checkRegister, childFacts, openInstructions, traderAccounts } from "./phoenix.ts";
 import type { PhoenixApi, PhoenixKeys, PhoenixMarket } from "./phoenix.ts";
@@ -569,7 +569,8 @@ export class LiveExecutor implements Executor {
       },
     }, this.now());
     let signedByPrivy = "";
-    const sent = await this.signed(id, async () => ({ signedTransaction: signedByPrivy } = await signer.signOnly(id, build.transaction, { kind: "jupiter_order" })));
+    const resolvedAccounts = await resolveLookupAccounts(this.deps.chain, build.transaction);
+    const sent = await this.signed(id, async () => ({ signedTransaction: signedByPrivy } = await signer.signOnly(id, build.transaction, { kind: "jupiter_order" }, resolvedAccounts)));
     if (sent !== "sent") return sent;
     let final: string;
     try {

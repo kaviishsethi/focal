@@ -9,7 +9,7 @@
 - `phoenix-marks.json` collects the six recorded marks (BTC, GOLD, SOL, NVDA, TSLA, AAPL). Every other market,
   ETH included, is unpriced and gets no perp leg.
 - `phoenix-ob_NVDA.json` and `phoenix-cal_us_equities_extended.json` are the recorded NVDA book and equity-hours
-  calendar, kept for reference. They do not gate 1x perp quotes.
+  calendar, kept for reference. They do not gate perp quotes.
 - `jupiter-catalog.json` uses the documented `/events?includeMarkets=true` envelope, built from the 2 December crawl in
   `jupiter/samples/research-outputs.txt`: 404 events, of which 20 have the 247 market rows the crawl printed. Events
   without rows have `markets: []` and are untradable. Market close times are in seconds, to the minute the crawl

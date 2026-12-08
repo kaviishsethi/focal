@@ -42,10 +42,10 @@ import {
 import { MEMO_V2_PROGRAM } from "../receipts/memo.ts";
 import { SPOT_TOKENS, spotToken } from "../venues/spot.ts";
 import { walletConfig } from "./config.ts";
-import { createOrder2, emberDepositAmount, phoenixCall, routeV2InAmount } from "./decode.ts";
+import { createOrder2, emberDepositAmount, emberWithdrawAmount, phoenixCall, routeV2InAmount } from "./decode.ts";
 import {
   ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, EMBER_PROGRAM, JUPITER_PREDICTION_PROGRAM, JUPITER_SWAP_PROGRAM,
-  PAYMENT_MEMO_PREFIX, PHOENIX_PROGRAM, PHUSD_MINT, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
+  JUPUSD_MINT, PAYMENT_MEMO_PREFIX, PHOENIX_PROGRAM, PHUSD_MINT, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT,
 } from "./policy.ts";
 import type { PrivySdk } from "./privy.ts";
 import type { Reservation, WalletStorage } from "./storage.ts";
@@ -87,7 +87,7 @@ export async function associatedTokenAccount(owner: string, mint: string, tokenP
 
 /** The step one signature is for. A spot swap names its token's mint, which the guard holds to the allowlist. */
 export type SignStep =
-  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "jupiter_order" | "jupiter_sell" | "jupiter_claim" }
+  | { kind: "gas" | "phoenix_onboard" | "phoenix_open" | "phoenix_close" | "phoenix_withdraw" | "jupiter_order" | "jupiter_sell" | "jupiter_claim" | "jupiter_jupusd_sell" }
   | { kind: "jupiter_spot_buy" | "jupiter_spot_sell"; mint: string };
 
 export interface PaymentSignStep {
@@ -101,6 +101,7 @@ export interface MemberAccounts {
   usdc: string;
   wsol: string;
   phusd: string;
+  jupusd?: string;
   /** Phoenix trader accounts by subaccount: 0 is cross, 1 to MAX_SUBACCOUNTS the isolated children. */
   traders: readonly string[];
   /** The member's associated token account for each allowlisted spot mint. */
@@ -114,17 +115,31 @@ export function memberAccounts(member: string): Promise<MemberAccounts> {
   let found = derived.get(member);
   if (!found) {
     found = (async () => {
-      const [[usdc, wsol, phusd, ...traders], spotAccounts] = await Promise.all([Promise.all([
+      const [[usdc, wsol, phusd, jupusd, ...traders], spotAccounts] = await Promise.all([Promise.all([
         associatedTokenAccount(member, USDC_MINT), associatedTokenAccount(member, WSOL_MINT), associatedTokenAccount(member, PHUSD_MINT),
+        associatedTokenAccount(member, JUPUSD_MINT),
         ...Array.from({ length: MAX_SUBACCOUNTS + 1 }, (_, subaccountIndex) =>
           getPhoenixTraderSubaccountAddress({ authority: address(member) as never, traderPdaIndex: 0, subaccountIndex }) as Promise<string>),
       ]), Promise.all(SPOT_TOKENS.map(async ({ mint, tokenProgram }) => [mint, await associatedTokenAccount(member, mint, tokenProgram)] as const))]);
-      return { usdc: usdc!, wsol: wsol!, phusd: phusd!, traders, spots: Object.fromEntries(spotAccounts) };
+      return { usdc: usdc!, wsol: wsol!, phusd: phusd!, jupusd: jupusd!, traders, spots: Object.fromEntries(spotAccounts) };
     })();
     found.catch(() => derived.delete(member));
     derived.set(member, found);
   }
   return found;
+}
+
+/** The member's accounts a step is checked against: memberAccounts, plus a verified spot token's own account. */
+export async function stepAccounts(member: string, step: SignStep): Promise<MemberAccounts> {
+  const base = await memberAccounts(member);
+  if ("mint" in step && base.spots[step.mint] === undefined) {
+    const allowed = spotToken(step.mint);
+    if (allowed) {
+      const ata = await associatedTokenAccount(member, allowed.mint, allowed.tokenProgram);
+      return { ...base, spots: { ...base.spots, [allowed.mint]: ata } };
+    }
+  }
+  return base;
 }
 
 /** What one signature may do: the step, the reservation's amount, and the member's accounts. */
@@ -133,6 +148,8 @@ export interface Allowance {
   amountMicros: bigint;
   member: string;
   accounts: MemberAccounts;
+  /** On-chain resolved LUT accounts (writable then readonly) for externally built Jupiter orders. */
+  resolvedAccounts?: readonly string[];
 }
 
 interface PaymentAllowance {
@@ -196,12 +213,14 @@ function paymentRefusal(message: Extract<CompiledMessage, { version: "legacy" | 
 /** The venue instructions each step builds, in order; "?" marks one that may be left out. */
 const SEQUENCES: Record<SignStep["kind"], readonly string[][]> = {
   gas: [["swap"], ["swap", "close"]],
-  jupiter_order: [["order"]],
+  jupiter_order: [["order"], ["swap", "order"]],
   phoenix_onboard: [["onboard"], ["register_trader", "onboard"]],
   phoenix_open: [["sync", "ember", "deposit_funds", "place_market_order"], ["register_trader", "sync", "ember", "deposit_funds", "place_market_order"]],
   phoenix_close: [["place_market_order", "sweep"], ["place_market_order"]],
+  phoenix_withdraw: [["withdraw_funds", "ember_withdraw"]],
   jupiter_sell: [["sell"]],
   jupiter_claim: [["claim"]],
+  jupiter_jupusd_sell: [["swap"]],
   // The close is the wrapped-SOL account's only; the guard refuses it for any other mint.
   jupiter_spot_buy: [["swap"], ["swap", "close"]],
   jupiter_spot_sell: [["swap"]],
@@ -218,12 +237,14 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
   }
   if (message.version !== "legacy" && message.version !== 0) return "unsupported_version";
   if ("kind" in allowance) return paymentRefusal(message, allowance);
-  const { step, amountMicros, member, accounts: own } = allowance;
+  const { step, amountMicros, member, accounts: own, resolvedAccounts } = allowance;
   const keys = message.staticAccounts;
+  const externalJupiter = step.kind === "jupiter_order" || step.kind === "jupiter_sell" || step.kind === "jupiter_claim";
+  const allKeys = externalJupiter && resolvedAccounts?.length ? [...keys, ...resolvedAccounts] : keys;
   if (message.instructions.some(({ programAddressIndex, data }) => keys[programAddressIndex] === TOKEN_PROGRAM
     && (data?.[0] === TRANSFER || data?.[0] === TRANSFER_CHECKED))) return "token_instruction";
-  const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close" || step.kind === "jupiter_sell"
-    || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell";
+  const zeroStep = step.kind === "phoenix_onboard" || step.kind === "phoenix_close" || step.kind === "phoenix_withdraw"
+    || step.kind === "jupiter_sell" || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell" || step.kind === "jupiter_jupusd_sell";
   if ((amountMicros === 0n) !== zeroStep) return "zero_reservation_step";
   // A spot swap's token: on the allowlist, never USDC itself, and the member's own account for it.
   const spot = "mint" in step ? { mint: step.mint, account: own.spots[step.mint] } : undefined;
@@ -234,6 +255,8 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
   let child: string | undefined;
   let ember: bigint | undefined;
   let deposited: bigint | undefined;
+  let withdrawn: bigint | undefined;
+  let emberWithdrawn: bigint | undefined;
   /** The one isolated child a Phoenix step touches: the member's own, and the same every time. */
   const sameChild = (account: string | undefined) => {
     if (account === undefined || account === cross || !own.traders.includes(account)) return false;
@@ -245,8 +268,13 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
     if (program === undefined) return "program_not_static";
     const data = instruction.data ?? new Uint8Array();
     const indices = instruction.accountIndices ?? [];
-    /** The instruction's nth account, or undefined when it's missing or comes from a lookup table. */
-    const at = (n: number) => (indices[n] === undefined ? undefined : keys[indices[n]!]);
+    /** The instruction's nth account, or undefined when it's missing or comes from an unresolved lookup table. */
+    const at = (n: number) => {
+      const idx = indices[n];
+      if (idx === undefined) return undefined;
+      const addr = allKeys[idx];
+      return addr ? addr : undefined;
+    };
     if (program === COMPUTE_BUDGET_PROGRAM) {
       if (COMPUTE_BUDGET_LENGTHS.get(data[0]!) !== data.length) return "compute_budget_instruction";
       if (data[0] === SET_COMPUTE_UNIT_PRICE && u64(data, 1) > walletConfig.maxComputeUnitPriceMicroLamports) return "compute_unit_price";
@@ -260,12 +288,26 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       if (mint === undefined) return "lookup_table_mint";
       // Only ever the member's own account, owned by the member, under the mint's exact token program (SPL or Token-2022).
       const spotProgram = spot ? spotToken(spot.mint)?.tokenProgram ?? TOKEN_PROGRAM : TOKEN_PROGRAM;
-      const expected = step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member, tokenProgram: TOKEN_PROGRAM }
+      const wsolIntermediate = (step.kind === "jupiter_spot_buy" || step.kind === "jupiter_spot_sell" || step.kind === "jupiter_jupusd_sell") && mint === WSOL_MINT
+        ? { mint: WSOL_MINT, account: own.wsol, owner: member, tokenProgram: TOKEN_PROGRAM }
+        : undefined;
+      const withdrawAta = step.kind === "phoenix_withdraw"
+        ? (mint === PHUSD_MINT ? { mint: PHUSD_MINT, account: own.phusd, owner: member, tokenProgram: TOKEN_PROGRAM }
+          : mint === USDC_MINT ? { mint: USDC_MINT, account: own.usdc, owner: member, tokenProgram: TOKEN_PROGRAM }
+            : undefined)
+        : undefined;
+      const predictionPayoutAta = (step.kind === "jupiter_sell" || step.kind === "jupiter_claim") && mint === JUPUSD_MINT && own.jupusd
+        ? { mint: JUPUSD_MINT, account: own.jupusd, owner: member, tokenProgram: TOKEN_PROGRAM }
+        : undefined;
+      const expected = wsolIntermediate ?? withdrawAta ?? predictionPayoutAta
+        ?? (step.kind === "gas" ? { mint: WSOL_MINT, account: own.wsol, owner: member, tokenProgram: TOKEN_PROGRAM }
           : step.kind === "phoenix_open" ? { mint: PHUSD_MINT, account: own.phusd, owner: member, tokenProgram: TOKEN_PROGRAM }
-            : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell"
-              ? { mint: USDC_MINT, account: own.usdc, owner: member, tokenProgram: TOKEN_PROGRAM }
-              : step.kind === "jupiter_spot_buy" && spot ? { mint: spot.mint, account: spot.account, owner: member, tokenProgram: spotProgram }
-                : undefined;
+            : step.kind === "jupiter_order" && own.jupusd
+              ? { mint: JUPUSD_MINT, account: own.jupusd, owner: member, tokenProgram: TOKEN_PROGRAM }
+              : step.kind === "jupiter_sell" || step.kind === "jupiter_claim" || step.kind === "jupiter_spot_sell" || step.kind === "jupiter_jupusd_sell"
+                ? { mint: USDC_MINT, account: own.usdc, owner: member, tokenProgram: TOKEN_PROGRAM }
+                : step.kind === "jupiter_spot_buy" && spot ? { mint: spot.mint, account: spot.account, owner: member, tokenProgram: spotProgram }
+                  : undefined);
       if (!expected || mint !== expected.mint) return "mint_not_allowed";
       const tokenProgram = at(5);
       // focal-compiled steps keep the token program static; externally compiled Jupiter prediction steps always use SPL USDC
@@ -287,11 +329,13 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       return "token_instruction";
     }
     if (program === JUPITER_SWAP_PROGRAM) {
-      // What each swap step trades: USDC into wSOL (gas) or into the spot token, or the spot token back to USDC.
+      // What each swap step trades: USDC into wSOL (gas), JupUSD (prediction order) or spot token, or spot back to USDC.
       const route = step.kind === "gas" ? { from: USDC_MINT, to: WSOL_MINT, source: own.usdc, destination: own.wsol }
-        : step.kind === "jupiter_spot_buy" && spot ? { from: USDC_MINT, to: spot.mint, source: own.usdc, destination: spot.account }
-          : step.kind === "jupiter_spot_sell" && spot ? { from: spot.mint, to: USDC_MINT, source: spot.account, destination: own.usdc }
-            : undefined;
+        : step.kind === "jupiter_order" && own.jupusd ? { from: USDC_MINT, to: JUPUSD_MINT, source: own.usdc, destination: own.jupusd }
+          : step.kind === "jupiter_jupusd_sell" && own.jupusd ? { from: JUPUSD_MINT, to: USDC_MINT, source: own.jupusd, destination: own.usdc }
+            : step.kind === "jupiter_spot_buy" && spot ? { from: USDC_MINT, to: spot.mint, source: own.usdc, destination: spot.account }
+              : step.kind === "jupiter_spot_sell" && spot ? { from: spot.mint, to: USDC_MINT, source: spot.account, destination: own.usdc }
+                : undefined;
       if (!route) return "instruction_for_step";
       // Accounts: transfer authority, source account, destination account, source mint, destination mint, …
       const amount = routeV2InAmount(data);
@@ -328,12 +372,30 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
       if (order === null || !order.isBuy || indices.length < 9) return "jupiter_instruction";
       if (at(0) !== member || at(1) !== member) return "jupiter_owner";
       if (at(8) === undefined) return "lookup_table_mint";
-      if (at(8) !== USDC_MINT) return "not_usdc";
-      usdcMicros += order.depositMicros;
+      if (at(8) === USDC_MINT) {
+        usdcMicros += order.depositMicros;
+      } else if (seen.includes("swap") && at(8) === JUPUSD_MINT) {
+        // USDC was already counted in the preceding USDC->JupUSD swap; still enforce deposit <= reservation.
+        if (order.depositMicros > amountMicros) return "over_amount";
+      } else {
+        return "not_usdc";
+      }
       seen.push("order");
       continue;
     }
     if (program === EMBER_PROGRAM) {
+      if (step.kind === "phoenix_withdraw") {
+        // Accounts: owner, state, input mint (USDC), output mint (PhUsd), input account (USDC), output account (PhUsd), vault, Token.
+        const amount = emberWithdrawAmount(data);
+        if (amount === null || indices.length !== 8) return "ember_instruction";
+        if (at(0) !== member) return "ember_owner";
+        if (at(2) === undefined || at(3) === undefined) return "lookup_table_mint";
+        if (at(2) !== USDC_MINT || at(3) !== PHUSD_MINT) return "not_usdc";
+        if (at(4) !== own.usdc || at(5) !== own.phusd) return "ember_accounts";
+        emberWithdrawn = amount;
+        seen.push("ember_withdraw");
+        continue;
+      }
       if (step.kind !== "phoenix_open") return "instruction_for_step";
       // Accounts: owner, state, input mint, output mint, input account, output account, vault, Token.
       const amount = emberDepositAmount(data);
@@ -368,6 +430,9 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
           case "deposit_funds":
             deposited = call.amount;
             return step.kind === "phoenix_open" && indices.length >= 9 && at(3) === member && at(4) === own.phusd && sameChild(at(5));
+          case "withdraw_funds":
+            withdrawn = call.amount;
+            return step.kind === "phoenix_withdraw" && indices.length >= 11 && at(3) === member && at(4) === cross && at(7) === own.phusd;
           case "place_market_order":
             if (indices.length < 10 || at(3) !== member || !sameChild(at(4))) return false;
             return step.kind === "phoenix_open" ? !call.reduceOnly : step.kind === "phoenix_close" && call.reduceOnly;
@@ -385,6 +450,7 @@ export function refusal(transaction: Uint8Array, allowance: Allowance | PaymentA
     return "step_instructions";
   }
   if (step.kind === "phoenix_open" && ember !== deposited) return "deposit_mismatch";
+  if (step.kind === "phoenix_withdraw" && withdrawn !== emberWithdrawn) return "withdraw_mismatch";
   if (usdcMicros > amountMicros) return "over_amount";
   return null;
 }
@@ -444,24 +510,14 @@ export function createSigner(options: {
    * Claims, then checks everything that doesn't need Privy. The one await (deriving the member's
    * accounts) comes before the claim, so a claimed reservation goes straight on to Privy.
    */
-  async function prepare(reservationId: number, transactionBase64: string, step: SignStep | PaymentSignStep, canBroadcast: boolean, sponsor = false) {
+  async function prepare(reservationId: number, transactionBase64: string, step: SignStep | PaymentSignStep, canBroadcast: boolean, sponsor = false, resolvedAccounts?: readonly string[]) {
     const before = storage.spending(reservationId);
     const payer = before?.member?.address;
     const recipient = before?.confirmation.recipientAddress;
     const payment = canBroadcast && step.kind === "payment";
     const accountLookup = payer === undefined ? undefined : payment
       ? recipient ? Promise.all([associatedTokenAccount(payer, USDC_MINT), associatedTokenAccount(recipient, USDC_MINT)]) : undefined
-      : (async () => {
-        const base = await memberAccounts(payer);
-        if ("mint" in step && base.spots[step.mint] === undefined) {
-          const allowed = spotToken(step.mint);
-          if (allowed) {
-            const ata = await associatedTokenAccount(payer, allowed.mint, allowed.tokenProgram);
-            return { ...base, spots: { ...base.spots, [allowed.mint]: ata } };
-          }
-        }
-        return base;
-      })();
+      : stepAccounts(payer, step as SignStep);
     const accounts = await accountLookup?.catch(() => undefined);
     const { reservation, confirmation, member } = claim(reservationId);
     if (confirmation.kind !== (payment ? "payment" : "basket") || (!payment && step.kind === "payment")) {
@@ -487,7 +543,7 @@ export function createSigner(options: {
       });
     } else {
       if (Array.isArray(accounts)) fail(reservationId, "policy_denied", "step_kind");
-      reason = refusal(bytes, { step, amountMicros, member: member.address, accounts });
+      reason = refusal(bytes, { step, amountMicros, member: member.address, accounts, resolvedAccounts });
     }
     if (reason) fail(reservationId, "policy_denied", reason);
     return { walletId: member.walletId, key: reservation.idempotencyKey };
@@ -500,23 +556,37 @@ export function createSigner(options: {
     authorization_context: { authorization_private_keys: [authorizationKey] },
   });
 
+  let sponsorshipDisabled = false;
+
   return {
     /** Signs and broadcasts through Privy. Resolves to the settled reservation with its signature. */
     async signAndSend(reservationId: number, transactionBase64: string, { sponsor, step }: {
       sponsor: boolean; step: SignStep | PaymentSignStep;
     }): Promise<Reservation> {
       const { walletId, key } = await prepare(reservationId, transactionBase64, step, true, sponsor);
+      const send = (sponsored: boolean, idempKey: string) => privy.wallets().solana().signAndSendTransaction(walletId, {
+        ...authorized(idempKey),
+        caip2: walletConfig.caip2,
+        transaction: transactionBase64,
+        sponsor: sponsored,
+        reference_id: idempKey,
+      });
+      const useSponsor = sponsor && !sponsorshipDisabled;
       let hash: string;
       try {
-        ({ hash } = await privy.wallets().solana().signAndSendTransaction(walletId, {
-          ...authorized(key),
-          caip2: walletConfig.caip2,
-          transaction: transactionBase64,
-          sponsor,
-          reference_id: key,
-        }));
+        ({ hash } = await send(useSponsor, key));
       } catch (error) {
-        fail(reservationId, outcomeOf(error, true), "privy");
+        const msg = error instanceof Error ? error.message : "";
+        if (useSponsor && /gas sponsorship is not enabled/i.test(msg)) {
+          sponsorshipDisabled = true;
+          try {
+            ({ hash } = await send(false, `${key}:nosponsor`));
+          } catch (retryError) {
+            fail(reservationId, outcomeOf(retryError, true), "privy");
+          }
+        } else {
+          fail(reservationId, outcomeOf(error, true), "privy");
+        }
       }
       if (step.kind === "payment" && !hash) fail(reservationId, "ambiguous", "missing_signature");
       return storage.settle(reservationId, "sent", now(), hash);
@@ -526,8 +596,8 @@ export function createSigner(options: {
      * Signs without broadcasting and returns the signed transaction. Whoever holds it can send it,
      * so the reservation is settled as sent under the transaction's own signature.
      */
-    async signOnly(reservationId: number, transactionBase64: string, step: SignStep): Promise<{ reservation: Reservation; signedTransaction: string }> {
-      const { walletId, key } = await prepare(reservationId, transactionBase64, step, false);
+    async signOnly(reservationId: number, transactionBase64: string, step: SignStep, resolvedAccounts?: readonly string[]): Promise<{ reservation: Reservation; signedTransaction: string }> {
+      const { walletId, key } = await prepare(reservationId, transactionBase64, step, false, false, resolvedAccounts);
       let signed: string;
       try {
         ({ signed_transaction: signed } = await privy.wallets().solana().signTransaction(walletId, {
