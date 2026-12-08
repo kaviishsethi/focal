@@ -73,6 +73,27 @@ A bot in your iMessage that touches your money needs hard limits.
 - **One tap to stop.** Pause or remove focal's signer at any time on `/access`. Positions stay in the member's own
   wallet.
 
+## Live on mainnet
+
+The trades in the demo video are real money on Solana mainnet, placed from one iMessage DM on 8 Dec 2026 and closed
+back to USDC the same day. Every link opens the transaction on Solscan.
+
+| Position | Venue | Opened | Closed |
+| --- | --- | --- | --- |
+| NVIDIA (NVDAx) | Jupiter spot | [buy](https://solscan.io/tx/2TyQ6RiXUYsPk8gyU54rrgwaLSj5mnERKC3LzzxKeZWfwbwpzjJgwoWkHs1wbYEzJ2Y1dtRmepNJuExGmg7MqFkR) | [sell](https://solscan.io/tx/2DutFXMqbp4hxCuwAoUwQk8pWnsDauwDrcZed9cFhih5kNx4qTZiGUMDHVFpd33EaiJWL4xcZC7rniJSmYAbrNgU) |
+| Broadcom (AVGOx) | Jupiter spot | [buy](https://solscan.io/tx/g111ESNxraAonFJoQSzGLk3xHrS1rBMTzpj7GYbVwFvtAGNHrxoEU6NDMmW8tmSKLmPZuLrBDfsa3NJV1NpwfrK) | [sell](https://solscan.io/tx/2kAFa42VKnDu6WzsgkBbM11kPfEnzhCecEAPwviw2LzXosSpeSVmP9GmyEesYUodJpWPXuBF6zvKKP7AxuxUyvnC) |
+| AMD | Jupiter spot | [buy](https://solscan.io/tx/33BWXi3tcS2zPf7RpqeSbbcoBBwaussVU7Ja7zjqUwrqMAzdWNc9VxogDwHjUixm3QcpnpochYYr5qkvp1u1CLja) | [sell](https://solscan.io/tx/2PJ92kprukTAFLWkKBwXmsa39yCuUPJG5XULghsnJynL8stvJBqdqpxKvZhT8roehk3pmBTYeJ2PNui2vEkGZppo) |
+| TSMC | Jupiter spot | [buy](https://solscan.io/tx/5STBz4jtCtZo4MMMokh6WKZdLxw84m6srwT1uBXbHqkDWjChQg5exAe2PXuYDUp8mf5CC5ty6HtcHCupP9TTXVGY) | [sell](https://solscan.io/tx/4XGUsLMtsTFn3GBULz1ZK6F2c9Ygqa9pCjX8aSBeAP4rnH8QZzvz4SNubp4mtGZXThvonZ5K1taUKg4pHMzsLCN1) |
+| Gold perp, 2x, isolated | Phoenix | [open](https://solscan.io/tx/42Sq2RoHMCBgXygBWovDBLbNyFtoE9d2X3e1UoE4JuCqwMTd5mVUnmA9SeC7nrUgj7TqNviMPyTcxK1VshRRt4YZ) | [close](https://solscan.io/tx/rUzLiztwGtYkj7mZ1j9mrGBVvZmzTrAz7XfmcJkU6UXZoqTj8WPaBGEyk82UsYq8de2uZgE6oLksYMHH7Bs3giE) |
+| Gold prediction market, YES | Jupiter Prediction | [order](https://solscan.io/tx/3nzWoJufUVsDKF1885firZ6BC4K7kyXgcg4kw8zjzdJtDo6CCc8264eom9mkPtmP4YzhCkVsnkEGvgiFrHntgXuS) | [sell](https://solscan.io/tx/4ef7vchc6Dt5caeSsKyCG5tEdBdF3zDnZkBx4knnkJ2s1Kxk5dw2gUmV8ssEFFaFmW81URPLjvADpCZtbj2eX94N) |
+
+Each view behind those trades was stamped first as an SPL Memo receipt:
+[NVIDIA](https://solscan.io/tx/56APzjWLvDQ3uqgXEowva7NybVTn9ut3B7T596gqnp9H6fqUsgqRB5tV7bNZU3bARF43ENYuRxVvM1wtQ8UShWgh),
+[Broadcom](https://solscan.io/tx/35zB8rftNRTEDwRTHokaeg55cekVLoowBwCRJNwdHSDuT36LwQe9EPHBnRLLoq79JTiifDpcEZrUbyJbVS5LGtGv),
+[AMD](https://solscan.io/tx/4HPBQpJGTfxysXvn4b4NfRxJvkM1zhCXdG6d7B4RazVjjecXcsVJXe2EW6Eiwf3eKcrqeq7VaG9wtUHhexbzar57),
+[TSMC](https://solscan.io/tx/Q3sL98bxqmpcrESJG8ZoTUxKvebrS27SdymgVEGf4AGqRwsgBy1oAZL1SYeL59DEyPYhtGo2MqRYKSwMpGzuQ9k),
+[gold](https://solscan.io/tx/yc5djyfw4P94AYn6UD6K83C6yWUyWwD9vAd4Wp3iW7jcM8fAPAv3iaPMAwF7a1UkHi2bt8ezguoY36PLeLV3kUs).
+
 ## What's here
 
 | Part | What it does | Where |
