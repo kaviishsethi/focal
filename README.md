@@ -1,6 +1,6 @@
 # focal
 
-**Solana put every financial primitive on one chain. focal puts them all in one contact.**
+**focal is one contact in iMessage for all your money.**
 
 focal is a financial companion that lives in iMessage. Text it like a friend to keep up with the market, say what you
 think will happen, hold a portfolio across Solana spot, perps and prediction markets, and pay friends back, all from
@@ -16,7 +16,7 @@ Consumer category. This repo was built during the hackathon, starting 1 Dec 2026
 1. **Financial life is scattered.** Stocks live in one app, crypto in another, bets somewhere else and paying friends
    in a fourth. Each kind of asset has its own platform, account and balance.
 2. **Solana fixed this underneath.** Spot tokens, perps, prediction markets and payments all settle on one chain,
-   against one wallet and one USDC balance.
+   reachable from one wallet.
 3. **Using it is still scattered.** Each primitive has its own site: a swap aggregator, a perps exchange, a prediction
    market, a wallet app and an on-ramp. You have to know where to go and how each one works, so most people never
    start.
@@ -30,28 +30,29 @@ amount and order.
 | --- | --- | --- |
 | **Keep up with the market** | "why is nvda moving?" · "make focal my sol analyst" · "if sol drops below $190, text me" | Answers with live prices and a factual catalyst, runs an analyst beat that texts you real news, fires a price or odds alert, and checks in when your positions move or settle |
 | **Say what you think will happen** | "fed cuts in december" · "gold rips this month", then `2x` | Turns the view into positions you can hold: a Jupiter prediction market for an event, a Phoenix perp for a price. A perp is 1x unless you ask for leverage ("2x", up to the market's max), and the card reprices |
-| **Invest** | "AI infrastructure + Solana DeFi, no TSLA", then `invest 100` | Builds one portfolio across Jupiter spot, Phoenix perps and Jupiter prediction markets, with a reason for each holding, equal weights and everything it left out. `invest 100` fills it; `portfolio`, `balance` and `close` manage it |
+| **Invest** | "AI infrastructure + Solana DeFi, no TSLA", then `invest 100` | Builds one portfolio across Jupiter spot, Phoenix perps and Jupiter prediction markets, with a reason for each holding, equal weights and everything it left out. `invest 100` places it; `portfolio`, `balance` and `close` manage it |
 | **Move money with friends** | "split 84 with sam maya" · "pay sam" · "send jo $15 for coffee" | Keeps the group's tab and pays in USDC from the same wallet, on the payer's own 👍 |
 
-**The same contact in your group chat.** Add focal to a group and it stays quiet until it's useful. It stamps each
-stated view on Solana as a receipt anyone can check, prices a view when there's a real market for it so friends can
-join or take the other side, keeps an objective scoreboard, and keeps the tab. None of that needs a wallet; money is
+**The same contact in your group chat.** Add focal to a group and it stays quiet until it's useful. It records each
+stated view and anchors a SHA-256 hash of it on Solana as a receipt, prices a view when there's a real market for it so
+friends can back it or take the other side from their own wallets, ranks the group by who was right on resolved calls,
+and keeps the tab. None of that needs a wallet; money is
 one reply away when someone wants in. Private DM positions never show up in a group.
 
 ## Why Solana
 
 - **One wallet reaches every primitive.** Phoenix perps (crypto, US stocks, ETFs, commodities, FX), Jupiter spot and
-  Jupiter prediction markets all settle on Solana. The same USDC backs a spot buy, a perp's collateral, a prediction
-  deposit and a payment to a friend, with nothing to bridge between them. That is what lets one conversation reach all
+  Jupiter prediction markets all settle on Solana. The same wallet's USDC funds a spot buy, a perp's collateral, a
+  prediction deposit and a payment to a friend, with nothing to bridge between them. That is what lets one conversation reach all
   of them.
 - **Small amounts are worth doing.** Sub-cent fees and fast confirmation make a $20 portfolio split three ways, or a $5
   view backed mid-conversation, worth filling.
-- **Receipts for every message.** A view is stamped as an SPL Memo for a fraction of a cent, so focal can stamp every
-  one and nobody can quietly edit the scoreboard.
+- **Receipts for every take.** A view's hash is stamped as an SPL Memo for a fraction of a cent, so focal can stamp
+  every one and nobody can quietly rewrite a past take.
 
 ## Trust
 
-A bot in your iMessage that touches your money has to be provably limited.
+A bot in your iMessage that touches your money needs hard limits.
 
 - **focal acts only on a confirmation, for the amount confirmed.** Nothing moves until you say `invest 100`, `call 20`,
   `close` or 👍 on a readback, and the amount you confirmed is the ceiling. Every leg is a spot long, a perp in its own
@@ -62,7 +63,7 @@ A bot in your iMessage that touches your money has to be provably limited.
   Token and Compute Budget programs, Jupiter's swap program, closing the member's own token account back to them, and
   one USDC `TransferChecked` of at most $500 for a payment the member confirmed. It has no SOL transfer, no open token
   transfer, no Token-2022 and no other mint.
-- **The server checks every transaction before signing.** `sign.ts` binds every instruction to the confirmed plan: a spot
+- **The server checks every transaction before signing.** `sign.ts` checks every top-level instruction against the confirmed step: a spot
   swap must be an allowlisted token, moving USDC from, or the token back to, the member's own accounts. Jupiter picks a
   different route on each build, so a route the guard refuses is rebuilt (up to four tries) rather than signed; the
   guard itself never loosens.
@@ -82,7 +83,7 @@ A bot in your iMessage that touches your money has to be provably limited.
 | **Agents** | Analyst beats that text real news on what they watch, and one-shot price or odds triggers; up to ten per member, quiet overnight | `server/src/agents/` |
 | **Belief reader** | Turns a whole thread into a structured view with its exact quote | `server/src/reader/` |
 | **Venues** | Live Phoenix, Jupiter prediction and Jupiter spot catalogs, requoted before every offer and fill | `server/src/venues/` |
-| **Execution** | Phoenix perps (one isolated child each, 1x unless leverage is asked for), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL gas swap, each reconciled only on proof. `close` (or `sell`) closes and returns the proceeds to the wallet as USDC: Phoenix collateral is withdrawn back through Ember, and a prediction's JupUSD payout is swapped back | `server/src/execution/` |
+| **Execution** | Phoenix perps (one isolated child each, 1x unless leverage is asked for), Jupiter YES or NO orders, Jupiter spot buys and sells, and the first-trade USDC→SOL gas swap, each reconciled only once confirmed on-chain. `close` (or `sell`) closes and returns the proceeds to the wallet as USDC: Phoenix collateral is withdrawn back through Ember, and a prediction's JupUSD payout is swapped back | `server/src/execution/` |
 | **Wallets and signer** | Privy wallets, the signer policy and the server's per-transaction guard | `server/src/wallets/` |
 | **Group game** | Receipts by name, the board, call vs. fade matchups and the recap | `server/src/social/` |
 | **Tabs** | Splits, IOUs and USDC payments between members | `server/src/ledger/` |
