@@ -4,7 +4,7 @@
 // from that same Privy wallet after the member's confirmation in chat.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PrivyProvider, useDepositFunds, useLogin, usePrivy, useSigners } from "@privy-io/react-auth";
-import { useImportWallet } from "@privy-io/react-auth/solana";
+import { useExportWallet, useImportWallet } from "@privy-io/react-auth/solana";
 import logo from "../../docs/brand/focal-avatar.svg";
 import { bounded } from "./contract.ts";
 import { USDC_MINT } from "./money.ts";
@@ -42,6 +42,7 @@ function PrivyBridge(props: { children: ReactNode }) {
   const { ready, authenticated, user, getAccessToken } = usePrivy();
   const { addSigners, removeSigners } = useSigners();
   const { importWallet } = useImportWallet();
+  const { exportWallet } = useExportWallet();
   const { depositFunds } = useDepositFunds();
 
   const embedded = user?.linkedAccounts.find(
@@ -69,8 +70,8 @@ function PrivyBridge(props: { children: ReactNode }) {
     }
   }, [signIns, address, ready, authenticated, login]);
 
-  const latest = useRef({ address, getAccessToken, addSigners, removeSigners, importWallet, depositFunds });
-  latest.current = { address, getAccessToken, addSigners, removeSigners, importWallet, depositFunds };
+  const latest = useRef({ address, getAccessToken, addSigners, removeSigners, importWallet, exportWallet, depositFunds });
+  latest.current = { address, getAccessToken, addSigners, removeSigners, importWallet, exportWallet, depositFunds };
 
   const session = useMemo<Session>(() => {
     const owner = (override?: string) => {
@@ -104,6 +105,10 @@ function PrivyBridge(props: { children: ReactNode }) {
         // policy-bounded signer in the normal approve step right after switching wallets.
         const imported = await latest.current.importWallet({ privateKey });
         return imported.address;
+      },
+      async exportWallet(targetAddress) {
+        // The key loads in Privy's iframe on Privy's domain; this page and focal's server never see it.
+        await latest.current.exportWallet({ address: owner(targetAddress) });
       },
       async applePay(amountUsd, targetAddress) {
         await latest.current.depositFunds({

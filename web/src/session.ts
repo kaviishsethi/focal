@@ -17,6 +17,8 @@ export interface Session {
   removeSigners(address?: string): Promise<void>;
   /** Imports an existing Solana wallet via its base58 private key directly into Privy; returns its address. */
   importWallet?(privateKey: string): Promise<string>;
+  /** Opens Privy's own export window showing the wallet's private key; focal never sees it. */
+  exportWallet?(address?: string): Promise<void>;
   /** Opens Privy's card and Apple Pay onramp into the member's wallet, as USDC. */
   applePay(amountUsd: string, address?: string): Promise<void>;
 }

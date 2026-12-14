@@ -14,6 +14,7 @@ export function MockWalletProvider(props: {
   onAddSigners?: (signers: SignerGrant[]) => void;
   onRemoveSigners?: () => void;
   onImportWallet?: (privateKey: string) => void;
+  onExportWallet?: (address: string | undefined) => void;
   onApplePay?: (amountUsd: string) => void;
 }) {
   const [address, setAddress] = useState<string | null>(props.backend.preset.signedIn ? MEMBER_ADDRESS : null);
@@ -43,6 +44,9 @@ export function MockWalletProvider(props: {
       async importWallet(privateKey) {
         handlers.current.onImportWallet?.(privateKey);
         return handlers.current.backend.importWallet();
+      },
+      async exportWallet(targetAddress) {
+        handlers.current.onExportWallet?.(targetAddress);
       },
       async applePay(amountUsd, targetAddress) {
         handlers.current.onApplePay?.(amountUsd);

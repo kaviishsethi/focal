@@ -1,4 +1,4 @@
-// /access: whether focal can sign, and removing it. Nothing else.
+// /access: whether focal can sign, removing it, and exporting the wallet's key to take it elsewhere.
 // One switch row, "focal can sign", follows The Athletic's "App Settings" (Appllama oth_hj0zb): a bold label, one line
 // saying what the state means, the switch on the right. Pausing and resuming are the switch. Removing asks first in an
 // iOS-style action sheet, then calls Privy's removeSigners, then has the server check that focal's signer is gone.
@@ -87,6 +87,25 @@ function AccessCard({ state, onChange }: { state: ReadyState; onChange: (state: 
       <p className="card-note">It only spends what you confirm.</p>
 
       <WalletControl state={state} onChange={onChange} />
+
+      {session.exportWallet && state.walletAddress && (
+        <>
+          <div className="card">
+            <button
+              type="button"
+              className="card-row"
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                session.exportWallet!(state.walletAddress ?? undefined).catch((e) => setError(problem(e)));
+              }}
+            >
+              Export private key
+            </button>
+          </div>
+          <p className="card-note">Opens in Privy. Import it into Phantom or Solflare to send funds anywhere.</p>
+        </>
+      )}
 
       {state.signer === "none" ? (
         <a className="text-link" href="/setup">

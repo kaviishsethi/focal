@@ -67,6 +67,15 @@ describe("/access", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("That didn’t take. Try again.");
   });
 
+  it("opens Privy's key export for the active wallet, sending nothing to focal", async () => {
+    const onExportWallet = vi.fn();
+    const { user, requests } = renderApp("/access", "returning", { onExportWallet });
+    await user.click(await screen.findByRole("button", { name: "Export private key" }));
+    expect(onExportWallet).toHaveBeenCalledTimes(1);
+    expect(onExportWallet.mock.calls[0]?.[0]).toBeTruthy();
+    expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  });
+
   it("signs the member in first", async () => {
     const { user } = renderApp("/access", "new");
     await user.click(await screen.findByRole("button", { name: "Sign in with your number" }));
